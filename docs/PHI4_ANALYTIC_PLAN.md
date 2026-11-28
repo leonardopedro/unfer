@@ -147,17 +147,23 @@ outer shift $d\Gamma(h+cI) = d\Gamma(h)+cN_{\rm out}$ on occupations $0, 1, 2$.
    | theorem | statement |
    |---|---|
    | `dispersion_floor` | `(k₀/2)‖ψ‖² ≤ ½(‖p_φψ‖² + k₀²‖φψ‖²)` on `polyGaussCore (d := 4)`, all `k₀ ≥ 0` — the sharp oscillator constant `½√c` at `c = k₀²` |
+   | `dispersion_floor_of_frequency` | the same floor for a fibre of frequency `c`, at any `k₀ ≤ c` — the step that composes |
+   | `dispersion_floor_composed` | the single 4-D bound `(k₀/2)‖ψ‖² ≤ ½(‖p_φψ‖² + ⟨ψ, \|k\|²φ²ψ⟩)` with `\|k\|²φ²` the core operator `coreGrad`, given `k₀²‖φψ‖² ≤ ⟨ψ, \|k\|²φ²ψ⟩` |
    | `momentum_floor_of_support_core` | `‖x‖ < k₀ ⇒ f x = 0` gives `∫⁻ ofReal(k₀²)·ofReal‖f‖² ≤ ∫⁻ ofReal‖x‖²·ofReal‖f‖²` |
    | `momentum_floor_of_support` | the same in `k₀² ∫⁻ ‖f‖² ≤ ∫⁻ ‖k‖² ‖f‖²` shape (needs `Measurable f`) |
    | `localizedWall_energy_nonneg` | `0 ≤ (λ/4) ∫ (χ (φ² − v²))²` for `λ ≥ 0`, `φ ∈ 𝒮(V, ℝ)`, `χ = wallProfile = e^{−π‖x‖²}` |
    | `localizedWall_mixed_coefficient_nonneg` | `0 ≤ ∫ (3/2) χ² f₀² f₁²`, the wall's `a²b²` coefficient |
 
-   Two halves, each on its own factor: the `φ`-oscillator floor carries the
-   sharp `k₀/2`, and the support hypothesis enters only through the spatial
-   multiplier bound. Because the multiplier is diagonal in `k`, replacing
-   `|k|²` by `k₀²` in the form and then applying `dispersion_floor` to each
-   fibre gives the plan's `½⟨ψ,(p_φ² + |k|²φ²)ψ⟩ ≥ (k₀/2)‖ψ‖²`; the single
-   4-D statement is not a separate theorem.
+   The composed 4-D statement is now a theorem, not an argument:
+   `dispersion_floor_composed` proves `½⟨ψ,(p_φ² + |k|²φ²)ψ⟩ ≥ (k₀/2)‖ψ‖²`
+   on the core of `L²(ℝ³_k × ℝ_φ)`, composing `dispersion_floor_of_frequency`
+   (the sharp `k₀/2` at each fibre frequency `c = ‖k‖`) with the diagonal
+   multiplier ordering. That ordering — `‖k‖ ≥ k₀ ⇒ k₀²‖φψ‖² ≤ ⟨ψ,|k|²φ²ψ⟩`
+   for the `φ²|ψ|²` weighted integral — is the one hypothesis carried, because
+   linking a Fourier support condition to it needs a Plancherel/Fubini step
+   over `k` that this chapter does not build. Nothing else is assumed: no
+   momentum lattice, no window, no Krylov rank, and the constant is
+   independent of all three.
 
    Replay: `cd ../timepiece && lake build BookProof.Phi4.ChapterScalarFourierIntegral && lake build Work.Phi4Audit`.
 

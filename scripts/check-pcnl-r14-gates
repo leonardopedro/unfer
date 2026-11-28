@@ -3,9 +3,11 @@
 # committed logs under `logs/pcnl_r14_gates/`.
 #
 # This is the R14 counterpart of `scripts/check-pcnl-gates` (which owns the
-# R13 logs and is deliberately left untouched).  The three R14 rows are
+# R13 logs and is deliberately left untouched).  The default R14 rows are
 # reduced-budget mechanics/gates, not the declared multi-seed campaigns, so a
-# full replay is ~10 s rather than ~90 s.
+# full replay is ~10 s rather than ~90 s.  The declared-budget campaign row is
+# listed under `SLOW_ROWS`: `--check-manifest` verifies its committed log, and
+# it is replayed only when selected by name so the per-push canary stays fast.
 #
 # Usage:
 #   ./scripts/check-pcnl-r14-gates                  # rerun and compare exactly
@@ -49,12 +51,35 @@ ROWS=(
   "return-aware|r14_return_aware|return_aware"
 )
 
+# Rows far above the per-push budget (~25 min: the full 240/120 fixture split
+# plus a class-holdout OOD campaign, 3 seeds x 3 members).  Replayed only when
+# named explicitly; `--check-manifest` still verifies their committed logs.
+SLOW_ROWS=(
+  "declared|r14_supervised_declared|supervised_declared"
+  "stream|r14_continual_stream|continual_stream"
+  "rl-declared|r14_rl_edge0_declared|rl_edge0_declared"
+)
+ALL_ROWS=("${ROWS[@]}" "${SLOW_ROWS[@]}")
+
+is_slow() {
+  local row
+  for row in "${SLOW_ROWS[@]}"; do
+    case "$row" in "$1|"*) return 0 ;; esac
+  done
+  return 1
+}
+
 selected() { [ -z "$SELECT" ] || [ "$SELECT" = "$1" ] || case "$1" in "$SELECT"*) true ;; *) false ;; esac; }
 
 if [ "$LIST" = 1 ]; then
-  for row in "${ROWS[@]}"; do
+  for row in "${ALL_ROWS[@]}"; do
     IFS='|' read -r name example log <<<"$row"
-    selected "$name" && printf '%-12s %s  %s/%s.log\n' "$name" "$example" "$LOG_DIR" "$log"
+    [ -z "$SELECT" ] || selected "$name" || continue
+    if is_slow "$name"; then
+      printf '%-12s %s  %s/%s.log  (slow: replay by name)\n' "$name" "$example" "$LOG_DIR" "$log"
+    else
+      printf '%-12s %s  %s/%s.log\n' "$name" "$example" "$LOG_DIR" "$log"
+    fi
   done
   exit 0
 fi
@@ -63,7 +88,7 @@ command -v python3 >/dev/null 2>&1 || { echo "check-pcnl-r14-gates: python3 not 
 
 # Summary lines: everything that carries a measured number or a verdict,
 # excluding wall-clock and host-noise bookkeeping.
-SUMMARY_RE='^(r14_gate=|r14=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|sharp_gibbs|satisficing |distillation |contrast |paired |fidelity |movement |return_floor|ensemble_draw |runtime_ok)'
+SUMMARY_RE='^(r14_gate=|r14=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|sharp_gibbs|satisficing |distillation |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)'
 
 # Keys whose values are wall-clock or free-form and must not be compared.
 filter_summary() {
@@ -72,7 +97,7 @@ filter_summary() {
 
 if [ "$CHECK_MANIFEST" = 1 ]; then
   status=0
-  for row in "${ROWS[@]}"; do
+  for row in "${ALL_ROWS[@]}"; do
     IFS='|' read -r name example log <<<"$row"
     selected "$name" || continue
     file="$LOG_DIR/$log.log"
@@ -93,8 +118,11 @@ compare() {
 import math, re, sys
 
 log_path, new_path, band, structure = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4] == "1"
-num = re.compile(r'-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?')
-summary = re.compile(r'^(r14_gate=|r14=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|sharp_gibbs|satisficing |distillation |contrast |paired |fidelity |movement |return_floor|ensemble_draw |runtime_ok)')
+# A leading `+` must be absorbed too: a rerun that flips the sign of a small
+# delta would otherwise tokenise as `+#` against `#` and fail --structure,
+# which is documented to compare keys only.
+num = re.compile(r'[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?')
+summary = re.compile(r'^(r14_gate=|r14=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|sharp_gibbs|satisficing |distillation |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)')
 
 def rows(path):
     out = []
@@ -152,9 +180,13 @@ PY
 }
 
 status=0
-for row in "${ROWS[@]}"; do
+for row in "${ALL_ROWS[@]}"; do
   IFS='|' read -r name example log <<<"$row"
   selected "$name" || continue
+  if [ -z "$SELECT" ] && is_slow "$name"; then
+    echo "skip: $name (slow row; replay with: $0 $name)"
+    continue
+  fi
   committed="$LOG_DIR/$log.log"
   if [ ! -s "$committed" ]; then
     echo "missing committed log: $committed" >&2

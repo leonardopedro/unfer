@@ -35,6 +35,20 @@ newly executed R14 code, tests, experiments, or Lean proofs.
 > see [`docs/PCNL_STATUS.md`](../docs/PCNL_STATUS.md) §R14 and
 > `logs/pcnl_r14_gates/`. The declared campaigns, P6 extensions and Lean S0–S6
 > parity are not claimed.
+>
+> **Execution note (2026-11-28).** The declared-budget P4(supervised) campaign
+> now exists: `examples/r14_supervised_declared.rs` fits the **full** fixture
+> split (240 train / 120 test) and adds a held-out-class OOD pair, with the
+> plan's longer chain budgets (pCNL 600 steps, hit-and-run 200 moves) and the
+> recorded P4 hyperparameters unchanged. Measured results and limits are in
+> [`docs/PCNL_STATUS.md`](../docs/PCNL_STATUS.md) §R14 and
+> `logs/pcnl_r14_gates/supervised_declared.log`. The P4(a) continual-stream arm
+> is also measured (`examples/r14_continual_stream.rs`, class-incremental
+> rounds, carried vs joint refit vs point-continuation vs batch-only; log
+> `logs/pcnl_r14_gates/continual_stream.log`): the ensemble tier transfers and no
+> arm forgets, while carrying ensemble state shows no advantage over the fresh
+> joint refit. The declared P5 campaign, the P6 extensions and Lean S0–S6 parity
+> remain unclaimed.
 
 ### Present state (2026-11-27) and why the pivot fits the evidence
 

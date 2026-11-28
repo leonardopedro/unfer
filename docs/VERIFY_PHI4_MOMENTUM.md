@@ -2118,12 +2118,14 @@ about 35 s on a quiet host and `58 s` on a shared one (2026-11-28 measurement).
 | theorem | statement |
 |---|---|
 | `dispersion_floor` | `(k₀/2)‖ψ‖² ≤ ½(‖p_φψ‖² + k₀²‖φψ‖²)`, all `k₀ ≥ 0`, `ψ ∈ polyGaussCore (d := 4)` |
+| `dispersion_floor_of_frequency` | the same floor for a fibre of frequency `c`, at any `k₀ ≤ c` |
+| `dispersion_floor_composed` | `(k₀/2)‖ψ‖² ≤ ½(‖p_φψ‖² + ⟨ψ, coreGrad ψ⟩)` with `coreGrad = \|k\|²φ²`, given `k₀²‖φψ‖² ≤ ⟨ψ, coreGrad ψ⟩` |
 | `momentum_floor_of_support_core` | support `‖x‖ < k₀ ⇒ f x = 0` gives the pointwise multiplier bound under `∫⁻` |
 | `momentum_floor_of_support` | `k₀² ∫⁻ ‖f‖² ≤ ∫⁻ ‖k‖² ‖f‖²` (needs `Measurable f`) |
 | `localizedWall_energy_nonneg` | `0 ≤ (λ/4) ∫ (χ (φ² − v²))²` on `𝒮(V, ℝ)`, `λ ≥ 0` |
 | `localizedWall_mixed_coefficient_nonneg` | `0 ≤ ∫ (3/2) χ² f₀² f₁²` |
 
-with `wallProfile x = e^{−π‖x‖²}`. `Work/Phi4Audit.lean` audits all five; the
+with `wallProfile x = e^{−π‖x‖²}`. `Work/Phi4Audit.lean` audits all seven; the
 only axioms are `propext`, `Classical.choice`, `Quot.sound`. Replay:
 
 ```bash
@@ -2133,9 +2135,13 @@ lake build Work.Phi4Audit
 ```
 
 Scope: the floor is proved on the Gaussian core at the sharp constant `½√c`
-(`c = k₀²`), and the `‖k‖ ≥ k₀` hypothesis enters as the spatial multiplier
-bound; the two compose per momentum fibre because the multiplier is diagonal in
-`k`, but the composed 4-D statement is not itself a theorem. The wall results
+(`c = k₀²`), and the composed 4-D statement is the theorem
+`dispersion_floor_composed` — `dispersion_floor_of_frequency` supplies the
+sharp `k₀/2` at each fibre frequency `c = ‖k‖`, and the diagonal multiplier
+ordering supplies the rest. One hypothesis remains explicit rather than derived:
+`k₀²‖φψ‖² ≤ ⟨ψ, |k|²φ²ψ⟩`, the quadratic-form shape of `‖k‖ ≥ k₀`, because
+getting from a Fourier support condition to that weighted integral needs a
+Plancherel/Fubini step over `k` this chapter does not build. The wall results
 are the nonnegativity of a square — the fixture's *value*
 `(1+e^{−2π/3})(1+e^{−8π/3})/√6` is a numerical identity, not formalized.
 
