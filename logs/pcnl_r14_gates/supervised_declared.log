@@ -1,0 +1,149 @@
+r14=declared-budget P4 params=57378 train_rows=240 test_rows=120 fit_ood_rows=180 id_ood_rows=90 ood_rows=90 held_out_class=3 arms=10
+r14=declared campaign=id fit_rows=240 prior_sigma=0.05 noise=0.05 tau=0.75 kappa=20 alpha=0.05 delta=0.1 hinge=huberized members=3 seeds=3 pcnl_steps=600 hitrun_moves=200
+target_identity=247685142171362412 campaign=id
+seed=101 campaign=id split=id arm=radical-single rmse=0.315348 coverage90=0.2208 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=101 campaign=id split=id arm=radical-deep rmse=0.181466 coverage90=0.8542 in_region=1.000 eff_rank=1.8887 disagreement=3.073328e-1
+seed=101 campaign=id split=id arm=knee-stopped rmse=0.087041 coverage90=0.8833 in_region=1.000 eff_rank=1.8759 disagreement=1.110405e-1
+seed=101 campaign=id split=id arm=sgd-swa rmse=0.116074 coverage90=0.5375 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=101 campaign=id split=id arm=sharp-gibbs rmse=0.115263 coverage90=0.5375 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=101 campaign=id split=id arm=satisficing-pcnl rmse=0.087041 coverage90=0.8833 in_region=1.000 eff_rank=1.8759 disagreement=1.110405e-1
+seed=101 campaign=id split=id arm=satisficing-hitrun rmse=0.086230 coverage90=0.8917 in_region=1.000 eff_rank=1.8673 disagreement=1.140269e-1
+seed=101 campaign=id split=id arm=distilled-student rmse=0.386144 coverage90=0.1667 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=101 campaign=id split=id arm=label-control rmse=0.390559 coverage90=0.1708 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=101 campaign=id split=id arm=prior-only rmse=0.907820 coverage90=0.8875 in_region=0.000 eff_rank=1.9355 disagreement=2.173400e0
+movement campaign=id seed=101 pcnl_accept=0/1800 hitrun_accept=600/600 hitrun_in_region_draws=57/60 sharp_accept=0/200 swa_barrier=0.000000 radical_first=1186.3368 radical_last=0.0188
+seed_wall_clock campaign=id family=0 seconds=421.13
+seed=202 campaign=id split=id arm=radical-single rmse=0.364959 coverage90=0.2125 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=202 campaign=id split=id arm=radical-deep rmse=0.202349 coverage90=0.8750 in_region=1.000 eff_rank=1.9123 disagreement=3.540364e-1
+seed=202 campaign=id split=id arm=knee-stopped rmse=0.098750 coverage90=0.8958 in_region=1.000 eff_rank=1.9043 disagreement=1.453744e-1
+seed=202 campaign=id split=id arm=sgd-swa rmse=0.170374 coverage90=0.4125 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=202 campaign=id split=id arm=sharp-gibbs rmse=0.165528 coverage90=0.4042 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=202 campaign=id split=id arm=satisficing-pcnl rmse=0.098750 coverage90=0.8958 in_region=1.000 eff_rank=1.9043 disagreement=1.453744e-1
+seed=202 campaign=id split=id arm=satisficing-hitrun rmse=0.101164 coverage90=0.8833 in_region=1.000 eff_rank=1.9164 disagreement=1.498723e-1
+seed=202 campaign=id split=id arm=distilled-student rmse=0.387520 coverage90=0.1875 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=202 campaign=id split=id arm=label-control rmse=0.390559 coverage90=0.1708 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=202 campaign=id split=id arm=prior-only rmse=1.509516 coverage90=0.7708 in_region=0.000 eff_rank=1.9862 disagreement=2.125618e0
+movement campaign=id seed=202 pcnl_accept=0/1800 hitrun_accept=600/600 hitrun_in_region_draws=59/60 sharp_accept=0/200 swa_barrier=0.000000 radical_first=1887.6605 radical_last=0.0683
+seed_wall_clock campaign=id family=1 seconds=446.80
+seed=303 campaign=id split=id arm=radical-single rmse=0.442056 coverage90=0.1542 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=303 campaign=id split=id arm=radical-deep rmse=0.200684 coverage90=0.8833 in_region=1.000 eff_rank=1.6934 disagreement=3.904248e-1
+seed=303 campaign=id split=id arm=knee-stopped rmse=0.083628 coverage90=0.9083 in_region=1.000 eff_rank=1.9009 disagreement=1.228469e-1
+seed=303 campaign=id split=id arm=sgd-swa rmse=0.141223 coverage90=0.4958 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=303 campaign=id split=id arm=sharp-gibbs rmse=0.147811 coverage90=0.4625 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=303 campaign=id split=id arm=satisficing-pcnl rmse=0.083628 coverage90=0.9083 in_region=1.000 eff_rank=1.9009 disagreement=1.228469e-1
+seed=303 campaign=id split=id arm=satisficing-hitrun rmse=0.082695 coverage90=0.9250 in_region=1.000 eff_rank=1.9085 disagreement=1.286822e-1
+seed=303 campaign=id split=id arm=distilled-student rmse=0.389294 coverage90=0.1792 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=303 campaign=id split=id arm=label-control rmse=0.390559 coverage90=0.1708 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=303 campaign=id split=id arm=prior-only rmse=1.343878 coverage90=0.7792 in_region=0.000 eff_rank=1.6632 disagreement=1.916762e0
+movement campaign=id seed=303 pcnl_accept=0/1800 hitrun_accept=600/600 hitrun_in_region_draws=60/60 sharp_accept=0/200 swa_barrier=0.000000 radical_first=1920.1147 radical_last=0.0018
+seed_wall_clock campaign=id family=2 seconds=460.93
+r14=declared campaign=ood fit_rows=180 prior_sigma=0.05 noise=0.05 tau=0.75 kappa=20 alpha=0.05 delta=0.1 hinge=huberized members=3 seeds=3 pcnl_steps=600 hitrun_moves=200
+target_identity=247685142171362412 campaign=ood
+seed=101 campaign=ood split=id arm=radical-single rmse=0.379654 coverage90=0.1556 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=101 campaign=ood split=ood arm=radical-single rmse=0.413826 coverage90=0.1444 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=101 campaign=ood split=id arm=radical-deep rmse=0.204580 coverage90=0.8389 in_region=1.000 eff_rank=1.8351 disagreement=3.751401e-1
+seed=101 campaign=ood split=ood arm=radical-deep rmse=0.244580 coverage90=0.8389 in_region=1.000 eff_rank=1.9571 disagreement=4.312212e-1
+seed=101 campaign=ood split=id arm=knee-stopped rmse=0.103782 coverage90=0.8833 in_region=1.000 eff_rank=1.8767 disagreement=1.535760e-1
+seed=101 campaign=ood split=ood arm=knee-stopped rmse=0.104065 coverage90=0.8556 in_region=1.000 eff_rank=1.9315 disagreement=1.376915e-1
+seed=101 campaign=ood split=id arm=sgd-swa rmse=0.154559 coverage90=0.3500 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=101 campaign=ood split=ood arm=sgd-swa rmse=0.150887 coverage90=0.4944 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=101 campaign=ood split=id arm=sharp-gibbs rmse=0.170389 coverage90=0.3333 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=101 campaign=ood split=ood arm=sharp-gibbs rmse=0.161012 coverage90=0.4611 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=101 campaign=ood split=id arm=satisficing-pcnl rmse=0.103782 coverage90=0.8833 in_region=1.000 eff_rank=1.8767 disagreement=1.535760e-1
+seed=101 campaign=ood split=ood arm=satisficing-pcnl rmse=0.104065 coverage90=0.8556 in_region=1.000 eff_rank=1.9315 disagreement=1.376915e-1
+seed=101 campaign=ood split=id arm=satisficing-hitrun rmse=0.103336 coverage90=0.8944 in_region=1.000 eff_rank=1.8600 disagreement=1.518503e-1
+seed=101 campaign=ood split=ood arm=satisficing-hitrun rmse=0.106375 coverage90=0.8611 in_region=1.000 eff_rank=1.9473 disagreement=1.391828e-1
+seed=101 campaign=ood split=id arm=distilled-student rmse=0.414504 coverage90=0.1333 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=101 campaign=ood split=ood arm=distilled-student rmse=0.498259 coverage90=0.1778 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=101 campaign=ood split=id arm=label-control rmse=0.414299 coverage90=0.1222 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=101 campaign=ood split=ood arm=label-control rmse=0.501294 coverage90=0.1778 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=101 campaign=ood split=id arm=prior-only rmse=0.901851 coverage90=0.8944 in_region=0.000 eff_rank=1.8481 disagreement=2.206391e0
+seed=101 campaign=ood split=ood arm=prior-only rmse=0.890669 coverage90=0.8722 in_region=0.000 eff_rank=1.8618 disagreement=2.048909e0
+movement campaign=ood seed=101 pcnl_accept=0/1800 hitrun_accept=600/600 hitrun_in_region_draws=58/60 sharp_accept=0/200 swa_barrier=0.000000 radical_first=1299.7568 radical_last=0.0010
+seed_wall_clock campaign=ood family=0 seconds=310.07
+seed=202 campaign=ood split=id arm=radical-single rmse=0.410921 coverage90=0.2222 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=202 campaign=ood split=ood arm=radical-single rmse=0.407076 coverage90=0.1611 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=202 campaign=ood split=id arm=radical-deep rmse=0.231635 coverage90=0.8611 in_region=1.000 eff_rank=1.8894 disagreement=4.093124e-1
+seed=202 campaign=ood split=ood arm=radical-deep rmse=0.225220 coverage90=0.8833 in_region=1.000 eff_rank=1.9001 disagreement=4.323195e-1
+seed=202 campaign=ood split=id arm=knee-stopped rmse=0.111729 coverage90=0.9111 in_region=1.000 eff_rank=1.9425 disagreement=1.666832e-1
+seed=202 campaign=ood split=ood arm=knee-stopped rmse=0.115762 coverage90=0.8833 in_region=1.000 eff_rank=1.9516 disagreement=1.807823e-1
+seed=202 campaign=ood split=id arm=sgd-swa rmse=0.179871 coverage90=0.4000 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=202 campaign=ood split=ood arm=sgd-swa rmse=0.208500 coverage90=0.3333 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=202 campaign=ood split=id arm=sharp-gibbs rmse=0.169315 coverage90=0.4444 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=202 campaign=ood split=ood arm=sharp-gibbs rmse=0.204192 coverage90=0.3167 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=202 campaign=ood split=id arm=satisficing-pcnl rmse=0.111729 coverage90=0.9111 in_region=1.000 eff_rank=1.9425 disagreement=1.666832e-1
+seed=202 campaign=ood split=ood arm=satisficing-pcnl rmse=0.115762 coverage90=0.8833 in_region=1.000 eff_rank=1.9516 disagreement=1.807823e-1
+seed=202 campaign=ood split=id arm=satisficing-hitrun rmse=0.114846 coverage90=0.9056 in_region=1.000 eff_rank=1.9404 disagreement=1.685989e-1
+seed=202 campaign=ood split=ood arm=satisficing-hitrun rmse=0.116427 coverage90=0.8722 in_region=1.000 eff_rank=1.9851 disagreement=1.929433e-1
+seed=202 campaign=ood split=id arm=distilled-student rmse=0.417218 coverage90=0.1278 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=202 campaign=ood split=ood arm=distilled-student rmse=0.503382 coverage90=0.1667 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=202 campaign=ood split=id arm=label-control rmse=0.414299 coverage90=0.1222 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=202 campaign=ood split=ood arm=label-control rmse=0.501294 coverage90=0.1778 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=202 campaign=ood split=id arm=prior-only rmse=1.529640 coverage90=0.7833 in_region=0.000 eff_rank=1.9641 disagreement=2.193105e0
+seed=202 campaign=ood split=ood arm=prior-only rmse=1.363248 coverage90=0.7611 in_region=0.000 eff_rank=1.9773 disagreement=2.038624e0
+movement campaign=ood seed=202 pcnl_accept=0/1800 hitrun_accept=600/600 hitrun_in_region_draws=59/60 sharp_accept=0/200 swa_barrier=0.000000 radical_first=1903.4220 radical_last=0.0057
+seed_wall_clock campaign=ood family=1 seconds=268.57
+seed=303 campaign=ood split=id arm=radical-single rmse=0.529309 coverage90=0.1278 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=303 campaign=ood split=ood arm=radical-single rmse=0.582164 coverage90=0.1167 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=303 campaign=ood split=id arm=radical-deep rmse=0.227555 coverage90=0.9333 in_region=1.000 eff_rank=1.7236 disagreement=4.729727e-1
+seed=303 campaign=ood split=ood arm=radical-deep rmse=0.261630 coverage90=0.8667 in_region=1.000 eff_rank=1.6652 disagreement=4.791040e-1
+seed=303 campaign=ood split=id arm=knee-stopped rmse=0.088993 coverage90=0.8944 in_region=1.000 eff_rank=1.9563 disagreement=1.439466e-1
+seed=303 campaign=ood split=ood arm=knee-stopped rmse=0.127848 coverage90=0.8444 in_region=1.000 eff_rank=1.8960 disagreement=1.690345e-1
+seed=303 campaign=ood split=id arm=sgd-swa rmse=0.166121 coverage90=0.4333 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=303 campaign=ood split=ood arm=sgd-swa rmse=0.198124 coverage90=0.4111 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=303 campaign=ood split=id arm=sharp-gibbs rmse=0.158286 coverage90=0.4333 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=303 campaign=ood split=ood arm=sharp-gibbs rmse=0.210367 coverage90=0.3778 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=303 campaign=ood split=id arm=satisficing-pcnl rmse=0.088993 coverage90=0.8944 in_region=1.000 eff_rank=1.9563 disagreement=1.439466e-1
+seed=303 campaign=ood split=ood arm=satisficing-pcnl rmse=0.127848 coverage90=0.8444 in_region=1.000 eff_rank=1.8960 disagreement=1.690345e-1
+seed=303 campaign=ood split=id arm=satisficing-hitrun rmse=0.090775 coverage90=0.9056 in_region=1.000 eff_rank=1.9906 disagreement=1.494371e-1
+seed=303 campaign=ood split=ood arm=satisficing-hitrun rmse=0.128883 coverage90=0.8500 in_region=1.000 eff_rank=1.9541 disagreement=1.740830e-1
+seed=303 campaign=ood split=id arm=distilled-student rmse=0.414593 coverage90=0.1333 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=303 campaign=ood split=ood arm=distilled-student rmse=0.501089 coverage90=0.1611 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=303 campaign=ood split=id arm=label-control rmse=0.414299 coverage90=0.1222 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=303 campaign=ood split=ood arm=label-control rmse=0.501294 coverage90=0.1778 in_region=1.000 eff_rank=1.0000 disagreement=0.000000e0
+seed=303 campaign=ood split=id arm=prior-only rmse=1.397172 coverage90=0.7722 in_region=0.000 eff_rank=1.6491 disagreement=1.964559e0
+seed=303 campaign=ood split=ood arm=prior-only rmse=1.259650 coverage90=0.7500 in_region=0.000 eff_rank=1.7280 disagreement=1.800371e0
+movement campaign=ood seed=303 pcnl_accept=0/1800 hitrun_accept=600/600 hitrun_in_region_draws=59/60 sharp_accept=0/200 swa_barrier=0.000000 radical_first=2005.5828 radical_last=0.0000
+seed_wall_clock campaign=ood family=2 seconds=263.08
+arm=distilled-student campaign=id split=id rmse_mean=0.387652 rmse_se=0.000912 coverage90_mean=0.1778 in_region_mean=1.000 eff_rank_mean=1.0000 disagreement_mean=0.000000e0
+arm=knee-stopped campaign=id split=id rmse_mean=0.089806 rmse_se=0.004579 coverage90_mean=0.8958 in_region_mean=1.000 eff_rank_mean=1.8937 disagreement_mean=1.264206e-1
+arm=label-control campaign=id split=id rmse_mean=0.390559 rmse_se=0.000000 coverage90_mean=0.1708 in_region_mean=1.000 eff_rank_mean=1.0000 disagreement_mean=0.000000e0
+arm=prior-only campaign=id split=id rmse_mean=1.253738 rmse_se=0.179447 coverage90_mean=0.8125 in_region_mean=0.000 eff_rank_mean=1.8616 disagreement_mean=2.071927e0
+arm=radical-deep campaign=id split=id rmse_mean=0.194833 rmse_se=0.006701 coverage90_mean=0.8708 in_region_mean=1.000 eff_rank_mean=1.8315 disagreement_mean=3.505980e-1
+arm=radical-single campaign=id split=id rmse_mean=0.374121 rmse_se=0.036863 coverage90_mean=0.1958 in_region_mean=1.000 eff_rank_mean=1.0000 disagreement_mean=0.000000e0
+arm=satisficing-hitrun campaign=id split=id rmse_mean=0.090030 rmse_se=0.005660 coverage90_mean=0.9000 in_region_mean=1.000 eff_rank_mean=1.8974 disagreement_mean=1.308605e-1
+arm=satisficing-pcnl campaign=id split=id rmse_mean=0.089806 rmse_se=0.004579 coverage90_mean=0.8958 in_region_mean=1.000 eff_rank_mean=1.8937 disagreement_mean=1.264206e-1
+arm=sgd-swa campaign=id split=id rmse_mean=0.142557 rmse_se=0.015689 coverage90_mean=0.4819 in_region_mean=1.000 eff_rank_mean=1.0000 disagreement_mean=0.000000e0
+arm=sharp-gibbs campaign=id split=id rmse_mean=0.142867 rmse_se=0.014719 coverage90_mean=0.4681 in_region_mean=1.000 eff_rank_mean=1.0000 disagreement_mean=0.000000e0
+arm=distilled-student campaign=ood split=id rmse_mean=0.415438 rmse_se=0.000890 coverage90_mean=0.1315 in_region_mean=1.000 eff_rank_mean=1.0000 disagreement_mean=0.000000e0
+arm=distilled-student campaign=ood split=ood rmse_mean=0.500910 rmse_se=0.001481 coverage90_mean=0.1685 in_region_mean=1.000 eff_rank_mean=1.0000 disagreement_mean=0.000000e0
+arm=knee-stopped campaign=ood split=id rmse_mean=0.101501 rmse_se=0.006662 coverage90_mean=0.8963 in_region_mean=1.000 eff_rank_mean=1.9251 disagreement_mean=1.547353e-1
+arm=knee-stopped campaign=ood split=ood rmse_mean=0.115891 rmse_se=0.006866 coverage90_mean=0.8611 in_region_mean=1.000 eff_rank_mean=1.9264 disagreement_mean=1.625028e-1
+arm=label-control campaign=ood split=id rmse_mean=0.414299 rmse_se=0.000000 coverage90_mean=0.1222 in_region_mean=1.000 eff_rank_mean=1.0000 disagreement_mean=0.000000e0
+arm=label-control campaign=ood split=ood rmse_mean=0.501294 rmse_se=0.000000 coverage90_mean=0.1778 in_region_mean=1.000 eff_rank_mean=1.0000 disagreement_mean=0.000000e0
+arm=prior-only campaign=ood split=id rmse_mean=1.276221 rmse_se=0.191051 coverage90_mean=0.8167 in_region_mean=0.000 eff_rank_mean=1.8204 disagreement_mean=2.121352e0
+arm=prior-only campaign=ood split=ood rmse_mean=1.171189 rmse_se=0.143413 coverage90_mean=0.7944 in_region_mean=0.000 eff_rank_mean=1.8557 disagreement_mean=1.962635e0
+arm=radical-deep campaign=ood split=id rmse_mean=0.221257 rmse_se=0.008421 coverage90_mean=0.8778 in_region_mean=1.000 eff_rank_mean=1.8161 disagreement_mean=4.191417e-1
+arm=radical-deep campaign=ood split=ood rmse_mean=0.243810 rmse_se=0.010518 coverage90_mean=0.8630 in_region_mean=1.000 eff_rank_mean=1.8408 disagreement_mean=4.475482e-1
+arm=radical-single campaign=ood split=id rmse_mean=0.439961 rmse_se=0.045577 coverage90_mean=0.1685 in_region_mean=1.000 eff_rank_mean=1.0000 disagreement_mean=0.000000e0
+arm=radical-single campaign=ood split=ood rmse_mean=0.467689 rmse_se=0.057271 coverage90_mean=0.1407 in_region_mean=1.000 eff_rank_mean=1.0000 disagreement_mean=0.000000e0
+arm=satisficing-hitrun campaign=ood split=id rmse_mean=0.102986 rmse_se=0.006951 coverage90_mean=0.9019 in_region_mean=1.000 eff_rank_mean=1.9303 disagreement_mean=1.566288e-1
+arm=satisficing-hitrun campaign=ood split=ood rmse_mean=0.117228 rmse_se=0.006510 coverage90_mean=0.8611 in_region_mean=1.000 eff_rank_mean=1.9621 disagreement_mean=1.687364e-1
+arm=satisficing-pcnl campaign=ood split=id rmse_mean=0.101501 rmse_se=0.006662 coverage90_mean=0.8963 in_region_mean=1.000 eff_rank_mean=1.9251 disagreement_mean=1.547353e-1
+arm=satisficing-pcnl campaign=ood split=ood rmse_mean=0.115891 rmse_se=0.006866 coverage90_mean=0.8611 in_region_mean=1.000 eff_rank_mean=1.9264 disagreement_mean=1.625028e-1
+arm=sgd-swa campaign=ood split=id rmse_mean=0.166850 rmse_se=0.007316 coverage90_mean=0.3944 in_region_mean=1.000 eff_rank_mean=1.0000 disagreement_mean=0.000000e0
+arm=sgd-swa campaign=ood split=ood rmse_mean=0.185837 rmse_se=0.017730 coverage90_mean=0.4130 in_region_mean=1.000 eff_rank_mean=1.0000 disagreement_mean=0.000000e0
+arm=sharp-gibbs campaign=ood split=id rmse_mean=0.165997 rmse_se=0.003868 coverage90_mean=0.4037 in_region_mean=1.000 eff_rank_mean=1.0000 disagreement_mean=0.000000e0
+arm=sharp-gibbs campaign=ood split=ood rmse_mean=0.191857 rmse_se=0.015525 coverage90_mean=0.3852 in_region_mean=1.000 eff_rank_mean=1.0000 disagreement_mean=0.000000e0
+paired distilled-student_vs_label-control campaign=id split=id delta_mean=-0.003253 se_across_seeds=0.000571
+paired satisficing-hitrun_vs_knee-stopped campaign=id split=id delta_mean=+0.000302 se_across_seeds=0.000714
+paired satisficing-pcnl_vs_knee-stopped campaign=id split=id delta_mean=+0.000000 se_across_seeds=0.000000
+paired distilled-student_vs_label-control campaign=ood split=id delta_mean=+0.000430 se_across_seeds=0.001042
+paired distilled-student_vs_label-control campaign=ood split=ood delta_mean=+0.000486 se_across_seeds=0.001363
+paired satisficing-hitrun_vs_knee-stopped campaign=ood split=id delta_mean=+0.001066 se_across_seeds=0.000831
+paired satisficing-hitrun_vs_knee-stopped campaign=ood split=ood delta_mean=+0.001978 se_across_seeds=0.000275
+paired satisficing-pcnl_vs_knee-stopped campaign=ood split=id delta_mean=+0.000000 se_across_seeds=0.000000
+paired satisficing-pcnl_vs_knee-stopped campaign=ood split=ood delta_mean=+0.000000 se_across_seeds=0.000000
+fidelity distilled-student campaign=id split=fit teacher_rmse_mean=0.005657 se_across_seeds=0.000144
+fidelity distilled-student campaign=ood split=fit teacher_rmse_mean=0.001091 se_across_seeds=0.000039
+runtime_ok

@@ -1,0 +1,182 @@
+r14=continual params=57378 rounds=4 classes=4 train_block_rows=[60, 60, 60, 60] test_slice_rows=[30, 30, 30, 30] members=3 seeds=3 noise=0.05 tau=0.75 kappa=20 kappa_strict=2000000 alpha=0.05 delta=0.1 hinge=huberized warm_steps_cap=200 hitrun_moves=60 hitrun_draws=10 adam_steps=400
+target_identity=247685142171362412 round=0
+seed=101 round=0 arm=batch-only current_rmse=0.476421 retention_rmse_mean=NaN in_region=1.000 slices=1
+seed=101 round=0 arm=ensemble-carried current_rmse=0.125200 retention_rmse_mean=NaN in_region=1.000 slices=1
+seed=101 round=0 arm=ensemble-joint current_rmse=0.132436 retention_rmse_mean=NaN in_region=1.000 slices=1
+seed=101 round=0 arm=point-prefix current_rmse=0.476421 retention_rmse_mean=NaN in_region=1.000 slices=1
+movement round=0 seed=101 carried_accept=180/180 carried_in_region=3/3 joint_accept=180/180 joint_in_region=3/3
+target_identity=247685142171362412 round=1
+seed=101 round=1 arm=batch-only current_rmse=0.305553 retention_rmse_mean=0.323915 in_region=0.000 slices=2
+seed=101 round=1 arm=ensemble-carried current_rmse=0.085178 retention_rmse_mean=0.073941 in_region=1.000 slices=2
+seed=101 round=1 arm=ensemble-joint current_rmse=0.091898 retention_rmse_mean=0.108824 in_region=1.000 slices=2
+seed=101 round=1 arm=point-prefix current_rmse=0.306774 retention_rmse_mean=0.303670 in_region=1.000 slices=2
+movement round=1 seed=101 carried_accept=180/180 carried_in_region=3/3 joint_accept=180/180 joint_in_region=3/3
+target_identity=247685142171362412 round=2
+seed=101 round=2 arm=batch-only current_rmse=0.258798 retention_rmse_mean=0.250257 in_region=0.000 slices=3
+seed=101 round=2 arm=ensemble-carried current_rmse=0.085010 retention_rmse_mean=0.066384 in_region=1.000 slices=3
+seed=101 round=2 arm=ensemble-joint current_rmse=0.121145 retention_rmse_mean=0.093358 in_region=1.000 slices=3
+seed=101 round=2 arm=point-prefix current_rmse=0.252833 retention_rmse_mean=0.236563 in_region=1.000 slices=3
+movement round=2 seed=101 carried_accept=180/180 carried_in_region=3/3 joint_accept=180/180 joint_in_region=3/3
+target_identity=247685142171362412 round=3
+seed=101 round=3 arm=batch-only current_rmse=0.207798 retention_rmse_mean=0.199050 in_region=0.000 slices=4
+seed=101 round=3 arm=ensemble-carried current_rmse=0.079186 retention_rmse_mean=0.087214 in_region=1.000 slices=4
+seed=101 round=3 arm=ensemble-joint current_rmse=0.082873 retention_rmse_mean=0.089165 in_region=1.000 slices=4
+seed=101 round=3 arm=point-prefix current_rmse=0.232255 retention_rmse_mean=0.195502 in_region=1.000 slices=4
+movement round=3 seed=101 carried_accept=180/180 carried_in_region=3/3 joint_accept=180/180 joint_in_region=3/3
+seed_wall_clock stream family=0 seconds=462.40
+target_identity=247685142171362412 round=0
+seed=202 round=0 arm=batch-only current_rmse=0.715929 retention_rmse_mean=NaN in_region=1.000 slices=1
+seed=202 round=0 arm=ensemble-carried current_rmse=0.153441 retention_rmse_mean=NaN in_region=1.000 slices=1
+seed=202 round=0 arm=ensemble-joint current_rmse=0.149436 retention_rmse_mean=NaN in_region=1.000 slices=1
+seed=202 round=0 arm=point-prefix current_rmse=0.715929 retention_rmse_mean=NaN in_region=1.000 slices=1
+movement round=0 seed=202 carried_accept=180/180 carried_in_region=3/3 joint_accept=180/180 joint_in_region=3/3
+target_identity=247685142171362412 round=1
+seed=202 round=1 arm=batch-only current_rmse=0.426409 retention_rmse_mean=0.499754 in_region=0.000 slices=2
+seed=202 round=1 arm=ensemble-carried current_rmse=0.094060 retention_rmse_mean=0.098376 in_region=1.000 slices=2
+seed=202 round=1 arm=ensemble-joint current_rmse=0.105733 retention_rmse_mean=0.093322 in_region=1.000 slices=2
+seed=202 round=1 arm=point-prefix current_rmse=0.399720 retention_rmse_mean=0.446423 in_region=1.000 slices=2
+movement round=1 seed=202 carried_accept=180/180 carried_in_region=3/3 joint_accept=180/180 joint_in_region=3/3
+target_identity=247685142171362412 round=2
+seed=202 round=2 arm=batch-only current_rmse=0.209802 retention_rmse_mean=0.347778 in_region=0.000 slices=3
+seed=202 round=2 arm=ensemble-carried current_rmse=0.086364 retention_rmse_mean=0.084840 in_region=1.000 slices=3
+seed=202 round=2 arm=ensemble-joint current_rmse=0.092118 retention_rmse_mean=0.087103 in_region=1.000 slices=3
+seed=202 round=2 arm=point-prefix current_rmse=0.191317 retention_rmse_mean=0.297345 in_region=1.000 slices=3
+movement round=2 seed=202 carried_accept=180/180 carried_in_region=3/3 joint_accept=180/180 joint_in_region=3/3
+target_identity=247685142171362412 round=3
+seed=202 round=3 arm=batch-only current_rmse=0.165887 retention_rmse_mean=0.210173 in_region=0.000 slices=4
+seed=202 round=3 arm=ensemble-carried current_rmse=0.131653 retention_rmse_mean=0.084243 in_region=1.000 slices=4
+seed=202 round=3 arm=ensemble-joint current_rmse=0.124080 retention_rmse_mean=0.081830 in_region=1.000 slices=4
+seed=202 round=3 arm=point-prefix current_rmse=0.195593 retention_rmse_mean=0.229258 in_region=1.000 slices=4
+movement round=3 seed=202 carried_accept=180/180 carried_in_region=3/3 joint_accept=180/180 joint_in_region=3/3
+seed_wall_clock stream family=1 seconds=413.24
+target_identity=247685142171362412 round=0
+seed=303 round=0 arm=batch-only current_rmse=0.687992 retention_rmse_mean=NaN in_region=1.000 slices=1
+seed=303 round=0 arm=ensemble-carried current_rmse=0.160654 retention_rmse_mean=NaN in_region=1.000 slices=1
+seed=303 round=0 arm=ensemble-joint current_rmse=0.165634 retention_rmse_mean=NaN in_region=1.000 slices=1
+seed=303 round=0 arm=point-prefix current_rmse=0.687992 retention_rmse_mean=NaN in_region=1.000 slices=1
+movement round=0 seed=303 carried_accept=180/180 carried_in_region=3/3 joint_accept=180/180 joint_in_region=3/3
+target_identity=247685142171362412 round=1
+seed=303 round=1 arm=batch-only current_rmse=0.349565 retention_rmse_mean=0.603215 in_region=0.000 slices=2
+seed=303 round=1 arm=ensemble-carried current_rmse=0.099518 retention_rmse_mean=0.091236 in_region=1.000 slices=2
+seed=303 round=1 arm=ensemble-joint current_rmse=0.077806 retention_rmse_mean=0.102595 in_region=1.000 slices=2
+seed=303 round=1 arm=point-prefix current_rmse=0.346468 retention_rmse_mean=0.447246 in_region=1.000 slices=2
+movement round=1 seed=303 carried_accept=180/180 carried_in_region=3/3 joint_accept=180/180 joint_in_region=3/3
+target_identity=247685142171362412 round=2
+seed=303 round=2 arm=batch-only current_rmse=0.387234 retention_rmse_mean=0.329907 in_region=0.000 slices=3
+seed=303 round=2 arm=ensemble-carried current_rmse=0.083828 retention_rmse_mean=0.077028 in_region=1.000 slices=3
+seed=303 round=2 arm=ensemble-joint current_rmse=0.093269 retention_rmse_mean=0.087456 in_region=1.000 slices=3
+seed=303 round=2 arm=point-prefix current_rmse=0.372034 retention_rmse_mean=0.289443 in_region=1.000 slices=3
+movement round=2 seed=303 carried_accept=180/180 carried_in_region=3/3 joint_accept=180/180 joint_in_region=3/3
+target_identity=247685142171362412 round=3
+seed=303 round=3 arm=batch-only current_rmse=0.266129 retention_rmse_mean=0.291908 in_region=0.000 slices=4
+seed=303 round=3 arm=ensemble-carried current_rmse=0.090761 retention_rmse_mean=0.079986 in_region=1.000 slices=4
+seed=303 round=3 arm=ensemble-joint current_rmse=0.072491 retention_rmse_mean=0.072026 in_region=1.000 slices=4
+seed=303 round=3 arm=point-prefix current_rmse=0.247101 retention_rmse_mean=0.264588 in_region=1.000 slices=4
+movement round=3 seed=303 carried_accept=180/180 carried_in_region=3/3 joint_accept=180/180 joint_in_region=3/3
+seed_wall_clock stream family=2 seconds=854.72
+arm=batch-only round=0 test_slice=0 kind=current rmse_mean=0.626781 rmse_se=0.075611 seeds=3
+arm=batch-only round=1 test_slice=0 kind=retained rmse_mean=0.475628 rmse_se=0.081524 seeds=3
+arm=batch-only round=1 test_slice=1 kind=current rmse_mean=0.360509 rmse_se=0.035315 seeds=3
+arm=batch-only round=2 test_slice=0 kind=retained rmse_mean=0.354164 rmse_se=0.034763 seeds=3
+arm=batch-only round=2 test_slice=1 kind=retained rmse_mean=0.264464 rmse_se=0.030921 seeds=3
+arm=batch-only round=2 test_slice=2 kind=current rmse_mean=0.285278 rmse_se=0.052904 seeds=3
+arm=batch-only round=3 test_slice=0 kind=retained rmse_mean=0.277778 rmse_se=0.043021 seeds=3
+arm=batch-only round=3 test_slice=1 kind=retained rmse_mean=0.207925 rmse_se=0.010589 seeds=3
+arm=batch-only round=3 test_slice=2 kind=retained rmse_mean=0.215428 rmse_se=0.038373 seeds=3
+arm=batch-only round=3 test_slice=3 kind=current rmse_mean=0.213271 rmse_se=0.029067 seeds=3
+arm=ensemble-carried round=0 test_slice=0 kind=current rmse_mean=0.146432 rmse_se=0.010818 seeds=3
+arm=ensemble-carried round=1 test_slice=0 kind=retained rmse_mean=0.087851 rmse_se=0.007254 seeds=3
+arm=ensemble-carried round=1 test_slice=1 kind=current rmse_mean=0.092918 rmse_se=0.004179 seeds=3
+arm=ensemble-carried round=2 test_slice=0 kind=retained rmse_mean=0.075878 rmse_se=0.007766 seeds=3
+arm=ensemble-carried round=2 test_slice=1 kind=retained rmse_mean=0.076290 rmse_se=0.003231 seeds=3
+arm=ensemble-carried round=2 test_slice=2 kind=current rmse_mean=0.085067 rmse_se=0.000732 seeds=3
+arm=ensemble-carried round=3 test_slice=0 kind=retained rmse_mean=0.082800 rmse_se=0.003773 seeds=3
+arm=ensemble-carried round=3 test_slice=1 kind=retained rmse_mean=0.090828 rmse_se=0.007006 seeds=3
+arm=ensemble-carried round=3 test_slice=2 kind=retained rmse_mean=0.077815 rmse_se=0.005072 seeds=3
+arm=ensemble-carried round=3 test_slice=3 kind=current rmse_mean=0.100533 rmse_se=0.015915 seeds=3
+arm=ensemble-joint round=0 test_slice=0 kind=current rmse_mean=0.149169 rmse_se=0.009584 seeds=3
+arm=ensemble-joint round=1 test_slice=0 kind=retained rmse_mean=0.101580 rmse_se=0.004504 seeds=3
+arm=ensemble-joint round=1 test_slice=1 kind=current rmse_mean=0.091813 rmse_se=0.008062 seeds=3
+arm=ensemble-joint round=2 test_slice=0 kind=retained rmse_mean=0.086460 rmse_se=0.005428 seeds=3
+arm=ensemble-joint round=2 test_slice=1 kind=retained rmse_mean=0.092151 rmse_se=0.001518 seeds=3
+arm=ensemble-joint round=2 test_slice=2 kind=current rmse_mean=0.102177 rmse_se=0.009490 seeds=3
+arm=ensemble-joint round=3 test_slice=0 kind=retained rmse_mean=0.084978 rmse_se=0.007196 seeds=3
+arm=ensemble-joint round=3 test_slice=1 kind=retained rmse_mean=0.079956 rmse_se=0.004598 seeds=3
+arm=ensemble-joint round=3 test_slice=2 kind=retained rmse_mean=0.078087 rmse_se=0.005576 seeds=3
+arm=ensemble-joint round=3 test_slice=3 kind=current rmse_mean=0.093148 rmse_se=0.015754 seeds=3
+arm=point-prefix round=0 test_slice=0 kind=current rmse_mean=0.626781 rmse_se=0.075611 seeds=3
+arm=point-prefix round=1 test_slice=0 kind=retained rmse_mean=0.399113 rmse_se=0.047722 seeds=3
+arm=point-prefix round=1 test_slice=1 kind=current rmse_mean=0.350987 rmse_se=0.026926 seeds=3
+arm=point-prefix round=2 test_slice=0 kind=retained rmse_mean=0.292423 rmse_se=0.020883 seeds=3
+arm=point-prefix round=2 test_slice=1 kind=retained rmse_mean=0.256478 rmse_se=0.017701 seeds=3
+arm=point-prefix round=2 test_slice=2 kind=current rmse_mean=0.272061 rmse_se=0.053047 seeds=3
+arm=point-prefix round=3 test_slice=0 kind=retained rmse_mean=0.257302 rmse_se=0.023621 seeds=3
+arm=point-prefix round=3 test_slice=1 kind=retained rmse_mean=0.208479 rmse_se=0.015461 seeds=3
+arm=point-prefix round=3 test_slice=2 kind=retained rmse_mean=0.223567 rmse_se=0.045303 seeds=3
+arm=point-prefix round=3 test_slice=3 kind=current rmse_mean=0.224983 rmse_se=0.015307 seeds=3
+aggregate arm=batch-only round=0 in_region_mean=1.000
+aggregate arm=batch-only round=1 in_region_mean=0.000
+aggregate arm=batch-only round=2 in_region_mean=0.000
+aggregate arm=batch-only round=3 in_region_mean=0.000
+aggregate arm=ensemble-carried round=0 in_region_mean=1.000
+aggregate arm=ensemble-carried round=1 in_region_mean=1.000
+aggregate arm=ensemble-carried round=2 in_region_mean=1.000
+aggregate arm=ensemble-carried round=3 in_region_mean=1.000
+aggregate arm=ensemble-joint round=0 in_region_mean=1.000
+aggregate arm=ensemble-joint round=1 in_region_mean=1.000
+aggregate arm=ensemble-joint round=2 in_region_mean=1.000
+aggregate arm=ensemble-joint round=3 in_region_mean=1.000
+aggregate arm=point-prefix round=0 in_region_mean=1.000
+aggregate arm=point-prefix round=1 in_region_mean=1.000
+aggregate arm=point-prefix round=2 in_region_mean=1.000
+aggregate arm=point-prefix round=3 in_region_mean=1.000
+forgetting arm=ensemble-carried slice=0 delta_mean=-0.063631 se=0.013971
+forgetting arm=ensemble-carried slice=1 delta_mean=-0.002091 se=0.010782
+forgetting arm=ensemble-carried slice=2 delta_mean=-0.007252 se=0.005770
+forgetting arm=ensemble-carried slice=mean delta_mean=-0.024325 se=0.011218
+forgetting arm=ensemble-joint slice=0 delta_mean=-0.064191 se=0.016147
+forgetting arm=ensemble-joint slice=1 delta_mean=-0.011856 se=0.004569
+forgetting arm=ensemble-joint slice=2 delta_mean=-0.024090 se=0.008388
+forgetting arm=ensemble-joint slice=mean delta_mean=-0.033379 se=0.009580
+forgetting arm=point-prefix slice=0 delta_mean=-0.369479 se=0.052445
+forgetting arm=point-prefix slice=1 delta_mean=-0.142508 se=0.012210
+forgetting arm=point-prefix slice=2 delta_mean=-0.048494 se=0.010403
+forgetting arm=point-prefix slice=mean delta_mean=-0.186827 se=0.050199
+forgetting arm=batch-only slice=0 delta_mean=-0.349003 se=0.063513
+forgetting arm=batch-only slice=1 delta_mean=-0.152584 se=0.029444
+forgetting arm=batch-only slice=2 delta_mean=-0.069850 se=0.015729
+forgetting arm=batch-only slice=mean delta_mean=-0.190479 se=0.046284
+paired batch-only_vs_ensemble-carried at=round0_slice0 delta_mean=+0.480349 se_across_seeds=0.065357
+paired batch-only_vs_ensemble-carried at=round1_slice0 delta_mean=+0.387777 se_across_seeds=0.075939
+paired batch-only_vs_ensemble-carried at=round1_slice1 delta_mean=+0.267591 se_across_seeds=0.033493
+paired batch-only_vs_ensemble-carried at=round2_slice0 delta_mean=+0.278286 se_across_seeds=0.028233
+paired batch-only_vs_ensemble-carried at=round2_slice1 delta_mean=+0.188174 se_across_seeds=0.027748
+paired batch-only_vs_ensemble-carried at=round2_slice2 delta_mean=+0.200210 se_across_seeds=0.053606
+paired batch-only_vs_ensemble-carried at=round3_slice0 delta_mean=+0.194978 se_across_seeds=0.046793
+paired batch-only_vs_ensemble-carried at=round3_slice1 delta_mean=+0.117097 se_across_seeds=0.016362
+paired batch-only_vs_ensemble-carried at=round3_slice2 delta_mean=+0.137613 se_across_seeds=0.033327
+paired batch-only_vs_ensemble-carried at=round3_slice3 delta_mean=+0.112738 se_across_seeds=0.041508
+paired ensemble-carried_vs_ensemble-joint at=round0_slice0 delta_mean=-0.002737 se_across_seeds=0.003434
+paired ensemble-carried_vs_ensemble-joint at=round1_slice0 delta_mean=-0.013729 se_across_seeds=0.011590
+paired ensemble-carried_vs_ensemble-joint at=round1_slice1 delta_mean=+0.001106 se_across_seeds=0.010401
+paired ensemble-carried_vs_ensemble-joint at=round2_slice0 delta_mean=-0.010582 se_across_seeds=0.013179
+paired ensemble-carried_vs_ensemble-joint at=round2_slice1 delta_mean=-0.015862 se_across_seeds=0.001786
+paired ensemble-carried_vs_ensemble-joint at=round2_slice2 delta_mean=-0.017110 se_across_seeds=0.009572
+paired ensemble-carried_vs_ensemble-joint at=round3_slice0 delta_mean=-0.002178 se_across_seeds=0.005727
+paired ensemble-carried_vs_ensemble-joint at=round3_slice1 delta_mean=+0.010871 se_across_seeds=0.002515
+paired ensemble-carried_vs_ensemble-joint at=round3_slice2 delta_mean=-0.000272 se_across_seeds=0.010569
+paired ensemble-carried_vs_ensemble-joint at=round3_slice3 delta_mean=+0.007385 se_across_seeds=0.006339
+paired ensemble-carried_vs_point-prefix at=round0_slice0 delta_mean=-0.480349 se_across_seeds=0.065357
+paired ensemble-carried_vs_point-prefix at=round1_slice0 delta_mean=-0.311262 se_across_seeds=0.040831
+paired ensemble-carried_vs_point-prefix at=round1_slice1 delta_mean=-0.258069 se_across_seeds=0.024896
+paired ensemble-carried_vs_point-prefix at=round2_slice0 delta_mean=-0.216545 se_across_seeds=0.013666
+paired ensemble-carried_vs_point-prefix at=round2_slice1 delta_mean=-0.180188 se_across_seeds=0.014983
+paired ensemble-carried_vs_point-prefix at=round2_slice2 delta_mean=-0.186994 se_across_seeds=0.053762
+paired ensemble-carried_vs_point-prefix at=round3_slice0 delta_mean=-0.174502 se_across_seeds=0.025445
+paired ensemble-carried_vs_point-prefix at=round3_slice1 delta_mean=-0.117652 se_across_seeds=0.018348
+paired ensemble-carried_vs_point-prefix at=round3_slice2 delta_mean=-0.145752 se_across_seeds=0.040234
+paired ensemble-carried_vs_point-prefix at=round3_slice3 delta_mean=-0.124450 se_across_seeds=0.030270
+warm_entry arm=ensemble-carried stop=ceiling count=36
+warm_entry arm=ensemble-joint stop=ceiling count=36
+seed_wall_clock_mean seconds=576.79
+runtime_ok

@@ -1,0 +1,8 @@
+r14=p5-edge0-declared params=1684 families=3 members=3 worlds=[2048, 256, 256, 512] data_seed=Some(20261115) batch_unit=worlds batch_worlds=32 updates=400 warm_start=30 tau=1.05 kappa_pcnl=20 kappa_strict=2000000
+r14=rows train=6144 calibration=768 test=1536 kinds_test={"choice": 512, "noul": 512, "score": 512}
+r14=budget worlds=declared_r9 updates=400 pilot_family=9001 pilot_updates=2000 pilot_wall_s=8254.5 pilot_used=false
+family=9001 arm=rlcd-single in_region=1.000 nll_mean=0.95785 brier_test=0.12800 brier_test_se=0.00326 brier_cal=0.13056 diversity_tv=0.0000 eff_rank=1.000
+family=9001 arm=rlcd-ensemble in_region=1.000 nll_mean=0.95787 brier_test=0.12782 brier_test_se=0.00327 brier_cal=0.13043 diversity_tv=0.0071 eff_rank=1.312
+family=9001 arm=supervised-ensemble in_region=1.000 nll_mean=0.95778 brier_test=0.12790 brier_test_se=0.00325 brier_cal=0.13052 diversity_tv=0.0013 eff_rank=1.910
+family=9001 arm=satisficing-pcnl in_region=0.000 nll_mean=1.27762 brier_test=0.18360 brier_test_se=0.00456 brier_cal=0.17897 diversity_tv=0.3553 eff_rank=1.869
+family=9001 arm=satisficing-hitrun in_region=1.000 nll_mean=0.95847 brier_test=0.12799 brier_test_se=0.00331 brier_cal=0.13070 diversity_tv=0.0216 eff_rank=1.223

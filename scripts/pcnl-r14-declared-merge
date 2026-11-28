@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Merge the three parallel per-family P5 logs into one canonical campaign log.
+
+The declared campaign runs one process per paired seed family (parallel on a
+12-core host); this script reassembles the single-run transcript format and
+recomputes the across-family aggregates from the per-family rows.
+"""
+import statistics
+import sys
+
+FAMS = [9001, 9002, 9003]
+ARMS = [
+    "rlcd-single",
+    "rlcd-ensemble",
+    "supervised-ensemble",
+    "satisficing-pcnl",
+    "satisficing-hitrun",
+    "init-only",
+]
+
+
+def load(fam):
+    path = f"/tmp/r14_fam_{fam}.log"
+    return open(path).read().splitlines()
+
+
+def num(tok):
+    return float(tok.split("=", 1)[1])
+
+
+def parse_arm(line):
+    out = {}
+    for tok in line.split():
+        if "=" in tok:
+            k, v = tok.split("=", 1)
+            out[k] = v
+    return out
+
+
+def main():
+    logs = {f: load(f) for f in FAMS}
+    for f in FAMS:
+        if not any(l.startswith("runtime_ok") for l in logs[f]):
+            sys.exit(f"family {f} did not finish")
+
+    out = []
+    for f in FAMS:
+        lines = logs[f]
+        if f == FAMS[0]:
+            for l in lines:
+                if l.startswith("r14="):
+                    out.append(l)
+        for l in lines:
+            if l.startswith(f"family={f} ") or l.startswith(f"family={f}"):
+                out.append(l)
+
+    rows = {f: {} for f in FAMS}
+    for f in FAMS:
+        for l in logs[f]:
+            if l.startswith(f"family={f} arm="):
+                d = parse_arm(l)
+                rows[f][d["arm"]] = d
+
+    def agg(vals):
+        m = sum(vals) / len(vals)
+        se = statistics.stdev(vals) / (len(vals) ** 0.5) if len(vals) > 1 else float("nan")
+        return m, se
+
+    for arm in ARMS:
+        bt = [float(rows[f][arm]["brier_test"]) for f in FAMS]
+        bc = [float(rows[f][arm]["brier_cal"]) for f in FAMS]
+        ir = [float(rows[f][arm]["in_region"]) for f in FAMS]
+        m, s = agg(bt)
+        cm, _ = agg(bc)
+        im, _ = agg(ir)
+        out.append(
+            f"aggregate arm={arm} brier_test_mean={m:.5f} se={s:.5f} "
+            f"brier_cal_mean={cm:.5f} in_region_mean={im:.3f}"
+        )
+    for arm in ARMS:
+        dv = [float(rows[f][arm]["diversity_tv"]) for f in FAMS]
+        rk = [float(rows[f][arm]["eff_rank"]) for f in FAMS]
+        dm, dse = agg(dv)
+        rm, rse = agg(rk)
+        out.append(
+            f"aggregate arm={arm} diversity_tv_mean={dm:.4f} se={dse:.4f} "
+            f"eff_rank_mean={rm:.3f} se={rse:.3f}"
+        )
+
+    dist = {}
+    for f in FAMS:
+        for l in logs[f]:
+            if l.startswith(f"family={f} distillation "):
+                dist[f] = parse_arm(l)
+
+    def mean_of(key, fmt, sign=False):
+        vals = [float(dist[f][key]) for f in FAMS]
+        m, _ = agg(vals)
+        return f"{m:+.5f}" if sign else f"{m:.5f}"
+
+    sb = [float(dist[f]["student_brier"]) for f in FAMS]
+    sb_se = [0.0]
+    sb_m, sb_s = agg(sb)
+    tb_m, _ = agg([float(dist[f]["teacher_brier"]) for f in FAMS])
+    pd = [float(dist[f]["paired_delta"].replace("+", "")) for f in FAMS]
+    pd_m, pd_s = agg(pd)
+    out.append(
+        f"fidelity split=test student_brier_mean={sb_m:.5f} se={sb_s:.5f} "
+        f"teacher_brier_mean={tb_m:.5f} paired_delta_mean={pd_m:+.5f} se={pd_s:.5f} "
+        f"kl_mean={mean_of('student_kl', 5)} tv_mean={mean_of('student_tv', 5)}"
+    )
+    sb_c, _ = agg([float(dist[f]["cal_student_brier"]) for f in FAMS])
+    tb_c, _ = agg([float(dist[f]["cal_teacher_brier"]) for f in FAMS])
+    pdc, pdc_s = agg([float(dist[f]["cal_paired_delta"].replace("+", "")) for f in FAMS])
+    out.append(
+        f"fidelity split=cal student_brier_mean={sb_c:.5f} teacher_brier_mean={tb_c:.5f} "
+        f"paired_delta_mean={pdc:+.5f} se={pdc_s:.5f} "
+        f"kl_mean={mean_of('cal_kl', 5)} tv_mean={mean_of('cal_tv', 5)}"
+    )
+
+    pairs = {
+        "ensemble_minus_single": "ensemble_minus_single",
+        "pcnl_minus_ensemble": "pcnl_minus_ensemble",
+        "hitrun_minus_ensemble": "hitrun_minus_ensemble",
+    }
+    for name, key in pairs.items():
+        vals = [float(dist[f][key].split("±")[0].replace("+", "")) for f in FAMS]
+        m, s = agg(vals)
+        out.append(f"paired {name} delta_mean={m:+.5f} se={s:.5f}")
+
+    walls = [float(parse_arm(l)["wall_s"]) for f in FAMS for l in logs[f] if "wall_s" in l]
+    wm, _ = agg(walls)
+    out.append(
+        "r14=scope declared R9 world split; linear softmax student on "
+        "teacher-independent surface features; shifted readout = calibration split"
+    )
+    out.append(f"seed_wall_clock_mean seconds={wm:.1f}")
+    out.append("runtime_ok")
+    print("\n".join(out))
+
+
+if __name__ == "__main__":
+    main()

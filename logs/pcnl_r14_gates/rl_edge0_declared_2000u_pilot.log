@@ -1,0 +1,10 @@
+r14=p5-edge0-declared params=1684 families=3 members=3 worlds=[2048, 256, 256, 512] data_seed=Some(20261115) batch_unit=worlds batch_worlds=32 updates=2000 warm_start=30 tau=1.05 kappa_pcnl=20 kappa_strict=2000000
+r14=rows train=6144 calibration=768 test=1536 kinds_test={"choice": 512, "noul": 512, "score": 512}
+family=9001 arm=rlcd-single in_region=1.000 nll_mean=0.96007 brier_test=0.13011 brier_test_se=0.00319 brier_cal=0.13291 diversity_tv=0.0000 eff_rank=1.000
+family=9001 arm=rlcd-ensemble in_region=1.000 nll_mean=0.95874 brier_test=0.12830 brier_test_se=0.00327 brier_cal=0.13097 diversity_tv=0.0248 eff_rank=1.501
+family=9001 arm=supervised-ensemble in_region=1.000 nll_mean=0.95526 brier_test=0.12681 brier_test_se=0.00321 brier_cal=0.12953 diversity_tv=0.0099 eff_rank=1.035
+family=9001 arm=satisficing-pcnl in_region=0.000 nll_mean=1.35340 brier_test=0.20959 brier_test_se=0.00615 brier_cal=0.20357 diversity_tv=0.3354 eff_rank=1.794
+family=9001 arm=satisficing-hitrun in_region=1.000 nll_mean=0.95908 brier_test=0.12829 brier_test_se=0.00337 brier_cal=0.13074 diversity_tv=0.0297 eff_rank=1.088
+family=9001 arm=init-only in_region=0.000 nll_mean=1.50205 brier_test=0.18786 brier_test_se=0.00259 brier_cal=0.19140 diversity_tv=0.0066 eff_rank=1.072
+family=9001 distillation noul_train=2048 noul_test=512 noul_cal=256 student_kl=0.00000 student_tv=0.00059 student_brier=0.14460 teacher_brier=0.14456 paired_delta=+0.00004 cal_kl=0.00000 cal_tv=0.00060 cal_student_brier=0.15593 cal_teacher_brier=0.15596 cal_paired_delta=-0.00003 pcnl_accept=3/180 hitrun_accept=48/48 hitrun_in=12/12 ensemble_minus_single=-0.00180±0.00043 pcnl_minus_ensemble=+0.08129±0.00546 hitrun_minus_ensemble=-0.00001±0.00035
+family=9001 wall_s=8254.5
