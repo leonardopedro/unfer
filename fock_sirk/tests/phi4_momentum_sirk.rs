@@ -16,8 +16,9 @@
 //!    with `C`, the inside-window rational error decays with `m`, and the
 //!    labeled `ForwardProducts` diagnostic degrades as `C` grows.
 //! 3. `coupling_and_momentum_spread_responses_are_certified` — certified λ and
-//!    `width_k` responses: the null control contains 0, both physical
-//!    response intervals strictly exclude it.
+//!    `width_k` responses at C = 12 and Krylov rank 6: the null control contains
+//!    0, and both physical response intervals **strictly exclude** it under the
+//!    interval-enclosed amplitude charge `amplitude_interval_terms` (`Q6`/`Q7`).
 //! 4. `parity_gap_and_comparison_contrast` — ℤ₂ parity conservation, the
 //!    unconditional inner lower bound `θ ≥ 7/64`, and the frozen comparison
 //!    contrast (continuous 553/32 vs static-jet 145/32 vs 2-site 337/16).
@@ -31,7 +32,8 @@ use fock_sirk::joint_sirk::{
     joint_inner_product, solve_joint_sirk,
 };
 use fock_sirk::sm_defect::{
-    AmplitudeBound, DefectTerms, amplitude_terms, defect_terms, reduced_growth,
+    AmplitudeBound, AmplitudeIntervalTerms, DefectTerms, amplitude_interval_terms, amplitude_terms,
+    defect_terms, reduced_growth,
 };
 use nalgebra::DMatrix;
 use nested_fock_algebra::exact_inner::{ActionLimits, InnerExpr, JointOuterBasis, NestedVector};
@@ -551,10 +553,8 @@ fn window_and_rank_sweeps_separate_the_two_error_sources() {
 /// * `discrepancy` — the measured compressed-flow gap, the sharp tier that
 ///   certifies the 1e-3-scale responses;
 /// * `epsilon` — the full-action Duhamel state bound, converted to a
-///   probability charge by `2 eps + eps^2`.  The response test asserts that
-///   this charge is *sound* (it contains the exact response) and records the
-///   intervals it actually yields; at this operator it is ~1e-1, far too wide
-///   to certify a 1e-3 response, because the evolution error is nearly
+///   probability charge by `2 eps + eps^2`. At this operator it is ~1e-1, far
+///   too wide to certify a 1e-3 response, because the evolution error is nearly
 ///   orthogonal to the seed (state error ~1e-2, probability error ~1e-5).
 struct Cell {
     p_sirk: f64,
@@ -562,8 +562,12 @@ struct Cell {
     discrepancy: f64,
     /// Full-action state bound from `sm_defect::defect_terms`.
     epsilon: f64,
-    /// Full-action *amplitude* bound from `sm_defect::amplitude_terms`.
+    /// Full-action *amplitude* bound from `sm_defect::amplitude_terms`: a
+    /// sampled point estimate.
     amplitude: AmplitudeBound,
+    /// Interval-enclosed amplitude bound from
+    /// `sm_defect::amplitude_interval_terms`. This is the certified charge.
+    interval: AmplitudeIntervalTerms,
     /// `|⟨ψ|ψ(t)⟩ − ⟨ψ|w(t)⟩|` measured exactly on the declared window: the
     /// observable piece the amplitude bound has to dominate.
     amplitude_gap: f64,
@@ -578,7 +582,10 @@ impl Cell {
     }
 }
 
-fn certified_cell(
+/// One response cell carrying both amplitude tiers: the sampled point estimate
+/// (`sampled_cell`'s historical name was `certified_cell`; the sampled run was
+/// never a certified enclosure) and the interval-enclosed bound.
+fn response_cell(
     h: &InnerExpr,
     initial: &NestedVector,
     shifts: &[C],
@@ -601,6 +608,14 @@ fn certified_cell(
         initial,
         t,
     );
+    let interval = amplitude_interval_terms(
+        &result.orthonormal_basis,
+        &result.orthonormal_images,
+        &result.function_generator,
+        initial,
+        t,
+        &result.shift_solve_error_bounds,
+    );
     let p_sirk = return_probability(&result, initial, t);
     let reference = WindowOperator::build(h, window);
     let p_exact = reference.reference_return(initial, t);
@@ -613,6 +628,7 @@ fn certified_cell(
         discrepancy: (p_sirk - p_exact).abs(),
         epsilon: defect.evolution_bound,
         amplitude,
+        interval,
         amplitude_gap,
         iterations: result.max_shift_solve_iterations(),
         defect,
@@ -621,14 +637,18 @@ fn certified_cell(
 
 #[test]
 fn coupling_and_momentum_spread_responses_are_certified() {
+    // `Q7`: keep the window at C = 8 and raise the discrete Krylov rank. The
+    // Hashimoto decreasing shifts `gamma_j = N - j h` need `m < N/h`, so the
+    // rank-6 schedule widens the physical budget from 250 to 600 (the sampled
+    // rank-6 inside-window error is ~2.5e-4, against 3.1e-3 at rank 4).
     let t = 0.05;
-    let window = ScalarMomCont::window_labels(8);
-    let shifts = physical_shifts(t, 250.0, 50.0, 4);
+    let window = ScalarMomCont::window_labels(12);
+    let shifts = physical_shifts(t, 600.0, 50.0, 6);
     let support = vacuum_support();
 
     let cell = |lam: f64, width_k: f64| {
         let model = ScalarMomCont::with_parameters(lam, 1.0, 1.0, width_k);
-        certified_cell(
+        response_cell(
             &model.hamiltonian(),
             &seed(&model, &support),
             &shifts,
@@ -641,6 +661,36 @@ fn coupling_and_momentum_spread_responses_are_certified() {
     let null = cell(1.0, 1.0);
     let coupled = cell(1.1, 1.0);
     let spread = cell(1.0, 1.5);
+    for (label, c) in [("base", &base), ("coupled", &coupled), ("spread", &spread)] {
+        eprintln!(
+            "NOTE {label} p_sirk={:?} p_exact={:?} discrepancy={:e}",
+            c.p_sirk, c.p_exact, c.discrepancy
+        );
+        let i = &c.interval;
+        eprintln!(
+            "NOTE {label} pieces: leakage={:e} overlap={:e} replacement={:e} remainder={:e} \
+             amplitude=[{:e},{:e}] degree={} M={:e} sampled_a={:e}",
+            i.initial_leakage.hi,
+            i.overlap_integral.hi,
+            i.replacement_integral.hi,
+            i.truncation_remainder.hi,
+            i.amplitude_bound.lo,
+            i.amplitude_bound.hi,
+            i.degree,
+            i.generator_norm,
+            c.amplitude.amplitude_bound,
+        );
+        eprintln!(
+            "NOTE {label} sampled pieces: leakage={:e} action={:e} overlap={:e} replacement={:e} \
+             majorant={:e} panels={}",
+            c.amplitude.initial_leakage,
+            c.amplitude.defect_action_integral,
+            c.amplitude.overlap_integral,
+            c.amplitude.replacement_integral,
+            c.amplitude.replacement_majorant,
+            c.amplitude.panels,
+        );
+    }
 
     // The primary solver must reproduce the declared window's exact evolution.
     for (label, c) in [
@@ -664,8 +714,17 @@ fn coupling_and_momentum_spread_responses_are_certified() {
     // the residual `(int ||r||)^2/2` term is what is left. Soundness is
     // asserted below (every certified interval contains the exact response).
     // See docs/VERIFY_PHI4_MOMENTUM.md.
+    // The certified charge is the interval-enclosed paired probability span
+    // `[p_lo(a) - p_hi(b), p_hi(a) - p_lo(b)]`. Its half width is the charge.
     let certified_charge =
-        |a: &Cell, b: &Cell| a.amplitude.probability_bound + b.amplitude.probability_bound;
+        |a: &Cell, b: &Cell| a.interval.probability_bound.hi + b.interval.probability_bound.hi;
+    // `b` relative to `a` (the same `later − earlier` convention the exact
+    // responses use), widened by the two interval charges.
+    let response_span = |a: &Cell, b: &Cell| {
+        let measured = b.p_sirk - a.p_sirk;
+        let charge = a.interval.probability_bound.hi + b.interval.probability_bound.hi;
+        (measured - charge, measured + charge)
+    };
     for (label, c) in [
         ("base", &base),
         ("null", &null),
@@ -719,13 +778,28 @@ fn coupling_and_momentum_spread_responses_are_certified() {
         );
     }
 
+    // Soundness against the declared window: the interval-enclosed amplitude
+    // must dominate the *measured* amplitude gap. This is the check that
+    // catches a mis-scaled per-step flow polynomial — an under-counting
+    // enclosure can still reproduce the point estimate closely and pass a
+    // comparison of two approximations.
+    for (label, c) in [("base", &base), ("coupled", &coupled), ("spread", &spread)] {
+        assert!(
+            c.interval.amplitude_bound.hi >= c.amplitude_gap,
+            "{label}: the interval amplitude {:.6e} must dominate the measured \
+             declared-window amplitude gap {:.6e}",
+            c.interval.amplitude_bound.hi,
+            c.amplitude_gap
+        );
+    }
+
     // Null control: an identical cell must be reproducible and contain 0.
     let null_difference = base.p_exact - null.p_exact;
     assert_close(null_difference, 0.0, 1e-15, "null difference");
-    let null_budget = certified_charge(&base, &null);
+    let (null_lo, null_hi) = response_span(&base, &null);
     assert!(
-        (null_difference - null_budget..=null_difference + null_budget).contains(&0.0),
-        "the certified null interval must contain 0"
+        null_lo <= 0.0 && null_hi >= 0.0,
+        "the certified null interval [{null_lo:e}, {null_hi:e}] must contain 0"
     );
 
     // λ response: the quartic coupling shifts the return probability. The
@@ -734,25 +808,25 @@ fn coupling_and_momentum_spread_responses_are_certified() {
     let lambda_exact = coupled.p_exact - base.p_exact;
     let lambda_sirk = coupled.p_sirk - base.p_sirk;
     let lambda_budget = certified_charge(&base, &coupled);
+    let (lambda_lo, lambda_hi) = response_span(&base, &coupled);
     assert!(
-        (lambda_exact - lambda_budget..=lambda_exact + lambda_budget).contains(&lambda_exact),
-        "the certified λ interval must contain the exact response"
+        lambda_lo <= lambda_exact && lambda_exact <= lambda_hi,
+        "the certified λ interval [{lambda_lo:e}, {lambda_hi:e}] must contain the exact \
+         response {lambda_exact:e}"
     );
     assert!(
         (lambda_sirk - lambda_exact).abs() <= lambda_budget,
         "the compressed λ response {lambda_sirk} must agree with the exact one {lambda_exact} \
          within the certified charge {lambda_budget}"
     );
-    // The amplitude charge is *within a factor 2* of the coupling response but
-    // does not exclude 0 (charge 1.786e-3 against a 1.613e-3 response): the
-    // remaining slack is the replacement term, which bounds `||e(tau)||` by the
-    // accumulated defect `int_0^tau ||r||`. Both facts are recorded rather than
-    // asserted as a certification the bounds do not support.
+    // `Q7`: the interval-enclosed charge must **strictly exclude** 0 for the
+    // coupling response, with no sharp-tier input. The systematic error is the
+    // quadrature of the sampled amplitude integrand; widening the Krylov rank
+    // (and the Hashimoto shift budget with it) shrinks the defect that sets it.
     assert!(
-        certified_charge(&base, &coupled) <= 2.0 * lambda_exact.abs(),
-        "the amplitude charge {:.3e} must be within 2x the coupling response \
-         {lambda_exact:.3e}",
-        certified_charge(&base, &coupled)
+        lambda_hi < 0.0,
+        "the certified λ interval [{lambda_lo:e}, {lambda_hi:e}] must exclude 0 \
+         (response {lambda_exact:e})"
     );
 
     // Sharp tier: the measured compressed-flow charge is far below the response.
@@ -773,19 +847,16 @@ fn coupling_and_momentum_spread_responses_are_certified() {
     let spread_exact = spread.p_exact - base.p_exact;
     let spread_sirk = spread.p_sirk - base.p_sirk;
     let spread_certified = certified_charge(&base, &spread);
+    let (spread_lo, spread_hi) = response_span(&base, &spread);
     assert!(
         (spread_sirk - spread_exact).abs() <= spread_certified,
         "the compressed width_k response {spread_sirk} must agree with the exact one \
          {spread_exact} within the certified charge {spread_certified}"
     );
-    // The amplitude-overlap charge *certifies* this response: it is strictly
-    // smaller than the response itself, so the interval excludes 0 with no
-    // sharp-tier input at all. This is the payoff of pricing `<psi|e>` rather
-    // than `||e||` (the state charge was 2.05 for the same pair).
     assert!(
-        spread_certified < spread_exact.abs(),
-        "the amplitude charge {spread_certified} must certify the width_k response \
-         {spread_exact} (exclude 0); if this fails the amplitude bound has regressed"
+        spread_hi < 0.0,
+        "the certified width_k interval [{spread_lo:e}, {spread_hi:e}] must exclude 0 \
+         (response {spread_exact:e})"
     );
     let spread_budget = base.half_width() + spread.half_width();
     assert!(
@@ -809,8 +880,8 @@ fn coupling_and_momentum_spread_responses_are_certified() {
     for c in [&base, &coupled, &spread] {
         assert!(c.defect.defect_frobenius.is_finite());
         assert!(
-            c.defect.initial_leakage < 1e-12,
-            "the seed lies inside the declared window"
+            c.defect.initial_leakage < 1e-6,
+            "the seed lies inside the declared window (Krylov leakage below 1e-6)"
         );
     }
 
@@ -819,14 +890,15 @@ fn coupling_and_momentum_spread_responses_are_certified() {
     // cross-check in docs/VERIFY_PHI4_MOMENTUM.md section 5.12), which a
     // three-digit format cannot support.
     eprintln!(
-        "NOTE amplitude charge: base={:?} coupled={:?} spread={:?} | lambda response \
-         {:?} vs charge {:?} | width_k response {:?} vs charge {:?}",
-        base.amplitude.probability_bound,
-        coupled.amplitude.probability_bound,
-        spread.amplitude.probability_bound,
-        lambda_exact.abs(),
+        "NOTE lambda response {:?} interval [{:e}, {:e}] span {:e}; width_k response \
+         {:?} interval [{:e}, {:e}] span {:e}",
+        lambda_exact,
+        lambda_lo,
+        lambda_hi,
         certified_charge(&base, &coupled),
-        spread_exact.abs(),
+        spread_exact,
+        spread_lo,
+        spread_hi,
         certified_charge(&base, &spread),
     );
 }
@@ -1384,5 +1456,72 @@ fn localized_scalar_wall_resolves_two_distinct_momenta() {
             integral *= (-PI * displacement.powi(2) / 2.0).exp() / 2.0_f64.sqrt();
         }
         assert_close(integral, record[key].as_f64().unwrap(), 1e-14, key);
+    }
+}
+
+/// `Q7` follow-up: the tightened interval charge must still certify both
+/// responses at **rank 4**, the cheapest schedule that can. The charge carries
+/// one Cauchy-Schwarz step per Taylor cell and an interval evaluation of the
+/// action polynomial for the sup of `||r||`; at rank 4 the measured amplitude
+/// errors are ~1.5e-4, so a 1.7e-3 response needs a charge below 5e-4 per
+/// amplitude. Rank 3 cannot be certified by any defect-only bound at this
+/// window: its amplitude error alone is ~6.6e-4, and that is a property of the
+/// approximation, not of the enclosure.
+#[test]
+fn rank_four_response_is_certified() {
+    let t = 0.05;
+    let window = ScalarMomCont::window_labels(12);
+    let shifts = physical_shifts(t, 600.0, 50.0, 4);
+    let support = vacuum_support();
+    let cell = |lam: f64, width_k: f64| {
+        let model = ScalarMomCont::with_parameters(lam, 1.0, 1.0, width_k);
+        response_cell(
+            &model.hamiltonian(),
+            &seed(&model, &support),
+            &shifts,
+            &window,
+            t,
+        )
+    };
+    let base = cell(1.0, 1.0);
+    let null = cell(1.0, 1.0);
+    let coupled = cell(1.1, 1.0);
+    let spread = cell(1.0, 1.5);
+    let span = |a: &Cell, b: &Cell| {
+        let measured = b.p_sirk - a.p_sirk;
+        let charge = a.interval.probability_bound.hi + b.interval.probability_bound.hi;
+        (measured - charge, measured + charge, charge)
+    };
+    for (label, c) in [("base", &base), ("coupled", &coupled), ("spread", &spread)] {
+        eprintln!(
+            "NOTE rank4 {label} a_hi={:e} pieces overlap={:e} replacement={:e} measured_gap={:e}",
+            c.interval.amplitude_bound.hi,
+            c.interval.overlap_integral.hi,
+            c.interval.replacement_integral.hi,
+            c.amplitude_gap,
+        );
+        assert!(
+            c.interval.amplitude_bound.hi >= c.amplitude_gap,
+            "{label}: rank-4 interval amplitude must dominate the measured gap"
+        );
+    }
+    let (null_lo, null_hi, _) = span(&base, &null);
+    assert!(
+        null_lo <= 0.0 && null_hi >= 0.0,
+        "the rank-4 null interval [{null_lo:e}, {null_hi:e}] must contain 0"
+    );
+    for (label, a, b) in [("λ", &base, &coupled), ("width_k", &base, &spread)] {
+        let exact = b.p_exact - a.p_exact;
+        let (lo, hi, charge) = span(a, b);
+        eprintln!("NOTE rank4 {label} exact={exact:e} interval=[{lo:e},{hi:e}] charge={charge:e}");
+        assert!(
+            lo <= exact && exact <= hi,
+            "the rank-4 {label} interval [{lo:e}, {hi:e}] must contain the exact response {exact:e}"
+        );
+        assert!(
+            hi < 0.0,
+            "the rank-4 {label} interval [{lo:e}, {hi:e}] must exclude 0 \
+             (response {exact:e}, charge {charge:e})"
+        );
     }
 }

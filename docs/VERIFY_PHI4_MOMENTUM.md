@@ -13,11 +13,13 @@ rank.
 **How to read the response intervals.** In the recorded sweep, `exact` denotes the exact
 evolution of the same window — since §5.8 a Hermitian-Lanczos seed column of
 `exp(-i t H_window)`, before that a dense floating-point Padé `exp` of the window
-matrix, whose values it reproduces (§5.8). The tier labelled `certified` uses
-time samples and trapezoidal refinement. Its width-response interval excludes zero
-and its coupling interval includes zero. Rigorous bounds on the adjoint approximation,
-the error between time samples and the floating-point operations remain open for these
-response cells. This qualification applies to the tier names and conclusions in §§5–7.
+matrix, whose values it reproduces (§5.8). The tier labelled `certified` in the §§5–7 record
+was a sampled amplitude estimate. Since §8.3 the certified tier is
+`sm_defect::amplitude_interval_terms`, an interval-enclosed charge: its paired
+intervals exclude zero for **both** the coupling and the momentum-spread
+response at `C = 12` for rank 6 and, after the tightening, also for rank 4. The earlier caveats below (sampled Padé values,
+no enclosure of the compressed-flow-vs-window discrepancy) still apply to the
+`sampled` tier, which is now a separate field.
 The rational rank-two identities in the symbolic fixture are evaluated separately.
 [Response enclosure work order](PHI4_NUMERICAL_PLAN.md)
 
@@ -29,6 +31,7 @@ The rational rank-two identities in the symbolic fixture are evaluated separatel
 | `docs/phi4_momentum_nested.cdb` | Cadabra2 derivation of `h_cont`, the 11×3 `S₃` table, the seed moments and the rank-2 return interval |
 | `docs/fixtures/phi4_localized_wall.json` | Classical two-packet localized wall, checked against a spatial Gaussian integral and replayed by Rust. |
 | `docs/fixtures/phi4_momentum_mehler.json` | exact rational output of that `.cdb` (schema `phi4-momentum-cont-exact/v1`) |
+| `docs/fixtures/phi4_momentum_convolution.json` | exact continuous Mehler–Hermite pair convolutions and Plancherel norms (schema `phi4-momentum-convolution/v1`, `Q4`) |
 | `fock_sirk/tests/phi4_momentum_sirk.rs` | `P12` suite: rank-2 certificate, cutoff/rank sweeps, paired response estimates, parity + comparisons, fixture cross-check |
 | `fock_sirk/examples/phi4_momentum_sirk.rs` | `P13` runner writing the evidence record |
 | `docs/fixtures/phi4_momentum_sirk_sweep.json` | the evidence record itself (schema `phi4-momentum-sirk-sweep/v1`) |
@@ -681,10 +684,12 @@ same probe run:
 | Krylov solve (4 shifts, 915 steps) | `13.586 s` | `80.8 %` |
 | exact reference: seed-column build / Lanczos `exp` | `1.867 s` / `1.353 s` | `19.2 %` |
 
-The checked-in record's cell is `19.575 s`; it predates both AVX2 kernels, and
-its solve is the scalar `16.205 s` measured for that section. With the kernels
-committed the same cell is `16.8 s`, which is what the regenerated record now
-carries.
+The probe's cell is `16.8 s` with the AVX2 kernels committed; that figure is a
+quiet-reference-host measurement and is **not** what the record carries. The
+record's `C = 26` cells are `29.888 s` (previous generation) and `31.629 s`
+(2026-11-28 regeneration) on the shared host, and the `19.575 s` quoted earlier
+was a pre-AVX2 measurement on a third machine — the record has never held the
+probe's number. Compare §5.12 across hosts only by ratio, never absolutely.
 
 Under the dense reference the Padé exponential is `2380 × 2380`, so it grows like `n³`:
 the same probe at `C = 20` (`1001` labels) measures `0.73 s` to build and
@@ -1932,3 +1937,210 @@ the suite's ten tests pass unchanged.
   to `0.000763` (amplitude). The paired amplitude charge is `0.001786` for
   coupling and `0.01266` for momentum spread. Rigorous response signs for
   the full fibre orbit remain open. [Enclosure work order](PHI4_NUMERICAL_PLAN.md)
+
+## 8. `Q4`–`Q8` (2026-11-28): continuous convolution, adjoint sign, interval charge
+
+This section records the work order items in
+[`PHI4_ANALYTIC_PLAN.md`](PHI4_ANALYTIC_PLAN.md) and
+[`PHI4_NUMERICAL_PLAN.md`](PHI4_NUMERICAL_PLAN.md) that landed after §§1–7.
+Replay:
+
+```bash
+# symbolic half: 41 zero checks in phi4_momentum_nested (28 of them + 9 new
+# convolution checks), and the whole gate
+CADABRA_CLI=<cadabra2-cli> bash scripts/verify_cdb_modules.sh --strict
+# last run: PASS 27  FAIL 0  UNAVAILABLE 0  NOTE 4
+
+cargo test -p nested_fock_algebra --lib phi4_momentum
+cargo test -p fock_sirk --release --test phi4_momentum_sirk   # 10 tests, ~35 s
+cargo test -p fock_sirk --release --test sm_defect            # 3 tests
+```
+
+### 8.1 `Q4` — continuous Mehler–Hermite convolution (`phi4_momentum_convolution.json`)
+
+`docs/phi4_momentum_nested.cdb` §7 adds, on **continuous** `ℝ³_p` with
+`g_α(p) = ∏_r He_{α_r}(p_r) e^{−p_r²/4}` and no momentum sum:
+
+| pair | closed form `Ψ_{αβ}(Q)` | `∫|Ψ|² d³Q` |
+|---|---|---|
+| `(0,0,0)*(0,0,0)` | `(2π)^{3/2} e^{−|Q|²/8}` | `64π^{9/2}` |
+| `(2,0,0)*(0,0,0)` | `(2π)^{3/2} (Q₁²/4) e^{−|Q|²/8}` | `48π^{9/2}` |
+| `(2,0,0)*(0,2,0)` | `(2π)^{3/2} (Q₁²Q₂²/16) e^{−|Q|²/8}` | `36π^{9/2}` |
+
+The module verifies each three-dimensional integral directly and again through
+the continuous Plancherel identity `∫|Ψ|²d³Q = ∫|ĝ_α ĝ_β|²d³x`, and carries the
+mutation control `drop-cross-coordinate-factor` (`−1.3409266446162067` at
+`Q = (1,1,0)`). The Rust side implements only these closed forms
+(`continuous_mehler_convolution`, `continuous_mehler_convolution_norm`) and binds
+them to the fixture at `1e-12`; a second test checks every one-dimensional
+closed form against a continuous Simpson quadrature.
+
+### 8.2 `Q6` — the Duhamel adjoint sign
+
+`sm_defect::amplitude_terms` paired the reduced vector `w(t−s) ≈
+e^{−i(t−s)H}ψ` with the defect action **without conjugation**, evaluating the
+wrong time sign. For real symmetric `(H, ψ)` the adjoint flow is
+`e^{+i(t−s)H}ψ = conj(e^{−i(t−s)H}ψ)`, so the overlap now uses
+`conjugate_nested(&w)`. `sm_defect::adjoint_flow_is_the_conjugate_of_the_forward_flow`
+tests the identity on a real symmetric 3×3 matrix. The reformulated response
+record (§8.3) was re-run after the fix; the pre-fix `responses` subtree is
+otherwise superseded.
+
+Renames: the test's `certified_cell` is now `response_cell` and its sampled
+readings are labelled as measured estimates; the certified tier is a separate
+field.
+
+### 8.3 `Q6`/`Q7` — interval-enclosed amplitude charge, and both responses exclude zero
+
+`sm_defect::amplitude_interval_terms` encloses
+
+```text
+|A| <= ||l|| + |int_0^t <u(t-s), r(s)> ds| + int_0^t F(t-s) ||r(s)|| ds,
+F(tau) = int_0^tau ||r||,
+```
+
+with directed `f64` arithmetic. Four implementation choices set the width, and
+three of them replaced a looser predecessor:
+
+| term | previous | now |
+|---|---|---|
+| overlap | `sqrt(t * int |<u,r>|^2)` | the **signed** `int <u,r>`, integrated exactly |
+| replacement `F` | single-cell `sqrt(tau * int ||r||^2)` | piecewise Cauchy–Schwarz per Taylor cell |
+| replacement sup of `||r||` | eight-point **mean** of squares | interval evaluation of the action polynomial on the cell |
+| `int ||r||^2` | Taylor polynomial per step | unchanged (exact Gauss–Legendre, degree 24) |
+
+Details. `[0, t]` is split into `steps = ceil(2 ||G|| t)` subintervals with
+`h||G|| <= 1/2`; `e^{hG}` is enclosed by its interval Taylor polynomial with the
+tail `(h||G||)^K/K! e^{h||G||}` added as an absolute entry bound. On each step
+both `r(delta) = D e^{delta G} c` and `u(delta) = V e^{(t - s_i - delta) G} c`
+are polynomials in the normalised local time `x = delta/h` (coefficients
+`(hG)^k/k!`, Horner driven by `x`), so `||r||^2` and `<u, r>` are polynomials of
+degree `2(K-1) = 46` there and Gauss–Legendre with 24/48 nodes is **exact**.
+Using the signed inner product rather than its squared magnitude removes the
+Cauchy–Schwarz factor from the one term where the defect cancels against the
+propagated seed. A mean-value (second-derivative) remainder is still rejected:
+`max |(|<u,r>|^2)''| ~ ||D||^2||G||^2 ~ 1e10` against a `1e-8` integrand.
+
+**A soundness bug fixed here.** The per-step polynomials previously carried an
+extra factor `h` in the *time* direction (`u_poly` multiplied by
+`h^(k-m)` as well as by the `h^k` already in the coefficients), so the integrands
+were evaluated at `e^{h delta G}` instead of `e^{delta G}`. Since `h||G|| ~ 0.5`,
+that understated the defect growth inside each step by up to a factor of six at
+low rank. It hid behind wide absolute majorants at rank 6 — the interval still
+contained the true amplitude — but at rank 2 the enclosure claimed `1.5e-3` when
+the true amplitude error is `1.3e-1`. The polynomial now reproduces the
+independently computed defect norm to `1e-15` at `delta = h/2, h`, and the test
+suite asserts the interval amplitude dominates the **measured** declared-window
+amplitude gap, which is the check that would have caught it.
+
+At `C = 12`, rank 6, shifts `(N, h) = (600, 50)`, `t = 0.05`:
+
+| cell | interval amplitude | probability charge `2a+a^2` | sampled point amplitude |
+|---|---|---|---|
+| base (`lambda=1`, `width_k=1`) | `1.3633e-4` | `2.7268e-4` | `1.2410e-4` |
+| coupled (`lambda=1.1`) | `2.0468e-4` | `4.0940e-4` | `1.8554e-4` |
+| spread (`width_k=1.5`) | `3.2715e-3` | `6.5538e-3` | `3.3355e-3` |
+
+The enclosure now sits about 10 % above the sampled point estimate on the two
+small-amplitude cells and within 2 % of it on the spread cell (before, it was
+28 % above and unsound), and the pieces are ordered `replacement > overlap > leakage`, with the
+Taylor tail at `~ 1e-23`.
+
+Paired intervals (`later - earlier`, widened by both charges):
+
+| response | exact | rigorous interval | excludes 0 |
+|---|---|---|---|
+| null (same cell) | `0` | `[-6.8e-4, 6.8e-4]` | no (correct) |
+| `lambda: 1.0 -> 1.1` | `-1.683e-3` | `[-2.365e-3, -1.001e-3]` | **yes** |
+| `width_k: 1.0 -> 1.5` | `-5.844e-2` | `[-6.527e-2, -5.161e-2]` | **yes** |
+
+The coupling charge falls from `7.96e-4` to `6.82e-4` and the momentum-spread
+charge from `8.20e-3` to `6.83e-3` against the pre-tightening enclosure.
+
+**Rank 4 (cheaper) also certifies.** With the tightened charge the response
+cells can be run at `m = 4` (`fock_sirk/tests/phi4_momentum_sirk.rs::rank_four_response_is_certified`):
+
+| response | charge | interval | excludes 0 |
+|---|---|---|---|
+| `lambda` | `1.069e-3` | `[-2.738e-3, -6.012e-4]` | yes |
+| `width_k` | `9.042e-3` | `[-6.709e-2, -4.900e-2]` | yes |
+
+Rank 3 does **not** certify, and cannot on this route: its charge is
+`3.83e-3` against a `1.683e-3` response, and the measured amplitude errors
+alone (`~6.6e-4`) are already 40 % of the response, so no defect-only
+enclosure can separate the two cells. Rank 2 is `2.52e-2`. The bound is
+therefore rank-limited by the approximation, not by the enclosure's constants.
+
+These are the numbers stored in `docs/fixtures/phi4_momentum_sirk_sweep.json`
+(`responses.cells.*`, `certified_charge` = the interval tier, `sampled_charge` =
+the point estimate).
+
+**Full record regeneration (2026-11-28).** The whole record, not just
+`responses`, was re-measured with the fixes in place:
+
+```
+PHI4_EXTENDED_CUTOFFS=1 PHI4_OUT=/tmp/phi4-full-sweep.json \
+  ./target/release/examples/phi4_momentum_sirk     # 44 of 44 cells
+```
+
+It wrote `10 475 128 ms` of cell time (`174.6 min`) at `peak_rss_kb =
+4 240 364` on a shared `i7-8750H` host, and every cell now carries the
+post-conjugation, post-enclosure numbers. Against the previous record the
+regeneration is a reproduction, not a change: all physics fields agree to at
+most `1.1e-10` relative (the largest moves are on tail norms of order
+`1e-1`; every `return_probability_*`, `error` and charge entry moved by less
+than `1e-9` relative) and the only structural additions are the per-cell `id`
+strings and the root `measured_cells` list. The residual drift is round-off in
+Hermitian eigendecompositions and `±1` GMRES/shift iteration counts, i.e. the
+solver's convergence path, not its answer.
+
+Timing columns are host-bound and reproduce the previous record to
+`0.70–1.26×` per cell (`150.96 min` → `174.59 min` in total); they are not
+comparable with the §5 timing tables, which were probed on a quieter reference
+host (`C = 26`: `16.8 s` there against `31.6 s` here and `29.9 s` in the
+previous record). Cutoffs, ranks, return probabilities and the defect columns
+are unchanged by the regeneration, which is the point: the enclosure rewrite
+touched only the interval tier, and only `responses` carries it.
+
+### 8.4 `Q8` — default replay budget
+
+`fock_sirk/examples/phi4_momentum_sirk.rs` keeps the full `C = 4…44` id list but
+skips cells above `C = 24` unless `PHI4_EXTENDED_CUTOFFS=1`. Without the
+variable the skipped cells are carried over from the checked-in record (the
+default merge source), so a default replay does not discard the 175-minute
+sweep and does not need it either. `cargo test -p fock_sirk --release --test
+phi4_momentum_sirk` — the fixture-level suite the plan gates at 60 s — runs in
+about 35 s on a quiet host and `58 s` on a shared one (2026-11-28 measurement).
+
+**`Q5` (Lean) landed in the sibling checkout.** `../timepiece`
+`BookProof/Phi4/ChapterScalarFourierIntegral.lean` now proves
+
+| theorem | statement |
+|---|---|
+| `dispersion_floor` | `(k₀/2)‖ψ‖² ≤ ½(‖p_φψ‖² + k₀²‖φψ‖²)`, all `k₀ ≥ 0`, `ψ ∈ polyGaussCore (d := 4)` |
+| `momentum_floor_of_support_core` | support `‖x‖ < k₀ ⇒ f x = 0` gives the pointwise multiplier bound under `∫⁻` |
+| `momentum_floor_of_support` | `k₀² ∫⁻ ‖f‖² ≤ ∫⁻ ‖k‖² ‖f‖²` (needs `Measurable f`) |
+| `localizedWall_energy_nonneg` | `0 ≤ (λ/4) ∫ (χ (φ² − v²))²` on `𝒮(V, ℝ)`, `λ ≥ 0` |
+| `localizedWall_mixed_coefficient_nonneg` | `0 ≤ ∫ (3/2) χ² f₀² f₁²` |
+
+with `wallProfile x = e^{−π‖x‖²}`. `Work/Phi4Audit.lean` audits all five; the
+only axioms are `propext`, `Classical.choice`, `Quot.sound`. Replay:
+
+```bash
+cd ../timepiece
+lake build BookProof.Phi4.ChapterScalarFourierIntegral
+lake build Work.Phi4Audit
+```
+
+Scope: the floor is proved on the Gaussian core at the sharp constant `½√c`
+(`c = k₀²`), and the `‖k‖ ≥ k₀` hypothesis enters as the spatial multiplier
+bound; the two compose per momentum fibre because the multiplier is diagonal in
+`k`, but the composed 4-D statement is not itself a theorem. The wall results
+are the nonnegativity of a square — the fixture's *value*
+`(1+e^{−2π/3})(1+e^{−8π/3})/√6` is a numerical identity, not formalized.
+
+**Still open.** The interval
+tier remains conditional on the declared `f64` matrices and on the reduced
+generator `G` returned by the shifted solve; it is not a continuum claim and it
+does not certify the compressed-flow-vs-window discrepancy, which is measured
+separately as the sharp tier.

@@ -1,0 +1,135 @@
+{
+  "arena": "L2(R^3_p) continuous; g_alpha(p) = prod_r He_{alpha_r}(p_r) exp(-p_r^2/4); no momentum sum, no finite-mode projection",
+  "mutation_control": {
+    "difference": "sqrt(2)*pi**(3/2)*(-4*exp(1/4) + exp(5/8))*exp(-7/8)/8",
+    "name": "drop-cross-coordinate-factor",
+    "note": "the 3D convolution factorizes coordinate by coordinate; dropping the second coordinate's Q2^2/4 factor changes the value at Q=(1,1,0)"
+  },
+  "pairs": [
+    {
+      "alpha": [
+        0,
+        0,
+        0
+      ],
+      "beta": [
+        0,
+        0,
+        0
+      ],
+      "closed_form": "2*sqrt(2)*pi**(3/2)*exp(-Q1**2/8 - Q2**2/8 - Q3**2/8)",
+      "plancherel": "64*pi**(9/2)",
+      "plancherel_float": 11049.79958505111,
+      "samples": [
+        {
+          "q": [
+            "7/10",
+            "-11/10",
+            "2/5"
+          ],
+          "value": 12.482349414791827
+        },
+        {
+          "q": [
+            "0",
+            "0",
+            "0"
+          ],
+          "value": 15.749609945722419
+        },
+        {
+          "q": [
+            "-23/10",
+            "9/10",
+            "17/10"
+          ],
+          "value": 5.119545162284584
+        }
+      ]
+    },
+    {
+      "alpha": [
+        2,
+        0,
+        0
+      ],
+      "beta": [
+        0,
+        0,
+        0
+      ],
+      "closed_form": "sqrt(2)*pi**(3/2)*Q1**2*exp(-Q1**2/8 - Q2**2/8 - Q3**2/8)/2",
+      "plancherel": "48*pi**(9/2)",
+      "plancherel_float": 8287.349688788332,
+      "samples": [
+        {
+          "q": [
+            "7/10",
+            "-11/10",
+            "2/5"
+          ],
+          "value": 1.5290878033119988
+        },
+        {
+          "q": [
+            "0",
+            "0",
+            "0"
+          ],
+          "value": 0.0
+        },
+        {
+          "q": [
+            "-23/10",
+            "9/10",
+            "17/10"
+          ],
+          "value": 6.770598477121362
+        }
+      ]
+    },
+    {
+      "alpha": [
+        2,
+        0,
+        0
+      ],
+      "beta": [
+        0,
+        2,
+        0
+      ],
+      "closed_form": "sqrt(2)*pi**(3/2)*Q1**2*Q2**2*exp(-Q1**2/8 - Q2**2/8 - Q3**2/8)/8",
+      "plancherel": "36*pi**(9/2)",
+      "plancherel_float": 6215.5122665912495,
+      "samples": [
+        {
+          "q": [
+            "7/10",
+            "-11/10",
+            "2/5"
+          ],
+          "value": 0.46254906050187966
+        },
+        {
+          "q": [
+            "0",
+            "0",
+            "0"
+          ],
+          "value": 0.0
+        },
+        {
+          "q": [
+            "-23/10",
+            "9/10",
+            "17/10"
+          ],
+          "value": 1.3710461916170757
+        }
+      ]
+    }
+  ],
+  "plancherel_convention": "hat f(xi) = int exp(-2*pi*i*x*xi) f(x) dx",
+  "schema": "phi4-momentum-convolution/v1"
+}

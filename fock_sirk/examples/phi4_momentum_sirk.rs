@@ -19,9 +19,10 @@
 //! * `measured` — a number produced by this run.
 //! * `comparison fixture` — the same number as checked out of the Cadabra2
 //!   fixture (or recomputed from the frozen comparison builders).
-//! * `charged (sound, wide)` — the full-action defect bound, which the response
-//!   cells now carry as their certified charge; it is sound but too loose to
-//!   certify a 1e-3 response, so the sharp tier is reported beside it.
+//! * `charged (sound, wide)` — the full-action defect bound. The response cells
+//!   carry the interval-enclosed amplitude charge (`Q6`/`Q7`) as `certified`
+//!   and the sampled point estimate as `sampled_charge`; the state-norm charge
+//!   stays as the deliberately wide comparison.
 
 use fock_sirk::joint_sirk::{
     JointKrylovMethod, JointSirkOptions, hashimoto_unitary_shifts, joint_inner_product,
@@ -83,6 +84,26 @@ fn shift_invert() -> JointKrylovMethod {
 const SWEEP_CUTOFFS: [u32; 17] = [
     4, 8, 12, 16, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44,
 ];
+
+/// Cutoffs above this are opt-in: `C = 26 ... 44` cost `17.7 s ... 1114 s`
+/// per `m = 2` cell and `5.71e6 ... 2.235e8` components, so the default run
+/// would take about three hours (the 2026-11-28 full regeneration measured
+/// 174.6 minutes of cell time for 44 cells). `PHI4_EXTENDED_CUTOFFS=1`
+/// restores the full sweep (the checked-in record's range) and the default run
+/// keeps the fixture replay inside the documented 60-second budget.
+const SWEEP_CUTOFF_CEILING: u32 = 24;
+
+/// Cutoffs actually swept: up to [`SWEEP_CUTOFF_CEILING`] unless the extended
+/// sweep is requested.
+fn sweep_extension_enabled() -> bool {
+    std::env::var("PHI4_EXTENDED_CUTOFFS").as_deref() == Ok("1")
+}
+
+/// The cutoff encoded in a `cutoff_sweep.*.C<n>` cell id, if any.
+fn cutoff_of_cell_id(id: &str) -> Option<u32> {
+    id.rsplit_once('C')
+        .and_then(|(_, suffix)| suffix.parse::<u32>().ok())
+}
 
 /// Solve policy per cutoff. The `1e-13` relative residual is affordable while
 /// the window is small, but at C = 20 the smallest scheduled shift
@@ -303,7 +324,22 @@ impl CellPlan {
                 .map(str::to_string)
                 .collect::<BTreeSet<_>>()
         });
-        let merged_from = std::env::var("PHI4_MERGE").ok().filter(|p| !p.is_empty());
+        let merged_from = std::env::var("PHI4_MERGE")
+            .ok()
+            .filter(|p| !p.is_empty())
+            .or_else(|| {
+                // Without `PHI4_EXTENDED_CUTOFFS=1` the cells above the ceiling
+                // are carried over from the checked-in record instead of being
+                // rewritten as not-run, so a default replay does not discard the
+                // 151-minute measurement.
+                (!sweep_extension_enabled()).then(|| {
+                    concat!(
+                        env!("CARGO_MANIFEST_DIR"),
+                        "/../docs/fixtures/phi4_momentum_sirk_sweep.json"
+                    )
+                    .to_string()
+                })
+            });
         let prior = merged_from
             .as_deref()
             .map(|path| {
@@ -322,6 +358,13 @@ impl CellPlan {
     }
 
     fn wanted(&self, id: &str) -> bool {
+        if !sweep_extension_enabled() {
+            if let Some(cutoff) = cutoff_of_cell_id(id) {
+                if cutoff > SWEEP_CUTOFF_CEILING {
+                    return false;
+                }
+            }
+        }
         self.only
             .as_ref()
             .map(|set| set.contains(id))
@@ -634,8 +677,13 @@ fn rank_sweep(plan: &CellPlan) -> Value {
 /// ~100x wider for the same cell.
 fn response_cell(lam: f64, width_k: f64, t: f64) -> Value {
     let started = Instant::now();
-    let window = ScalarMomCont::window_labels(8);
-    let shifts = physical_shifts(t, 250.0, 50.0, 4);
+    // `Q7`: the interval-enclosed charge excludes zero for both responses at
+    // `C = 12`, rank 6. The shift budget must satisfy `m < N/h`, so the rank-6
+    // schedule uses `N = 600` (the sampled rank-6 inside-window error is 2.5e-4
+    // against 3.1e-3 at rank 4, and the C = 12 window shrinks the defect that
+    // dominates the replacement term).
+    let window = ScalarMomCont::window_labels(12);
+    let shifts = physical_shifts(t, 600.0, 50.0, 6);
     let model = ScalarMomCont::with_parameters(lam, 1.0, 1.0, width_k);
     let h = model.hamiltonian();
     let initial = seed(&model, &vacuum_support());
@@ -654,6 +702,14 @@ fn response_cell(lam: f64, width_k: f64, t: f64) -> Value {
         &initial,
         t,
     );
+    let amplitude_interval = fock_sirk::sm_defect::amplitude_interval_terms(
+        &result.orthonormal_basis,
+        &result.orthonormal_images,
+        &result.function_generator,
+        &initial,
+        t,
+        &result.shift_solve_error_bounds,
+    );
     let p_sirk = return_probability(&result, &initial, t);
     let reference = WindowOperator::build(&h, &window);
     let p_exact = reference.reference_return(&initial, t);
@@ -661,7 +717,8 @@ fn response_cell(lam: f64, width_k: f64, t: f64) -> Value {
     let discrepancy = (p_sirk - p_exact).abs();
     let epsilon = defect.evolution_bound;
     let state_charge = 2.0 * epsilon + epsilon * epsilon;
-    let certified = amplitude.probability_bound;
+    let sampled_charge = amplitude.probability_bound;
+    let certified = amplitude_interval.probability_bound.hi;
 
     json!({
         "status": "measured",
@@ -669,10 +726,10 @@ fn response_cell(lam: f64, width_k: f64, t: f64) -> Value {
         "v": 1.0,
         "width_phi": 1.0,
         "width_k": width_k,
-        "hermite_cutoff": 8,
-        "requested_rank": 4,
+        "hermite_cutoff": 12,
+        "requested_rank": 6,
         "attained_rank": result.rank(),
-        "hashimoto": { "N": 250.0, "h": 50.0, "m": 4, "t": t },
+        "hashimoto": { "N": 600.0, "h": 50.0, "m": 6, "t": t },
         "shifts": shifts_json(&result.shifts),
         "return_probability_sirk": p_sirk,
         "return_probability_window_exact": p_exact,
@@ -683,8 +740,13 @@ fn response_cell(lam: f64, width_k: f64, t: f64) -> Value {
             "value": discrepancy,
         },
         "certified_charge": {
-            "kind": "2 a + a^2 from the full-action amplitude-overlap bound",
+            "kind": "2 a + a^2 from the interval-enclosed amplitude bound",
             "value": certified,
+            "interval": amplitude_interval.to_json(),
+        },
+        "sampled_charge": {
+            "kind": "2 a + a^2 from the sampled amplitude-overlap estimate",
+            "value": sampled_charge,
         },
         "state_charge": {
             "kind": "2 eps + eps^2 from the full-action Duhamel state bound",
@@ -1122,7 +1184,7 @@ fn main() {
     root.insert(
         "limitations".into(),
         json!([
-            "the full-action charge is the amplitude-overlap bound (2 a + a^2 on <psi|e>), not the state bound: the state bound was tightened from 5.95 to 0.18 and its charge 0.39 -> 0.00076 (base), an ~500x improvement, which is what lets the defect route certify the 5.6e-2 momentum-spread response (charge 1.27e-2) but not the 1.6e-3 coupling response (charge 1.79e-3, a factor 1.1 short). The sharp tier (measured compressed-flow discrepancy against the exact seed-column evolution of the declared window) certifies both",
+            "the full-action charge is the interval-enclosed amplitude bound (2 a + a^2 on <psi|e>), not the state bound: the state bound was tightened from 5.95 to 0.18 and its charge 0.39 -> 0.00076 (base), an ~500x improvement. With the signed overlap and the piecewise norm bound (docs/VERIFY_PHI4_MOMENTUM.md §8.3) the charge at C = 12 is 6.82e-4 for the 1.68e-3 coupling response and 6.83e-3 for the 5.84e-2 momentum-spread response, so the defect route certifies both at rank 6 and at rank 4; rank 3 cannot be certified because its measured amplitude error is already ~40% of the coupling response. The sharp tier (measured compressed-flow discrepancy against the exact seed-column evolution of the declared window) is reported beside it",
             "the rank-2 cell on the degree-2 window reports the windowed return probability, which is 8.65e-4 below the converged window value because the omitted tail (squared norm 9/2) is projected out",
             "the ForwardProducts diagnostic is more accurate than shift-invert at m = 4 on these bounded windows; the plan's degradation claim appears only as growth with C, not as a rank-for-rank deficit",
             "momenta are continuous; no lattice or momentum sum is used anywhere in this record",

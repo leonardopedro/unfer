@@ -99,3 +99,42 @@ fn certificate_reader_rejects_missing_negative_nonfinite_and_mismatched_hashes()
         Err(DefectError::Status)
     ));
 }
+
+/// `Q6`: for a **real symmetric** `(H, psi)` the adjoint flow is the conjugate
+/// of the forward flow, `e^{+i tau H} psi = conj(e^{-i tau H} psi)`. That is the
+/// identity behind the Duhamel conjugation fix in `amplitude_terms`: the overlap
+/// pairs the reduced vector `w(t-s) ~ e^{-i(t-s)H} psi` only after conjugation.
+#[test]
+fn adjoint_flow_is_the_conjugate_of_the_forward_flow() {
+    use nalgebra::{DMatrix, DVector};
+    use num_complex::Complex64 as C;
+
+    let h = DMatrix::from_row_slice(
+        3,
+        3,
+        &[
+            1.0, 0.2, -0.1, //
+            0.2, 1.5, 0.4, //
+            -0.1, 0.4, 2.0,
+        ],
+    );
+    let h = h.map(|value| C::new(value, 0.0));
+    let psi = DVector::from_vec(vec![C::new(1.0, 0.0), C::new(-0.5, 0.0), C::new(0.25, 0.0)]);
+    for tau in [0.0, 0.05, 0.31, 0.7] {
+        let forward = (h.clone() * C::new(0.0, -tau)).exp() * &psi;
+        let adjoint = (h.clone() * C::new(0.0, tau)).exp() * &psi;
+        let conjugated = forward.map(|value| value.conj());
+        assert!(
+            (adjoint.clone() - conjugated).norm() < 1e-13,
+            "tau {tau}: e^(+i tau H) psi must be conj(e^(-i tau H) psi)"
+        );
+        // The unconjugated vector is a different state (for any nonzero time),
+        // so pairing it with the defect action evaluates the wrong time sign.
+        if tau > 1e-2 {
+            assert!(
+                (adjoint - forward.clone()).norm() > 1e-3,
+                "tau {tau}: the two time signs must differ"
+            );
+        }
+    }
+}

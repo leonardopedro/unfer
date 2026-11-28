@@ -113,7 +113,7 @@ outer shift $d\Gamma(h+cI) = d\Gamma(h)+cN_{\rm out}$ on occupations $0, 1, 2$.
    proves the continuous gradient Plancherel identity and continuous `localizedWall_energy`
    polarization directly on continuous $\mathcal{S}(\mathbb{R}^3)$ in
    [`ChapterScalarFourierIntegral.lean`](../../timepiece/BookProof/Phi4/ChapterScalarFourierIntegral.lean).)*
-2. **Next Cadabra2 derivation (`Q4`): Continuous Mehler–Hermite Momentum-Convolution Integrals:**
+2. **Next Cadabra2 derivation (`Q4`): Continuous Mehler–Hermite Momentum-Convolution Integrals:** *(Done: the integrals are §7 of [`phi4_momentum_nested.cdb`](phi4_momentum_nested.cdb), which now prints 41 zero checks and emits [`fixtures/phi4_momentum_convolution.json`](fixtures/phi4_momentum_convolution.json); `scripts/verify_cdb_modules.sh --strict` reports PASS 27 / FAIL 0.)*
    Extend [`phi4_momentum_nested.cdb`](phi4_momentum_nested.cdb) with exact **continuous**
    $\int_{\mathbb{R}^3} d^3p$ and $\int_{\mathbb{R}^3} d^3Q$ momentum-convolution integrals of
    continuous Mehler–Hermite functions $g_\alpha(p) = \prod_{r=1}^3 \mathrm{He}_{\alpha_r}(p_r) e^{-p_r^2/4}$
@@ -128,7 +128,38 @@ outer shift $d\Gamma(h+cI) = d\Gamma(h)+cN_{\rm out}$ on occupations $0, 1, 2$.
    Lean (`Q5`) proves the continuous $\|\vec k\| \ge k_0$ dispersion floor on continuous
    $L^2(\mathbb{R}^3_{\vec k} \times \mathbb{R}_\phi)$ and `localizedWall_energy_nonneg` on $\mathcal{S}(\mathbb{R}^3)$;
    Rust (`Q8`) cross-checks the continuous Mehler–Hermite convolution integrals in
-   `nested_fock_algebra/src/phi4_momentum.rs` against `docs/fixtures/phi4_momentum_convolution.json`.
+   `nested_fock_algebra/src/phi4_momentum.rs` against `docs/fixtures/phi4_momentum_convolution.json`
+   (`continuous_mehler_convolution_matches_fixture`, plus a continuous Simpson
+   quadrature cross-check of each one-dimensional closed form).
+
+   **Full sweep record regenerated (2026-11-28):** all 44 cells of
+   `docs/fixtures/phi4_momentum_sirk_sweep.json` were re-measured with
+   `PHI4_EXTENDED_CUTOFFS=1` (174.6 min of cell time), so the record no longer
+   mixes enclosure generations; every physics entry reproduces the previous
+   record to ≤ `1.1e-10` relative. See
+   [`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md) §8.3–§8.4.
+
+   **`Q5` landed (2026-11-28)** in the sibling checkout, at
+   `../timepiece/BookProof/Phi4/ChapterScalarFourierIntegral.lean`, and is
+   audited by `Work/Phi4Audit.lean` (axioms `propext`, `Classical.choice`,
+   `Quot.sound` only):
+
+   | theorem | statement |
+   |---|---|
+   | `dispersion_floor` | `(k₀/2)‖ψ‖² ≤ ½(‖p_φψ‖² + k₀²‖φψ‖²)` on `polyGaussCore (d := 4)`, all `k₀ ≥ 0` — the sharp oscillator constant `½√c` at `c = k₀²` |
+   | `momentum_floor_of_support_core` | `‖x‖ < k₀ ⇒ f x = 0` gives `∫⁻ ofReal(k₀²)·ofReal‖f‖² ≤ ∫⁻ ofReal‖x‖²·ofReal‖f‖²` |
+   | `momentum_floor_of_support` | the same in `k₀² ∫⁻ ‖f‖² ≤ ∫⁻ ‖k‖² ‖f‖²` shape (needs `Measurable f`) |
+   | `localizedWall_energy_nonneg` | `0 ≤ (λ/4) ∫ (χ (φ² − v²))²` for `λ ≥ 0`, `φ ∈ 𝒮(V, ℝ)`, `χ = wallProfile = e^{−π‖x‖²}` |
+   | `localizedWall_mixed_coefficient_nonneg` | `0 ≤ ∫ (3/2) χ² f₀² f₁²`, the wall's `a²b²` coefficient |
+
+   Two halves, each on its own factor: the `φ`-oscillator floor carries the
+   sharp `k₀/2`, and the support hypothesis enters only through the spatial
+   multiplier bound. Because the multiplier is diagonal in `k`, replacing
+   `|k|²` by `k₀²` in the form and then applying `dispersion_floor` to each
+   fibre gives the plan's `½⟨ψ,(p_φ² + |k|²φ²)ψ⟩ ≥ (k₀/2)‖ψ‖²`; the single
+   4-D statement is not a separate theorem.
+
+   Replay: `cd ../timepiece && lake build BookProof.Phi4.ChapterScalarFourierIntegral && lake build Work.Phi4Audit`.
 
 [`Replay and checks`](VERIFY_PHI4_MOMENTUM.md) · [`Master work order`](../../timepiece/PHI4_IMPROVEMENT_PLAN.md) · [`Numerical plan`](PHI4_NUMERICAL_PLAN.md)
 
