@@ -8622,6 +8622,24 @@ clocks move (`family=… wall_s=` and `seed_wall_clock_mean`, excluded from the
 comparison).  `scripts/check-pcnl-r14-gates rl-declared` therefore compares this
 row at exact equality — a coarser `--band` is clamped to `1e-6` relative.
 
+**Cross-host reproducibility (2026-11-29).** The fast `supervised` row is the
+one exception, and it is a codegen effect, not nondeterminism.  On this
+`x86_64` host it is fully deterministic: five reruns, `RAYON_NUM_THREADS=1`,
+and two `RUSTFLAGS` variants produced summary lines that differ only in
+`wall_clock_s`.  But its printed endpoint is chaotic in the last bits, and the
+committed log was recorded on the `aarch64` reference host — the log's own
+capture carries the `-Ctarget-feature: fullfp16` warning that only
+`.cargo/config.toml`'s `aarch64` section supplies, and
+`logs/pcnl_r14_gates/README.md` already says the committed numbers are the
+recording host's.  Rebuilding with `-Ctarget-cpu=native` here reproduces the
+first loss exactly (`radical_single_trace0=567.137512`) but not the endpoint:
+after 300 Adam steps the arms move by `~1.5 %` (`satisficing_vs_knee`,
+`functional_rank 2.5670 / 2.5579`) and one hit-and-run count flips
+(`in_region_draws 16/20 / 14/20`, `swa weight_vs_last_rmse_delta −0.000300 /
++0.000023`).  So this row is byte-reproducible only against a log recorded by
+the same build on the same architecture; the `--band 0.2` comparison is what
+the CI lane uses to separate a real regression from the platform.
+
 The three slow rows were then replayed serially in one pass on this host
 (`declared`, then `stream`, then `rl-declared`): all three came back **exact** —
 `declared` `53` summary lines, `stream` `130`, `rl-declared` `42`, exit `0` for

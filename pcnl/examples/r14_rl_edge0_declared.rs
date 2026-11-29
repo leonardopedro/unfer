@@ -36,6 +36,11 @@
 //! ```text
 //! cargo run --offline --release -p pcnl --example r14_rl_edge0_declared
 //! ```
+//!
+//! Defaults reproduce the declared row above.  `--updates N`, `--members N`
+//! and `--families a,b,c` re-run the same protocol at another budget; the R9
+//! full-budget setting is `--updates 2000 --families 9001,9002,9003,9004,9005`
+//! (≈11.5 h serially on this host, ≈4 h as five parallel processes).
 
 use candle_core::{Device, Tensor};
 use pcnl::distill::{ensemble_probs, fit_softmax_student};
@@ -237,13 +242,49 @@ fn teacher_probs(members: &[Tensor], config: &Edge0Config, s: &Sample) -> Vec<f6
     ensemble_probs(&ps).expect("teacher")
 }
 
+/// Read `--flag value` or `--flag=value` from the command line.
+fn arg_value(flag: &str) -> Option<String> {
+    let mut it = std::env::args().skip(1);
+    let prefix = format!("{flag}=");
+    while let Some(a) = it.next() {
+        if a == flag {
+            return it.next();
+        }
+        if let Some(v) = a.strip_prefix(&prefix) {
+            return Some(v.to_string());
+        }
+    }
+    None
+}
+
 fn main() {
+    // Defaults are the declared, already-reported configuration; the flags exist
+    // only to run the same protocol at the R9 full budget (2000 updates, five
+    // seed families) without a second copy of this runner.  The header prints
+    // whatever was actually used, and the gate's shape check pins the reported
+    // `updates=400 families=3 members=3`, so a variant run cannot pass as the
+    // declared row.
+    let updates: usize = match arg_value("--updates") {
+        Some(v) => v.parse().expect("--updates must be a usize"),
+        None => 400,
+    };
+    let members: usize = match arg_value("--members") {
+        Some(v) => v.parse().expect("--members must be a usize"),
+        None => 3,
+    };
+    let families: Vec<u64> = match arg_value("--families") {
+        Some(v) => v
+            .split(',')
+            .map(|s| s.trim().parse().expect("--families must be u64 ids"))
+            .collect(),
+        None => vec![9001, 9002, 9003],
+    };
     let base = CampaignConfig {
         seed: 0,
         data_seed: Some(20_261_115),
         batch_unit: BatchUnit::Worlds,
         worlds: [2048, 256, 256, 512],
-        updates: 400,
+        updates,
         warm_start: 30,
         batch_worlds: 32,
         ..CampaignConfig::default()
@@ -278,8 +319,6 @@ fn main() {
     let sat = Satisficing::new(&target, config_sat, "edge0-nll", "mean").expect("sat");
     let sat_strict = Satisficing::new(&target, strict, "edge0-nll", "mean").expect("strict");
     let prior_c = vec![1.0f64; dim];
-    let families = [9001u64, 9002, 9003];
-    let members = 3usize;
 
     let mut kind_counts: BTreeMap<String, usize> = BTreeMap::new();
     for s in &test {
