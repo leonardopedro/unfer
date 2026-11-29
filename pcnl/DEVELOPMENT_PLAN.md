@@ -28,8 +28,18 @@ below are proposed until their implementation and checks are recorded.
 > runs a class-incremental 4-round stream and compares a carried ensemble
 > against a fresh joint refit, point continuation and a batch-only control;
 > retention and forgetting are reported per slice, and the carried arm shows no
-> advantage over the joint refit. Also a `SLOW_ROWS` entry. Still open: the
-> declared P5 campaign, the P6 extensions and Lean S0–S6 parity.
+> advantage over the joint refit. Also a `SLOW_ROWS` entry. The declared P5
+> campaign on the **full R9 world split** is now measured:
+> `examples/r14_rl_edge0_declared.rs` builds the 2048/256/256/512 manifest
+> (`6144` train / `768` calibration / `1536` test samples), samples 32 worlds
+> with all their questions per update, and runs three paired seed families ×
+> three members of RLCD single/ensemble, the supervised ensemble, satisficing
+> pCNL, satisficing hit-and-run, an init-only control and the KL-distilled
+> linear student. The update budget is `400` per arm, reduced from the R9
+> ceiling of 2000 **for cost** and logged as such (`r14=budget …
+> pilot_used=false`; the 2000-update pilot on one family took `8254.5 s`).
+> Registered as the third `SLOW_ROWS` entry (`rl-declared`). Still open: the
+> P6 extensions and Lean S0–S6 parity, and R9's five-seed/2000-update setting.
 
 ## Present Project State & Track Disposition (2026-11-27)
 

@@ -8121,9 +8121,10 @@ added 2026-11-28), the **P4(a) continual-stream arm** (class-incremental,
 carried vs joint refit vs point vs batch-only — added 2026-11-28), and a
 three-seed P5 RL campaign
 with paired return intervals (both reduced rows/chains), the same P5 protocol on
-reduced-budget RLCD/Edge0 checkpoints, a return-aware satisficing variant for
-hit-and-run, plus a serving-cost benchmark of the distilled student against the
-three-member ensemble.
+reduced-budget RLCD/Edge0 checkpoints, the **same P5 protocol on the declared
+R9 world split** (2048/256/256/512 worlds — added 2026-11-28), a return-aware
+satisficing variant for hit-and-run, plus a serving-cost benchmark of the
+distilled student against the three-member ensemble.
 A geometry-aware hit-and-run tier was added and measured against the stalled
 pCN drift.  The P6 gated extensions (heterogeneous configurations, Git Re-Basin,
 repulsion), the serving runs of P4(b) and the Lean S0–S6 parity work were
@@ -8539,6 +8540,99 @@ student compresses the full Edge0 model, and no serving claim follows.
 Limits: reduced R9 split, not the declared 2048/256/256/512-world campaign;
 linear student, not a second Edge0; checkpoint files live under `target/`.
 
+### P5 on the declared R9 world split
+
+`cargo run --offline --release -p pcnl --example r14_rl_edge0_declared`
+(log `logs/pcnl_r14_gates/rl_edge0_declared.log`).  The reduced 24/8/8/16
+split is replaced by the declared R9 manifest: 2048/256/256/512 worlds, three
+typed questions per world (`6144` train, `768` calibration, `1536` test
+samples), one frozen data seed `20261115`, `BatchUnit::Worlds` with **32 worlds
+and all their questions per update**, `warm_start = 30`, three paired training
+seeds `9001..9003` × three members, 1684 parameters, `τ = 1.05`.
+
+Declared and fixed before the reported seeds: `updates = 400` per arm, pCNL
+`30` steps (`burn 8`), hit-and-run `8` moves (`burn 2`, `thin 2`, `2` draws),
+400 student steps.  The 400-update budget is a **cost reduction**, logged in
+the transcript itself (`r14=budget … pilot_used=false`): the declared
+2000-update budget was piloted on family `9001` and cost `8254.5 s` for one
+family (`logs/pcnl_r14_gates/rl_edge0_declared_2000u_pilot.log`), i.e. ≈7 h for
+three families on this host.  The pilot's endpoints were recorded but are not
+used; all three reported families trained under the 400-update budget on the
+same manifest.  The campaign was first executed as three parallel single-family
+processes (`4487.7 / 4387.2 / 4417.8 s` per family, mean `4430.9 s`) and
+reassembled by `scripts/pcnl-r14-declared-merge` into
+`logs/pcnl_r14_gates/rl_edge0_declared_parallel.log`.  The **gated evidence log
+is the serial single-process transcript**
+(`logs/pcnl_r14_gates/rl_edge0_declared.log`), because only that is a
+reproducible artifact: the merge has to re-aggregate from the `5`-decimal
+per-family rows, so its `aggregate`/`fidelity` block differs from the example's
+own full-precision aggregation in the last printed digit (`se=0.00029` vs
+`0.00028`, `paired_delta_mean=+0.00000` vs `-0.00000`).  Cost of the committed
+serial run: `3102.5 / 2985.3 / 3036.7 s` per family (mean `3041.5 s`).
+
+| arm (mean ± SE over 3 families) | test Brier | calib. Brier | in-region | div. TV | eff. rank |
+|---|---|---|---|---|---|
+| RLCD single | 0.12818 ± 0.00028 | 0.13096 | 1.000 | 0.0000 | 1.000 |
+| RLCD ensemble (`M = 3`) | **0.12784 ± 0.00003** | 0.13057 | 1.000 | 0.0091 ± 0.0036 | 1.389 ± 0.235 |
+| supervised ensemble | 0.12791 ± 0.00000 | **0.13053** | 1.000 | 0.0016 ± 0.0001 | 1.564 ± 0.173 |
+| satisficing pCNL | 0.18654 ± 0.00152 | 0.18856 | **0.000** | 0.3737 ± 0.0110 | 1.769 ± 0.074 |
+| satisficing hit-and-run | 0.12803 ± 0.00006 | 0.13071 | 1.000 | 0.0214 ± 0.0047 | 1.219 ± 0.081 |
+| init-only | 0.18746 ± 0.00035 | 0.19093 | 0.000 | 0.0054 ± 0.0010 | 1.207 ± 0.082 |
+
+Per-family test Brier (RLCD single / ensemble / supervised / pCNL / hit-run /
+init-only): `9001` 0.12800 / 0.12782 / 0.12790 / 0.18360 / 0.12799 / 0.18786;
+`9002` 0.12780 / 0.12780 / 0.12791 / 0.18870 / 0.12795 / 0.18774; `9003`
+0.12874 / 0.12790 / 0.12792 / 0.18731 / 0.12815 / 0.18676.
+
+World-clustered paired contrasts: RLCD ensemble − single
+`−0.00034 ± 0.00026` (reportable but small), hit-and-run − ensemble
+`+0.00019 ± 0.00003` (six SEs clear of zero but `0.15 %` of the arm's own
+Brier — not a materially better arm), pCNL − ensemble
+`+0.05870 ± 0.00152` (pCNL is worse).  pCNL accepted `3/90` proposals in every
+family and its retained NLL sat at `1.27762 / 1.40533 / 1.29490`, i.e. it left
+the `τ = 1.05` region entirely (`in-region 0.000`) while still producing the
+largest functional spread (`TV 0.3737`).  Hit-and-run accepted `24/24` with
+`6/6` in-region draws.  The distilled linear student, on the no-ul subsets
+(512 test / 256 calibration rows), reproduces the ensemble teacher: test Brier
+`0.14437` vs `0.14437` (paired `−0.00000 ± 0.00000`, KL `0.00000`, TV
+`0.00005`; the sign is a signed zero from the full-precision mean, and a merge
+of the rounded rows would print `+0.00000`), calibration `0.15581` vs `0.15581`
+(paired `+0.00000`).
+
+**Reading.** On the declared split the reduced-split ordering survives: the
+ensemble tier is intact (`0.1278–0.1280`), RLCD and the supervised comparator
+are statistically indistinguishable, and ensemble averaging is worth at most
+`0.0003` Brier over a single member.  Ensemble members do **not** diversify on
+this task (`TV 0.0091`, effective rank `1.389`), so the P4/P5 diversity premise
+is not supported by measurement here.  The two satisficing tiers split cleanly:
+hit-and-run retains the region and is indistinguishable from the ensemble,
+while pCNL again drifts out of the plateau — the same negative,
+boundary-mass pattern as the reduced Edge0 run and the synthetic corpus, at a
+larger n.  Distilling the ensemble into a linear readout is exact on the no-ul
+surface subset, which says the subset is surface-predictable at this
+checkpoint size, not that the student compresses the Edge0 backbone.
+
+**Reproducibility.** The serial transcript was replayed once end to end
+(`r14_rl_edge0_declared`, one process, `3 × ~50 min`).  All `24` per-family
+rows (six arms × three families, plus three `distillation` rows) reproduced
+**byte for byte**, including the `0.00007` student TV and the `±` paired
+intervals; the `aggregate`, `fidelity` and `paired` blocks also matched exactly,
+since the aggregates are a pure function of the family rows.  Only the wall
+clocks move (`family=… wall_s=` and `seed_wall_clock_mean`, excluded from the
+comparison).  `scripts/check-pcnl-r14-gates rl-declared` therefore compares this
+row at exact equality — a coarser `--band` is clamped to `1e-6` relative.
+
+Limits: update budget `400` (not the 2000-update R9 ceiling) and three seed
+families, not R9's five; the committed transcript is a serial run and the
+parallel run's reassembled transcript is kept beside it, whose last printed
+digit can differ because it re-aggregates rounded rows; the 256-world dev split
+is unused; the student is a
+linear softmax readout, not a second Edge0; the matched-compute controls
+(radical, early-stopped, SWA, trajectory-clustered returns) are the synthetic
+campaign's, because the Edge0 endpoint is a static prediction task whose
+"shifted dynamics" readout is the calibration split; checkpoints live under
+`target/r14_edge0_declared*/`.
+
 ### Return-aware satisficing for the hit-and-run tier
 
 `cargo run --offline --release -p pcnl --example r14_return_aware`
@@ -8655,21 +8749,35 @@ promotion follows.
   differs by class composition only (no document-shift stream), and serving
   latency/memory is measured on one CPU host and is not a portable or
   accelerated-hardware number.
-* P5 as declared: the RL runs are reduced-budget (48 transitions; reduced R9
-  split), and the distilled student is a linear readout, not a compressed Edge0
-  model — the declared 2048/256/256/512-world campaign is not executed.
+* P5 as declared: the **declared 2048/256/256/512-world split is now executed**
+  (`r14_rl_edge0_declared`) at a 400-update budget and three seed families,
+  not R9's 2000-update ceiling and five seeds; the synthetic RL rows remain
+  reduced-budget (48 transitions), and the distilled student is still a linear
+  readout, not a compressed Edge0 model.
 * P6 — the written-review gate and the scoped width-heterogeneity evaluation
   are executed (negative result); Git Re-Basin and functional repulsion are
   still excluded, and promotion is blocked pending full P1–P5 campaigns plus
   human sign-off.
 * Lean S0–S6 parity (`timepiece/pcnl.md`) — no Lean compilation was run.
 * R14 CI-gate wiring — `scripts/check-pcnl-r14-gates` replays five fast rows
-  plus two `SLOW_ROWS` entries (`--check-manifest`, `--band`, `--structure`)
+  plus three `SLOW_ROWS` entries (`--check-manifest`, `--band`, `--structure`).
+  Slow rows are checked in shape, not just for existence: for `rl-declared` the
+  manifest check asserts the declared header (2048/256/256/512 worlds,
+  `batch_worlds=32`, `updates=400`, `warm_start=30`, data seed `20261115`,
+  three families in ascending order, every arm in every family, and the
+  re-aggregated `aggregate` rows), so a truncated or silently reduced
+  transcript cannot pass.  `family=` rows are now part of the compared summary
+  set (they were previously invisible to it, so only the aggregates were
+  checked), and a slow-row replay clamps any `--band` coarser than `1e-6`
+  relative — the scheduled canary's `0.2` can no longer mask a changed declared
+  number.  `--compare-only LOG ROW` compares a captured replay without re-running
+  the example.
   and is wired into `.github/workflows/ci.yml` (per push) and
   `pcnl-gates.yml` (scheduled).  The declared-budget campaign (`declared`) and
-  the continual-stream arm (`stream`) are `SLOW_ROWS` entries:
-  `--check-manifest` verifies their logs, and a replay happens only when the
-  row is named (`./scripts/check-pcnl-r14-gates declared|stream`) so the
+  the continual-stream arm (`stream`) and the declared-split P5 campaign
+  (`rl-declared`) are `SLOW_ROWS` entries: `--check-manifest` verifies their
+  logs, and a replay happens only when the row is named
+  (`./scripts/check-pcnl-r14-gates declared|stream|rl-declared`) so the
   per-push canary stays fast.  The default byte-exact replay is host-local: on the host that produced
   this record every row except the reduced `supervised` pilot matches exactly,
   and `--band 0.2` matches all six (the pristine `HEAD` script reproduces the
@@ -8687,6 +8795,7 @@ cargo run --offline --release -p pcnl --example r14_continual_stream
 cargo run --offline --release -p pcnl --example r14_rl_campaign
 cargo run --offline --release -p pcnl --example r14_rl_multiseed
 cargo run --offline --release -p pcnl --example r14_rl_edge0_multiseed
+cargo run --offline --release -p pcnl --example r14_rl_edge0_declared
 cargo run --offline --release -p pcnl --example r14_return_aware
 cargo run --offline --release -p pcnl --example r14_serving_bench
 cargo run --offline --release -p pcnl --example r14_heterogeneous

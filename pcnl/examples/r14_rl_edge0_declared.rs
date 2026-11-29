@@ -229,9 +229,7 @@ fn teacher_probs(members: &[Tensor], config: &Edge0Config, s: &Sample) -> Vec<f6
                 state: &s.input_state,
                 questions: std::slice::from_ref(&s.question),
             };
-            forward(t, config, &input)
-                .expect("forward")
-                .per_question[0]
+            forward(t, config, &input).expect("forward").per_question[0]
                 .marginal_vec()
                 .expect("marginal")
         })
@@ -351,7 +349,9 @@ fn main() {
             let s = pick(Arm::Supervised);
             save_checkpoint("rlcd", family, k, &r);
             save_checkpoint("supervised", family, k, &s);
-            rlcd.push(load_checkpoint(&checkpoint_dir().join(format!("rlcd-{family}-{k}.safetensors"))));
+            rlcd.push(load_checkpoint(
+                &checkpoint_dir().join(format!("rlcd-{family}-{k}.safetensors")),
+            ));
             supervised.push(load_checkpoint(
                 &checkpoint_dir().join(format!("supervised-{family}-{k}.safetensors")),
             ));
@@ -396,7 +396,9 @@ fn main() {
             pcnl_accept.1 += chain.proposals;
             let theta = Tensor::from_vec(chain.theta.clone(), dim, &Device::Cpu).expect("theta");
             save_checkpoint("pcnl", family, k, &theta);
-            pcnl.push(load_checkpoint(&checkpoint_dir().join(format!("pcnl-{family}-{k}.safetensors"))));
+            pcnl.push(load_checkpoint(
+                &checkpoint_dir().join(format!("pcnl-{family}-{k}.safetensors")),
+            ));
 
             let hr = run_hit_and_run(
                 &sat_strict,
@@ -439,7 +441,8 @@ fn main() {
                 .collect();
             let in_region =
                 losses.iter().filter(|l| **l <= tau).count() as f64 / losses.len() as f64;
-            let per_test: Vec<Vec<Vec<f64>>> = ts.iter().map(|t| marginals(t, &config, &test)).collect();
+            let per_test: Vec<Vec<Vec<f64>>> =
+                ts.iter().map(|t| marginals(t, &config, &test)).collect();
             let ensemble_test = mean_probs(&per_test);
             let brier_test: Vec<f64> = test
                 .iter()
@@ -448,7 +451,8 @@ fn main() {
                 .collect();
             let wm_test = world_means(&test, &brier_test);
             let (b_test, se_test) = cluster_stats(&wm_test);
-            let per_cal: Vec<Vec<Vec<f64>>> = ts.iter().map(|t| marginals(t, &config, &cal)).collect();
+            let per_cal: Vec<Vec<Vec<f64>>> =
+                ts.iter().map(|t| marginals(t, &config, &cal)).collect();
             let ensemble_cal = mean_probs(&per_cal);
             let brier_cal: Vec<f64> = cal
                 .iter()
@@ -594,7 +598,9 @@ fn main() {
         println!("paired {name} delta_mean={m:+.5} se={s:.5}");
     }
     let (wall_mean, _) = mean_se(&wall);
-    println!("r14=scope declared R9 world split; linear softmax student on teacher-independent surface features; shifted readout = calibration split");
+    println!(
+        "r14=scope declared R9 world split; linear softmax student on teacher-independent surface features; shifted readout = calibration split"
+    );
     println!("seed_wall_clock_mean seconds={wall_mean:.1}");
     println!("runtime_ok");
 }

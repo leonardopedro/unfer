@@ -1,10 +1,21 @@
 #!/usr/bin/env python3
-"""Merge the three parallel per-family P5 logs into one canonical campaign log.
+"""Reassemble the three parallel per-family P5 logs into one campaign transcript.
 
 The declared campaign runs one process per paired seed family (parallel on a
-12-core host); this script reassembles the single-run transcript format and
-recomputes the across-family aggregates from the per-family rows.
+12-core host); this script stitches the per-family rows together and recomputes
+the across-family aggregates from the *reported* per-family values.
+
+The result is **not** the gated artifact: the example aggregates the full
+`f64` values, this script can only read the `5`-decimal printed ones, so the
+`aggregate`/`fidelity` block can differ in the last digit (`se=0.00029` vs
+`0.00028`, `+0.00000` vs `-0.00000`).  Write it to
+`logs/pcnl_r14_gates/rl_edge0_declared_parallel.log`; the gated
+`rl_edge0_declared.log` must be a serial run's own transcript.
+
+Usage: `scripts/pcnl-r14-declared-merge [9001=PATH 9002=PATH 9003=PATH]`
+(defaults to `/tmp/r14_fam_<family>.log`).
 """
+import re
 import statistics
 import sys
 
@@ -19,8 +30,8 @@ ARMS = [
 ]
 
 
-def load(fam):
-    path = f"/tmp/r14_fam_{fam}.log"
+def load(fam, paths):
+    path = paths.get(fam, f"/tmp/r14_fam_{fam}.log")
     return open(path).read().splitlines()
 
 
@@ -38,7 +49,11 @@ def parse_arm(line):
 
 
 def main():
-    logs = {f: load(f) for f in FAMS}
+    paths = {}
+    for arg in sys.argv[1:]:
+        fam, _, path = arg.partition("=")
+        paths[int(fam)] = path
+    logs = {f: load(f, paths) for f in FAMS}
     for f in FAMS:
         if not any(l.startswith("runtime_ok") for l in logs[f]):
             sys.exit(f"family {f} did not finish")
@@ -49,6 +64,12 @@ def main():
         if f == FAMS[0]:
             for l in lines:
                 if l.startswith("r14="):
+                    # Each per-family process was built with a one-element
+                    # family list, so its header says `families=1`.  The
+                    # merged transcript must state the real count, otherwise a
+                    # serial replay of the gated row cannot match it.
+                    if l.startswith("r14=p5-edge0-declared "):
+                        l = re.sub(r"families=\d+", f"families={len(FAMS)}", l, count=1)
                     out.append(l)
         for l in lines:
             if l.startswith(f"family={f} ") or l.startswith(f"family={f}"):
@@ -128,7 +149,12 @@ def main():
         m, s = agg(vals)
         out.append(f"paired {name} delta_mean={m:+.5f} se={s:.5f}")
 
-    walls = [float(parse_arm(l)["wall_s"]) for f in FAMS for l in logs[f] if "wall_s" in l]
+    walls = [
+        float(parse_arm(l)["wall_s"])
+        for f in FAMS
+        for l in logs[f]
+        if l.startswith(f"family={f} wall_s=")
+    ]
     wm, _ = agg(walls)
     out.append(
         "r14=scope declared R9 world split; linear softmax student on "

@@ -1,0 +1,48 @@
+r14=p5-edge0-declared params=1684 families=3 members=3 worlds=[2048, 256, 256, 512] data_seed=Some(20261115) batch_unit=worlds batch_worlds=32 updates=400 warm_start=30 tau=1.05 kappa_pcnl=20 kappa_strict=2000000
+r14=rows train=6144 calibration=768 test=1536 kinds_test={"choice": 512, "noul": 512, "score": 512}
+r14=budget worlds=declared_r9 updates=400 pilot_family=9001 pilot_updates=2000 pilot_wall_s=8254.5 pilot_used=false
+r14=scope declared R9 world split; linear softmax student on teacher-independent surface features; shifted readout = calibration split
+family=9001 arm=rlcd-single in_region=1.000 nll_mean=0.95785 brier_test=0.12800 brier_test_se=0.00326 brier_cal=0.13056 diversity_tv=0.0000 eff_rank=1.000
+family=9001 arm=rlcd-ensemble in_region=1.000 nll_mean=0.95787 brier_test=0.12782 brier_test_se=0.00327 brier_cal=0.13043 diversity_tv=0.0071 eff_rank=1.312
+family=9001 arm=supervised-ensemble in_region=1.000 nll_mean=0.95778 brier_test=0.12790 brier_test_se=0.00325 brier_cal=0.13052 diversity_tv=0.0013 eff_rank=1.910
+family=9001 arm=satisficing-pcnl in_region=0.000 nll_mean=1.27762 brier_test=0.18360 brier_test_se=0.00456 brier_cal=0.17897 diversity_tv=0.3553 eff_rank=1.869
+family=9001 arm=satisficing-hitrun in_region=1.000 nll_mean=0.95847 brier_test=0.12799 brier_test_se=0.00331 brier_cal=0.13070 diversity_tv=0.0216 eff_rank=1.223
+family=9001 arm=init-only in_region=0.000 nll_mean=1.50205 brier_test=0.18786 brier_test_se=0.00259 brier_cal=0.19140 diversity_tv=0.0066 eff_rank=1.072
+family=9001 distillation noul_train=2048 noul_test=512 noul_cal=256 student_kl=0.00000 student_tv=0.00007 student_brier=0.14438 teacher_brier=0.14438 paired_delta=+0.00000 cal_kl=0.00000 cal_tv=0.00007 cal_student_brier=0.15579 cal_teacher_brier=0.15579 cal_paired_delta=-0.00000 pcnl_accept=3/90 hitrun_accept=24/24 hitrun_in=6/6 ensemble_minus_single=-0.00018±0.00011 pcnl_minus_ensemble=+0.05579±0.00384 hitrun_minus_ensemble=+0.00017±0.00018
+family=9001 wall_s=4487.7
+family=9002 arm=rlcd-single in_region=1.000 nll_mean=0.95821 brier_test=0.12780 brier_test_se=0.00330 brier_cal=0.13067 diversity_tv=0.0000 eff_rank=1.000
+family=9002 arm=rlcd-ensemble in_region=1.000 nll_mean=0.95823 brier_test=0.12780 brier_test_se=0.00331 brier_cal=0.13061 diversity_tv=0.0042 eff_rank=1.829
+family=9002 arm=supervised-ensemble in_region=1.000 nll_mean=0.95775 brier_test=0.12791 brier_test_se=0.00325 brier_cal=0.13053 diversity_tv=0.0017 eff_rank=1.386
+family=9002 arm=satisficing-pcnl in_region=0.000 nll_mean=1.40533 brier_test=0.18870 brier_test_se=0.00537 brier_cal=0.19961 diversity_tv=0.3933 eff_rank=1.812
+family=9002 arm=satisficing-hitrun in_region=1.000 nll_mean=0.95851 brier_test=0.12795 brier_test_se=0.00334 brier_cal=0.13069 diversity_tv=0.0132 eff_rank=1.358
+family=9002 arm=init-only in_region=0.000 nll_mean=1.51770 brier_test=0.18774 brier_test_se=0.00259 brier_cal=0.19127 diversity_tv=0.0035 eff_rank=1.355
+family=9002 distillation noul_train=2048 noul_test=512 noul_cal=256 student_kl=0.00000 student_tv=0.00004 student_brier=0.14431 teacher_brier=0.14431 paired_delta=-0.00000 cal_kl=0.00000 cal_tv=0.00004 cal_student_brier=0.15584 cal_teacher_brier=0.15584 cal_paired_delta=-0.00000 pcnl_accept=3/90 hitrun_accept=24/24 hitrun_in=6/6 ensemble_minus_single=-0.00000±0.00005 pcnl_minus_ensemble=+0.06090±0.00426 hitrun_minus_ensemble=+0.00015±0.00010
+family=9002 wall_s=4387.2
+family=9003 arm=rlcd-single in_region=1.000 nll_mean=0.95978 brier_test=0.12874 brier_test_se=0.00343 brier_cal=0.13163 diversity_tv=0.0000 eff_rank=1.000
+family=9003 arm=rlcd-ensemble in_region=1.000 nll_mean=0.95879 brier_test=0.12790 brier_test_se=0.00334 brier_cal=0.13068 diversity_tv=0.0161 eff_rank=1.025
+family=9003 arm=supervised-ensemble in_region=1.000 nll_mean=0.95774 brier_test=0.12792 brier_test_se=0.00325 brier_cal=0.13054 diversity_tv=0.0017 eff_rank=1.396
+family=9003 arm=satisficing-pcnl in_region=0.000 nll_mean=1.29490 brier_test=0.18731 brier_test_se=0.00489 brier_cal=0.18710 diversity_tv=0.3725 eff_rank=1.625
+family=9003 arm=satisficing-hitrun in_region=1.000 nll_mean=0.95962 brier_test=0.12815 brier_test_se=0.00337 brier_cal=0.13076 diversity_tv=0.0294 eff_rank=1.077
+family=9003 arm=init-only in_region=0.000 nll_mean=1.52610 brier_test=0.18676 brier_test_se=0.00257 brier_cal=0.19014 diversity_tv=0.0062 eff_rank=1.195
+family=9003 distillation noul_train=2048 noul_test=512 noul_cal=256 student_kl=0.00000 student_tv=0.00005 student_brier=0.14441 teacher_brier=0.14442 paired_delta=-0.00000 cal_kl=0.00000 cal_tv=0.00005 cal_student_brier=0.15580 cal_teacher_brier=0.15579 cal_paired_delta=+0.00000 pcnl_accept=3/90 hitrun_accept=24/24 hitrun_in=6/6 ensemble_minus_single=-0.00084±0.00027 pcnl_minus_ensemble=+0.05941±0.00407 hitrun_minus_ensemble=+0.00026±0.00015
+family=9003 wall_s=4417.8
+aggregate arm=rlcd-single brier_test_mean=0.12818 se=0.00029 brier_cal_mean=0.13095 in_region_mean=1.000
+aggregate arm=rlcd-ensemble brier_test_mean=0.12784 se=0.00003 brier_cal_mean=0.13057 in_region_mean=1.000
+aggregate arm=supervised-ensemble brier_test_mean=0.12791 se=0.00001 brier_cal_mean=0.13053 in_region_mean=1.000
+aggregate arm=satisficing-pcnl brier_test_mean=0.18654 se=0.00152 brier_cal_mean=0.18856 in_region_mean=0.000
+aggregate arm=satisficing-hitrun brier_test_mean=0.12803 se=0.00006 brier_cal_mean=0.13072 in_region_mean=1.000
+aggregate arm=init-only brier_test_mean=0.18745 se=0.00035 brier_cal_mean=0.19094 in_region_mean=0.000
+aggregate arm=rlcd-single diversity_tv_mean=0.0000 se=0.0000 eff_rank_mean=1.000 se=0.000
+aggregate arm=rlcd-ensemble diversity_tv_mean=0.0091 se=0.0036 eff_rank_mean=1.389 se=0.235
+aggregate arm=supervised-ensemble diversity_tv_mean=0.0016 se=0.0001 eff_rank_mean=1.564 se=0.173
+aggregate arm=satisficing-pcnl diversity_tv_mean=0.3737 se=0.0110 eff_rank_mean=1.769 se=0.074
+aggregate arm=satisficing-hitrun diversity_tv_mean=0.0214 se=0.0047 eff_rank_mean=1.219 se=0.081
+aggregate arm=init-only diversity_tv_mean=0.0054 se=0.0010 eff_rank_mean=1.207 se=0.082
+fidelity split=test student_brier_mean=0.14437 se=0.00003 teacher_brier_mean=0.14437 paired_delta_mean=+0.00000 se=0.00000 kl_mean=0.00000 tv_mean=0.00005
+fidelity split=cal student_brier_mean=0.15581 teacher_brier_mean=0.15581 paired_delta_mean=+0.00000 se=0.00000 kl_mean=0.00000 tv_mean=0.00005
+paired ensemble_minus_single delta_mean=-0.00034 se=0.00026
+paired pcnl_minus_ensemble delta_mean=+0.05870 se=0.00152
+paired hitrun_minus_ensemble delta_mean=+0.00019 se=0.00003
+r14=scope declared R9 world split; linear softmax student on teacher-independent surface features; shifted readout = calibration split
+seed_wall_clock_mean seconds=4430.9
+runtime_ok
