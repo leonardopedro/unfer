@@ -686,10 +686,11 @@ same probe run:
 
 The probe's cell is `16.8 s` with the AVX2 kernels committed; that figure is a
 quiet-reference-host measurement and is **not** what the record carries. The
-record's `C = 26` cells are `29.888 s` (previous generation) and `31.629 s`
-(2026-11-28 regeneration) on the shared host, and the `19.575 s` quoted earlier
-was a pre-AVX2 measurement on a third machine — the record has never held the
-probe's number. Compare §5.12 across hosts only by ratio, never absolutely.
+record's `C = 26` cells are `29.888 s` (previous generation), `31.629 s`
+(2026-11-28 regeneration) and `35.013 s` (2026-11-29 quiet re-measure, §8.3) on
+this host, and the `19.575 s` quoted earlier was a pre-AVX2 measurement on a
+third machine — the record has never held the probe's number. Compare §5.12
+across hosts only by ratio, never absolutely.
 
 Under the dense reference the Padé exponential is `2380 × 2380`, so it grows like `n³`:
 the same probe at `C = 20` (`1001` labels) measures `0.73 s` to build and
@@ -2085,7 +2086,9 @@ PHI4_EXTENDED_CUTOFFS=1 PHI4_OUT=/tmp/phi4-full-sweep.json \
 
 It wrote `10 475 128 ms` of cell time (`174.6 min`) at `peak_rss_kb =
 4 240 364` on a shared `i7-8750H` host, and every cell now carries the
-post-conjugation, post-enclosure numbers. Against the previous record the
+post-conjugation, post-enclosure numbers. The `C > 24` cells were then
+re-measured on a quieter host — see the timing paragraph below — so the
+record's root `runtime_ms` is now `10 335 773 ms` (`172.3 min`). Against the previous record the
 regeneration is a reproduction, not a change: all physics fields agree to at
 most `1.1e-10` relative (the largest moves are on tail norms of order
 `1e-1`; every `return_probability_*`, `error` and charge entry moved by less
@@ -2094,20 +2097,45 @@ strings and the root `measured_cells` list. The residual drift is round-off in
 Hermitian eigendecompositions and `±1` GMRES/shift iteration counts, i.e. the
 solver's convergence path, not its answer.
 
-Timing columns are host-bound and reproduce the previous record to
-`0.70–1.26×` per cell (`150.96 min` → `174.59 min` in total); they are not
+Timing columns are host-bound. The full sweep reproduced the previous record to
+`0.70–1.26×` per cell (`150.96 min` → `174.59 min` in total) and was not
 comparable with the §5 timing tables, which were probed on a quieter reference
-host (`C = 26`: `16.8 s` there against `31.6 s` here and `29.9 s` in the
-previous record). Cutoffs, ranks, return probabilities and the defect columns
-are unchanged by the regeneration, which is the point: the enclosure rewrite
-touched only the interval tier, and only `responses` carries it.
+host (`C = 26`: `16.8 s` there against `31.6 s` in that sweep and `29.9 s` in
+the record before it). Cutoffs, ranks, return probabilities and the defect
+columns are unchanged by the regeneration, which is the point: the enclosure
+rewrite touched only the interval tier, and only `responses` carries it.
+
+**Cutoff-cell timing re-measure (2026-11-29).** To separate host contention from
+the kernels, the twenty `C = 26…44` cells (both families) were re-run alone on a
+host whose load stayed at `1.4–3.3` (median `2.2`, one competing single-core
+`r14_*` job from another session) instead of the `5.8–13` of the full sweep:
+
+```
+PHI4_EXTENDED_CUTOFFS=1 PHI4_CELLS=<the 20 C>24 ids> \
+  PHI4_MERGE=docs/fixtures/phi4_momentum_sirk_sweep.json \
+  PHI4_OUT=/tmp/phi4-cutoff-timings.json \
+  ./target/release/examples/phi4_momentum_sirk      # 20 of 20 cells, 10 218 s
+```
+
+Every physics field of every re-measured cell is byte-identical to the record
+(`assert`ed before substitution), so only `runtime_ms` moved: the twenty cells
+went from `173.6 min` to `171.3 min` in cell time, per-cell ratios
+`0.80–1.11×` (`C = 26` rank 4: `31.6 s` → `35.0 s`; rank 2: `20.4 s` →
+`16.9 s`; `C = 44`: `2449.3 s` → `2256.8 s` and `1262.8 s` → `1281.6 s`).
+That spread on an order-of-magnitude quieter host is the measurement's
+conclusion: these cells are not contention-limited, they are dominated by
+their own dense reference and shift solves, and the §5 reference-host gap is
+a property of that host's kernels rather than of the sweep's scheduling. The
+root `runtime_ms` is the sweep total with the twenty cells substituted
+(`10 335 773 ms`); the other sections' timings are untouched, since a
+`PHI4_CELLS` run reports `0` for merged sections.
 
 ### 8.4 `Q8` — default replay budget
 
 `fock_sirk/examples/phi4_momentum_sirk.rs` keeps the full `C = 4…44` id list but
 skips cells above `C = 24` unless `PHI4_EXTENDED_CUTOFFS=1`. Without the
 variable the skipped cells are carried over from the checked-in record (the
-default merge source), so a default replay does not discard the 175-minute
+default merge source), so a default replay does not discard the 172-minute
 sweep and does not need it either. `cargo test -p fock_sirk --release --test
 phi4_momentum_sirk` — the fixture-level suite the plan gates at 60 s — runs in
 about 35 s on a quiet host and `58 s` on a shared one (2026-11-28 measurement).

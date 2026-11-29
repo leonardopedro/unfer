@@ -136,7 +136,9 @@ outer shift $d\Gamma(h+cI) = d\Gamma(h)+cN_{\rm out}$ on occupations $0, 1, 2$.
    `docs/fixtures/phi4_momentum_sirk_sweep.json` were re-measured with
    `PHI4_EXTENDED_CUTOFFS=1` (174.6 min of cell time), so the record no longer
    mixes enclosure generations; every physics entry reproduces the previous
-   record to ≤ `1.1e-10` relative. See
+   record to ≤ `1.1e-10` relative. The twenty `C > 24` cells were re-timed on a
+   quiet host on 2026-11-29 (`0.80–1.11×` per cell, physics byte-identical), so
+   the timings no longer reflect a loaded machine. See
    [`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md) §8.3–§8.4.
 
    **`Q5` landed (2026-11-28)** in the sibling checkout, at

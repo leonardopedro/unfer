@@ -670,7 +670,7 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C26",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785003538712,
-        "runtime_ms": 31629,
+        "runtime_ms": 34991,
         "shift_invert": {
           "error": 0.0028423241009593037,
           "return_probability": 0.9695208244548305,
@@ -760,7 +760,7 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C28",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666790886415794,
-        "runtime_ms": 58148,
+        "runtime_ms": 60062,
         "shift_invert": {
           "error": 0.0028602675805943223,
           "return_probability": 0.9695393562221737,
@@ -850,7 +850,7 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C30",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666782885362749,
-        "runtime_ms": 103242,
+        "runtime_ms": 104202,
         "shift_invert": {
           "error": 0.0028778964020191866,
           "return_probability": 0.9695561849382941,
@@ -940,7 +940,7 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C32",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785798155083,
-        "runtime_ms": 164043,
+        "runtime_ms": 179113,
         "shift_invert": {
           "error": 0.002884638625686331,
           "return_probability": 0.9695632184411946,
@@ -1030,7 +1030,7 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C34",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666787398611685,
-        "runtime_ms": 263260,
+        "runtime_ms": 282019,
         "shift_invert": {
           "error": 0.0028842390108860805,
           "return_probability": 0.9695629788720546,
@@ -1120,7 +1120,7 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C36",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785142605553,
-        "runtime_ms": 431591,
+        "runtime_ms": 421724,
         "shift_invert": {
           "error": 0.0028817753089509512,
           "return_probability": 0.9695602895695062,
@@ -1210,7 +1210,7 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C38",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785685739365,
-        "runtime_ms": 635551,
+        "runtime_ms": 641165,
         "shift_invert": {
           "error": 0.0028795787467805756,
           "return_probability": 0.9695581473207171,
@@ -1300,7 +1300,7 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C40",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666786456856076,
-        "runtime_ms": 1002943,
+        "runtime_ms": 1050603,
         "shift_invert": {
           "error": 0.002878679901478942,
           "return_probability": 0.9695573255870865,
@@ -1390,7 +1390,7 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C42",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785811786914,
-        "runtime_ms": 1515931,
+        "runtime_ms": 1551139,
         "shift_invert": {
           "error": 0.0028788455332064977,
           "return_probability": 0.9695574267118979,
@@ -1480,7 +1480,7 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C44",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785732265716,
-        "runtime_ms": 2449269,
+        "runtime_ms": 2256827,
         "shift_invert": {
           "error": 0.002879272799417465,
           "return_probability": 0.969557846025989,
@@ -2058,7 +2058,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799797928325136,
         "return_probability_window_exact": 0.9666785003538712,
-        "runtime_ms": 20390,
+        "runtime_ms": 16942,
         "shifts": [
           {
             "im": 5.0,
@@ -2130,7 +2130,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799888054065646,
         "return_probability_window_exact": 0.9666790886415794,
-        "runtime_ms": 35566,
+        "runtime_ms": 28579,
         "shifts": [
           {
             "im": 5.0,
@@ -2202,7 +2202,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.97999343198739,
         "return_probability_window_exact": 0.9666782885362749,
-        "runtime_ms": 62532,
+        "runtime_ms": 54150,
         "shifts": [
           {
             "im": 5.0,
@@ -2274,7 +2274,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799946133407031,
         "return_probability_window_exact": 0.9666785798155083,
-        "runtime_ms": 101328,
+        "runtime_ms": 86549,
         "shifts": [
           {
             "im": 5.0,
@@ -2346,7 +2346,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799942632366809,
         "return_probability_window_exact": 0.9666787398611685,
-        "runtime_ms": 158049,
+        "runtime_ms": 135639,
         "shifts": [
           {
             "im": 5.0,
@@ -2418,7 +2418,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.979993668261977,
         "return_probability_window_exact": 0.9666785142605553,
-        "runtime_ms": 241524,
+        "runtime_ms": 221471,
         "shifts": [
           {
             "im": 5.0,
@@ -2490,7 +2490,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799933173722382,
         "return_probability_window_exact": 0.9666785685739365,
-        "runtime_ms": 360456,
+        "runtime_ms": 347847,
         "shifts": [
           {
             "im": 5.0,
@@ -2562,7 +2562,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799932335580204,
         "return_probability_window_exact": 0.9666786456856076,
-        "runtime_ms": 587123,
+        "runtime_ms": 585373,
         "shifts": [
           {
             "im": 5.0,
@@ -2634,7 +2634,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.979993291652394,
         "return_probability_window_exact": 0.9666785811786914,
-        "runtime_ms": 871237,
+        "runtime_ms": 877273,
         "shifts": [
           {
             "im": 5.0,
@@ -2706,7 +2706,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799933814421745,
         "return_probability_window_exact": 0.9666785732265716,
-        "runtime_ms": 1262829,
+        "runtime_ms": 1281618,
         "shifts": [
           {
             "im": 5.0,
@@ -4229,7 +4229,7 @@
     "status": "measured",
     "time": 0.05
   },
-  "runtime_ms": 10475128,
+  "runtime_ms": 10335773,
   "schema": "phi4-momentum-sirk-sweep/v1",
   "selection": {
     "cells": null,
