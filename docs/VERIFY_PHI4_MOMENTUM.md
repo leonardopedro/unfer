@@ -2150,10 +2150,12 @@ about 35 s on a quiet host and `58 s` on a shared one (2026-11-28 measurement).
 | `dispersion_floor_composed` | `(k₀/2)‖ψ‖² ≤ ½(‖p_φψ‖² + ⟨ψ, coreGrad ψ⟩)` with `coreGrad = \|k\|²φ²`, given `k₀²‖φψ‖² ≤ ⟨ψ, coreGrad ψ⟩` |
 | `momentum_floor_of_support_core` | support `‖x‖ < k₀ ⇒ f x = 0` gives the pointwise multiplier bound under `∫⁻` |
 | `momentum_floor_of_support` | `k₀² ∫⁻ ‖f‖² ≤ ∫⁻ ‖k‖² ‖f‖²` (needs `Measurable f`) |
+| `multiplier_floor_weighted` | the same under any nonnegative weight `w`: `k₀² ∫⁻ w‖f‖² ≤ ∫⁻ ‖k‖² w‖f‖²` |
+| `multiplier_floor_weighted_field` | the same with the field weight `w = φ²` — the shape the 4-D quadratic form carries |
 | `localizedWall_energy_nonneg` | `0 ≤ (λ/4) ∫ (χ (φ² − v²))²` on `𝒮(V, ℝ)`, `λ ≥ 0` |
 | `localizedWall_mixed_coefficient_nonneg` | `0 ≤ ∫ (3/2) χ² f₀² f₁²` |
 
-with `wallProfile x = e^{−π‖x‖²}`. `Work/Phi4Audit.lean` audits all seven; the
+with `wallProfile x = e^{−π‖x‖²}`. `Work/Phi4Audit.lean` audits all nine; the
 only axioms are `propext`, `Classical.choice`, `Quot.sound`. Replay:
 
 ```bash
@@ -2166,10 +2168,15 @@ Scope: the floor is proved on the Gaussian core at the sharp constant `½√c`
 (`c = k₀²`), and the composed 4-D statement is the theorem
 `dispersion_floor_composed` — `dispersion_floor_of_frequency` supplies the
 sharp `k₀/2` at each fibre frequency `c = ‖k‖`, and the diagonal multiplier
-ordering supplies the rest. One hypothesis remains explicit rather than derived:
-`k₀²‖φψ‖² ≤ ⟨ψ, |k|²φ²ψ⟩`, the quadratic-form shape of `‖k‖ ≥ k₀`, because
-getting from a Fourier support condition to that weighted integral needs a
-Plancherel/Fubini step over `k` this chapter does not build. The wall results
+ordering supplies the rest. That ordering is now proved too, under the weight the
+4-D form actually carries: `multiplier_floor_weighted_field` turns the support
+condition `‖k‖ < k₀ ⇒ f = 0` into `k₀² ∫⁻ φ²‖f‖² ≤ ∫⁻ ‖k‖² φ²‖f‖²`, which is
+the integral shape of `k₀²‖φψ‖² ≤ ⟨ψ, |k|²φ²ψ⟩`. What still enters
+`dispersion_floor_composed` as a hypothesis is only the identification of that
+weighted integral with the core pairing `⟨ψ, coreGrad ψ⟩` — the core's `L²`
+pairing is not unfolded into an integral over `ℝ³_k × ℝ_φ` in this chapter — so
+the support condition and the multiplier comparison are now theorems, and the
+remaining gap is bookkeeping rather than analytic content. The wall results
 are the nonnegativity of a square — the fixture's *value*
 `(1+e^{−2π/3})(1+e^{−8π/3})/√6` is a numerical identity, not formalized.
 

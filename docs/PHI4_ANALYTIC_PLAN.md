@@ -153,6 +153,8 @@ outer shift $d\Gamma(h+cI) = d\Gamma(h)+cN_{\rm out}$ on occupations $0, 1, 2$.
    | `dispersion_floor_composed` | the single 4-D bound `(k₀/2)‖ψ‖² ≤ ½(‖p_φψ‖² + ⟨ψ, \|k\|²φ²ψ⟩)` with `\|k\|²φ²` the core operator `coreGrad`, given `k₀²‖φψ‖² ≤ ⟨ψ, \|k\|²φ²ψ⟩` |
    | `momentum_floor_of_support_core` | `‖x‖ < k₀ ⇒ f x = 0` gives `∫⁻ ofReal(k₀²)·ofReal‖f‖² ≤ ∫⁻ ofReal‖x‖²·ofReal‖f‖²` |
    | `momentum_floor_of_support` | the same in `k₀² ∫⁻ ‖f‖² ≤ ∫⁻ ‖k‖² ‖f‖²` shape (needs `Measurable f`) |
+   | `multiplier_floor_weighted` | the support bound under any nonnegative weight `w`: `k₀² ∫⁻ w‖f‖² ≤ ∫⁻ ‖k‖² w‖f‖²` |
+   | `multiplier_floor_weighted_field` | the same with `w = φ²`, the weight the 4-D quadratic form carries |
    | `localizedWall_energy_nonneg` | `0 ≤ (λ/4) ∫ (χ (φ² − v²))²` for `λ ≥ 0`, `φ ∈ 𝒮(V, ℝ)`, `χ = wallProfile = e^{−π‖x‖²}` |
    | `localizedWall_mixed_coefficient_nonneg` | `0 ≤ ∫ (3/2) χ² f₀² f₁²`, the wall's `a²b²` coefficient |
 
@@ -160,12 +162,14 @@ outer shift $d\Gamma(h+cI) = d\Gamma(h)+cN_{\rm out}$ on occupations $0, 1, 2$.
    `dispersion_floor_composed` proves `½⟨ψ,(p_φ² + |k|²φ²)ψ⟩ ≥ (k₀/2)‖ψ‖²`
    on the core of `L²(ℝ³_k × ℝ_φ)`, composing `dispersion_floor_of_frequency`
    (the sharp `k₀/2` at each fibre frequency `c = ‖k‖`) with the diagonal
-   multiplier ordering. That ordering — `‖k‖ ≥ k₀ ⇒ k₀²‖φψ‖² ≤ ⟨ψ,|k|²φ²ψ⟩`
-   for the `φ²|ψ|²` weighted integral — is the one hypothesis carried, because
-   linking a Fourier support condition to it needs a Plancherel/Fubini step
-   over `k` that this chapter does not build. Nothing else is assumed: no
-   momentum lattice, no window, no Krylov rank, and the constant is
-   independent of all three.
+   multiplier ordering. The ordering itself is a theorem at the integrand level:
+   `multiplier_floor_weighted_field` gives
+   `k₀² ∫⁻ φ²‖f‖² ≤ ∫⁻ ‖k‖² φ²‖f‖²` from the support condition. What remains an
+   explicit hypothesis of `dispersion_floor_composed` is only the identification
+   of that weighted integral with the core pairing `⟨ψ, coreGrad ψ⟩`, since the
+   chapter never unfolds the core's `L²` pairing into an integral over
+   `ℝ³_k × ℝ_φ`. Nothing else is assumed: no momentum lattice, no window, no
+   Krylov rank, and the constant is independent of all three.
 
    Replay: `cd ../timepiece && lake build BookProof.Phi4.ChapterScalarFourierIntegral && lake build Work.Phi4Audit`.
 
