@@ -8622,6 +8622,12 @@ clocks move (`family=… wall_s=` and `seed_wall_clock_mean`, excluded from the
 comparison).  `scripts/check-pcnl-r14-gates rl-declared` therefore compares this
 row at exact equality — a coarser `--band` is clamped to `1e-6` relative.
 
+The three slow rows were then replayed serially in one pass on this host
+(`declared`, then `stream`, then `rl-declared`): all three came back **exact** —
+`declared` `53` summary lines, `stream` `130`, `rl-declared` `42`, exit `0` for
+each.  So none of the slow rows drift here; the `~2e-4` drift on this host is
+confined to the fast `supervised` row.
+
 Limits: update budget `400` (not the 2000-update R9 ceiling) and three seed
 families, not R9's five; the committed transcript is a serial run and the
 parallel run's reassembled transcript is kept beside it, whose last printed
