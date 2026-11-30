@@ -88,8 +88,10 @@ const SWEEP_CUTOFFS: [u32; 17] = [
 /// Cutoffs above this are opt-in: `C = 26 ... 44` cost `17.7 s ... 1114 s`
 /// per `m = 2` cell and `5.71e6 ... 2.235e8` components, so the default run
 /// would take about three hours (the 2026-11-28 full regeneration measured
-/// 174.6 minutes of cell time for 44 cells, and the 2026-11-29 re-timing of the
-/// `C > 24` cells 171.3 minutes for those twenty). `PHI4_EXTENDED_CUTOFFS=1`
+/// 174.6 minutes of cell time for 44 cells; the 2026-11-29 re-timing of the
+/// `C > 24` cells measured 171.3 minutes for those twenty, and the 2026-11-30
+/// idle-host pass 166.3 minutes, which is what the record now holds).
+/// `PHI4_EXTENDED_CUTOFFS=1`
 /// restores the full sweep (the checked-in record's range) and the default run
 /// keeps the fixture replay inside the documented 60-second budget.
 const SWEEP_CUTOFF_CEILING: u32 = 24;

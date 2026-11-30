@@ -2126,9 +2126,38 @@ That spread on an order-of-magnitude quieter host is the measurement's
 conclusion: these cells are not contention-limited, they are dominated by
 their own dense reference and shift solves, and the §5 reference-host gap is
 a property of that host's kernels rather than of the sweep's scheduling. The
-root `runtime_ms` is the sweep total with the twenty cells substituted
-(`10 335 773 ms`); the other sections' timings are untouched, since a
-`PHI4_CELLS` run reports `0` for merged sections.
+root `runtime_ms` is the sweep total with the twenty cells substituted; the other
+sections' timings are untouched, since a `PHI4_CELLS` run reports `0` for merged
+sections.
+
+**Idle-host re-measure (2026-11-30).** The twenty cells were then re-run twice on
+a host with no competing job at all: load `0.87` at the start of the run, `1.0–2.5`
+while the sweep's own threads were active, and the other session's `r14_*` campaign
+idle for the whole run (`r14=0` in every sample). The first pass timed only the two
+`C = 44` cells (`3 230 s`), the second the full twenty (`9 991 s`):
+
+```
+PHI4_EXTENDED_CUTOFFS=1 PHI4_CELLS=<the 20 C>24 ids> \
+  PHI4_MERGE=docs/fixtures/phi4_momentum_sirk_sweep.json \
+  PHI4_OUT=target/phi4-timing/full.json \
+  ./target/release/examples/phi4_momentum_sirk      # 20 of 20 cells
+```
+
+Physics is byte-identical for all 34 cells (0 mismatches, `assert`ed before
+substitution). The twenty cells move from `171.3 min` to `166.3 min` in cell time
+(ratio `0.977`) with per-cell ratios `0.89–1.13×` — a narrower band than the
+`0.80–1.11×` of the contended pass and in both directions, so the `C = 26…44`
+columns are not contention-limited.
+
+The two `C = 44` cells settle the open question. On the idle host they read
+`2262.4 s` (rank 4) and `1264.5 s` (rank 2); the isolated two-cell pass, which ran
+with nothing else on the box, read `2077.0 s` and `1148.8 s`. So `C = 44` rank 4 is
+`2.1–2.3 ks` — the `3066 s` reading from the contended subset run was load
+inflation, and the record's `2256.8 s` was within 8 % of the idle truth. The
+record's twenty `runtime_ms` values are the idle full-pass numbers; the root
+`runtime_ms` stays the full-sweep total (`10 419 422 ms`), because a `PHI4_CELLS`
+run reports `0` for merged sections and its own wall clock covers only the cells it
+timed.
 
 ### 8.4 `Q8` — default replay budget
 
