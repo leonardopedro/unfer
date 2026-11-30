@@ -2152,11 +2152,15 @@ about 35 s on a quiet host and `58 s` on a shared one (2026-11-28 measurement).
 | `momentum_floor_of_support` | `k₀² ∫⁻ ‖f‖² ≤ ∫⁻ ‖k‖² ‖f‖²` (needs `Measurable f`) |
 | `multiplier_floor_weighted` | the same under any nonnegative weight `w`: `k₀² ∫⁻ w‖f‖² ≤ ∫⁻ ‖k‖² w‖f‖²` |
 | `multiplier_floor_weighted_field` | the same with the field weight `w = φ²` — the shape the 4-D quadratic form carries |
+| `multiplier_floor_weighted_of_le` | the same for an arbitrary nonnegative multiplier `m`: `k₀² ∫⁻ w‖f‖² ≤ ∫⁻ m·w‖f‖²` wherever `m ≥ k₀²` |
+| `coreGrad_inner_eq_integral` | `⟨ψ, |k|²φ² ψ⟩ = ∫ ‖k‖² φ² ‖ψ‖²` (the identification, via `L²` inner = integral and `pgFun` algebra) |
+| `coreX_zero_norm_sq_eq_integral` | `‖φ ψ‖² = ∫ φ² ‖ψ‖²` (the field-weight half of the identification) |
+| `dispersion_floor_composed_of_support` | the composed 4-D floor with the **support** hypothesis instead of the quadratic-form one |
 | `localizedWall_energy_nonneg` | `0 ≤ (λ/4) ∫ (χ (φ² − v²))²` on `𝒮(V, ℝ)`, `λ ≥ 0` |
 | `localizedWall_mixed_coefficient_nonneg` | `0 ≤ ∫ (3/2) χ² f₀² f₁²` |
 
-with `wallProfile x = e^{−π‖x‖²}`. `Work/Phi4Audit.lean` audits all nine; the
-only axioms are `propext`, `Classical.choice`, `Quot.sound`. Replay:
+with `wallProfile x = e^{−π‖x‖²}`. `Work/Phi4Audit.lean` audits all 29 rows for this
+chapter; the only axioms are `propext`, `Classical.choice`, `Quot.sound`. Replay:
 
 ```bash
 cd ../timepiece
@@ -2173,10 +2177,15 @@ ordering supplies the rest. That ordering is now proved too, under the weight th
 condition `‖k‖ < k₀ ⇒ f = 0` into `k₀² ∫⁻ φ²‖f‖² ≤ ∫⁻ ‖k‖² φ²‖f‖²`, which is
 the integral shape of `k₀²‖φψ‖² ≤ ⟨ψ, |k|²φ²ψ⟩`. What still enters
 `dispersion_floor_composed` as a hypothesis is only the identification of that
-weighted integral with the core pairing `⟨ψ, coreGrad ψ⟩` — the core's `L²`
-pairing is not unfolded into an integral over `ℝ³_k × ℝ_φ` in this chapter — so
-the support condition and the multiplier comparison are now theorems, and the
-remaining gap is bookkeeping rather than analytic content. The wall results
+weighted integral with the core pairing, and that too is now a theorem:
+`coreGrad_inner_eq_integral` identifies `⟨ψ, |k|²φ² ψ⟩` with `∫ ‖k‖² φ² ‖ψ‖²` and
+`coreX_zero_norm_sq_eq_integral` identifies `‖φ ψ‖²` with `∫ φ² ‖ψ‖²`, both by
+unfolding the `L²` pairing into the Lebesgue integral through
+`pgLp_inner_eq_integral` (`L2.inner_def` plus the a.e. representative `pgFun`).
+The support hypothesis can therefore be fed straight in:
+`dispersion_floor_composed_of_support` states the floor with
+`‖k‖ < k₀ ⇒ ψ = 0` as its hypothesis and nothing else. **No inequality is assumed
+anywhere on this chain.** The wall results
 are the nonnegativity of a square — the fixture's *value*
 `(1+e^{−2π/3})(1+e^{−8π/3})/√6` is a numerical identity, not formalized.
 
