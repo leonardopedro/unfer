@@ -146,8 +146,11 @@ policy $\pi_{\text{stu}}(a\mid s)$ (same and compressed widths), and report:
 > moved the mean only to `0.0259`, and ten times the move budget (`moves: 400`,
 > diagnostic) moved it *down* to `0.0189`, so the wall is reachable, not
 > unexplored; holding the trust radius at wall contact was tried, changed
-> nothing (`0.0247`) and was reverted. The row is shape-gated per push by
-> `scripts/check-pcnl-r15-gates` and exactly replayed in the self-hosted lane.
+> nothing (`0.0247`) and was reverted; finer folds (`RETURN_FOLDS = 4`, 48
+> transitions per member fold) lowered member TV to `0.0415` with `nll_mean`
+> unchanged (`0.44460`), so they were reverted too. The row is shape-gated per
+> push by `scripts/check-pcnl-r15-gates` and exactly replayed in the
+> self-hosted lane.
 > Lean parity and the declared campaign remain unclaimed.
 
 ### 15.5 Binding continual streams, Lean↔Rust parity, and P6 disposition

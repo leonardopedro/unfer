@@ -37,11 +37,13 @@ full corpus.  The four start NLLs are all distinct (`0.425048`, `0.390946`,
 across the start and fold steps (`701` `0.0089 → 0.0444 → 0.0374`, `702`
 `0.0102 → 0.0045 → 0.0500`), with every member still feasible and still ending
 at `L ≈ τ` (`0.44448`–`0.44461`) — the wall is where `R̂` is maximal, so that
-part is the objective.  Three diagnostics bound the claim: a full-`n` bootstrap
+part is the objective.  Four diagnostics bound the claim: a full-`n` bootstrap
 draw instead of folds reached only `TV 0.0259`, ten times the move budget
-(`moves: 400`, not recorded) lowered it to `0.0189`, and holding the trust
+(`moves: 400`, not recorded) lowered it to `0.0189`, holding the trust
 radius at wall contact reached `0.0247` while failing a `constrained.rs` test,
-so it was reverted.  The pre-adaptation run (`40/40` accepted, `TV 0.0021` /
+so it was reverted, and finer folds (`RETURN_FOLDS = 4`, 48 transitions per
+member fold) lowered it to `0.0415` with `nll_mean` unchanged (`0.44460`), so
+that was reverted too.  The pre-adaptation run (`40/40` accepted, `TV 0.0021` /
 `0.0029`), the shared-start run (`TV 0.0095`) and the bootstrap run (`0.0259`)
 are in git history and in the 2026-11-30 revisions of `docs/PCNL_STATUS.md`
 §R15.4.

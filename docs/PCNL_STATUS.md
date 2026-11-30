@@ -8904,7 +8904,7 @@ thing for every member.  Measured on the same row: member TV `0.0245 → 0.0437`
 fixes: its two members now differ by the same order as `701`'s instead of
 collapsing to `TV 0.0045`, at a small cost to `701`.  Members still end at
 `L ≈ τ` (`0.44448`–`0.44461`), which is the objective rather than a defect:
-`R̂` rises as `L` falls, so the feasible argmax sits on the wall.  Three
+`R̂` rises as `L` falls, so the feasible argmax sits on the wall.  Four
 measurements replaced the guess that the wall was merely unexplored:
 
 * a **full-`n` bootstrap draw** instead of folds (same seed base) moved the mean
@@ -8918,7 +8918,14 @@ measurements replaced the guess that the wall was merely unexplored:
 * **holding** the trust radius when a move hits the wall (rather than pinning it
   to the consumed step) changed nothing (`TV 0.0247`) and broke
   `slack_target_controls_proximity_to_the_surface`, so it was reverted;
-  `src/constrained.rs` keeps the tested adaptation.
+  `src/constrained.rs` keeps the tested adaptation;
+* **finer folds** (`RETURN_FOLDS = 4`, so 48 training transitions per member
+  fold instead of 96; declared before the run) also made the members *more*
+  alike — member TV `0.0437 → 0.0415` — while `nll_mean` was unchanged
+  (`0.44457 → 0.44460`) and both families still accepted `80/80` with
+  `in_region 1.000`.  The gain was predicted to come from noisier per-member
+  `R̂` moving the argmaxes apart; it did not, so the diagnostic was reverted to
+  `RETURN_FOLDS = 2` and the row above is the recorded configuration.
 
 So the earlier collapse had three causes, in order of size: the resetting step
 (`0.002`), the shared start (`0.0095`), and the shared objective.  What remains
