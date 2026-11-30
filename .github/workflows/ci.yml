@@ -138,6 +138,11 @@ jobs:
       # `--structure` step below and the `--band 0.2` step in pcnl-gates.yml.
       - name: R14 gate logs ↔ manifest (X12)
         run: bash scripts/check-pcnl-r14-gates --check-manifest
+      # R15.4 evidence: the same comparator, the `policy-scaling` row, and its
+      # own log directory.  Shape only here; the exact replay is the
+      # `r15-policy-scaling-exact` step in pcnl-gates.yml's self-hosted job.
+      - name: R15 gate log ↔ manifest
+        run: bash scripts/check-pcnl-r15-gates --check-manifest
 
   # ---------------------------------------------------------------------------
   # R13 per-push gate lane (X11).

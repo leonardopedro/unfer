@@ -62,6 +62,17 @@ pub struct ConstrainedSamplerConfig {
     pub random_mix: f64,
     /// Probability of taking a random feasible fraction instead of the best.
     pub exploration: f64,
+    /// Growth factor for the persistent step while a move is comfortably
+    /// interior (`≥ 1`).  The step carries over between moves instead of
+    /// restarting from [`Self::step`], so the chain does not re-expand from a
+    /// fixed radius and slam into the constraint surface every move.
+    pub grow: f64,
+    /// Shrink factor for the persistent step after a rejection or a move that
+    /// consumed most of the remaining slack (`0 < shrink < 1`).
+    pub shrink: f64,
+    /// Fraction of the remaining slack `τ − L` one move may consume before the
+    /// step is treated as **boundary-limited** and shrunk rather than grown.
+    pub slack_target: f64,
 }
 
 impl Default for ConstrainedSamplerConfig {
@@ -77,6 +88,9 @@ impl Default for ConstrainedSamplerConfig {
             backtrack: 30,
             random_mix: 0.25,
             exploration: 0.2,
+            grow: 1.25,
+            shrink: 0.5,
+            slack_target: 0.5,
         }
     }
 }
@@ -90,6 +104,9 @@ impl ConstrainedSamplerConfig {
             ("min_step", self.min_step),
             ("random_mix", self.random_mix),
             ("exploration", self.exploration),
+            ("grow", self.grow),
+            ("shrink", self.shrink),
+            ("slack_target", self.slack_target),
         ] {
             if !v.is_finite() {
                 return Err(format!("constrained: {name} must be finite"));
@@ -100,6 +117,12 @@ impl ConstrainedSamplerConfig {
         }
         if !(0.0..=1.0).contains(&self.random_mix) || !(0.0..=1.0).contains(&self.exploration) {
             return Err("constrained: random_mix/exploration must be in [0, 1]".into());
+        }
+        if self.grow < 1.0 || !(self.shrink > 0.0 && self.shrink < 1.0) {
+            return Err("constrained: grow must be >= 1 and shrink in (0, 1)".into());
+        }
+        if !(self.slack_target > 0.0 && self.slack_target <= 1.0) {
+            return Err("constrained: slack_target must be in (0, 1]".into());
         }
         if self.moves == 0 || self.thin == 0 {
             return Err("constrained: moves/thin must be > 0".into());
@@ -172,6 +195,12 @@ pub fn run_feasible_return_sampler<P: FeasibleReturn>(
     let mut draws = Vec::new();
     let mut accepted = 0usize;
     let mut rejected = 0usize;
+    // The step is a persistent trust radius: it carries over between moves and
+    // is adapted from what the last move did to `L`, instead of restarting at
+    // `cfg.step` and doubling until the constraint surface.  Restarting pinned
+    // every member to the same `L = τ` point (the R15.4 collapse: `40/40`
+    // accepted, member action TV `0.002`).
+    let mut step = cfg.step.min(cfg.max_step);
 
     for move_index in 0..cfg.moves {
         let gl = match problem.loss_grad(&theta) {
@@ -247,47 +276,53 @@ pub fn run_feasible_return_sampler<P: FeasibleReturn>(
             }
         }
 
-        // Expand while feasible, then pick the largest feasible step.
-        let mut step = cfg.step.min(cfg.max_step);
+        // Line search from the current trust radius: probe outwards while the
+        // endpoint stays feasible, then backtrack if the radius itself is
+        // already infeasible.
+        let mut probe = step.min(cfg.max_step);
         let mut best_step = 0.0f64;
         for _ in 0..cfg.max_expand {
-            if step > cfg.max_step {
+            if probe > cfg.max_step {
                 break;
             }
             let candidate: Vec<f32> = theta
                 .iter()
                 .zip(&d)
-                .map(|(t, x)| (f64::from(*t) + step * x) as f32)
+                .map(|(t, x)| (f64::from(*t) + probe * x) as f32)
                 .collect();
             match problem.loss(&candidate) {
                 Some(l) if l.is_finite() && l <= cfg.tau => {
-                    best_step = step;
-                    step *= 2.0;
+                    best_step = probe;
+                    probe *= 2.0;
                 }
                 _ => break,
             }
         }
         if best_step == 0.0 {
-            step = cfg.step;
+            probe = step.min(cfg.max_step);
             for _ in 0..cfg.backtrack {
-                if step < cfg.min_step {
+                if probe < cfg.min_step {
                     break;
                 }
                 let candidate: Vec<f32> = theta
                     .iter()
                     .zip(&d)
-                    .map(|(t, x)| (f64::from(*t) + step * x) as f32)
+                    .map(|(t, x)| (f64::from(*t) + probe * x) as f32)
                     .collect();
                 match problem.loss(&candidate) {
                     Some(l) if l.is_finite() && l <= cfg.tau => {
-                        best_step = step;
+                        best_step = probe;
                         break;
                     }
-                    _ => step *= 0.5,
+                    _ => probe *= 0.5,
                 }
             }
         }
-        if best_step < cfg.min_step {
+        // The trust radius caps the commit: the line search only certifies
+        // feasibility, it does not decide how far the move goes.
+        let used = best_step.min(step);
+        if used < cfg.min_step {
+            step = (step * cfg.shrink).max(cfg.min_step);
             rejected += 1;
             continue;
         }
@@ -299,7 +334,7 @@ pub fn run_feasible_return_sampler<P: FeasibleReturn>(
             let candidate: Vec<f32> = theta
                 .iter()
                 .zip(&d)
-                .map(|(t, x)| (f64::from(*t) + best_step * frac * x) as f32)
+                .map(|(t, x)| (f64::from(*t) + used * frac * x) as f32)
                 .collect();
             let Some(l) = problem.loss(&candidate) else {
                 continue;
@@ -328,10 +363,27 @@ pub fn run_feasible_return_sampler<P: FeasibleReturn>(
                 .map(|(i, _)| i)
                 .expect("non-empty")
         };
-        let (candidate, loss, ret) = candidates.swap_remove(pick);
+        let (candidate, _loss, ret) = candidates.swap_remove(pick);
         // Re-evaluate before committing: the guarantee is on this value.
         match problem.loss(&candidate) {
             Some(l) if l.is_finite() && l <= cfg.tau => {
+                // Adapt the trust radius from the slack this move consumed.
+                // A move that ate most of `τ − L` was constrained by the wall,
+                // not by the radius, so growing it is what produced the
+                // boundary collapse; shrink instead and let the random
+                // component matter again.
+                let slack_before = (cfg.tau - current_loss).max(0.0);
+                let consumed = (l - current_loss).max(0.0);
+                let fraction = if slack_before <= 1e-12 {
+                    1.0
+                } else {
+                    consumed / slack_before
+                };
+                step = if fraction > cfg.slack_target {
+                    (used * cfg.shrink).max(cfg.min_step)
+                } else {
+                    (used * cfg.grow).min(cfg.max_step)
+                };
                 theta = candidate;
                 current_loss = l;
                 current_ret = ret;
@@ -351,7 +403,10 @@ pub fn run_feasible_return_sampler<P: FeasibleReturn>(
                     });
                 }
             }
-            _ => rejected += 1,
+            _ => {
+                step = (step * cfg.shrink).max(cfg.min_step);
+                rejected += 1;
+            }
         }
     }
 
@@ -432,6 +487,34 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("infeasible"), "{err}");
+    }
+
+    /// The trust radius is adapted, not reset: the commit is capped by it and
+    /// a move that eats more than `slack_target` of the remaining slack shrinks
+    /// it instead of growing.  Growing unconditionally reaches the surface in
+    /// a couple of moves (the R15.4 collapse, every member `40/40` accepted at
+    /// the same `best_nll`); a tighter target must stop further away.
+    #[test]
+    fn slack_target_controls_proximity_to_the_surface() {
+        let problem = Ball { tau: 1.0 };
+        let run = |slack_target: f64| {
+            let cfg = ConstrainedSamplerConfig {
+                tau: 1.0,
+                moves: 20,
+                step: 0.5,
+                slack_target,
+                ..Default::default()
+            };
+            run_feasible_return_sampler(&problem, vec![0.1, 0.0], &cfg, 5).unwrap()
+        };
+        let cautious = run(0.05);
+        let greedy = run(1.0);
+        assert!(
+            cautious.best.loss < greedy.best.loss,
+            "slack_target did not bound the approach: cautious={} greedy={}",
+            cautious.best.loss,
+            greedy.best.loss
+        );
     }
 
     #[test]

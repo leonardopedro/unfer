@@ -128,8 +128,18 @@ policy $\pi_{\text{stu}}(a\mid s)$ (same and compressed widths), and report:
 > distilled students, `−0.0015 ± 0.0028` for hit-and-run itself), pCNL stalled
 > (`0/80`), and the `κ_R × H` curve is non-monotone. The distillation fit is
 > close on visited states (`KL 0.002756` visitation-weighted) but does not
-> travel off them. The constrained tier, Lean parity and the declared campaign
-> remain unported/unclaimed.
+> travel off them. The hard-constrained tier was then ported
+> (`FeasibleReturn` on the transformer): it is feasible by construction
+> (`in_region = 1.000`, `80/80` accepted) but buys no return
+> (`−0.0001 ± 0.0047` / `−0.0021 ± 0.0058`), keeps only a fraction of the other
+> arms' diversity (`TV 0.0095` vs `0.1309`) and raises held-out NLL to `2.06`.
+> The sampler's step is now a persistent, slack-aware trust radius (it used to
+> reset and double every move): that roughly quadrupled member TV
+> (`0.0025 → 0.0095`) but did not remove the saturation itself, because both
+> members start from the *same* feasible warm member. The row is shape-gated
+> per push by `scripts/check-pcnl-r15-gates` and exactly replayed in the
+> self-hosted lane.
+> Lean parity and the declared campaign remain unclaimed.
 
 ### 15.5 Binding continual streams, Lean↔Rust parity, and P6 disposition
 

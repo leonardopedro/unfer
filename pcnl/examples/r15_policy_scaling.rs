@@ -32,6 +32,7 @@
 //! ```
 
 use candle_core::{D, Device, Tensor, Var};
+use pcnl::constrained::{ConstrainedSamplerConfig, run_feasible_return_sampler};
 use pcnl::distill::ensemble_probs;
 use pcnl::mdp::{BehaviourPolicy, Corpus, MdpEnv};
 use pcnl::model::Variant;
@@ -179,6 +180,50 @@ impl TransformerReturnTarget {
         Ok((nll, rhat, phi))
     }
 
+    /// `(NLL, ∇NLL)` — the constrained quantity's own gradient.
+    fn nll_and_grad(&self, theta: &[f32]) -> Option<(f64, Vec<f32>)> {
+        if theta.len() != self.dim() || theta.iter().any(|v| !v.is_finite()) {
+            return None;
+        }
+        let var =
+            Var::from_tensor(&Tensor::from_vec(theta.to_vec(), theta.len(), &dev()).ok()?).ok()?;
+        let (nll, _, _) = self.graph(var.as_tensor()).ok()?;
+        let value = nll.to_scalar::<f32>().ok()? as f64;
+        let grads = nll.backward().ok()?;
+        let grad = grads
+            .get(var.as_tensor())?
+            .flatten_all()
+            .ok()?
+            .to_vec1::<f32>()
+            .ok()?;
+        if !value.is_finite() {
+            return None;
+        }
+        Some((value, grad))
+    }
+
+    /// `(R̂, ∇R̂)` — the return surrogate's own gradient.
+    fn rhat_and_grad(&self, theta: &[f32]) -> Option<(f64, Vec<f32>)> {
+        if theta.len() != self.dim() || theta.iter().any(|v| !v.is_finite()) {
+            return None;
+        }
+        let var =
+            Var::from_tensor(&Tensor::from_vec(theta.to_vec(), theta.len(), &dev()).ok()?).ok()?;
+        let (_, rhat, _) = self.graph(var.as_tensor()).ok()?;
+        let value = rhat.to_scalar::<f32>().ok()? as f64;
+        let grads = rhat.backward().ok()?;
+        let grad = grads
+            .get(var.as_tensor())?
+            .flatten_all()
+            .ok()?
+            .to_vec1::<f32>()
+            .ok()?;
+        if !value.is_finite() {
+            return None;
+        }
+        Some((value, grad))
+    }
+
     fn scalars(&self, theta: &[f32]) -> Option<(f64, f64)> {
         let var =
             Var::from_tensor(&Tensor::from_vec(theta.to_vec(), theta.len(), &dev()).ok()?).ok()?;
@@ -244,6 +289,35 @@ fn adam(
         }
     }
     Some(last)
+}
+
+/// The `src/constrained.rs` interface on the transformer tier: `L` is the
+/// training NLL and `R` the exact two-step surrogate, with separate gradients
+/// so the sampler can project the return direction onto `∇L`'s tangent.
+struct ConstrainedTransformer<'a> {
+    inner: &'a TransformerReturnTarget,
+}
+
+impl pcnl::constrained::FeasibleReturn for ConstrainedTransformer<'_> {
+    fn dim(&self) -> usize {
+        self.inner.dim()
+    }
+
+    fn loss(&self, theta: &[f32]) -> Option<f64> {
+        self.inner.nll_and_grad(theta).map(|(l, _)| l)
+    }
+
+    fn loss_grad(&self, theta: &[f32]) -> Option<Vec<f32>> {
+        self.inner.nll_and_grad(theta).map(|(_, g)| g)
+    }
+
+    fn ret(&self, theta: &[f32]) -> Option<f64> {
+        self.inner.rhat_and_grad(theta).map(|(r, _)| r)
+    }
+
+    fn ret_grad(&self, theta: &[f32]) -> Option<Vec<f32>> {
+        self.inner.rhat_and_grad(theta).map(|(_, g)| g)
+    }
 }
 
 /// Plain gradient descent (`theta -= lr * grad`), used only for the κ_R curve
@@ -503,7 +577,6 @@ fn main() {
             .map(|th| probe_h1.scalars(th).expect("warm scalars").1)
             .collect::<Vec<_>>(),
     );
-    let floor_h1 = warm_rhat_h1 + 0.03;
     let gamma = 0.95;
     println!(
         "r15=warm_start source=behaviour_corpus loss=mean_nll warm_nll={warm_nll:.6} warm_rhat_h2={warm_rhat:.6} warm_rhat_h1={warm_rhat_h1:.6} steps={warm_steps} lr=0.005"
@@ -560,7 +633,32 @@ fn main() {
         "knee-transformer",
         "satisficing-hitrun-return",
         "satisficing-pcnl-return",
+        "constrained-hard",
     ];
+    // `src/constrained.rs`: maximise R̂ subject to L ≤ τ with a feasibility line
+    // search, so every retained point is in-region by construction rather than
+    // by penalty.  The start must already be feasible, so it comes from the
+    // warm ensemble's lowest-NLL members.
+    let constrained_cfg = ConstrainedSamplerConfig {
+        tau,
+        moves: 40,
+        thin: 1,
+        step: 0.01,
+        max_step: 1.0,
+        min_step: 1e-7,
+        max_expand: 6,
+        backtrack: 25,
+        random_mix: 0.25,
+        exploration: 0.2,
+        // Persistent, slack-aware trust radius (`src/constrained.rs`).  The
+        // first campaign reset to `step` every move, so every member saturated
+        // the `L = τ` surface at the same point (`40/40` accepted, member TV
+        // `0.002`); growing only while the move is interior keeps the random
+        // component live.
+        grow: 1.25,
+        shrink: 0.5,
+        slack_target: 0.5,
+    };
     let mut agg: Vec<Vec<f64>> = vec![Vec::new(); 7]; // in_region,nll,rhat,tv,nom,shift,params
     let mut distillation_rows: Vec<(f64, f64, f64, f64, f64, f64, f64)> = Vec::new();
 
@@ -634,6 +732,98 @@ fn main() {
         }
         members.push(pcnl_members);
         println!("family={family} pcnl_accept={}/{}", accept.0, accept.1);
+
+        // Constrained arm: feasible starts are the warm members with L ≤ τ.
+        // A family whose warm members all sit above τ is repaired by ordinary
+        // supervised descent *before* the constrained run; the sampler itself
+        // still never accepts an infeasible point.
+        let mut starts: Vec<((usize, f64), Vec<f32>)> = (0..m)
+            .map(|k| {
+                (
+                    (k, target.scalars(&warm[fi][k]).expect("scalars").0),
+                    warm[fi][k].clone(),
+                )
+            })
+            .filter(|((_, l), _)| *l <= tau)
+            .collect();
+        starts.sort_by(|a, b| a.0.1.partial_cmp(&b.0.1).expect("finite"));
+        if starts.is_empty() {
+            let k = (0..m)
+                .min_by(|a, b| {
+                    target
+                        .scalars(&warm[fi][*a])
+                        .expect("scalars")
+                        .0
+                        .partial_cmp(&target.scalars(&warm[fi][*b]).expect("scalars").0)
+                        .expect("finite")
+                })
+                .expect("members");
+            let mut th = warm[fi][k].clone();
+            for _ in 0..6 {
+                if target.scalars(&th).expect("scalars").0 <= tau {
+                    break;
+                }
+                th = supervised_warm(&shapes, &warm_batch, th, 100, 0.005);
+            }
+            let l = target.scalars(&th).expect("scalars").0;
+            if l > tau {
+                panic!(
+                    "constrained: repaired start still infeasible (L={l:.6} > tau={tau:.6})"
+                );
+            }
+            println!(
+                "family={family} constrained_start_repaired member={k} nll={l:.6} steps=supervised_descent"
+            );
+            starts.push(((k, l), th));
+        }
+        let unconstrained = TransformerReturnTarget::new(
+            &env,
+            shapes,
+            states.clone(),
+            acts.clone(),
+            2,
+            gamma,
+            tau,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        );
+        let ct = ConstrainedTransformer { inner: &unconstrained };
+        let mut constrained_members = Vec::new();
+        let mut c_acc = (0usize, 0usize);
+        for k in 0..m {
+            let ((idx, start_nll), start) = &starts[k % starts.len()];
+            let out = run_feasible_return_sampler(
+                &ct,
+                start.clone(),
+                &constrained_cfg,
+                family + 1000 + k as u64,
+            )
+            .expect("constrained");
+            let (best_nll, best_ret) = unconstrained.scalars(&out.best.theta).expect("constrained scalars");
+            if best_nll > tau {
+                panic!("constrained best point is infeasible: L={best_nll} > tau={tau}");
+            }
+            c_acc.0 += out.accepted;
+            c_acc.1 += out.accepted + out.rejected;
+            println!(
+                "family={family} constrained_member={k} start_member={idx} start_nll={start_nll:.6} best_nll={best_nll:.6} best_rhat={best_ret:.6} accepted={} rejected={} feasible={}",
+                out.accepted,
+                out.rejected,
+                best_nll <= tau
+            );
+            constrained_members.push(out.best.theta);
+        }
+        println!(
+            "family={family} constrained_accept={}/{} feasible_all={}",
+            c_acc.0,
+            c_acc.1,
+            constrained_members
+                .iter()
+                .all(|th| unconstrained.scalars(th).expect("scalars").0 <= tau)
+        );
+        members.push(constrained_members);
 
         let grid: Vec<[f32; 2]> = (0..9)
             .flat_map(|i| (0..9).map(move |j| [-1.4 + 0.35 * i as f32, -1.4 + 0.35 * j as f32]))
@@ -978,7 +1168,6 @@ fn main() {
         probe_curve_h2.scalars(&curve_start).expect("probe").1 < curve_floor_h2,
         probe_curve_h1.scalars(&curve_start).expect("probe").1 < curve_floor_h1
     );
-    let _ = (floor_h1, floor);
     for h in [1usize, 2] {
         let floor_h = if h == 1 {
             curve_floor_h1

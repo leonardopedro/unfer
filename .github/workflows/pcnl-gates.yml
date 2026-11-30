@@ -106,6 +106,7 @@ jobs:
         run: |
           bash scripts/check-pcnl-gates --check-manifest
           bash scripts/check-pcnl-r14-gates --check-manifest
+          bash scripts/check-pcnl-r15-gates --check-manifest
 
       # `--all` is the default everywhere: a budget is a runtime estimate, so a
       # gate that grows past `SLOW_SECS` would otherwise drop out of the lane
@@ -254,14 +255,16 @@ jobs:
           retention-days: 30
 
   # ---------------------------------------------------------------------------
-  # Slow R14 rows, byte-exact (self-hosted reference host).
+  # Slow R14 rows and the R15.4 row, byte-exact (self-hosted reference host).
   #
   # `declared` and `stream` sit far above the per-push budget (`~48 min` and
   # `~20 min` measured on the reference machine, 2026-11-29) and are skipped by
   # the plain `check-pcnl-r14-gates` run, which only shape-checks their logs.
   # This job is the exactness claim in CI: it re-runs each example to a
   # transcript of its own and then compares that transcript to the committed
-  # log with `--compare-only`, which is byte-exact at the default band.  A
+  # log with `--compare-only`, which is byte-exact at the default band.  It also
+  # replays the R15.4 `policy-scaling` row (~3.5 min), whose log is recorded on
+  # the same host, through `scripts/check-pcnl-r15-gates`.  A
   # transcript is used rather than letting the script re-run the row so the
   # artifact is kept on failure and the comparison is a separate, auditable
   # step.
@@ -276,7 +279,7 @@ jobs:
   # because it costs ~135 min on the reference machine.
   # ---------------------------------------------------------------------------
   r14-slow-rows-exact:
-    name: byte-exact replay of the slow R14 rows
+    name: byte-exact replay of the slow R14/R15 rows
     if: vars.RUN_R13_BYTE_EXACT == 'true'
     runs-on: [self-hosted, r13-reference]
     # Default set 48 + 20 min measured, doubled for load and a cold cargo
@@ -384,11 +387,22 @@ jobs:
           for row in $R14_ROWS; do
             bash scripts/check-pcnl-r14-gates --compare-only "$RUNNER_TEMP/r14_$row.log" "$row"
           done
+      # R15.4's log is host-recorded like the R14 ones (same x86_64 preflight),
+      # so its exact replay belongs in this lane rather than the hosted one.
+      - name: replay the R15.4 policy-scaling row byte-exactly
+        working-directory: unfer
+        run: |
+          set -euo pipefail
+          cargo build --locked --release -p pcnl --example r15_policy_scaling
+          ./target/release/examples/r15_policy_scaling | tee "$RUNNER_TEMP/r15_policy_scaling.log"
+          bash scripts/check-pcnl-r15-gates --compare-only "$RUNNER_TEMP/r15_policy_scaling.log"
       - name: keep the transcripts even when the comparison failed
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # actions/upload-artifact@v4.6.2
         with:
           name: r14-slow-row-transcripts
-          path: ${{ runner.temp }}/r14_*.log
+          path: |
+            ${{ runner.temp }}/r14_*.log
+            ${{ runner.temp }}/r15_policy_scaling.log
           if-no-files-found: warn
           retention-days: 30

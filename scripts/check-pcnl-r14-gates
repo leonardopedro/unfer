@@ -5,9 +5,12 @@
 # This is the R14 counterpart of `scripts/check-pcnl-gates` (which owns the
 # R13 logs and is deliberately left untouched).  The default R14 rows are
 # reduced-budget mechanics/gates, not the declared multi-seed campaigns, so a
-# full replay is ~10 s rather than ~90 s.  The declared-budget campaign row is
-# listed under `SLOW_ROWS`: `--check-manifest` verifies its committed log, and
-# it is replayed only when selected by name so the per-push canary stays fast.
+# full replay is ~10 s rather than ~90 s.  The declared-budget campaign rows
+# are listed under `SLOW_ROWS`: `--check-manifest` verifies their committed
+# logs, and they are replayed only when selected by name so the per-push canary
+# stays fast.  The R15.4 `policy-scaling` row is the one row whose log lives in
+# another directory (`logs/pcnl_r15_gates/`, a fourth field on the row);
+# `scripts/check-pcnl-r15-gates` is the thin wrapper that defaults to it.
 #
 # Usage:
 #   ./scripts/check-pcnl-r14-gates                  # rerun and compare exactly
@@ -19,6 +22,7 @@
 #   ./scripts/check-pcnl-r14-gates --compare-only LOG rl-declared
 #                                                   # compare a captured replay
 #                                                   # (no example is re-run)
+#   ./scripts/check-pcnl-r15-gates                  # the R15.4 row (wrapper)
 #
 # Exit status: 0 all compared rows matched; 1 mismatch or failed run;
 # 2 setup problem (missing log, unknown row, no python3).
@@ -79,6 +83,7 @@ SLOW_ROWS=(
   "declared|r14_supervised_declared|supervised_declared"
   "stream|r14_continual_stream|continual_stream"
   "rl-declared|r14_rl_edge0_declared|rl_edge0_declared"
+  "policy-scaling|r15_policy_scaling|policy_scaling|logs/pcnl_r15_gates"
 )
 ALL_ROWS=("${ROWS[@]}" "${SLOW_ROWS[@]}")
 
@@ -94,12 +99,12 @@ selected() { [ -z "$SELECT" ] || [ "$SELECT" = "$1" ] || case "$1" in "$SELECT"*
 
 if [ "$LIST" = 1 ]; then
   for row in "${ALL_ROWS[@]}"; do
-    IFS='|' read -r name example log <<<"$row"
+    IFS='|' read -r name example log dir <<<"$row"
     [ -z "$SELECT" ] || selected "$name" || continue
     if is_slow "$name"; then
-      printf '%-12s %s  %s/%s.log  (slow: replay by name)\n' "$name" "$example" "$LOG_DIR" "$log"
+      printf '%-12s %s  %s/%s.log  (slow: replay by name)\n' "$name" "$example" "${dir:-$LOG_DIR}" "$log"
     else
-      printf '%-12s %s  %s/%s.log\n' "$name" "$example" "$LOG_DIR" "$log"
+      printf '%-12s %s  %s/%s.log\n' "$name" "$example" "${dir:-$LOG_DIR}" "$log"
     fi
   done
   exit 0
@@ -115,7 +120,7 @@ command -v python3 >/dev/null 2>&1 || { echo "check-pcnl-r14-gates: python3 not 
 
 # Summary lines: everything that carries a measured number or a verdict,
 # excluding wall-clock and host-noise bookkeeping.
-SUMMARY_RE='^(r14_gate=|r14=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|family=|sharp_gibbs|satisficing |distillation |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)'
+SUMMARY_RE='^(r14_gate=|r14=|r15=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|family=|sharp_gibbs|satisficing |distillation |distill_fit |curve |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)'
 
 # Keys whose values are wall-clock or free-form and must not be compared.
 filter_summary() {
@@ -160,6 +165,22 @@ shape_ok() {
     grep -qE '^seed_wall_clock_mean seconds=[0-9.]+$' "$file" || return 1
     grep -qx 'runtime_ok' "$file" || return 1
     ;;
+  policy-scaling)
+    # R15.4 first campaign (log under logs/pcnl_r15_gates/): four arms × two
+    # seed families, the hard-constrained tier feasible by construction, two
+    # students per family, and the full κ_R × H grid.
+    grep -qE '^r15=p5-transformer-policy families=2 members=2 params=680 ' "$file" || return 1
+    grep -qE '^r15=rows train=192 test=64 transitions=192 .*rtg_bin=0 warm_steps=200$' "$file" || return 1
+    grep -qE '^r15=objective .*return_floor=-0\.899074 tau=0\.444632$' "$file" || return 1
+    grep -qE '^r15=warm_start .*warm_nll=0\.444632 ' "$file" || return 1
+    [ "$(grep -cE '^family=[0-9]+ arm=(knee-transformer|satisficing-hitrun-return|satisficing-pcnl-return|constrained-hard) ' "$file")" -eq 8 ] || return 1
+    [ "$(grep -cE '^family=[0-9]+ constrained_member=[01] ' "$file")" -eq 4 ] || return 1
+    [ "$(grep -cE '^family=[0-9]+ constrained_accept=[0-9]+/[0-9]+ feasible_all=true$' "$file")" -eq 2 ] || return 1
+    [ "$(grep -cE '^distillation family=[0-9]+ student=(same|compressed) ' "$file")" -eq 4 ] || return 1
+    [ "$(grep -cE '^curve kappa_R=[0-9]+ H=[12] ' "$file")" -eq 8 ] || return 1
+    grep -qE '^aggregate arm=constrained-hard in_region_mean=1\.000 ' "$file" || return 1
+    grep -qx 'runtime_ok' "$file" || return 1
+    ;;
   rl-declared)
     local arms=(rlcd-single rlcd-ensemble supervised-ensemble \
                 satisficing-pcnl satisficing-hitrun init-only)
@@ -188,9 +209,9 @@ shape_ok() {
 if [ "$CHECK_MANIFEST" = 1 ]; then
   status=0
   for row in "${ALL_ROWS[@]}"; do
-    IFS='|' read -r name example log <<<"$row"
+    IFS='|' read -r name example log dir <<<"$row"
     selected "$name" || continue
-    file="$LOG_DIR/$log.log"
+    file="${dir:-$LOG_DIR}/$log.log"
     if [ ! -s "$file" ]; then
       echo "missing: $file" >&2; status=1; continue
     fi
@@ -223,7 +244,7 @@ log_path, new_path, band, structure = sys.argv[1], sys.argv[2], float(sys.argv[3
 # delta would otherwise tokenise as `+#` against `#` and fail --structure,
 # which is documented to compare keys only.
 num = re.compile(r'[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?')
-summary = re.compile(r'^(r14_gate=|r14=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|family=|sharp_gibbs|satisficing |distillation |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)')
+summary = re.compile(r'^(r14_gate=|r14=|r15=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|family=|sharp_gibbs|satisficing |distillation |distill_fit |curve |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)')
 
 def rows(path):
     out = []
@@ -282,13 +303,13 @@ PY
 
 status=0
 for row in "${ALL_ROWS[@]}"; do
-  IFS='|' read -r name example log <<<"$row"
+  IFS='|' read -r name example log dir <<<"$row"
   selected "$name" || continue
   if [ -z "$SELECT" ] && is_slow "$name"; then
     echo "skip: $name (slow row; replay with: $0 $name)"
     continue
   fi
-  committed="$LOG_DIR/$log.log"
+  committed="${dir:-$LOG_DIR}/$log.log"
   if [ ! -s "$committed" ]; then
     echo "missing committed log: $committed" >&2
     status=1
@@ -312,7 +333,8 @@ for row in "${ALL_ROWS[@]}"; do
     continue
   fi
   printf '%-12s ' "$name"
-  if compare "$committed" "$rerun"; then :; else status=1; fi
+  # The slow-row band clamp must apply here too, not only to `--compare-only`.
+  if compare "$committed" "$rerun" "$row_band"; then :; else status=1; fi
   rm -f "$rerun"
 done
 exit "$status"

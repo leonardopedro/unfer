@@ -8557,7 +8557,21 @@ until the endpoint is feasible, scores four fractions of that feasible step by
 `R`, and re-evaluates `L` **before committing**.  Every retained draw and the
 returned best point therefore satisfy `L ≤ τ` by construction; an infeasible
 start is refused rather than silently repaired.  It is an optimization
-sampler, not a π-invariant MCMC kernel.
+sampler, not a π-invariant MCMC kernel.  Since 2026-11-30 the step is a
+**persistent, slack-aware trust radius** that caps the commit, grows by `1.25`
+on an interior move and halves on a rejection or when a move consumes more than
+`slack_target = 0.5` of the remaining `τ − L`; before that it reset to `step`
+and doubled until the surface, which pinned every chain to the same boundary
+point (see §R15.4 for the measured before/after on the transformer tier).
+
+The Edge0 row below was recorded under the **pre-adaptation** sampler and is
+kept as the historical capture: replaying the current tree with the old
+sampler still disagrees with the committed log on the non-constrained arms
+(`rlcd-ensemble`, `satisficing-*`, distillation) because the Edge0 campaign
+code moved after the capture, so that log is not re-recorded here and its
+constrained numbers are not current-code numbers.  Replaying it with the old
+sampler versus the adaptive one differs in exactly the `20` constrained lines
+and nothing else, which is the clean control for the sampler change itself.
 
 On Edge0 (`τ = 1.05`, 20 moves from each RLCD checkpoint) the hard-constrained
 arm reaches `R̂ = 0.41145` — `+0.0237` over the knee and `+0.0236` over the
@@ -8789,7 +8803,10 @@ states and their one-step children).  `τ = 0.444632` is the 200-step
 warm-started ensemble's mean training-corpus NLL and `R_floor` its mean
 `R̂ + 0.03`,
 both fixed before any chain ran; `κ = 200`, `α = 0.05`, `κ_R = 15 000`, `γ = 0.95`,
-`H = 2`, two seed families × two members, 192 train / 64 test transitions.
+`H = 2`, two seed families × two members, 192 train / 64 test transitions.  A
+fourth arm runs `src/constrained.rs` on the same transformer tier — maximise
+`R̂` subject to `L ≤ τ` by feasibility line search, which is an optimization
+sampler with a hard feasibility guarantee, not a `π`-invariant kernel.
 
 The target itself is the satisficing objective, so the kernels take it
 directly.  Two measured dead ends shaped that: wrapping it in `Satisficing`
@@ -8803,15 +8820,57 @@ times.  Both are recorded here because each is invisible in the endpoint.
 | knee-transformer (warm) | 0.250 | 0.44463 | 1.84 | 0.1309 | −0.0986 | −0.3020 |
 | satisficing hit-and-run + return | 0.500 | 0.45434 | 1.83 | 0.1323 | −0.1008 | −0.2973 |
 | satisficing pCNL + return | 0.250 | 0.44463 | 1.84 | 0.1309 | −0.0986 | −0.3020 |
+| **constrained hard** (`L ≤ τ`) | **1.000** | 0.44454 | 2.06 | **0.0095** | −0.0996 | −0.2997 |
 
 Per-family paired contrasts against the knee transformer are `−0.0015 ± 0.0028`
 (family `701`) and `−0.0029 ± 0.0040` (`702`) nominal: the return floor does
-**not** buy return at this budget, and it slightly raises the training NLL.  The
-pCNL row is identical to its starts because it accepted `0/80` proposals — the
-688-parameter boundary layer reproduces R14's pCNL stall on the linear tier.
+**not** buy return at this budget, and it slightly raises the training NLL.  The pCNL row is identical to its starts because it accepted `0/80` proposals — the
+680-parameter boundary layer reproduces R14's pCNL stall on the linear tier.
 The large train/held-out NLL gap (`0.44` vs `1.8`) is 192 transitions against
 680 parameters: the tier is fitted, not a generalizing policy, and the report
 keeps both numbers for that reason.
+
+The constrained tier is the only arm whose feasibility is a guarantee rather
+than an outcome: `in_region_mean = 1.000`, `feasible_all = true` in both
+families, and it accepted `80/80` moves with zero rejections.  Family `702` had
+no warm member under `τ`, so its start was repaired by ordinary supervised
+descent (`L = 0.382012`) **before** the constrained run; the sampler itself
+never accepted an infeasible point.  What the guarantee buys is not return —
+paired against the knee transformer it is `−0.0001 ± 0.0047` (family `701`) and
+`−0.0021 ± 0.0058` (`702`) — and it costs both diversity (member `TV 0.0095`
+against `0.1309` for the knee arm) and held-out NLL (`2.06`, the worst of the
+four arms).  That is the same trade R14 measured on the Edge0 tier, now on a
+nonlinear policy.
+
+**Adaptive trust radius (2026-11-30).**  The first run of this arm reset the
+step to `cfg.step` every move and then doubled it until the endpoint was
+infeasible, so every member was walked to the same `L = τ` point: member action
+TV `0.0021` / `0.0029`, and both members of a family reported the same start
+member and `40/40` accepted.  `src/constrained.rs` now carries the step as a
+**persistent trust radius**: the line search only certifies feasibility, the
+commit is capped by the radius, the radius grows by `1.25` after a move that
+stayed interior and is multiplied by `0.5` after a rejection or a move that
+consumed more than `slack_target = 0.5` of the remaining `τ − L`.  Measured
+effect on the same row: member TV `0.0021 → 0.0089` (`701`) and `0.0029 →
+0.0102` (`702`), `nll_mean 0.44457 → 0.44454`, held-out `2.126 → 2.111`
+(`701`, `702` unchanged at `2.006`), and the paired contrast against the knee
+moves from `−0.0035 ± 0.0056` to `−0.0001 ± 0.0047` (`701`; `702` stays
+`−0.0021 ± 0.0058`).  Every other arm is byte-identical, which is the control
+that only the constrained arm changed.  It is a **partial** result: TV is still
+`14×` below the knee arm and both members still saturate `L ≈ τ`, because they
+share one feasible start (`starts[k % starts.len()]` with a single warm member
+under `τ`) and the sampler maximises `R̂` monotonically from it — the remaining
+collapse is a start-diversity question, not a step-size one.
+
+**Cross-machine replay.**  One host only (this `x86_64` box; no second machine
+is reachable from the repository), so the row was re-recorded here and the
+other checkable half of "replays across `x86` machines" was run instead: the
+whole example rebuilt with `RUSTFLAGS=-Ctarget-cpu=x86-64-v2` — no FMA/AVX-512,
+i.e. the conservative codegen another `x86` box would use — reproduces all `50`
+summary lines byte-exactly apart from `wall_clock_s` (`179.97` vs `192.84`).  So
+this row, unlike R14's fast `supervised` row, is not sensitive to `x86` target
+features; a different-CPU replay remains untested because no second host exists
+and the `r13-reference` runner is unregistered.
 
 **Distillation.**  The return-aware hit-and-run ensemble is the teacher; states
 come from 96 of its own rollouts, so the weighting is the *visitation* count
@@ -8833,9 +8892,18 @@ monotone frontier: at `H = 1` the row is `nll 0.4187 / return −0.1005 / entrop
 `κ_R` degrades both the NLL and the sampled return at fixed descent steps, so
 this is recorded as a negative/inconclusive trade-off, not a frontier.
 
-Limits: no Lean S0–S6 parity was compiled or checked, the hard-constrained
-tier has not been ported, the two students are widths of one architecture, and
-the curve is an objective probe rather than a sampler result.
+The row is replay-gated: `scripts/check-pcnl-r15-gates --check-manifest` asserts
+its shape per push (four arms × two families, four constrained members, two
+`feasible_all=true` campaigns, four distillation rows, eight curve cells), and
+the exact replay (50 summary lines) runs in the self-hosted exactness lane.
+That lane has still never executed — no `r13-reference` runner is registered.
+
+Limits: no Lean S0–S6 parity was compiled or checked; the constrained arm is
+the feasibility-preserving optimizer, not a `π`-invariant kernel, and family
+`702`'s start needed supervised repair; the two students are widths of one
+architecture; the curve is an objective probe rather than a sampler result; and
+cross-machine equality is evidenced by a target-feature rebuild on one host,
+not by a second machine.
 
 ### Serving cost: distilled student vs `M = 3` ensemble
 

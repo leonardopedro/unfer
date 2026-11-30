@@ -431,6 +431,10 @@ fn main() {
                     backtrack: 20,
                     random_mix: 0.2,
                     exploration: 0.2,
+                    // Adaptive trust radius (see `src/constrained.rs`).
+                    grow: 1.25,
+                    shrink: 0.5,
+                    slack_target: 0.5,
                 },
                 family * 7919 + 500 + k as u64,
             )

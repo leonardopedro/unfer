@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Replay the R15.4 gate log and compare its summary lines with the committed
+# transcript.  This is a thin wrapper over `check-pcnl-r14-gates`, which owns
+# the one comparator: the `policy-scaling` row carries
+# `logs/pcnl_r15_gates` as its directory, so no comparison logic is duplicated.
+#
+# Usage (identical flags to the R14 script; the row defaults to
+# `policy-scaling`):
+#   ./scripts/check-pcnl-r15-gates                  # rerun and compare exactly
+#   ./scripts/check-pcnl-r15-gates --check-manifest # no run; log shape agrees
+#   ./scripts/check-pcnl-r15-gates --compare-only LOG
+#                                                   # compare a captured replay
+#
+# The row is a `SLOW_ROWS` entry upstream because it is ~3.5 min on 12 cores;
+# it is skipped by the plain R14 sweep and replayed only when named, which is
+# what this wrapper does.
+#
+# Exit status: same as the R14 script (0 matched, 1 mismatch/failed run,
+# 2 setup problem).
+set -uo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+args=()
+row=""
+want_value=0
+for a in "$@"; do
+  if [ "$want_value" = 1 ]; then
+    args+=("$a")
+    want_value=0
+    continue
+  fi
+  case "$a" in
+    --band|--compare-only)
+      args+=("$a")
+      want_value=1
+      ;;
+    -*)
+      args+=("$a")
+      ;;
+    *)
+      row="$a"
+      args+=("$a")
+      ;;
+  esac
+done
+[ -n "$row" ] || args+=("policy-scaling")
+exec "$here/check-pcnl-r14-gates" "${args[@]}"

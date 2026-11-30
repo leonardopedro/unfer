@@ -1,28 +1,39 @@
 # recording-host: x86_64, 12 cores, rustc 1.99.0 (b940084d7 2026-09-28), recorded 2026-11-30.
 # replay: cargo run --offline --release -p pcnl --example r15_policy_scaling
-# status: first R15.4 campaign, not the declared campaign; see logs/pcnl_r15_gates/README.md
+# status: R15.4 campaign with the hard-constrained arm on an adaptive trust radius; see logs/pcnl_r15_gates/README.md
 r15=warm_start source=behaviour_corpus loss=mean_nll warm_nll=0.444632 warm_rhat_h2=-0.929074 warm_rhat_h1=-0.552853 steps=200 lr=0.005
 r15=p5-transformer-policy families=2 members=2 params=680 student_params=680 student_compressed_params=212 tau=0.444632 tau_source=warm_ensemble_rl_loss tau_is_positive=true floor_margin=0.03 kappa=200 alpha=0.05 kappa_return=15000 horizon=2 gamma=0.95 updates=0 rl_tier=satisficing
 r15=rows train=192 test=64 transitions=192 world=mdp-h8 states=per_step_dt rtg_bin=0 warm_steps=200
 r15=objective kappa*hinge(L-tau)+alpha*L+kappa_R*hinge(R_floor-Rhat) return_floor=-0.899074 tau=0.444632
 family=701 hitrun_accept=240/240
 family=701 pcnl_accept=0/80
+family=701 constrained_member=0 start_member=1 start_nll=0.390775 best_nll=0.444545 best_rhat=-0.892168 accepted=40 rejected=0 feasible=true
+family=701 constrained_member=1 start_member=1 start_nll=0.390775 best_nll=0.444495 best_rhat=-0.894000 accepted=40 rejected=0 feasible=true
+family=701 constrained_accept=80/80 feasible_all=true
 family=701 arm=knee-transformer in_region=0.500 nll=0.43805 heldout_nll=1.93679 rhat=-0.93013 diversity_tv=0.1292 nominal_return=-0.0970 nominal_mcse=0.008071 shifted_return=-0.2813 shifted_mcse=0.018322
 family=701 arm=satisficing-hitrun-return in_region=0.500 nll=0.46332 heldout_nll=1.92651 rhat=-0.91695 diversity_tv=0.1313 nominal_return=-0.0985 nominal_mcse=0.007878 shifted_return=-0.2948 shifted_mcse=0.023354
 family=701 arm=satisficing-pcnl-return in_region=0.500 nll=0.43805 heldout_nll=1.93679 rhat=-0.93013 diversity_tv=0.1292 nominal_return=-0.0970 nominal_mcse=0.008071 shifted_return=-0.2813 shifted_mcse=0.018322
+family=701 arm=constrained-hard in_region=1.000 nll=0.44452 heldout_nll=2.11070 rhat=-0.89308 diversity_tv=0.0089 nominal_return=-0.0971 nominal_mcse=0.008007 shifted_return=-0.3055 shifted_mcse=0.019178
 paired family=701 arm=satisficing-hitrun-return vs=knee-transformer nominal_delta=-0.0015 mcse=0.0028 shifted_delta=-0.0135 mcse=0.0134
 paired family=701 arm=satisficing-pcnl-return vs=knee-transformer nominal_delta=+0.0000 mcse=0.0000 shifted_delta=+0.0000 mcse=0.0000
+paired family=701 arm=constrained-hard vs=knee-transformer nominal_delta=-0.0001 mcse=0.0047 shifted_delta=-0.0242 mcse=0.0172
 distill_fit family=701 student=same states=67 weights_sum=1.0000 init_kl_visitation=1.117579 train_kl_visitation=0.001118 adam_last_grad_norm=0.216045
 distill_fit family=701 student=compressed states=67 weights_sum=1.0000 init_kl_visitation=1.122015 train_kl_visitation=0.005084 adam_last_grad_norm=0.142226
 distillation family=701 student=same params=680 kl_uniform=0.033220 tv_uniform=0.050216 kl_visitation=0.001118 tv_visitation=0.007701 pinsker_uniform=11.1444 pinsker_visitation=2.0441 teacher_return=-0.0985 student_return=-0.1291 paired_delta=-0.0306 mcse=0.0085
 distillation family=701 student=compressed params=212 kl_uniform=0.096172 tv_uniform=0.083971 kl_visitation=0.005084 tv_visitation=0.017367 pinsker_uniform=18.9620 pinsker_visitation=4.3596 teacher_return=-0.0985 student_return=-0.2867 paired_delta=-0.1881 mcse=0.0183
 family=702 hitrun_accept=240/240
 family=702 pcnl_accept=0/80
+family=702 constrained_start_repaired member=0 nll=0.382012 steps=supervised_descent
+family=702 constrained_member=0 start_member=0 start_nll=0.382012 best_nll=0.444623 best_rhat=-0.893289 accepted=40 rejected=0 feasible=true
+family=702 constrained_member=1 start_member=0 start_nll=0.382012 best_nll=0.444502 best_rhat=-0.895152 accepted=40 rejected=0 feasible=true
+family=702 constrained_accept=80/80 feasible_all=true
 family=702 arm=knee-transformer in_region=0.000 nll=0.45122 heldout_nll=1.73952 rhat=-0.92802 diversity_tv=0.1326 nominal_return=-0.1001 nominal_mcse=0.008127 shifted_return=-0.3226 shifted_mcse=0.025613
 family=702 arm=satisficing-hitrun-return in_region=0.500 nll=0.44536 heldout_nll=1.74066 rhat=-0.92560 diversity_tv=0.1332 nominal_return=-0.1030 nominal_mcse=0.008763 shifted_return=-0.2998 shifted_mcse=0.022706
 family=702 arm=satisficing-pcnl-return in_region=0.000 nll=0.45122 heldout_nll=1.73952 rhat=-0.92802 diversity_tv=0.1326 nominal_return=-0.1001 nominal_mcse=0.008127 shifted_return=-0.3226 shifted_mcse=0.025613
+family=702 arm=constrained-hard in_region=1.000 nll=0.44456 heldout_nll=2.00587 rhat=-0.89422 diversity_tv=0.0102 nominal_return=-0.1022 nominal_mcse=0.009706 shifted_return=-0.2939 shifted_mcse=0.022358
 paired family=702 arm=satisficing-hitrun-return vs=knee-transformer nominal_delta=-0.0029 mcse=0.0040 shifted_delta=+0.0228 mcse=0.0102
 paired family=702 arm=satisficing-pcnl-return vs=knee-transformer nominal_delta=+0.0000 mcse=0.0000 shifted_delta=+0.0000 mcse=0.0000
+paired family=702 arm=constrained-hard vs=knee-transformer nominal_delta=-0.0021 mcse=0.0058 shifted_delta=+0.0288 mcse=0.0247
 distill_fit family=702 student=same states=61 weights_sum=1.0000 init_kl_visitation=0.971788 train_kl_visitation=0.001999 adam_last_grad_norm=0.185527
 distill_fit family=702 student=compressed states=61 weights_sum=1.0000 init_kl_visitation=0.969683 train_kl_visitation=0.002823 adam_last_grad_norm=0.017416
 distillation family=702 student=same params=680 kl_uniform=0.041695 tv_uniform=0.055840 kl_visitation=0.001999 tv_visitation=0.013255 pinsker_uniform=12.4854 pinsker_visitation=2.7336 teacher_return=-0.1030 student_return=-0.1713 paired_delta=-0.0683 mcse=0.0109
@@ -30,6 +41,7 @@ distillation family=702 student=compressed params=212 kl_uniform=0.100986 tv_uni
 aggregate arm=knee-transformer in_region_mean=0.250 nll_mean=0.44463 rhat_mean=-0.92907 diversity_tv_mean=0.1309 nominal_return_mean=-0.0986 shifted_return_mean=-0.3020 nominal_mcse_across_families=0.0016 shifted_mcse_across_families=0.0207 members_mean=2.0
 aggregate arm=satisficing-hitrun-return in_region_mean=0.500 nll_mean=0.45434 rhat_mean=-0.92128 diversity_tv_mean=0.1323 nominal_return_mean=-0.1008 shifted_return_mean=-0.2973 nominal_mcse_across_families=0.0023 shifted_mcse_across_families=0.0025 members_mean=2.0
 aggregate arm=satisficing-pcnl-return in_region_mean=0.250 nll_mean=0.44463 rhat_mean=-0.92907 diversity_tv_mean=0.1309 nominal_return_mean=-0.0986 shifted_return_mean=-0.3020 nominal_mcse_across_families=0.0016 shifted_mcse_across_families=0.0207 members_mean=2.0
+aggregate arm=constrained-hard in_region_mean=1.000 nll_mean=0.44454 rhat_mean=-0.89365 diversity_tv_mean=0.0095 nominal_return_mean=-0.0996 shifted_return_mean=-0.2997 nominal_mcse_across_families=0.0026 shifted_mcse_across_families=0.0058 members_mean=2.0
 distillation_summary kl_uniform=0.068018 tv_uniform=0.069271 kl_visitation=0.002756 tv_visitation=0.012726 pinsker_uniform=15.5057 pinsker_visitation=3.0965 paired_delta=-0.1650 mcse=0.0771 r_span=86.4720 weighting=visitation_counts_from_teacher_rollouts
 curve_start family=701 member=0 rhat_h2=-0.640058 rhat_h1=-0.375675 floor_h2=-0.607392 floor_h1=-0.345543 hinge_active_h2=true hinge_active_h1=true
 curve kappa_R=0 H=1 floor=-0.345543 mode=sgd steps=600 lr=2.0e-4 in_region=1.000 nll=0.41869 rhat=-0.37556 action_entropy=0.50663 nominal_return=-0.1005 mcse=0.014336
@@ -40,5 +52,5 @@ curve kappa_R=0 H=2 floor=-0.607392 mode=sgd steps=600 lr=2.0e-4 in_region=1.000
 curve kappa_R=5000 H=2 floor=-0.607392 mode=sgd steps=600 lr=2.0e-4 in_region=0.000 nll=0.44991 rhat=-0.60910 action_entropy=0.42687 nominal_return=-0.0898 mcse=0.009988
 curve kappa_R=15000 H=2 floor=-0.607392 mode=sgd steps=600 lr=2.0e-4 in_region=0.000 nll=0.83004 rhat=-0.62197 action_entropy=0.81094 nominal_return=-0.2726 mcse=0.027377
 curve kappa_R=50000 H=2 floor=-0.607392 mode=sgd steps=600 lr=2.0e-4 in_region=0.000 nll=0.97240 rhat=-0.61837 action_entropy=0.82931 nominal_return=-0.2805 mcse=0.025677
-wall_clock_s=152.32
+wall_clock_s=192.84
 runtime_ok
