@@ -320,7 +320,16 @@ host-bound, which is why a re-measure follows a fixed protocol:
 3. **Install `runtime_ms` only.** Assert every non-timing field of every
    re-measured cell is byte-identical to the record *before* substituting, then
    patch the numbers textually (a JSON round-trip reformats floats and produces
-   noise). Leave the root `runtime_ms` alone: it is the full-sweep total, and a
+   noise). Two exceptions since the `momentum_support` block was added: it is
+   computed from the seed density rather than measured, and it must therefore be
+   re-baselined with the source before the sweep is compared — a rebuild moves its
+   `ball_weight_fraction` in the last printed digit (`9.999841228128614e-4` from the
+   current build against `9.999841228128525e-4` from an earlier one, run-repeatable
+   but build-dependent), so
+   compare that field at `1e-9` (the fixture test's tolerance) instead of
+   byte-for-byte, and keep it out of the `runtime_ms` interval (each cell records
+   it before its clock starts, since it costs ~6 ms and the `C = 4` cells run in
+   28–39 ms). Leave the root `runtime_ms` alone: it is the full-sweep total, and a
    `PHI4_CELLS` run reports `0` for the merged sections.
 4. **Re-bind the fixture.** `cargo test -p fock_sirk --release --test
    phi4_momentum_sirk` (about 40 s) must stay green, and the docs' timing

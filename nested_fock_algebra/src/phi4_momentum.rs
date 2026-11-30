@@ -594,9 +594,84 @@ pub fn frozen_jet_comparison() -> InnerExpr {
     sum(vec![InnerExpr::Sum(terms), free])
 }
 
+/// Radial ball mass of the Mehler-vacuum seed's momentum-space density.
+///
+/// The seed occupies `He_0` in every momentum mode.  The Mehler–Hermite basis
+/// functions are `g_n(q) = He_n(q) e^{-q²/4}` (`docs/PHI4_ANALYTIC_PLAN.md`), so
+/// in the dimensionless Mehler variable `q_r = k_r / width_k` the seed's density
+/// is `|g_0(q)|² = e^{-|q|²/2}` — unit variance per component, *not* the
+/// `e^{-|q|²}` an amplitude of `e^{-q²/2}` would give — and its radial density is
+/// `√(2/π) t² e^{-t²/2}`. This returns the integral of that density from `0` to
+/// `radius_over_width` by a fixed 8192-panel Simpson rule, i.e. the fraction of
+/// the seed's `k`-space weight inside the ball `|k| < width_k · radius_over_width`.
+///
+/// The fraction is also the mass fraction of the full `φ²|ψ|²` weight, because
+/// the seed factorises into a `φ` factor and a `k` factor and the `φ` factor
+/// cancels between numerator and denominator.
+pub fn vacuum_momentum_ball_mass(radius_over_width: f64) -> f64 {
+    assert!(radius_over_width >= 0.0, "radius is nonnegative");
+    let panels = 8192usize;
+    let h = radius_over_width / panels as f64;
+    let density =
+        |t: f64| (2.0 / std::f64::consts::PI).sqrt() * t * t * (-0.5 * t * t).exp();
+    let mut total = density(0.0) + density(radius_over_width);
+    for i in 1..panels {
+        let weight = if i % 2 == 1 { 4.0 } else { 2.0 };
+        total += weight * density(i as f64 * h);
+    }
+    total * h / 3.0
+}
+
+/// Largest ball radius, on a `1e-6` grid of the Mehler width, whose `k`-space
+/// weight is at most `tolerance`; returned in momentum units together with the
+/// ball mass at that radius.
+///
+/// The seed is a Gaussian, so **every** positive radius carries weight: this is
+/// the effective support radius the dispersion floor can use, never an exact
+/// vanishing radius. At `tolerance = 1e-3` on the unit model it gives
+/// `radius ≈ 0.155876` with mass `≈ 9.99984e-4`.
+pub fn vacuum_momentum_support_radius(width_k: f64, tolerance: f64) -> (f64, f64) {
+    assert!(width_k > 0.0, "positive Mehler width");
+    assert!(tolerance > 0.0 && tolerance < 1.0, "tolerance in (0, 1)");
+    let (mut lo, mut hi) = (0.0_f64, 2.0_f64);
+    // `hi = 2` already carries most of the weight, so the bracket holds.
+    for _ in 0..80 {
+        let mid = 0.5 * (lo + hi);
+        if vacuum_momentum_ball_mass(mid) <= tolerance {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let grid = 1e6;
+    let units = (lo * grid).floor() / grid;
+    (width_k * units, vacuum_momentum_ball_mass(units))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vacuum_momentum_support_is_a_monotone_effective_radius() {
+        assert!(vacuum_momentum_ball_mass(0.0).abs() < 1e-15);
+        assert!(vacuum_momentum_ball_mass(8.0) > 0.999_999);
+        let mut previous = 0.0;
+        for step in 1..=200 {
+            let mass = vacuum_momentum_ball_mass(step as f64 * 0.02);
+            assert!(mass > previous, "ball mass must increase with radius");
+            previous = mass;
+        }
+        let (radius, fraction) = vacuum_momentum_support_radius(1.0, 1e-3);
+        assert!((radius - 0.155_876).abs() < 1e-9, "unit radius {radius}");
+        assert!(fraction <= 1e-3, "fraction {fraction} exceeds the tolerance");
+        // The literal is the value the Simpson-bisection path produces on this
+        // source; the `1e-9` tolerance keeps a rebuild's last-digit move green.
+        assert!((fraction - 9.999_841_228_128_614e-4).abs() < 1e-9);
+        let (wide, wide_fraction) = vacuum_momentum_support_radius(1.5, 1e-3);
+        assert!((wide - 1.5 * radius).abs() < 1e-9, "width scaling {wide}");
+        assert!((wide_fraction - fraction).abs() < 1e-12);
+    }
 
     /// The exact `11 × 3` table of `docs/phi4_momentum_nested.cdb`
     /// (CHECK `eleven-mode-s3-columns`).

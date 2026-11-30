@@ -44,25 +44,43 @@ The operator keeps the full nonnegative square including `λv⁴/4`, forms the
 
 * Cadabra2 `2.5.15 private` (`nix shell nixpkgs#cadabra2`)
 * `rustc 1.99.0 (b940084d7 2026-09-28)`
-* repository `HEAD = 2ea6356` when the record was regenerated (the fixture's
-  `source_revision.git_head` records the same commit)
+* repository `HEAD = 6f2a568d` when the record was regenerated (the fixture's
+  `source_revision.git_head` records that same commit; later commits that
+  touch the file replace timing rows only)
 
 | file | SHA-256 |
 |---|---|
-| `docs/phi4_momentum_nested.cdb` | `669510d3c55d334b065b0d94c6f7a4d402cdf29408865856178c3b475fb8d709` |
+| `docs/phi4_momentum_nested.cdb` | `65cdb8277a506bef06a311a89ac30a8f57eedc61babcc7cc01a4dabce36625ab` |
+| `docs/fixtures/phi4_localized_wall.json` | `9ede665e2a613d220afdad9495d83082e0a024d0bce27ec1157bf795aeb57d16` |
 | `docs/fixtures/phi4_momentum_mehler.json` | `9b1e9c15ccbb53c876a4818f8d2898d8faec5f26c54d0664406cbcc9912d15bb` |
-| `docs/fixtures/phi4_momentum_sirk_sweep.json` | `44b38944912732bb37c5be292ec9a7791283b98390c7b0bd668cf4e372356cc0` |
+| `docs/fixtures/phi4_momentum_convolution.json` | `1ea379a33c2a3757e60888107f2a69338774f131cefc275d5ba71f3c85548987` |
+| `docs/fixtures/phi4_momentum_sirk_sweep.json` | `60c0f2c3c40aa92e102b13587952c263e32789f3ac522591c703d2970ebc870e` |
 
-The whole record comes from that one run: `source_revision.git_head` and the
-digest above are the run's own. It was produced natively on an **`x86_64`
-host** on the **AVX2 kernels**: `coords_inner_product` and `coords_axpy` both
+The measured cells come from that one run: `source_revision.git_head` is the
+run's own. The digest above is of the file at this tree, so it moves whenever the
+file does. The `momentum_support` blocks are the one exception to "measured":
+the driver derives each from `vacuum_momentum_support_radius(width_k, 1e-3)`,
+and `fock_sirk/tests/phi4_momentum_sirk.rs` recomputes all forty-three of them
+to `1e-9` (the `spread` cell's radius at `width_k = 1.5` is
+`0.23381399999999997`, the last bit of the `0.155876 × width_k` product, not the
+printed `0.233814`).
+
+The four `C = 4`/`C = 8` rows are the record's most host-sensitive timing cells:
+five consecutive passes on 2026-11-30 read `23–24 / 122–125 / 35–36 / 183–228 ms`
+for the four, so a `C = 8`, `m = 4` reading carries a ~25% band of its own. The
+record's own four rows are single passes from the full sweep — `27 / 145 / 36 /
+189 ms` — all inside that band. `momentum_support` is outside the timed region
+in every cell, which is worth `6.4 ms` per cell on the five-pass probe (`28 → 23 ms`
+at `C = 4`, `m = 2`, and under `0.1 %` from `C = 26` upward), so treat any
+larger move in these rows as the host, not the code. The record was produced
+natively on an **`x86_64` host** on the **AVX2 kernels**: `coords_inner_product` and `coords_axpy` both
 dispatch to their AVX2 path here, so the digits are no longer the scalar
 fallback's (`~1e-15` away, which the suite's `1e-12` checks would have absorbed
-either way). `coords_norm`'s AVX2 kernel (§5.12) postdates this run, so the
-record's last digits are the path *before* that third kernel: on this host the
-`C = 26` live solve now differs from the recorded value by `3.3e-15` in the
-return probability (`916` steps instead of `915`), which is the same order as
-the reassociation already in the record and far inside the reported precision. The per-cell rows of §5.2 are this record's,
+either way). `coords_norm`'s AVX2 kernel (§5.12) was already in the tree when this
+record was measured (`37345e3` is an ancestor of the recorded `git_head`), so
+its `C = 26` rank-2 `return_probability_sirk` is the post-`norm`
+`9.79979792832513574e-1` — the side §5.12's A/B moved the solve to — not the pre-`norm`
+`9.79979792832510244e-1`. The per-cell rows of §5.2 are this record's,
 and the profile measurements of §§5.5–5.12 were re-run on the same `x86_64`
 host; the tables that remain the earlier `aarch64` campaign's are labelled as
 such in place. The run is the first record to apply the
@@ -88,14 +106,14 @@ env PYTHONHOME=<python-in-cadabra-closure> \
 cargo test -p nested_fock_algebra phi4_momentum
 
 # the P12 suite (needs a C compiler, e.g. via `nix shell nixpkgs#gcc`)
-cargo test -p fock_sirk --test phi4_momentum_sirk   # 9 tests; ~5 s release
+cargo test -p fock_sirk --test phi4_momentum_sirk   # 12 tests; ~39 s release
 
-# regenerate the evidence record (151.0 min in release on the x86_64 host of
+# regenerate the evidence record (150.0 min in release on the x86_64 host of
 # record; the aarch64 record it replaced took 83.0 min). The seventeen cutoff
-# cells cost 22 ms, 0.12 s, 0.44 s, 1.23 s, 3.40 s, 6.1 s, 10.6 s, 17.7 s,
-# 29.1 s, 52.6 s, 88.9 s, 137 s, 215 s, 346 s, 508 s, 753 s and 1114 s at
-# m = 2 and 36 ms, 0.24 s, 0.88 s, 2.94 s, 7.7 s, 12.5 s, 18.6 s, 29.9 s,
-# 54.3 s, 93.5 s, 148 s, 252 s, 386 s, 597 s, 903 s, 1309 s and 1951 s at
+# cells cost 27 ms, 145 ms, 474 ms, 1.35 s, 4.14 s, 6.36 s, 10.6 s, 16.8 s,
+# 30.9 s, 51.5 s, 88.0 s, 141 s, 213 s, 326 s, 504 s, 738 s and 1127 s at
+# m = 2 and 36 ms, 189 ms, 658 ms, 2.12 s, 7.59 s, 11.5 s, 17.5 s, 32.7 s,
+# 50.4 s, 89.2 s, 144 s, 244 s, 372 s, 581 s, 890 s, 1314 s and 1946 s at
 # m = 4; it peaks at 4.24 GB RSS. These are wall clocks on a shared host, so
 # they are upper bounds; the debug build is impractical here)
 cargo run -p fock_sirk --release --example phi4_momentum_sirk
@@ -249,23 +267,23 @@ order; the bounded-resolvent counts are in the record's
 
 | `C` | labels | tail | shift-solve steps | cell runtime |
 |---|---|---|---|---|
-| 4 | 15 | `1.7866` | `[6, 6]` | `22 ms` |
-| 8 | 70 | `1.4001` | `[17, 19]` | `0.12 s` |
-| 12 | 210 | `0.8946` | `[38, 43]` | `0.44 s` |
-| 16 | 495 | `0.5067` | `[70, 82]` | `1.23 s` |
-| 20 | 1001 | `0.3189` | `[112, 138]` | `3.40 s` |
-| 22 | 1365 | `0.2615` | `[138, 173]` | `6.1 s` |
+| 4 | 15 | `1.7866` | `[6, 6]` | `27 ms` |
+| 8 | 70 | `1.4001` | `[17, 19]` | `145 ms` |
+| 12 | 210 | `0.8946` | `[38, 43]` | `474 ms` |
+| 16 | 495 | `0.5067` | `[70, 82]` | `1.35 s` |
+| 20 | 1001 | `0.3189` | `[112, 138]` | `4.14 s` |
+| 22 | 1365 | `0.2615` | `[138, 173]` | `6.36 s` |
 | 24 | 1820 | `0.2129` | `[163, 212]` | `10.6 s` |
-| 26 | 2380 | `0.1703` | `[190, 241]` | `17.7 s` |
-| 28 | 3060 | `0.1337` | `[213, 281]` | `29.1 s` |
-| 30 | 3876 | `0.1037` | `[240, 312]` | `52.6 s` |
-| 32 | 4845 | `0.0802` | `[266, 350]` | `88.9 s` |
-| 34 | 5985 | `0.0625` | `[289, 385]` | `137 s` |
-| 36 | 7315 | `0.0495` | `[315, 419]` | `215 s` |
-| 38 | 8855 | `0.0397` | `[340, 458]` | `346 s` |
-| 40 | 10626 | `0.0321` | `[367, 497]` | `508 s` |
-| 42 | 12650 | `0.0259` | `[393, 535]` | `753 s` |
-| 44 | 14950 | `0.0208` | `[419, 575]` | `1114 s` |
+| 26 | 2380 | `0.1703` | `[190, 241]` | `16.8 s` |
+| 28 | 3060 | `0.1337` | `[213, 281]` | `30.9 s` |
+| 30 | 3876 | `0.1037` | `[240, 312]` | `51.5 s` |
+| 32 | 4845 | `0.0802` | `[266, 350]` | `88.0 s` |
+| 34 | 5985 | `0.0625` | `[289, 385]` | `141 s` |
+| 36 | 7315 | `0.0495` | `[315, 419]` | `213 s` |
+| 38 | 8855 | `0.0397` | `[340, 458]` | `326 s` |
+| 40 | 10626 | `0.0321` | `[367, 497]` | `504 s` |
+| 42 | 12650 | `0.0259` | `[393, 535]` | `738 s` |
+| 44 | 14950 | `0.0208` | `[419, 575]` | `1127 s` |
 
 The `C ≥ 16` cells solve to a `1e-10` relative residual with a 1024-step cap.
 This paragraph used to say that at `C = 20` the `1e-13` target stalls at
@@ -296,7 +314,7 @@ really does touch `n²` entries.
 Note the tail is a norm of the *action* outside `P_C`; it need not reach zero as
 the window grows, and it is still `0.021` at `C = 44` because `H` moves the seed
 to labels the window does not contain. The tail falls by only `0.32 → 0.021`
-from `C = 20` to `C = 44` while the cell cost grows `3.4 s → 1114 s`. That cost is
+from `C = 20` to `C = 44` while the cell cost grows `4.14 s → 1127 s`. That cost is
 now the Arnoldi steps themselves, not the window and no longer the least
 squares: of the `C = 28` cell the exact reference is `4.7 s` and the Krylov
 solve `24.9 s` (§5.11), and the per-step least-squares stage is below the
@@ -486,8 +504,8 @@ Measured with `fock_sirk/examples/phi4_momentum_parallel_probe.rs`:
 
 All six runs report the same probability, which is the end-to-end check that
 the split really is order-preserving and not merely accurate; the checked-in
-record, generated on the scalar kernel, stores `0.9800015102784558` for this
-cell, so the AVX2 reassociation moves it by `3.7e-15` and nothing else. The solve column is
+record stores `0.9800015102784502` for this cell — `2.0e-15` from the probe's
+value — so the split moves rounding and nothing else. The solve column is
 `0.68–0.73×` rather than `1.00×` because a fork/join is not free at this size: the
 same probe's window build, which applies one action per label, costs `0.060 s`
 serial against `0.779 s` parallel — ≈ `0.7 ms` of per-call overhead — and the
@@ -647,8 +665,9 @@ wall clock at `202.1 s`. (The same probe measured `104.0 s` after §5.9 and
 | — the inner product inside it | `0.07 s` | `0.12 s` | `0.12 s` | `0.13 s` | `0.44 s` | `3.2 %` |
 | Givens least squares | `< 0.01 s` | `< 0.01 s` | `< 0.01 s` | `< 0.01 s` | `< 0.01 s` | `< 0.1 %` |
 
-The probability is `9.79979792832510244e-1`, within `4e-17` of the checked-in
-`x86_64` record's `C = 26` value; the solve is `1.39×` the `aarch64` `9.77 s`
+The probability is `9.79979792832510244e-1`, `3.3e-15` below the checked-in
+`x86_64` record's `C = 26` value (the `norm` reassociation of §5.12);
+the solve is `1.39×` the `aarch64` `9.77 s`
 after §5.11, and the `gemv` is `1.82×` its `4.65 s`, close to the per-step ratio
 the bench in §5.12 reports.
 
@@ -684,13 +703,16 @@ same probe run:
 | Krylov solve (4 shifts, 915 steps) | `13.586 s` | `80.8 %` |
 | exact reference: seed-column build / Lanczos `exp` | `1.867 s` / `1.353 s` | `19.2 %` |
 
-The probe's cell is `16.8 s` with the AVX2 kernels committed; that figure is a
-quiet-reference-host measurement and is **not** what the record carries. The
-record's `C = 26` cells are `29.888 s` (previous generation), `31.629 s`
+The probe's cell is `16.8 s` with the AVX2 kernels committed — `16.805 s` from its
+two halves, on a quiet reference host. The record's `C = 26` rows have moved
+since: the `m = 2` cell now reads `16.794 s` (against `17.191 s` in the record
+this pass replaced, and `19.575 s` in the generation the dense-reference
+comparison quotes, which was a pre-AVX2 measurement on a third machine), and the
+`m = 4` cell `32.723 s`, against `29.888 s` (an earlier generation), `31.629 s`
 (2026-11-28 regeneration) and `35.013 s` (2026-11-29 quiet re-measure, §8.3) on
-this host, and the `19.575 s` quoted earlier was a pre-AVX2 measurement on a
-third machine — the record has never held the probe's number. Compare §5.12
-across hosts only by ratio, never absolutely.
+this host. So the record agrees with the probe on `m = 2` to `0.07 %` while the
+`m = 4` cell is twice it. Compare §5.12 across hosts only by ratio, never
+absolutely.
 
 Under the dense reference the Padé exponential is `2380 × 2380`, so it grows like `n³`:
 the same probe at `C = 20` (`1001` labels) measures `0.73 s` to build and
@@ -705,8 +727,9 @@ exponential) or a decision to record the sharp tier on a subsample of cutoffs.
 
 The two halves are measured by different programs — the cell figure is the
 record's, the split is the probe's — and they sum to `373 s` against `406 s`
-under the dense reference, and to `18.401 s` against the record's `19.575 s`
-now, so the third row is a residual, not an attribution.
+under the dense reference, and to `18.401 s` against `16.794 s` for that cell in
+the current record, so the third row is a residual, not an attribution — and the
+split is a probe's, taken on a different host, not the record's own accounting.
 
 The parallel map operations still lose at this size, by more than at `C = 20`
 (`x86_64`, current code):
@@ -768,7 +791,8 @@ the reference is `106×` cheaper: the `C = 28` cell became `360 s` instead of
 column the same cell is `2.479 s` to build plus `2.254 s` to exponentiate
 (`4.732 s` total) and the window probability is
 `9.66679088641579365e-1`, bit-identical to the `aarch64` column above; the whole
-cell is `33.239 s` in the checked-in record, of which the reference is `14.2 %`.
+cell was `33.239 s` when this profile was taken, of which the reference is
+`14.2 %`.
 
 The whole evidence record was then regenerated with the seed column and compared
 field by field against the previous record. Every `return_probability_window_exact`
@@ -779,7 +803,7 @@ cells came down with it (`aarch64`) — the `m = 2` cells are `21 ms, 0.12 s,
 0.49 s, 2.5 s, 14.0 s, 29.9 s, 58.8 s, 104.8 s` (the `C = 26` cell was `406.4 s`)
 and the `m = 4` cells `34 ms … 187.5 s` (was `46 ms … 534.3 s`), peak RSS
 `0.69 GB` (was `2.1 GB`), and the full run `18.5 min` (was `30.4 min`). The
-checked-in `x86_64` record's cells are §5.2's rows (`22 ms` … `1114 s` at
+checked-in `x86_64` record's cells are §5.2's rows (`27 ms` … `1127 s` at
 `m = 2`). §5.9 then halves those
 cells again and adds `C = 28` to the sweep itself, so the `C = 28` figures in the
 tables above are the *probe* measurement of a cell the record now contains as a
@@ -923,8 +947,8 @@ section):
 | whole record | `18.7 min` | `4.5 min` | **4.1×** | all 18 rows identical then |
 
 Those are the pre-§5.11 cells. The checked-in `x86_64` record's coordinate cells
-are `17.654 s` (`C = 26`, `m = 2`), `29.107 s` (`C = 28`, `m = 2`), `29.888 s`
-(`C = 26`, `m = 4`) and `54.283 s` (`C = 28`, `m = 4`) — the same cutoffs, on the
+are `16.794 s` (`C = 26`, `m = 2`), `30.941 s` (`C = 28`, `m = 2`), `32.723 s`
+(`C = 26`, `m = 4`) and `50.428 s` (`C = 28`, `m = 4`) — the same cutoffs, on the
 AVX2 kernels that generated the record, after §5.11 and §5.12 had also
 removed the SVD.
 
@@ -1563,20 +1587,17 @@ sixth attempt there has since replaced all `14` of them with a quiet run
 compare ratios inside the record, not against another machine.
 
 **Record provenance: the checked-in record is the native `x86_64` AVX2 run.** The
-fixture was regenerated at `2ea6356`, the commit that carries the AVX2 `dot` and
-`axpy` kernels, on the `x86_64` host of this note — so `coords_inner_product`
+AVX2 `dot` and `axpy` kernels arrived at `2ea6356`, and the fixture has been
+regenerated on the `x86_64` host of this note since — the checked-in record is
+the 2026-11-30 full sweep at `6f2a568` — so `coords_inner_product`
 and `coords_axpy` both took their AVX2 path and the record's digits are that
-path's, not the scalar fallback's. The `norm` kernel (§5.12) arrived afterwards,
-so the record does **not** carry it: the live `C = 26` rank-2 solve now returns
-`9.79979792832513574e-1` against the recorded `9.79979792832510244e-1`
-(`3.3e-15`, one Arnoldi step later), and no other digit is expected to move by
-more than that order. Neither value is quoted as exact — the reassociation was
-already `1.2e-14` wide across the record's own sweep — but a rerun of the
-generator would now differ from the checked-in file at that level, so the record
-is *pre-norm* provenance: regenerate it (about `151 min`) before quoting a digit
-as the live solver's. All `17 × 2` cells completed in `9057523 ms`
-(`151.0 min`) at `4239804 kB` peak RSS, against `9737331 ms` (`162.3 min`) and
-`4239900 kB` for the scalar-path record it replaces. The physics reproduces
+path's, not the scalar fallback's. The `norm` kernel (§5.12) was also in the tree when the record was
+measured (`37345e3` is an ancestor of the recorded `git_head`), so the
+record carries it: its `C = 26` rank-2 `return_probability_sirk` is `9.79979792832513574e-1`
+with `916` Arnoldi steps in total, `3.3e-15` above the pre-`norm` `9.79979792832510244e-1`. That regeneration
+(2026-11-28) completed all `17 × 2` cells in `9057523 ms` (`151.0 min`) at
+`4239804 kB` peak RSS, against `9737331 ms` (`162.3 min`) and `4239900 kB` for
+the scalar-path record it replaced. The physics reproduces
 that record leaf for leaf: all `42` `return_probability_window_exact` values are
 byte-identical, the `return_probability_sirk` values move by at most `1.2e-14`
 absolute (`C = 40`), the tails by at most `1.0e-11`, and seven shift-solve
@@ -1594,9 +1615,22 @@ map-walk era of §5.6 and §5.9, the dense reference of §5.8, the before/after
 columns of §5.10 and §5.11, the NEON and A/B microbenchmarks of §5.12, and the
 `C = 34 … 44` campaign — are labelled as such in place.
 
+**The checked-in record is one 2026-11-30 pass over all forty-four cells.** A
+`PHI4_EXTENDED_CUTOFFS=1` rerun replaced every timing at once: `8962409 ms` of
+cutoff-sweep clock (`149.4 min`), `9001131 ms` for the record (`150.0 min`), and
+`4240740 kB` peak RSS. Against the record it replaced, exactly `51` leaves
+differ — the `49` `runtime_ms` values, the root `peak_rss_kb`, and
+`source_revision.git_head` — and no physics leaf moves: every
+`return_probability_*`, error, charge and `momentum_support` entry is
+byte-identical. Cell time is `0.89×` in total (per cell `0.82–1.29×`), so these
+are single passes from a host that was not quiet; `C = 44` reads `1946 s` at
+`m = 4` and `1127 s` at `m = 2`, and the `C > 24` rows no longer carry the
+2026-11-29/30 quiet substitutions §8.3 describes.
+
 **The `aarch64` and `x86_64` tails differ by summation order, not by
 architecture or revision.** Comparing the clean `aarch64` record (`0e85e65`)
-with the checked-in `x86_64` record (`2ea6356`), all `34`
+with the `x86_64` record (`2ea6356`; its physics is leaf-identical to the
+checked-in record's), all `34`
 `return_probability_window_exact` values are byte-identical — window, basis,
 `H_proj` and the exact projected reference are the same to the bit — while
 `window_tail_norm_max` moves by `2.2e-16` at `C = 4` and `1.25e-11` at `C = 44`
@@ -1847,13 +1881,16 @@ the suite's ten tests pass unchanged.
   and `0.02 %` above that at `C = 44` — an upturn of `5.9e-7` absolute, two
   orders below the plateau's own `1.05×` spread. So no cutoff in `C = 8 … 44`
   recovers the rank-4 error: it is rank-limited, and more window buys tail only,
-  at `1309 s` and `1951 s` per `m = 4` cell on the checked-in `x86_64` record
+  at `1309 s` and `1951 s` per `m = 4` cell on the `x86_64` record of that
+  campaign (re-timed since: the 2026-11-30 record's two widest `m = 4` cells
+  read `1314 s` and `1946 s`)
   (`686 s` and `1004 s` on the `aarch64` host that measured the campaign, from
   the quiet run of §5.12; the loaded runs it replaced read `717 s` and
   `1183 s`). That campaign's cell times were upper bounds — by at most `12 %`,
   measured across two reruns rather than assumed against its previous quiet run
   — until that sixth attempt replaced them.
-  The checked-in record is `17 × 2` cells in `151.0 min` and `4.24 GB` peak RSS.
+  The checked-in record is `17 × 2` cells in `149.4 min` of cell time
+  (`150.0 min` of phase clock) and `4.24 GB` peak RSS.
 * Measured and adopted: §3.4's change-of-basis control. The diagonal phase
   unitary transports seed, operator and observable together; with `θ_φ = 0` the
   one-`φ`-quantum seed is bit-identical and the momentum quadratures rotate, so
@@ -1868,7 +1905,8 @@ the suite's ten tests pass unchanged.
   The scalar loop was checked from this `aarch64` host with
   `PHI4_TARGET=x86_64-unknown-linux-gnu` (GCC `16.2.0`, glibc `2.44`, `qemu-x86_64`
   `11.1.2`, `92.9 s`); against the checked-in native `x86_64` record all ten
-  tests pass, the record assertions included (§5.12, which compares **all
+  tests of that run pass (the suite has twelve now), the record assertions
+  included (§5.12, which compares **all
   29** printed leaves rather than the `C`-sweep rows). The `aarch64` branch of
   the same script was exercised from this host at `PHI4_TARGET=aarch64-unknown-linux-gnu`
   against `qemu-aarch64` `11.1.2` (`60.2 s`, ten tests, using the host's own
@@ -2087,10 +2125,10 @@ PHI4_EXTENDED_CUTOFFS=1 PHI4_OUT=/tmp/phi4-full-sweep.json \
 It wrote `10 475 128 ms` of cell time (`174.6 min`) at `peak_rss_kb =
 4 240 364` on a shared `i7-8750H` host, and every cell now carries the
 post-conjugation, post-enclosure numbers. The `C > 24` cells were then
-re-measured on a quieter host — see the timing paragraph below — so the
-record's root `runtime_ms` is now `10 335 773 ms` (`172.3 min`). Against the previous record the
-regeneration is a reproduction, not a change: all physics fields agree to at
-most `1.1e-10` relative (the largest moves are on tail norms of order
+re-measured on a quieter host — see the timing paragraph below — so that
+record's root `runtime_ms` was `10 335 773 ms` (`172.3 min`). Against the
+previous record the regeneration is a reproduction, not a change: all physics
+fields agree to at most `1.1e-10` relative (the largest moves are on tail norms of order
 `1e-1`; every `return_probability_*`, `error` and charge entry moved by less
 than `1e-9` relative) and the only structural additions are the per-cell `id`
 strings and the root `measured_cells` list. The residual drift is round-off in
@@ -2153,18 +2191,20 @@ The two `C = 44` cells settle the open question. On the idle host they read
 `2262.4 s` (rank 4) and `1264.5 s` (rank 2); the isolated two-cell pass, which ran
 with nothing else on the box, read `2077.0 s` and `1148.8 s`. So `C = 44` rank 4 is
 `2.1–2.3 ks` — the `3066 s` reading from the contended subset run was load
-inflation, and the record's `2256.8 s` was within 8 % of the idle truth. The
-record's twenty `runtime_ms` values are the idle full-pass numbers; the root
-`runtime_ms` stays the full-sweep total (`10 419 422 ms`), because a `PHI4_CELLS`
-run reports `0` for merged sections and its own wall clock covers only the cells it
-timed.
+inflation, and that record's `2256.8 s` was within 8 % of the idle truth. Its twenty
+`runtime_ms` values were the idle full-pass numbers and its
+`cutoff_sweep.runtime_ms` stayed the full-sweep total (`10 419 422 ms`), because a
+`PHI4_CELLS` run reports `0` for merged sections and its own wall clock covers
+only the cells it timed. The 2026-11-30 full sweep (§5.12) has since replaced
+all of those rows with one pass, so a `C > 24` timing is no longer a quiet
+measurement.
 
 ### 8.4 `Q8` — default replay budget
 
 `fock_sirk/examples/phi4_momentum_sirk.rs` keeps the full `C = 4…44` id list but
 skips cells above `C = 24` unless `PHI4_EXTENDED_CUTOFFS=1`. Without the
 variable the skipped cells are carried over from the checked-in record (the
-default merge source), so a default replay does not discard the 172-minute
+default merge source), so a default replay does not discard the 150-minute
 sweep and does not need it either. `cargo test -p fock_sirk --release --test
 phi4_momentum_sirk` — the fixture-level suite the plan gates at 60 s — runs in
 about 35 s on a quiet host and `58 s` on a shared one (2026-11-28 measurement).
@@ -2233,19 +2273,28 @@ support. Position and momentum enter symmetrically: the field half weights by
 `φ²`, the momentum half by `1`, and neither assumes a lattice, a window or a
 Krylov rank.
 
-The sweep record carries no `k₀` to instantiate. `phi4_momentum_sirk_sweep.json`
-records per cell `hermite_cutoff` (an integer `C`), requested/attained Krylov rank,
-`window_labels` as a **count** of occupation labels (not momenta), and the physics
-and timing scalars; there is no momentum support radius anywhere in it. So the
-record's `k₀` is the vacuous `0` (`dispersion_floor_composed_of_support_zero`,
-which holds for every state), and a substantive per-cell `k₀` would need a new
-recorded momentum-support field. What Lean *can* state today is the instantiation
-rule the record would use: `dispersion_floor_composed_of_support_mono` — a state
-supported above a window radius `k₁` satisfies the floor at every declared
-`k₀ ≤ k₁`. Nothing in the fixture currently exercises that inequality, because the
-sweep never declares a radius; the floor is a property of the continuum operator
-the sweep discretizes, not a per-cell measurement. The wall results
-are the nonnegativity of a square — the fixture's *value*
+The sweep record now carries an **effective** momentum-support radius, and still
+no `k₀` to instantiate. `phi4_momentum_sirk_sweep.json` records per cell
+`hermite_cutoff` (an integer `C`), requested/attained Krylov rank, `window_labels`
+as a **count** of occupation labels (not momenta), the physics and timing
+scalars, and — since 2026-11-30 — a `momentum_support` block: the largest ball
+radius, on a `1e-6` grid of the Mehler width, whose momentum-space weight is at
+most `fraction_tolerance = 1e-3`, and that weight fraction. The seed occupies
+`He_0` in every momentum mode and the basis functions are `g_n(q) = He_n(q)
+e^{-q²/4}` (`PHI4_ANALYTIC_PLAN.md`), so `|g_0(q)|² = e^{-|q|²/2}` is a
+unit-variance Gaussian in `q = k/width_k` and the radial density is
+`√(2/π) t² e^{-t²/2}`: the block reads `radius = 0.155876 × width_k` with mass
+`9.99984e-4`. A Gaussian has weight at **every** positive radius, so this is an
+effective support radius and not a support condition: the record's `k₀` stays the
+vacuous `0` (`dispersion_floor_composed_of_support_zero`, which holds for every
+state), and `dispersion_floor_composed_of_support_leakage` is still not
+instantiated, because it consumes an exactly vanishing ball. The instantiation
+rule the record would use remains `dispersion_floor_composed_of_support_mono` — a
+state supported above a window radius `k₁` satisfies the floor at every declared
+`k₀ ≤ k₁` — and the fixture still does not exercise that inequality, because an
+effective radius is not the support hypothesis it needs; the floor is a property
+of the continuum operator the sweep discretizes, not a per-cell measurement. The
+wall results are the nonnegativity of a square — the fixture's *value*
 `(1+e^{−2π/3})(1+e^{−8π/3})/√6` is a numerical identity, not formalized.
 
 **Still open.** The interval

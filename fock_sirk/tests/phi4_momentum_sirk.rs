@@ -40,6 +40,7 @@ use nested_fock_algebra::exact_inner::{ActionLimits, InnerExpr, JointOuterBasis,
 use nested_fock_algebra::phi4_momentum::{
     S3_MODES, ScalarMomCont, frozen_jet_comparison, occupation_phase, occupations_of,
     phase_rotate_inner, phase_rotate_nested, phase_rotated_quadratures,
+    vacuum_momentum_support_radius,
 };
 use nested_fock_algebra::phi4_scalar::ScalarGrid;
 use num_complex::Complex64 as C;
@@ -1045,6 +1046,93 @@ fn recorded_change_of_basis_control_is_a_null() {
         Some(false),
         "the compressed control must not report a physical response"
     );
+}
+
+/// Every measured sweep cell carries the recorded momentum-support pair, and
+/// the pair is exactly what the library computes from the cell's seed density.
+///
+/// The radius is effective: the seeds are Gaussians, so no positive radius has
+/// an exactly vanishing ball. The record says so, and the floor that consumes
+/// it is `dispersion_floor_composed_of_support_leakage`.
+#[test]
+fn recorded_cells_carry_the_effective_momentum_support_radius() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../docs/fixtures/phi4_momentum_sirk_sweep.json"
+    );
+    let text = std::fs::read_to_string(path).expect("record is checked in");
+    let record: serde_json::Value = serde_json::from_str(&text).expect("record JSON");
+
+    let mut cells = Vec::new();
+    for key in ["tail_sweep_fixed_rank_2", "method_contrast_fixed_rank_4"] {
+        cells.extend(
+            record["cutoff_sweep"][key]
+                .as_array()
+                .expect("cutoff sweep arm")
+                .iter()
+                .cloned(),
+        );
+    }
+    cells.extend(
+        record["rank_sweep"]["cells"]
+            .as_array()
+            .expect("rank sweep")
+            .iter()
+            .cloned(),
+    );
+    cells.push(record["rank_two_cell"].clone());
+    for name in ["base", "null_control", "coupled", "spread"] {
+        cells.push(record["responses"]["cells"][name].clone());
+    }
+    // The change-of-basis control is built through `response_cell`, so it carries
+    // the block too.  Binding it keeps the census equal to the record's actual
+    // count instead of one short of it.
+    cells.push(record["responses"]["change_of_basis_control"].clone());
+    assert_eq!(
+        cells.len(),
+        43,
+        "34 cutoff + 3 rank + 1 rank-two + 5 responses"
+    );
+
+    for cell in cells {
+        let support = &cell["momentum_support"];
+        let width_k = support["width_k"]
+            .as_f64()
+            .unwrap_or_else(|| panic!("{} has no recorded width_k", cell["id"]));
+        let tolerance = support["fraction_tolerance"]
+            .as_f64()
+            .expect("fraction tolerance");
+        let (radius, fraction) = vacuum_momentum_support_radius(width_k, tolerance);
+        assert_close(
+            support["radius"].as_f64().expect("radius"),
+            radius,
+            1e-9,
+            "momentum-support radius",
+        );
+        assert_close(
+            support["ball_weight_fraction"]
+                .as_f64()
+                .expect("ball mass"),
+            fraction,
+            1e-9,
+            "momentum-support ball mass",
+        );
+        assert!(
+            support["ball_weight_fraction"].as_f64().unwrap() <= tolerance,
+            "{}: recorded ball mass exceeds the stated tolerance",
+            cell["id"]
+        );
+        assert!(
+            (radius / width_k - 0.155_876).abs() < 1e-9,
+            "{}: the ball radius is {radius} at width {width_k}",
+            cell["id"]
+        );
+        assert_eq!(support["state"], "seed");
+        assert_eq!(
+            support["instantiates"],
+            "dispersion_floor_composed_of_support_leakage"
+        );
+    }
 }
 
 #[test]

@@ -55,6 +55,48 @@ fn seed(model: &ScalarMomCont, support: &[([u32; 4], f64)]) -> NestedVector {
     model.one_particle(support)
 }
 
+/// Fraction of the seed's momentum-space ball weight tolerated when its
+/// effective support radius is recorded.
+const MOMENTUM_SUPPORT_TOLERANCE: f64 = 1e-3;
+
+/// Per-cell momentum-support record.
+///
+/// Every cell's seed occupies `He_0` in all three momentum modes, so its
+/// density is the Gaussian `e^{-|k|²/(2 width_k²)}` and it has **no** exact
+/// momentum gap. The recorded radius is the effective one: the largest ball
+/// whose weight fraction is at most [`MOMENTUM_SUPPORT_TOLERANCE`], together
+/// with that mass fraction. `dispersion_floor_composed_of_support_leakage` is
+/// the Lean statement that consumes exactly this pair.
+fn momentum_support_json(width_k: f64) -> Value {
+    let (radius, fraction) = nested_fock_algebra::phi4_momentum::vacuum_momentum_support_radius(
+        width_k,
+        MOMENTUM_SUPPORT_TOLERANCE,
+    );
+    json!({
+        "status": "derived (closed-form seed density)",
+        "state": "seed",
+        "width_k": width_k,
+        "radius": radius,
+        "ball_weight_fraction": fraction,
+        "fraction_tolerance": MOMENTUM_SUPPORT_TOLERANCE,
+        "radius_units": "momentum k (physical)",
+        "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+        "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+        "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+        "instantiates": "dispersion_floor_composed_of_support_leakage",
+        "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+    })
+}
+
+/// Attach the momentum-support record to a cell, including one reused from a
+/// merged record written before the field existed.
+fn with_momentum_support(mut cell: Value, width_k: f64) -> Value {
+    if cell.is_object() {
+        cell["momentum_support"] = momentum_support_json(width_k);
+    }
+    cell
+}
+
 fn physical_shifts(t: f64, n_phys: f64, h_phys: f64, m: usize) -> Vec<C> {
     hashimoto_unitary_shifts(t, n_phys * t, h_phys * t, m).expect("valid Hashimoto schedule")
 }
@@ -461,11 +503,13 @@ fn index_cells(doc: &Value) -> BTreeMap<String, Value> {
 /// Rank-2 Hashimoto cell on the degree-≤2 window at `t = 0.01`.
 fn rank_two_cell(plan: &CellPlan) -> Value {
     if let Some(cell) = plan.reuse("rank_two_cell") {
-        return cell;
+        return with_momentum_support(cell, ScalarMomCont::unit().width_k);
     }
-    let started = Instant::now();
     let t = 0.01;
     let model = ScalarMomCont::unit();
+    // Recorded before the clock starts: see `cutoff_sweep`'s note.
+    let momentum_support = momentum_support_json(model.width_k);
+    let started = Instant::now();
     let h = model.hamiltonian();
     let window = ScalarMomCont::window_labels(2);
     let initial = seed(&model, &vacuum_support());
@@ -491,6 +535,7 @@ fn rank_two_cell(plan: &CellPlan) -> Value {
         "hermite_cutoff": 2,
         "window_labels": window.len(),
         "window_rule": "even occupation in all four modes, total degree <= 2",
+        "momentum_support": momentum_support,
         "requested_rank": 2,
         "attained_rank": result.rank(),
         "hashimoto": { "N": 15.0, "h": 5.0, "m": 2, "t": t },
@@ -513,9 +558,13 @@ fn rank_two_cell(plan: &CellPlan) -> Value {
 
 /// Hermite-cutoff sweep at fixed rank `m = 2`, then the rank-4 method contrast.
 fn cutoff_sweep(plan: &CellPlan) -> Value {
-    let started = Instant::now();
     let t = 0.05;
     let model = ScalarMomCont::unit();
+    // Recorded once, before any clock starts: the ~6 ms support footprint would
+    // otherwise be charged to the `C = 4` cells, whose whole runtime is 28-39 ms
+    // and whose recorded `runtime_ms` the re-timing protocol compares by ratio.
+    let momentum_support = momentum_support_json(model.width_k);
+    let started = Instant::now();
     let h = model.hamiltonian();
     let initial = seed(&model, &vacuum_support());
 
@@ -523,7 +572,7 @@ fn cutoff_sweep(plan: &CellPlan) -> Value {
     for cutoff in SWEEP_CUTOFFS {
         let id = format!("cutoff_sweep.tail_sweep_fixed_rank_2.C{cutoff}");
         if let Some(cell) = plan.reuse(&id) {
-            tail_cells.push(cell);
+            tail_cells.push(with_momentum_support(cell, model.width_k));
             continue;
         }
         let cell_started = Instant::now();
@@ -537,6 +586,7 @@ fn cutoff_sweep(plan: &CellPlan) -> Value {
             "id": id,
             "hermite_cutoff": cutoff,
             "window_labels": window.len(),
+            "momentum_support": momentum_support.clone(),
             "requested_rank": 2,
             "attained_rank": result.rank(),
             "hashimoto": { "N": 8.0, "h": 3.0, "m": 2, "t": t },
@@ -561,7 +611,7 @@ fn cutoff_sweep(plan: &CellPlan) -> Value {
     for cutoff in SWEEP_CUTOFFS {
         let id = format!("cutoff_sweep.method_contrast_fixed_rank_4.C{cutoff}");
         if let Some(cell) = plan.reuse(&id) {
-            method_cells.push(cell);
+            method_cells.push(with_momentum_support(cell, model.width_k));
             continue;
         }
         let cell_started = Instant::now();
@@ -584,6 +634,7 @@ fn cutoff_sweep(plan: &CellPlan) -> Value {
             "id": id,
             "hermite_cutoff": cutoff,
             "window_labels": window.len(),
+            "momentum_support": momentum_support.clone(),
             "requested_rank": 4,
             "attained_rank": result.rank(),
             "solve_policy": policy_json(&method),
@@ -614,9 +665,11 @@ fn cutoff_sweep(plan: &CellPlan) -> Value {
 
 /// Krylov-rank sweep on the fixed `C = 8` window.
 fn rank_sweep(plan: &CellPlan) -> Value {
-    let started = Instant::now();
     let t = 0.05;
     let model = ScalarMomCont::unit();
+    // Recorded before the clock starts: see `cutoff_sweep`'s note.
+    let momentum_support = momentum_support_json(model.width_k);
+    let started = Instant::now();
     let h = model.hamiltonian();
     let window = ScalarMomCont::window_labels(8);
     let initial = seed(&model, &vacuum_support());
@@ -626,7 +679,7 @@ fn rank_sweep(plan: &CellPlan) -> Value {
     for m in RANK_SWEEP_RANKS {
         let id = format!("rank_sweep.m{m}");
         if let Some(cell) = plan.reuse(&id) {
-            cells.push(cell);
+            cells.push(with_momentum_support(cell, model.width_k));
             continue;
         }
         let cell_started = Instant::now();
@@ -644,6 +697,7 @@ fn rank_sweep(plan: &CellPlan) -> Value {
         cells.push(json!({
             "status": "measured",
             "id": id,
+            "momentum_support": momentum_support.clone(),
             "requested_rank": m,
             "attained_rank": result.rank(),
             "hashimoto": { "N": 3.0 * m as f64 + 2.0, "h": 3.0, "m": m, "t": t },
@@ -679,6 +733,8 @@ fn rank_sweep(plan: &CellPlan) -> Value {
 /// (`2 eps + eps^2`) is recorded beside it as `state_charge`, because it is
 /// ~100x wider for the same cell.
 fn response_cell(lam: f64, width_k: f64, t: f64) -> Value {
+    // Recorded before the clock starts: see `cutoff_sweep`'s note.
+    let momentum_support = momentum_support_json(width_k);
     let started = Instant::now();
     // `Q7`: the interval-enclosed charge excludes zero for both responses at
     // `C = 12`, rank 6. The shift budget must satisfy `m < N/h`, so the rank-6
@@ -730,6 +786,7 @@ fn response_cell(lam: f64, width_k: f64, t: f64) -> Value {
         "width_phi": 1.0,
         "width_k": width_k,
         "hermite_cutoff": 12,
+        "momentum_support": momentum_support,
         "requested_rank": 6,
         "attained_rank": result.rank(),
         "hashimoto": { "N": 600.0, "h": 50.0, "m": 6, "t": t },
@@ -829,9 +886,11 @@ fn conjugated_response_cell(
 /// unchanged. The record carries that matrix difference so the control cannot
 /// pass by the transported operator accidentally equalling the base one.
 fn change_of_basis_control(t: f64) -> Value {
-    let started = Instant::now();
     let theta = CHANGE_OF_BASIS_THETA;
     let model = ScalarMomCont::unit();
+    // Recorded before the clock starts: see `cutoff_sweep`'s note.
+    let momentum_support = momentum_support_json(model.width_k);
+    let started = Instant::now();
     let window = ScalarMomCont::window_labels_of_parity(8, 1);
     let shifts = physical_shifts(t, 250.0, 50.0, 4);
     let support = [([1, 0, 0, 0], 1.0)];
@@ -900,6 +959,7 @@ fn change_of_basis_control(t: f64) -> Value {
             "note": "the two arms are different matrices and different Krylov bases, so each carries its own compressive defect; the exact arm is the zero-response statement",
         },
         "cells": { "base": base, "transported": transported },
+        "momentum_support": momentum_support,
         "runtime_ms": started.elapsed().as_millis() as u64,
     })
 }
@@ -910,7 +970,7 @@ fn response_pairs(plan: &CellPlan) -> Value {
     let arm = |name: &str, lam: f64, width_k: f64| -> Value {
         let id = format!("responses.{name}");
         if let Some(cell) = plan.reuse(&id) {
-            return cell;
+            return with_momentum_support(cell, width_k);
         }
         let mut cell = response_cell(lam, width_k, t);
         cell["id"] = json!(id);
@@ -920,11 +980,14 @@ fn response_pairs(plan: &CellPlan) -> Value {
     let control = arm("null_control", 1.0, 1.0);
     let coupled = arm("coupled", 1.1, 1.0);
     let spread = arm("spread", 1.0, 1.5);
-    let change_of_basis = plan.reuse("responses.change_of_basis").unwrap_or_else(|| {
-        let mut cell = change_of_basis_control(t);
-        cell["id"] = json!("responses.change_of_basis");
-        cell
-    });
+    let change_of_basis = plan
+        .reuse("responses.change_of_basis")
+        .map(|cell| with_momentum_support(cell, ScalarMomCont::unit().width_k))
+        .unwrap_or_else(|| {
+            let mut cell = change_of_basis_control(t);
+            cell["id"] = json!("responses.change_of_basis");
+            cell
+        });
 
     let read = |cell: &Value, key: &str| cell[key].as_f64().unwrap();
     let charge = |cell: &Value| cell["sharp_charge"]["value"].as_f64().unwrap();

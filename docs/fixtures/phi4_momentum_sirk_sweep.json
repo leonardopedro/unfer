@@ -38,9 +38,23 @@
         },
         "hermite_cutoff": 4,
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C4",
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9673024240041677,
-        "runtime_ms": 39,
+        "runtime_ms": 36,
         "shift_invert": {
           "error": 0.0008017726890880983,
           "return_probability": 0.9681041966932558,
@@ -128,9 +142,23 @@
         },
         "hermite_cutoff": 8,
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C8",
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9667365063147728,
-        "runtime_ms": 198,
+        "runtime_ms": 189,
         "shift_invert": {
           "error": 0.0030742020154678196,
           "return_probability": 0.9698107083302406,
@@ -218,9 +246,23 @@
         },
         "hermite_cutoff": 12,
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C12",
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9667225765802239,
-        "runtime_ms": 714,
+        "runtime_ms": 658,
         "shift_invert": {
           "error": 0.0024296540890341722,
           "return_probability": 0.969152230669258,
@@ -308,9 +350,23 @@
         },
         "hermite_cutoff": 16,
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C16",
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666887372381503,
-        "runtime_ms": 2054,
+        "runtime_ms": 2120,
         "shift_invert": {
           "error": 0.0027333609351358756,
           "return_probability": 0.9694220981732862,
@@ -398,9 +454,23 @@
         },
         "hermite_cutoff": 20,
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C20",
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666764094895333,
-        "runtime_ms": 5892,
+        "runtime_ms": 7586,
         "shift_invert": {
           "error": 0.0029888798240996772,
           "return_probability": 0.9696652893136329,
@@ -488,9 +558,23 @@
         },
         "hermite_cutoff": 22,
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C22",
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666809073553623,
-        "runtime_ms": 11189,
+        "runtime_ms": 11537,
         "shift_invert": {
           "error": 0.0028994061487020995,
           "return_probability": 0.9695803135040644,
@@ -578,9 +662,23 @@
         },
         "hermite_cutoff": 24,
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C24",
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666775439926599,
-        "runtime_ms": 18315,
+        "runtime_ms": 17531,
         "shift_invert": {
           "error": 0.0028477650666900445,
           "return_probability": 0.96952530905935,
@@ -668,9 +766,23 @@
         },
         "hermite_cutoff": 26,
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C26",
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785003538712,
-        "runtime_ms": 31725,
+        "runtime_ms": 32723,
         "shift_invert": {
           "error": 0.0028423241009593037,
           "return_probability": 0.9695208244548305,
@@ -758,9 +870,23 @@
         },
         "hermite_cutoff": 28,
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C28",
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666790886415794,
-        "runtime_ms": 55943,
+        "runtime_ms": 50428,
         "shift_invert": {
           "error": 0.0028602675805943223,
           "return_probability": 0.9695393562221737,
@@ -848,9 +974,23 @@
         },
         "hermite_cutoff": 30,
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C30",
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666782885362749,
-        "runtime_ms": 93095,
+        "runtime_ms": 89243,
         "shift_invert": {
           "error": 0.0028778964020191866,
           "return_probability": 0.9695561849382941,
@@ -938,9 +1078,23 @@
         },
         "hermite_cutoff": 32,
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C32",
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785798155083,
-        "runtime_ms": 160722,
+        "runtime_ms": 143678,
         "shift_invert": {
           "error": 0.002884638625686331,
           "return_probability": 0.9695632184411946,
@@ -1028,9 +1182,23 @@
         },
         "hermite_cutoff": 34,
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C34",
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666787398611685,
-        "runtime_ms": 272798,
+        "runtime_ms": 243884,
         "shift_invert": {
           "error": 0.0028842390108860805,
           "return_probability": 0.9695629788720546,
@@ -1118,9 +1286,23 @@
         },
         "hermite_cutoff": 36,
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C36",
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785142605553,
-        "runtime_ms": 450978,
+        "runtime_ms": 371759,
         "shift_invert": {
           "error": 0.0028817753089509512,
           "return_probability": 0.9695602895695062,
@@ -1208,9 +1390,23 @@
         },
         "hermite_cutoff": 38,
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C38",
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785685739365,
-        "runtime_ms": 641582,
+        "runtime_ms": 581442,
         "shift_invert": {
           "error": 0.0028795787467805756,
           "return_probability": 0.9695581473207171,
@@ -1298,9 +1494,23 @@
         },
         "hermite_cutoff": 40,
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C40",
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666786456856076,
-        "runtime_ms": 979695,
+        "runtime_ms": 890225,
         "shift_invert": {
           "error": 0.002878679901478942,
           "return_probability": 0.9695573255870865,
@@ -1388,9 +1598,23 @@
         },
         "hermite_cutoff": 42,
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C42",
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785811786914,
-        "runtime_ms": 1433348,
+        "runtime_ms": 1313978,
         "shift_invert": {
           "error": 0.0028788455332064977,
           "return_probability": 0.9695574267118979,
@@ -1478,9 +1702,23 @@
         },
         "hermite_cutoff": 44,
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C44",
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785732265716,
-        "runtime_ms": 2262376,
+        "runtime_ms": 1946343,
         "shift_invert": {
           "error": 0.002879272799417465,
           "return_probability": 0.969557846025989,
@@ -1533,7 +1771,7 @@
       }
     ],
     "note": "the m=2 tail sweep follows the plan literally; at m=2 the ForwardProducts contrast is not yet visible (forward error 1.9e-3, 1.3e-3, 1.3e-3), so the method contrast is recorded at m=4 where it is. C = 16 and 20 extend the plan's C <= 12 range to windows that cover the seed many times over; C = 22 ... 44 extend it further to measure the tail's slow decay and to test whether the rank-4 inside-window error ever leaves its plateau. Every C >= 16 cell solves to 1e-10 relative residual with a 1024-step cap because the smallest scheduled shift stalls just above 1e-13 there",
-    "runtime_ms": 10419422,
+    "runtime_ms": 8962409,
     "status": "measured",
     "tail_sweep_fixed_rank_2": [
       {
@@ -1547,6 +1785,20 @@
         "hermite_cutoff": 4,
         "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C4",
         "inside_window_error": 0.013855361542168265,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "projected_action_tail_norms": [
           0.0,
           1.7866200333785327
@@ -1554,7 +1806,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9811577855463359,
         "return_probability_window_exact": 0.9673024240041677,
-        "runtime_ms": 28,
+        "runtime_ms": 27,
         "shifts": [
           {
             "im": 5.0,
@@ -1619,6 +1871,20 @@
         "hermite_cutoff": 8,
         "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C8",
         "inside_window_error": 0.013219412751013015,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "projected_action_tail_norms": [
           0.0,
           1.4001127006943626
@@ -1626,7 +1892,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799559190657858,
         "return_probability_window_exact": 0.9667365063147728,
-        "runtime_ms": 155,
+        "runtime_ms": 145,
         "shifts": [
           {
             "im": 5.0,
@@ -1691,6 +1957,20 @@
         "hermite_cutoff": 12,
         "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C12",
         "inside_window_error": 0.012556001906657399,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "projected_action_tail_norms": [
           0.0,
           0.8946226120268735
@@ -1698,7 +1978,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9792785784868813,
         "return_probability_window_exact": 0.9667225765802239,
-        "runtime_ms": 529,
+        "runtime_ms": 474,
         "shifts": [
           {
             "im": 5.0,
@@ -1763,6 +2043,20 @@
         "hermite_cutoff": 16,
         "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C16",
         "inside_window_error": 0.013366146670710344,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "projected_action_tail_norms": [
           0.0,
           0.5067381194369834
@@ -1770,7 +2064,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9800548839088606,
         "return_probability_window_exact": 0.9666887372381503,
-        "runtime_ms": 1310,
+        "runtime_ms": 1354,
         "shifts": [
           {
             "im": 5.0,
@@ -1835,6 +2129,20 @@
         "hermite_cutoff": 20,
         "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C20",
         "inside_window_error": 0.01332510078891691,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "projected_action_tail_norms": [
           0.0,
           0.318914880244688
@@ -1842,7 +2150,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9800015102784502,
         "return_probability_window_exact": 0.9666764094895333,
-        "runtime_ms": 3669,
+        "runtime_ms": 4139,
         "shifts": [
           {
             "im": 5.0,
@@ -1907,6 +2215,20 @@
         "hermite_cutoff": 22,
         "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C22",
         "inside_window_error": 0.013290920471362933,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "projected_action_tail_norms": [
           0.0,
           0.26145082794402247
@@ -1914,7 +2236,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799718278267252,
         "return_probability_window_exact": 0.9666809073553623,
-        "runtime_ms": 6154,
+        "runtime_ms": 6360,
         "shifts": [
           {
             "im": 5.0,
@@ -1979,6 +2301,20 @@
         "hermite_cutoff": 24,
         "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C24",
         "inside_window_error": 0.013292544972468234,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "projected_action_tail_norms": [
           0.0,
           0.2129206971861991
@@ -1986,7 +2322,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799700889651282,
         "return_probability_window_exact": 0.9666775439926599,
-        "runtime_ms": 11960,
+        "runtime_ms": 10630,
         "shifts": [
           {
             "im": 5.0,
@@ -2051,6 +2387,20 @@
         "hermite_cutoff": 26,
         "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C26",
         "inside_window_error": 0.013301292478642424,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "projected_action_tail_norms": [
           0.0,
           0.17032660831305202
@@ -2058,7 +2408,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799797928325136,
         "return_probability_window_exact": 0.9666785003538712,
-        "runtime_ms": 17191,
+        "runtime_ms": 16794,
         "shifts": [
           {
             "im": 5.0,
@@ -2123,6 +2473,20 @@
         "hermite_cutoff": 28,
         "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C28",
         "inside_window_error": 0.013309716764985269,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "projected_action_tail_norms": [
           0.0,
           0.13371237421707233
@@ -2130,7 +2494,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799888054065646,
         "return_probability_window_exact": 0.9666790886415794,
-        "runtime_ms": 28746,
+        "runtime_ms": 30941,
         "shifts": [
           {
             "im": 5.0,
@@ -2195,6 +2559,20 @@
         "hermite_cutoff": 30,
         "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C30",
         "inside_window_error": 0.013315143451115063,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "projected_action_tail_norms": [
           0.0,
           0.10365320530281555
@@ -2202,7 +2580,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.97999343198739,
         "return_probability_window_exact": 0.9666782885362749,
-        "runtime_ms": 53736,
+        "runtime_ms": 51534,
         "shifts": [
           {
             "im": 5.0,
@@ -2267,6 +2645,20 @@
         "hermite_cutoff": 32,
         "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C32",
         "inside_window_error": 0.013316033525194837,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "projected_action_tail_norms": [
           0.0,
           0.08017007880813719
@@ -2274,7 +2666,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799946133407031,
         "return_probability_window_exact": 0.9666785798155083,
-        "runtime_ms": 91115,
+        "runtime_ms": 88012,
         "shifts": [
           {
             "im": 5.0,
@@ -2339,6 +2731,20 @@
         "hermite_cutoff": 34,
         "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C34",
         "inside_window_error": 0.01331552337551245,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "projected_action_tail_norms": [
           0.0,
           0.06252869257743301
@@ -2346,7 +2752,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799942632366809,
         "return_probability_window_exact": 0.9666787398611685,
-        "runtime_ms": 153821,
+        "runtime_ms": 141015,
         "shifts": [
           {
             "im": 5.0,
@@ -2411,6 +2817,20 @@
         "hermite_cutoff": 36,
         "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C36",
         "inside_window_error": 0.013315154001421692,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "projected_action_tail_norms": [
           0.0,
           0.04948427768717479
@@ -2418,7 +2838,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.979993668261977,
         "return_probability_window_exact": 0.9666785142605553,
-        "runtime_ms": 236222,
+        "runtime_ms": 212745,
         "shifts": [
           {
             "im": 5.0,
@@ -2483,6 +2903,20 @@
         "hermite_cutoff": 38,
         "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C38",
         "inside_window_error": 0.013314748798301634,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "projected_action_tail_norms": [
           0.0,
           0.0396941437002295
@@ -2490,7 +2924,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799933173722382,
         "return_probability_window_exact": 0.9666785685739365,
-        "runtime_ms": 382664,
+        "runtime_ms": 325782,
         "shifts": [
           {
             "im": 5.0,
@@ -2555,6 +2989,20 @@
         "hermite_cutoff": 40,
         "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C40",
         "inside_window_error": 0.013314587872412798,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "projected_action_tail_norms": [
           0.0,
           0.03206457029995299
@@ -2562,7 +3010,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799932335580204,
         "return_probability_window_exact": 0.9666786456856076,
-        "runtime_ms": 542127,
+        "runtime_ms": 503632,
         "shifts": [
           {
             "im": 5.0,
@@ -2627,6 +3075,20 @@
         "hermite_cutoff": 42,
         "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C42",
         "inside_window_error": 0.013314710473702585,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "projected_action_tail_norms": [
           0.0,
           0.02588456488225384
@@ -2634,7 +3096,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.979993291652394,
         "return_probability_window_exact": 0.9666785811786914,
-        "runtime_ms": 827942,
+        "runtime_ms": 737995,
         "shifts": [
           {
             "im": 5.0,
@@ -2699,6 +3161,20 @@
         "hermite_cutoff": 44,
         "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C44",
         "inside_window_error": 0.013314808215602936,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "projected_action_tail_norms": [
           0.0,
           0.02076922026254206
@@ -2706,7 +3182,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799933814421745,
         "return_probability_window_exact": 0.9666785732265716,
-        "runtime_ms": 1264474,
+        "runtime_ms": 1126985,
         "shifts": [
           {
             "im": 5.0,
@@ -2971,7 +3447,7 @@
         "window_labels": 35
       }
     },
-    "runtime_ms": 206,
+    "runtime_ms": 148,
     "static_jet": {
       "he2_k2_coupling": 0.0,
       "mean": 2.125,
@@ -2985,7 +3461,7 @@
       "variance": 21.06250000000001
     }
   },
-  "peak_rss_kb": 4240364,
+  "peak_rss_kb": 4240740,
   "rank_sweep": {
     "cells": [
       {
@@ -2999,9 +3475,23 @@
         },
         "id": "rank_sweep.m2",
         "inside_window_error": 0.013219412751013015,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 2,
         "return_probability_sirk": 0.9799559190657858,
-        "runtime_ms": 166,
+        "runtime_ms": 114,
         "shifts": [
           {
             "im": 5.0,
@@ -3060,9 +3550,23 @@
         },
         "id": "rank_sweep.m4",
         "inside_window_error": 0.0030742020154678196,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 4,
         "return_probability_sirk": 0.9698107083302406,
-        "runtime_ms": 181,
+        "runtime_ms": 128,
         "shifts": [
           {
             "im": 11.0,
@@ -3133,9 +3637,23 @@
         },
         "id": "rank_sweep.m6",
         "inside_window_error": 0.0002525224603966425,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 6,
         "return_probability_sirk": 0.9664839838543762,
-        "runtime_ms": 187,
+        "runtime_ms": 149,
         "shifts": [
           {
             "im": 17.0,
@@ -3210,7 +3728,7 @@
     ],
     "hermite_cutoff": 8,
     "return_probability_window_exact": 0.9667365063147728,
-    "runtime_ms": 632,
+    "runtime_ms": 455,
     "status": "measured",
     "window_labels": 70
   },
@@ -3234,6 +3752,20 @@
     "hermite_cutoff": 2,
     "id": "rank_two_cell",
     "model": "ScalarMomCont (continuous k in R^3, phi in R), lambda = v = 1, unit Mehler widths",
+    "momentum_support": {
+      "ball_weight_fraction": 0.0009999841228128614,
+      "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+      "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+      "fraction_tolerance": 0.001,
+      "instantiates": "dispersion_floor_composed_of_support_leakage",
+      "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+      "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+      "radius": 0.155876,
+      "radius_units": "momentum k (physical)",
+      "state": "seed",
+      "status": "derived (closed-form seed density)",
+      "width_k": 1.0
+    },
     "observable": "return probability |<psi|exp(-iHt)|psi>|^2",
     "outside_window_tail_squared": 4.500000000000001,
     "plan_interval": [
@@ -3245,7 +3777,7 @@
     "return_probability_converged_window": 0.9982986001322911,
     "return_probability_sirk": 0.9978594340244482,
     "return_probability_window_exact": 0.998724351896546,
-    "runtime_ms": 116,
+    "runtime_ms": 97,
     "seed": "outer vacuum with one inner Gaussian, He_0(phi) label",
     "shifts": [
       {
@@ -3391,10 +3923,24 @@
         ],
         "lambda": 1.0,
         "measured_amplitude_gap": 0.00001027624703517791,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 6,
         "return_probability_sirk": 0.9667061446510276,
         "return_probability_window_exact": 0.9667225765802239,
-        "runtime_ms": 11202,
+        "runtime_ms": 7419,
         "sampled_charge": {
           "kind": "2 a + a^2 from the sampled amplitude-overlap estimate",
           "value": 0.00024821564473480426
@@ -3560,10 +4106,24 @@
         ],
         "lambda": 1.1,
         "measured_amplitude_gap": 0.000014474147703739577,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 6,
         "return_probability_sirk": 0.965023317124365,
         "return_probability_window_exact": 0.9650417348371986,
-        "runtime_ms": 10350,
+        "runtime_ms": 7368,
         "sampled_charge": {
           "kind": "2 a + a^2 from the sampled amplitude-overlap estimate",
           "value": 0.00037112055778065766
@@ -3729,10 +4289,24 @@
         ],
         "lambda": 1.0,
         "measured_amplitude_gap": 0.00001027624703517791,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.155876,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.0
+        },
         "requested_rank": 6,
         "return_probability_sirk": 0.9667061446510276,
         "return_probability_window_exact": 0.9667225765802239,
-        "runtime_ms": 11351,
+        "runtime_ms": 8459,
         "sampled_charge": {
           "kind": "2 a + a^2 from the sampled amplitude-overlap estimate",
           "value": 0.00024821564473480426
@@ -3898,10 +4472,24 @@
         ],
         "lambda": 1.0,
         "measured_amplitude_gap": 0.00013709607502269608,
+        "momentum_support": {
+          "ball_weight_fraction": 0.0009999841228128614,
+          "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+          "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+          "fraction_tolerance": 0.001,
+          "instantiates": "dispersion_floor_composed_of_support_leakage",
+          "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+          "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+          "radius": 0.23381399999999997,
+          "radius_units": "momentum k (physical)",
+          "state": "seed",
+          "status": "derived (closed-form seed density)",
+          "width_k": 1.5
+        },
         "requested_rank": 6,
         "return_probability_sirk": 0.9082652479032436,
         "return_probability_window_exact": 0.9081306068945485,
-        "runtime_ms": 21391,
+        "runtime_ms": 14403,
         "sampled_charge": {
           "kind": "2 a + a^2 from the sampled amplitude-overlap estimate",
           "value": 0.00668217258572728
@@ -3994,7 +4582,7 @@
           "attained_rank": 4,
           "return_probability_sirk": 0.8387237598458271,
           "return_probability_window_exact": 0.8386832970142508,
-          "runtime_ms": 78,
+          "runtime_ms": 58,
           "sharp_charge": {
             "kind": "measured compressed-flow discrepancy |p_sirk - p_exact|",
             "value": 0.000040462831576326685
@@ -4043,7 +4631,7 @@
           "attained_rank": 4,
           "return_probability_sirk": 0.8387237598458233,
           "return_probability_window_exact": 0.8386832970142508,
-          "runtime_ms": 155,
+          "runtime_ms": 119,
           "sharp_charge": {
             "kind": "measured compressed-flow discrepancy |p_sirk - p_exact|",
             "value": 0.000040462831572440905
@@ -4105,10 +4693,24 @@
       },
       "hermite_cutoff": 8,
       "id": "responses.change_of_basis",
+      "momentum_support": {
+        "ball_weight_fraction": 0.0009999841228128614,
+        "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
+        "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
+        "fraction_tolerance": 0.001,
+        "instantiates": "dispersion_floor_composed_of_support_leakage",
+        "note": "effective, not exact: every positive radius of a Gaussian carries weight, so the exact-support floor is not instantiated",
+        "quadrature": "Simpson, 8192 panels of sqrt(2/pi) t^2 exp(-t^2/2) on [0, radius/width_k]",
+        "radius": 0.155876,
+        "radius_units": "momentum k (physical)",
+        "state": "seed",
+        "status": "derived (closed-form seed density)",
+        "width_k": 1.0
+      },
       "operator_matrix_difference": 78.61634226635364,
       "operator_matrix_difference_kind": "Frobenius norm of P H' P - P H P on the declared window",
       "requested_rank": 4,
-      "runtime_ms": 342,
+      "runtime_ms": 264,
       "seed": "one field quantum He_1(phi), phi-parity-1 window; theta_phi = 0 leaves it bit-identical, so the transport acts on the momentum basis",
       "seed_is_invariant": true,
       "sirk": {
@@ -4225,11 +4827,11 @@
         "sharp_charge": 0.00003286385839262884
       }
     },
-    "runtime_ms": 54645,
+    "runtime_ms": 37938,
     "status": "measured",
     "time": 0.05
   },
-  "runtime_ms": 10335773,
+  "runtime_ms": 9001131,
   "schema": "phi4-momentum-sirk-sweep/v1",
   "selection": {
     "cells": null,
@@ -4238,7 +4840,7 @@
   },
   "source_revision": {
     "crate": "fock_sirk",
-    "git_head": "eb35019643d2a93697ca7be1e33e3df2ee363ca9",
+    "git_head": "6f2a568df8e2a59eb7455178042feb86bfb35413",
     "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
     "version": "0.1.0"
   }
