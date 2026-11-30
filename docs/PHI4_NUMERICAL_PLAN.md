@@ -46,20 +46,27 @@ adjoint $e^{+i(t-s)h}\psi$ (see [`PHI4_ANALYTIC_PLAN.md`](PHI4_ANALYTIC_PLAN.md)
 (2) its JSON field `certified` is a sampled floating-point trapezoid without panel derivative
 remainders, GMRES residual bounds, or outward `Interval` rounding. Do not label it certified
 until `Q6`–`Q7` land. The field named `exact` is the seed column of `exp(-i t H_window)`
-via Hermitian Lanczos (`1e-13`). Periodic 1- and 2-site data and the static jet remain
+via Hermitian Lanczos (`1e-13`). Since `Q6`–`Q7` landed, this table's `certified`
+column has been replaced by the interval-enclosed charge in §8.3 of
+[`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md): the sampled tier is
+recorded separately and is no longer called certified. Periodic 1- and 2-site data and the static jet remain
 frozen comparison controls for different Hamiltonians.
 [Exact table](fixtures/phi4_momentum_mehler.json) · [Sweep](fixtures/phi4_momentum_sirk_sweep.json) ·
 [Tests](../fock_sirk/tests/phi4_momentum_sirk.rs) · [Replay, timings and measurements](VERIFY_PHI4_MOMENTUM.md)
 
 ## 3. Next fibre experiments (`Q6`–`Q8`) — fix adjoint conjugation, enclose rigorously, and tune Hashimoto–SIRK
 
-1. **Reproduce the baseline cleanly (`Q8`).** Replay the scalar unit tests and momentum
+> **Status (2026-11-28).** `Q6`–`Q8` are implemented and measured; see
+> [`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md) §8. The superscripts
+> below are the original work order and are kept as the specification.
+
+1. **Reproduce the baseline cleanly (`Q8`).** *(Done: cutoffs `C > 24` are opt-in behind `PHI4_EXTENDED_CUTOFFS=1`; a default run carries those cells over from the checked-in record; the ten-test suite finishes in ~35 s. The full sweep was regenerated once on 2026-11-28 — 44 of 44 cells, `174.6 min` of cell time — so the record carries a single enclosure generation; see `VERIFY_PHI4_MOMENTUM.md` §8.3.)* Replay the scalar unit tests and momentum
    integration suite, and gate cutoffs $C > 24$ in
    [`examples/phi4_momentum_sirk.rs`](../fock_sirk/examples/phi4_momentum_sirk.rs) behind an
    opt-in env var (`PHI4_EXTENDED_CUTOFFS=1`) so default fixture verification completes in `< 60 s`
    instead of `151 min`. Preserve the unit rational table, parity sectors, vacuum annihilation,
    and `0, c, 2c` shift checks as regressions.
-2. **Fix the Duhamel conjugation bug in [`sm_defect.rs`](../fock_sirk/src/sm_defect.rs) (`Q6`).**
+2. **Fix the Duhamel conjugation bug in [`sm_defect.rs`](../fock_sirk/src/sm_defect.rs) (`Q6`).** *(Done: `conjugate_nested`; the identity is tested by `sm_defect::adjoint_flow_is_the_conjugate_of_the_forward_flow`.)*
    For real symmetric $(H, \psi)$ (asserted explicitly on the window and seed),
    $e^{+i(t-s)H}\psi = \overline{e^{-i(t-s)H}\psi}$, so replace `inner(&w, &r)` with
    `inner(&conjugate_nested(&w), &r)`. Rename heuristic sampled helpers cleanly (stop calling
@@ -72,7 +79,7 @@ frozen comparison controls for different Hamiltonians.
    (c) triangular replacement term + remainder, and
    (d) GMRES `shift_solve_error_bounds` propagated from `JointSirkResult`.
    Verify with a small exact 3-mode dense $e^{+i(t-s)H}\psi$ conjugation test in `fock_sirk`.
-4. **Tune Hashimoto–Nodera Krylov rank and shifts (`Q7`) per [`Hashimoto.md`](../../papers/Hashimoto.md) §4 Theorem 4.1:**
+4. **Tune Hashimoto–Nodera Krylov rank and shifts (`Q7`) per [`Hashimoto.md`](../../papers/Hashimoto.md) §4 Theorem 4.1:** *(Done at `C = 12`, shifts `N = 600, h = 50`: the rigorous paired interval excludes zero for **both** responses at rank 6 — λ `[1.001, 2.365]e-3` against a `1.683e-3` response, `width_k` `[5.161, 6.527]e-2` against `5.844e-2` — and, after the enclosure tightening of §8.3, at rank 4 as well (`1.069e-3` and `9.04e-3` charges). It contains zero on the identical-cell null and on the change-of-basis control. Rank 3 cannot be certified: its amplitude error is 40 % of the response.)*
    Instead of pushing truncation $C$ past $24$, keep $C \in \{8, 12\}$ and sweep higher discrete Krylov rank
    $m \in \{4, 6, 8\}$ with Hashimoto–Nodera decreasing physical shifts $\tilde\gamma_j = (N - j d)/t$
    ($m < N/d$, moderate $g = \tilde\gamma_m$ controlling $W_m$ conditioning) so that the **rigorous**
@@ -89,7 +96,7 @@ frozen comparison controls for different Hamiltonians.
    coefficient, background $\lambda v^4/(4\cdot 2^{3/2})$ retained), checked against
    [`fixtures/phi4_localized_wall.json`](fixtures/phi4_localized_wall.json) in
    [`tests/phi4_momentum_sirk.rs`](../fock_sirk/tests/phi4_momentum_sirk.rs).
-2. **Continuous Mehler–Hermite convolution fixture test (`Q8`, NO discrete momentum models):**
+2. **Continuous Mehler–Hermite convolution fixture test (`Q8`, NO discrete momentum models):** *(Done: `phi4_momentum_convolution.json` is emitted by `phi4_momentum_nested.cdb` §7 and bound by `phi4_momentum::tests::continuous_mehler_convolution_matches_fixture`.)*
    Once `phi4_momentum_convolution.json` lands from `Q4`, add `continuous_mehler_convolution_matches_fixture`
    in [`nested_fock_algebra/src/phi4_momentum.rs`](../nested_fock_algebra/src/phi4_momentum.rs) verifying the
    closed-form continuous $\int_{\mathbb{R}^3} d^3p$ / $\int_{\mathbb{R}^3} d^3Q$ Mehler–Hermite pair convolutions

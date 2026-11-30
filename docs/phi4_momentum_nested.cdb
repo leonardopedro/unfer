@@ -12,7 +12,9 @@
 # diagonal Fourier symbol identity for the gradient, the continuous
 # composite-pair quartic integral, unconditional coercivity, the exact
 # 11-mode S3-symmetric action of unitMomCont, the exact rank-2 Hashimoto-SIRK
-# certificate at shifts (10, 5), the outer dGamma checks, and a JSON fixture.
+# certificate at shifts (10, 5), the outer dGamma checks, the continuous
+# Mehler-Hermite momentum convolutions with their Plancherel norms (section 7,
+# fixture phi4_momentum_convolution.json), and a JSON fixture.
 #
 # Every zero check prints "(0 = ok): 0", so scripts/verify_cdb_modules.sh
 # --strict certifies it as [PASS] rather than [NOTE].
@@ -310,12 +312,108 @@ assert cross_defect == sp.diag(0, 0, 2*shift**2)
 print("PHI4_MOM_CHECK|outer-cross-particle-defect-nonzero|0")
 print("CHECK outer-cross-particle-defect-nonzero (0 = ok): 0")
 
-# ---------------------------------------------------------------------------
-# 7. Fixture.
-# ---------------------------------------------------------------------------
 def sstr(val):
     return sp.sstr(sp.simplify(val))
 
+# ---------------------------------------------------------------------------
+# 7. Continuous Mehler--Hermite momentum convolution (Q4).
+#    g_alpha(p) = prod_r He_{alpha_r}(p_r) exp(-p_r^2/4) on continuous R^3_p.
+#    There is NO discrete momentum sum and NO finite-mode projection here: the
+#    convolution is the integral int_R^3 g_alpha(p) g_beta(Q-p) d^3p.
+# ---------------------------------------------------------------------------
+pconv, Qconv, xconv = sp.symbols("p Q x", real=True)
+Q1, Q2, Q3 = sp.symbols("Q1:4", real=True)
+
+
+def mehler_1d(n, z):
+    return He(n, z)*sp.exp(-z**2/4)
+
+
+def conv_1d(a, b):
+    integrand = mehler_1d(a, pconv)*mehler_1d(b, Qconv-pconv)
+    return sp.simplify(sp.integrate(integrand, (pconv, -sp.oo, sp.oo)))
+
+
+conv_forms = {
+    (0, 0): sp.sqrt(2*sp.pi)*sp.exp(-Qconv**2/8),
+    (2, 0): sp.sqrt(2*sp.pi)*Qconv**2*sp.exp(-Qconv**2/8)/4,
+    (0, 2): sp.sqrt(2*sp.pi)*Qconv**2*sp.exp(-Qconv**2/8)/4,
+    (2, 2): sp.sqrt(2*sp.pi)*(Qconv**4/16-Qconv**2+2)*sp.exp(-Qconv**2/8),
+}
+for (a1, b1), closed in conv_forms.items():
+    check("continuous-1d-convolution-%d%d" % (a1, b1), conv_1d(a1, b1)-closed)
+
+conv_pairs = [((0, 0, 0), (0, 0, 0)), ((2, 0, 0), (0, 0, 0)), ((2, 0, 0), (0, 2, 0))]
+
+
+def psi_3d(alpha, beta):
+    product_psi = sp.Integer(1)
+    for r, coordinate in enumerate((Q1, Q2, Q3)):
+        pair = tuple(sorted((alpha[r], beta[r])))
+        product_psi *= conv_forms[pair].subs(Qconv, coordinate)
+    return sp.simplify(product_psi)
+
+
+def psi_norm(alpha, beta):
+    integrand = psi_3d(alpha, beta)**2
+    return sp.simplify(sp.integrate(sp.integrate(sp.integrate(
+        integrand, (Q3, -sp.oo, sp.oo)), (Q2, -sp.oo, sp.oo)),
+        (Q1, -sp.oo, sp.oo)))
+
+
+def psi_plancherel(alpha, beta):
+    # exp(-2*pi*i*x*xi) convention: Plancherel on each continuous coordinate.
+    total = sp.Integer(1)
+    for r in range(3):
+        left = sp.fourier_transform(mehler_1d(alpha[r], pconv), pconv, xconv)
+        right = sp.fourier_transform(mehler_1d(beta[r], pconv), pconv, xconv)
+        total *= sp.integrate(sp.simplify((left*right)**2), (xconv, -sp.oo, sp.oo))
+    return sp.simplify(total)
+
+
+conv_fixture = {
+    "schema": "phi4-momentum-convolution/v1",
+    "arena": "L2(R^3_p) continuous; g_alpha(p) = prod_r He_{alpha_r}(p_r) exp(-p_r^2/4); no momentum sum, no finite-mode projection",
+    "plancherel_convention": "hat f(xi) = int exp(-2*pi*i*x*xi) f(x) dx",
+    "pairs": [],
+}
+for alpha, beta in conv_pairs:
+    closed = psi_3d(alpha, beta)
+    direct = psi_norm(alpha, beta)
+    plancherel_norm = psi_plancherel(alpha, beta)
+    check("continuous-convolution-direct-%d%d%d-%d%d%d" % (alpha+beta),
+          direct-plancherel_norm)
+    entry = {
+        "alpha": list(alpha), "beta": list(beta),
+        "closed_form": sstr(closed),
+        "plancherel": sstr(direct),
+        "plancherel_float": float(direct),
+        "samples": [],
+    }
+    for point in ([sp.Rational(7, 10), sp.Rational(-11, 10), sp.Rational(2, 5)],
+                  [0, 0, 0],
+                  [sp.Rational(-23, 10), sp.Rational(9, 10), sp.Rational(17, 10)]):
+        value = closed.subs({Q1: point[0], Q2: point[1], Q3: point[2]})
+        entry["samples"].append({"q": [sstr(c) for c in point], "value": float(value)})
+    conv_fixture["pairs"].append(entry)
+
+# Mutation control: treat the 3D convolution as one 1D convolution per axis and
+# drop the cross-coordinate factor Q2^2/4 in the (2,0,0)*(0,2,0) pair.
+conv_correct = psi_3d((2, 0, 0), (0, 2, 0))
+conv_mutant = conv_correct.subs(Q2**2, 4)
+conv_difference = sp.simplify((conv_correct-conv_mutant).subs({Q1: 1, Q2: 1, Q3: 0}))
+assert conv_difference.is_zero is False
+print("PHI4_CONV_CONTROL|drop-cross-coordinate-factor|" + sstr(conv_difference))
+conv_fixture["mutation_control"] = {
+    "name": "drop-cross-coordinate-factor",
+    "difference": sstr(conv_difference),
+    "note": "the 3D convolution factorizes coordinate by coordinate; dropping the second coordinate's Q2^2/4 factor changes the value at Q=(1,1,0)",
+}
+print("PHI4_CONV_FIXTURE|" + json.dumps(conv_fixture, sort_keys=True))
+
+# ---------------------------------------------------------------------------
+# 8. Fixture.
+# ---------------------------------------------------------------------------
 def mat(m):
     return [[sstr(m[i, j]) for j in range(m.cols)] for i in range(m.rows)]
 

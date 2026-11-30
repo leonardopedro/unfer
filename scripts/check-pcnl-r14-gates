@@ -3,9 +3,11 @@
 # committed logs under `logs/pcnl_r14_gates/`.
 #
 # This is the R14 counterpart of `scripts/check-pcnl-gates` (which owns the
-# R13 logs and is deliberately left untouched).  The three R14 rows are
+# R13 logs and is deliberately left untouched).  The default R14 rows are
 # reduced-budget mechanics/gates, not the declared multi-seed campaigns, so a
-# full replay is ~10 s rather than ~90 s.
+# full replay is ~10 s rather than ~90 s.  The declared-budget campaign row is
+# listed under `SLOW_ROWS`: `--check-manifest` verifies its committed log, and
+# it is replayed only when selected by name so the per-push canary stays fast.
 #
 # Usage:
 #   ./scripts/check-pcnl-r14-gates                  # rerun and compare exactly
@@ -14,9 +16,25 @@
 #   ./scripts/check-pcnl-r14-gates --structure      # keys + finiteness only
 #   ./scripts/check-pcnl-r14-gates --check-manifest # no runs; logs/manifest agree
 #   ./scripts/check-pcnl-r14-gates plateau          # one row (name prefix)
+#   ./scripts/check-pcnl-r14-gates --compare-only LOG rl-declared
+#                                                   # compare a captured replay
+#                                                   # (no example is re-run)
 #
 # Exit status: 0 all compared rows matched; 1 mismatch or failed run;
 # 2 setup problem (missing log, unknown row, no python3).
+#
+# Known cross-host sensitivity (measured 2026-11-29).  `supervised` is
+# deterministic on one host (five reruns, `RAYON_NUM_THREADS=1` and two
+# RUSTFLAGS variants all agree byte for byte), but its printed endpoint is
+# chaotic in the last bits: the committed log was recorded on the aarch64
+# reference host (its capture carries the `+fullfp16` warning that only
+# `.cargo/config.toml`'s aarch64 section supplies), and on x86_64 even
+# `-Ctarget-cpu=native` reproduces the first loss (`567.137512`) but not the
+# 300-step Adam endpoint or a hit-and-run accept count (`in_region_draws`
+# `16/20` here vs `14/20`).  So an exact-equality failure on this row means a
+# different architecture or codegen, not a regression; use `--band 0.2` (the CI
+# default) to separate the two, and treat the exact-equality claim as
+# same-build-same-arch only.
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 2
@@ -26,6 +44,8 @@ STRUCTURE=0
 CHECK_MANIFEST=0
 LIST=0
 SELECT=""
+COMPARE_ONLY=""
+COMPARE_ONLY_SET=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -33,6 +53,7 @@ while [ $# -gt 0 ]; do
     --structure) STRUCTURE=1 ;;
     --check-manifest) CHECK_MANIFEST=1 ;;
     --band) BAND="${2:-}"; shift ;;
+    --compare-only) COMPARE_ONLY="${2:-}"; COMPARE_ONLY_SET=1; shift ;;
     -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     --*) echo "check-pcnl-r14-gates: unknown flag $1" >&2; exit 2 ;;
     *) SELECT="$1" ;;
@@ -49,59 +70,165 @@ ROWS=(
   "return-aware|r14_return_aware|return_aware"
 )
 
+# Rows far above the per-push budget (~25 min: the full 240/120 fixture split
+# plus a class-holdout OOD campaign, 3 seeds x 3 members).  Replayed only when
+# named explicitly; `--check-manifest` still verifies their committed logs.
+SLOW_ROWS=(
+  "declared|r14_supervised_declared|supervised_declared"
+  "stream|r14_continual_stream|continual_stream"
+  "rl-declared|r14_rl_edge0_declared|rl_edge0_declared"
+)
+ALL_ROWS=("${ROWS[@]}" "${SLOW_ROWS[@]}")
+
+is_slow() {
+  local row
+  for row in "${SLOW_ROWS[@]}"; do
+    case "$row" in "$1|"*) return 0 ;; esac
+  done
+  return 1
+}
+
 selected() { [ -z "$SELECT" ] || [ "$SELECT" = "$1" ] || case "$1" in "$SELECT"*) true ;; *) false ;; esac; }
 
 if [ "$LIST" = 1 ]; then
-  for row in "${ROWS[@]}"; do
+  for row in "${ALL_ROWS[@]}"; do
     IFS='|' read -r name example log <<<"$row"
-    selected "$name" && printf '%-12s %s  %s/%s.log\n' "$name" "$example" "$LOG_DIR" "$log"
+    [ -z "$SELECT" ] || selected "$name" || continue
+    if is_slow "$name"; then
+      printf '%-12s %s  %s/%s.log  (slow: replay by name)\n' "$name" "$example" "$LOG_DIR" "$log"
+    else
+      printf '%-12s %s  %s/%s.log\n' "$name" "$example" "$LOG_DIR" "$log"
+    fi
   done
   exit 0
+fi
+
+if [ "$COMPARE_ONLY_SET" = 1 ]; then
+  [ -n "$COMPARE_ONLY" ] || { echo "check-pcnl-r14-gates: --compare-only needs a file" >&2; exit 2; }
+  [ -n "$SELECT" ] || { echo "check-pcnl-r14-gates: --compare-only needs a row name" >&2; exit 2; }
+  [ -s "$COMPARE_ONLY" ] || { echo "check-pcnl-r14-gates: no replay at $COMPARE_ONLY" >&2; exit 2; }
 fi
 
 command -v python3 >/dev/null 2>&1 || { echo "check-pcnl-r14-gates: python3 not found" >&2; exit 2; }
 
 # Summary lines: everything that carries a measured number or a verdict,
 # excluding wall-clock and host-noise bookkeeping.
-SUMMARY_RE='^(r14_gate=|r14=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|sharp_gibbs|satisficing |distillation |contrast |paired |fidelity |movement |return_floor|ensemble_draw |runtime_ok)'
+SUMMARY_RE='^(r14_gate=|r14=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|family=|sharp_gibbs|satisficing |distillation |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)'
 
 # Keys whose values are wall-clock or free-form and must not be compared.
 filter_summary() {
-  grep -E "$SUMMARY_RE" | grep -v 'wall_clock_s='
+  grep -E "$SUMMARY_RE" | grep -vE 'wall_clock_s=|wall_s='
+}
+
+# Evidence shape for the slow rows.  `--check-manifest` used to accept any log
+# with one summary line, which a truncated or silently-reduced transcript would
+# satisfy.  These checks assert the declared campaign is actually present:
+# frozen manifest, budget provenance, every arm/campaign/split (or round) cell,
+# the pinned target identity, and `runtime_ok`.  Counts are exact, so a log
+# from a smaller split, fewer seeds or fewer arms fails even if it is otherwise
+# well formed (`rl-declared` additionally requires families in ascending order
+# and the re-aggregated arm rows).
+shape_ok() {
+  local name=$1 file=$2 a n order
+  case "$name" in
+  declared)
+    # Declared P4: 240/120 fixture split plus the class-3 holdout OOD campaign,
+    # 10 arms, three seeds x three members, pCNL 600 steps / hit-and-run 200.
+    grep -qE '^r14=declared-budget P4 params=57378 train_rows=240 test_rows=120 fit_ood_rows=180 id_ood_rows=90 ood_rows=90 held_out_class=3 arms=10$' "$file" || return 1
+    [ "$(grep -cE '^r14=declared campaign=(id|ood) .*members=3 seeds=3 pcnl_steps=600 hitrun_moves=200$' "$file")" -eq 2 ] || return 1
+    [ "$(grep -cE '^target_identity=247685142171362412 campaign=(id|ood)$' "$file")" -eq 2 ] || return 1
+    [ "$(grep -cE '^arm=[a-z-]+ campaign=id split=id ' "$file")" -eq 10 ] || return 1
+    [ "$(grep -cE '^arm=[a-z-]+ campaign=ood split=id ' "$file")" -eq 10 ] || return 1
+    [ "$(grep -cE '^arm=[a-z-]+ campaign=ood split=ood ' "$file")" -eq 10 ] || return 1
+    [ "$(grep -cE '^seed_wall_clock campaign=(id|ood) family=[0-9]+ seconds=[0-9.]+$' "$file")" -eq 6 ] || return 1
+    grep -qx 'runtime_ok' "$file" || return 1
+    ;;
+  stream)
+    # Declared continual stream: four rounds of four classes, frozen block and
+    # slice sizes, four arms, adam 400, hit-and-run 60 moves / 10 draws.
+    grep -qE '^r14=continual params=57378 rounds=4 classes=4 train_block_rows=\[60, 60, 60, 60\] test_slice_rows=\[30, 30, 30, 30\] members=3 seeds=3 ' "$file" || return 1
+    grep -qE ' hinge=huberized warm_steps_cap=200 hitrun_moves=60 hitrun_draws=10 adam_steps=400$' "$file" || return 1
+    [ "$(grep -cE '^target_identity=247685142171362412 round=[0-3]$' "$file")" -eq 12 ] || return 1
+    for a in batch-only ensemble-carried ensemble-joint point-prefix; do
+      [ "$(grep -cE "^arm=$a " "$file")" -eq 10 ] || return 1
+    done
+    [ "$(grep -cE '^forgetting ' "$file")" -eq 16 ] || return 1
+    [ "$(grep -cE '^aggregate ' "$file")" -eq 16 ] || return 1
+    [ "$(grep -cE '^paired ' "$file")" -eq 30 ] || return 1
+    grep -qE '^seed_wall_clock_mean seconds=[0-9.]+$' "$file" || return 1
+    grep -qx 'runtime_ok' "$file" || return 1
+    ;;
+  rl-declared)
+    local arms=(rlcd-single rlcd-ensemble supervised-ensemble \
+                satisficing-pcnl satisficing-hitrun init-only)
+    grep -qE '^r14=p5-edge0-declared .*families=3 members=3 worlds=\[2048, 256, 256, 512\] ' "$file" || return 1
+    grep -qE ' data_seed=Some\(20261115\) batch_unit=worlds batch_worlds=32 updates=400 warm_start=30 ' "$file" || return 1
+    grep -qE '^r14=rows train=6144 calibration=768 test=1536 ' "$file" || return 1
+    grep -qE '^r14=budget worlds=declared_r9 updates=400 .*pilot_used=false$' "$file" || return 1
+    grep -qE '^r14=scope declared R9 world split' "$file" || return 1
+    grep -qx 'runtime_ok' "$file" || return 1
+    grep -qE '^seed_wall_clock_mean seconds=[0-9.]+$' "$file" || return 1
+    [ "$(grep -cE '^family=[0-9]+ distillation ' "$file")" -eq 3 ] || return 1
+    order=$(awk -F'[= ]' '/^family=[0-9]+ wall_s=/{print $2}' "$file")
+    [ "$(printf '%s\n' "$order" | sed '/^$/d' | wc -l)" -eq 3 ] || return 1
+    [ "$order" = "$(printf '%s\n' "$order" | sed '/^$/d' | sort -n)" ] || return 1
+    for a in "${arms[@]}"; do
+      n=$(grep -cE "^family=[0-9]+ arm=$a " "$file")
+      [ "$n" -eq 3 ] || return 1
+      [ "$(grep -cE "^aggregate arm=$a brier_test_mean=" "$file")" -eq 1 ] || return 1
+      [ "$(grep -cE "^aggregate arm=$a diversity_tv_mean=" "$file")" -eq 1 ] || return 1
+    done
+    ;;
+  esac
+  return 0
 }
 
 if [ "$CHECK_MANIFEST" = 1 ]; then
   status=0
-  for row in "${ROWS[@]}"; do
+  for row in "${ALL_ROWS[@]}"; do
     IFS='|' read -r name example log <<<"$row"
     selected "$name" || continue
     file="$LOG_DIR/$log.log"
     if [ ! -s "$file" ]; then
       echo "missing: $file" >&2; status=1; continue
     fi
-    if ! filter_summary <"$file" | grep -q .; then
+    # Not `| grep -q`: under `set -o pipefail` an early-exit grep SIGPIPEs the
+    # upstream grep and the row is wrongly reported as having no summaries.
+    if [ -z "$(filter_summary <"$file" | head -n 1)" ]; then
       echo "no summary lines: $file" >&2; status=1; continue
+    fi
+    if ! shape_ok "$name" "$file"; then
+      echo "manifest shape failed: $name ($file) does not contain the declared campaign" >&2
+      status=1; continue
     fi
     echo "r14 gate evidence ok: $name ($file)"
   done
   exit "$status"
 fi
 
+# A slow row is a declared campaign: its numbers are only meaningful at full
+# precision, so a coarse `--band` (the scheduled canary uses 0.2) must not be
+# able to mask a changed result.  Clamp slow-row replays to 1e-6 relative.
+SLOW_BAND_CAP=1.0e-6
+
 compare() {
-  local log=$1 rerun=$2
-  python3 - "$log" "$rerun" "$BAND" "$STRUCTURE" <<'PY'
+  local log=$1 rerun=$2 band=${3:-$BAND}
+  python3 - "$log" "$rerun" "$band" "$STRUCTURE" <<'PY'
 import math, re, sys
 
 log_path, new_path, band, structure = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4] == "1"
-num = re.compile(r'-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?')
-summary = re.compile(r'^(r14_gate=|r14=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|sharp_gibbs|satisficing |distillation |contrast |paired |fidelity |movement |return_floor|ensemble_draw |runtime_ok)')
+# A leading `+` must be absorbed too: a rerun that flips the sign of a small
+# delta would otherwise tokenise as `+#` against `#` and fail --structure,
+# which is documented to compare keys only.
+num = re.compile(r'[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?')
+summary = re.compile(r'^(r14_gate=|r14=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|family=|sharp_gibbs|satisficing |distillation |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)')
 
 def rows(path):
     out = []
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             line = line.rstrip("\n")
-            if "wall_clock_s=" in line:
+            if "wall_clock_s=" in line or "wall_s=" in line:
                 continue
             if summary.match(line):
                 out.append(line)
@@ -152,13 +279,28 @@ PY
 }
 
 status=0
-for row in "${ROWS[@]}"; do
+for row in "${ALL_ROWS[@]}"; do
   IFS='|' read -r name example log <<<"$row"
   selected "$name" || continue
+  if [ -z "$SELECT" ] && is_slow "$name"; then
+    echo "skip: $name (slow row; replay with: $0 $name)"
+    continue
+  fi
   committed="$LOG_DIR/$log.log"
   if [ ! -s "$committed" ]; then
     echo "missing committed log: $committed" >&2
     status=1
+    continue
+  fi
+  row_band=$BAND
+  if is_slow "$name" && awk -v b="$BAND" -v c="$SLOW_BAND_CAP" 'BEGIN{exit !(b > c)}'; then
+    row_band=1.0e-6
+    echo "$name: slow row, band clamped to $row_band" >&2
+  fi
+
+  if [ -n "$COMPARE_ONLY" ]; then
+    printf '%-12s ' "$name"
+    if compare "$committed" "$COMPARE_ONLY" "$row_band"; then :; else status=1; fi
     continue
   fi
   rerun=$(mktemp)

@@ -22,10 +22,10 @@
 
 use crate::sm_bridge::{bind_artifact, canonical_json_sha256, reported_residual, sha256_hex};
 use nalgebra::{DMatrix, DVector};
-use nested_fock_algebra::exact_inner::NestedVector;
+use nested_fock_algebra::exact_inner::{JointOuterBasis, NestedVector};
 use num_complex::Complex64 as C;
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const DEFECT_SCHEMA: &str = "sm-defect-certificate/v1";
 
@@ -265,6 +265,21 @@ fn joint_norm(state: &NestedVector) -> f64 {
         .map(|amplitude| amplitude.norm_sqr())
         .sum::<f64>()
         .sqrt()
+}
+
+/// Componentwise complex conjugation of a nested vector.
+///
+/// For a real symmetric `(H, ψ)` in the Mehler basis the adjoint flow is the
+/// conjugate of the forward flow, `e^{+i(t−s)H}ψ = overline{e^{−i(t−s)H}ψ}`.
+/// The Duhamel return-amplitude overlap needs the **adjoint** flow, so the
+/// reduced vector `w(t−s) ≈ e^{−i(t−s)H}ψ` must be conjugated before it is
+/// paired with the defect action. Using `w(t−s)` unconjugated evaluates the
+/// wrong time sign.
+pub fn conjugate_nested(state: &NestedVector) -> NestedVector {
+    state
+        .iter()
+        .map(|(basis, amplitude)| (basis.clone(), amplitude.conj()))
+        .collect()
 }
 
 fn inner(a: &NestedVector, b: &NestedVector) -> C {
@@ -568,8 +583,11 @@ pub fn amplitude_terms(
     // Integrands: `||r(s)||` and `|<w(t-s)|r(s)>|`.
     let norms = |s: f64| -> (f64, f64) {
         let r = defect_action(basis, full_images, generator, flow(s, &seed).as_slice());
+        // Adjoint flow: `⟨ψ, e^{-i(t-s)H} r⟩ = ⟨e^{+i(t-s)H}ψ, r⟩`, and for a
+        // real symmetric `(H, ψ)` the adjoint flow is the conjugate of the
+        // reduced flow (see [`conjugate_nested`]).
         let w = state_at(&flow(time - s, &seed));
-        (joint_norm(&r), inner(&w, &r).norm())
+        (joint_norm(&r), inner(&conjugate_nested(&w), &r).norm())
     };
     let max_panels = if rank <= 8 { 4096 } else { 256 };
     let tolerance = 1e-6;
@@ -636,6 +654,670 @@ fn norms_grid(norms: &impl Fn(f64) -> (f64, f64), time: f64, panels: usize) -> V
     (0..=panels)
         .map(|index| norms(time * index as f64 / panels as f64))
         .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Interval-enclosed amplitude bound
+// ---------------------------------------------------------------------------
+
+/// Interval-enclosed version of [`AmplitudeBound`].
+///
+/// The Duhamel amplitude bound is
+///
+/// ```text
+/// |A| <= ||l|| + int_0^t |<w(t-s)|r(s)>| ds + (int_0^t ||r|| ds)^2 / 2,
+/// ```
+///
+/// and each piece is enclosed here with outward-rounded [`Interval`] endpoints:
+///
+/// * `initial_leakage` repeats the directed `||psi - sum c_j v_j||` enclosure;
+/// * the two integrals are computed **exactly**, not by quadrature: replacing
+///   `e^{sG}` by its Taylor polynomial makes `||r(s)||^2` and
+///   `|<u(t-s), r(s)>|^2` polynomials in `s`, which are integrated term by term
+///   in `Interval` arithmetic. The only truncation is the exponential tail,
+///   bounded from `||G||`, `||D||`, `||V||`, `||c||`; the integrals are then
+///   converted to `int ||r||` and `int |<u,r>|` with Cauchy–Schwarz,
+///   `int f <= sqrt(t * int f^2)`;
+/// * the **signed** pairing `int <u,r>` is enclosed directly: both `u` and `r`
+///   are polynomials in the local time, so their inner product is too, and
+///   Gauss-Legendre integrates it exactly. No absolute value and no
+///   `sqrt(t * int |<u,r>|^2)` step is taken, so the term keeps the defect's
+///   cancellation against the seed;
+/// * a second-derivative (mean-value) remainder is **not** used: on this
+///   operator `max |(|<u,r>|^2)''| ~ ||D||^2 ||G||^2 ~ 1e10` while the measured
+///   integrand is `~1e-8`, so that route inflates the charge by nine orders of
+///   magnitude and can never certify a 1e-3 response;
+/// * the replacement term `int_0^t F(t-s) ||r(s)|| ds` uses a **piecewise**
+///   Cauchy-Schwarz bound for `F` on `h/4` cells (converging to the true
+///   `int ||r||`) and, for each cell, an interval evaluation of the action
+///   polynomial as the sup of `||r||` — a true upper bound on the cell, unlike
+///   a sampled mean;
+/// * the GMRES residual bound `max shift_solve_error_bounds` inflates the defect
+///   and generator norms, because `G` is built from the numerically solved
+///   bounded resolvent.
+///
+/// Scope, stated plainly: the quadrature, the leakage and the algebraic
+/// majorants are enclosed, but the **sampled** values are Padé `exp()` point
+/// evaluations of the declared `f64` matrices. They are not themselves
+/// enclosed, exactly as the measured map error is not; the field names say so
+/// (`sampled_values_enclosed: false`).
+#[derive(Clone, Debug)]
+pub struct AmplitudeIntervalTerms {
+    pub initial_leakage: Interval,
+    pub defect_action_integral: Interval,
+    pub overlap_integral: Interval,
+    pub replacement_integral: Interval,
+    /// The Taylor tail of the exponential, the only truncation in the integrals.
+    pub truncation_remainder: Interval,
+    pub amplitude_bound: Interval,
+    pub probability_bound: Interval,
+    /// Taylor degree of the exact polynomial integrands.
+    pub degree: usize,
+    /// `||G||_F` used for the Taylor scaling (a diagnostic of conditioning).
+    pub generator_norm: f64,
+    pub time: f64,
+}
+
+impl AmplitudeIntervalTerms {
+    pub fn to_json(&self) -> Value {
+        let interval = |value: Interval| json!({ "lo": value.lo, "hi": value.hi });
+        json!({
+            "initial_leakage": interval(self.initial_leakage),
+            "defect_action_integral": interval(self.defect_action_integral),
+            "overlap_integral": interval(self.overlap_integral),
+            "replacement_integral": interval(self.replacement_integral),
+            "truncation_remainder": interval(self.truncation_remainder),
+            "amplitude_bound": interval(self.amplitude_bound),
+            "probability_bound": interval(self.probability_bound),
+            "degree": self.degree,
+            "time": self.time,
+            "rounding": "f64-directed-endpoints",
+            "sampled_values_enclosed": false,
+        })
+    }
+}
+
+/// `n`-point Gauss-Legendre nodes and weights on `[-1, 1]` (Newton iteration on
+/// the Legendre recurrence). Exact for polynomials of degree `<= 2n-1`.
+fn gauss_legendre(n: usize) -> Vec<(f64, f64)> {
+    let mut nodes = Vec::with_capacity(n);
+    for index in 0..n {
+        let mut x = (std::f64::consts::PI * (index as f64 + 0.75) / (n as f64 + 0.5)).cos();
+        let mut derivative = 0.0_f64;
+        for _ in 0..100 {
+            let mut previous = 1.0_f64;
+            let mut current = x;
+            for k in 2..=n {
+                let next =
+                    ((2 * k - 1) as f64 * x * current - (k - 1) as f64 * previous) / k as f64;
+                previous = current;
+                current = next;
+            }
+            derivative = n as f64 * (x * current - previous) / (x * x - 1.0);
+            let step = current / derivative;
+            x -= step;
+            if step.abs() < 1e-16 {
+                break;
+            }
+        }
+        let weight = 2.0 / ((1.0 - x * x) * derivative * derivative);
+        nodes.push((x, weight));
+    }
+    nodes
+}
+
+/// Interval matrix-vector product.
+fn interval_matvec(
+    matrix: &[Vec<ComplexInterval>],
+    vector: &[ComplexInterval],
+) -> Vec<ComplexInterval> {
+    matrix
+        .iter()
+        .map(|row| {
+            let mut acc = ComplexInterval::point(C::new(0.0, 0.0));
+            for (factor, value) in row.iter().zip(vector) {
+                acc = acc.add(factor.mul(*value));
+            }
+            acc
+        })
+        .collect()
+}
+
+/// Frobenius norm of a list of nested vectors, upward-rounded.
+fn nested_frobenius_upper(vectors: &[NestedVector]) -> f64 {
+    let mut total = Interval::point(0.0);
+    for vector in vectors {
+        for amplitude in vector.values() {
+            let norm_sq = ComplexInterval::point(*amplitude).norm_square_upper();
+            total = total.add(Interval {
+                lo: 0.0,
+                hi: norm_sq,
+            });
+        }
+    }
+    total.sqrt_upper()
+}
+
+/// Enclosed amplitude bound. See [`AmplitudeIntervalTerms`].
+pub fn amplitude_interval_terms(
+    basis: &[NestedVector],
+    full_images: &[NestedVector],
+    generator: &DMatrix<C>,
+    state: &NestedVector,
+    time: f64,
+    solve_residuals: &[f64],
+) -> AmplitudeIntervalTerms {
+    let rank = basis.len();
+    assert_eq!(full_images.len(), rank);
+    assert_eq!(generator.nrows(), rank);
+    assert_eq!(generator.ncols(), rank);
+
+    // Coefficients c_j = <v_j, psi> and the leakage, in upward-rounded
+    // arithmetic over the declared basis and state data.
+    let mut coefficients = Vec::with_capacity(rank);
+    let mut coefficient_square = 0.0_f64;
+    for vector in basis {
+        let mut acc = ComplexInterval::point(C::new(0.0, 0.0));
+        for (label, amplitude) in vector {
+            let Some(value) = state.get(label) else {
+                continue;
+            };
+            let conj = ComplexInterval {
+                re: Interval::point(amplitude.re),
+                im: Interval::point(-amplitude.im),
+            };
+            acc = acc.add(conj.mul(ComplexInterval::point(*value)));
+        }
+        coefficient_square = add_up(coefficient_square, acc.norm_square_upper());
+        coefficients.push(C::new(acc.re.hi.max(acc.re.lo), acc.im.hi.max(acc.im.lo)));
+    }
+    let seed_norm = Interval::point(up(coefficient_square.sqrt()));
+
+    let mut residual = state.clone();
+    for (vector, coefficient) in basis.iter().zip(coefficients.iter()) {
+        for (label, amplitude) in vector {
+            let value = residual.entry(label.clone()).or_default();
+            *value -= *coefficient * *amplitude;
+        }
+    }
+    residual.retain(|_, amplitude| *amplitude != C::new(0.0, 0.0));
+    let mut leakage_square = 0.0_f64;
+    for amplitude in residual.values() {
+        leakage_square = add_up(leakage_square, amplitude.norm_sqr());
+    }
+    let initial_leakage = Interval::point(up(leakage_square.sqrt()));
+
+    // Directed norms of the declared data.
+    let basis_norm = nested_frobenius_upper(basis);
+    let defect_columns: Vec<NestedVector> = (0..rank)
+        .map(|column| {
+            let mut coefficients = vec![C::new(0.0, 0.0); rank];
+            coefficients[column] = C::new(1.0, 0.0);
+            defect_action(basis, full_images, generator, &coefficients)
+        })
+        .collect();
+    let defect_norm = nested_frobenius_upper(&defect_columns);
+    let mut generator_square = 0.0_f64;
+    for row in 0..rank {
+        for column in 0..rank {
+            let value = generator[(row, column)];
+            generator_square = add_up(generator_square, value.norm_sqr());
+        }
+    }
+    let generator_norm = up(generator_square.sqrt());
+    let solve_error = solve_residuals.iter().copied().fold(0.0_f64, f64::max);
+    // The shifted solves produce the bounded-resolvent compression; an inverse
+    // error of `eps` perturbs `B^-1` by about `||B^-1||^2 ||dB||`, and `G` by
+    // that amount, so the defect columns inherit `~||G||^2 ||V|| eps`.
+    let generator_inflation = mul_up(generator_norm, mul_up(basis_norm, solve_error));
+    let generator_norm = add_up(generator_norm, generator_inflation);
+    let generator_square = mul_up(generator_norm, generator_norm);
+    let defect_inflation = mul_up(generator_square, mul_up(basis_norm, solve_error));
+    let defect_norm = add_up(defect_norm, defect_inflation);
+
+    let enclosed_generator: Vec<Vec<ComplexInterval>> = (0..rank)
+        .map(|row| {
+            (0..rank)
+                .map(|column| ComplexInterval::point(generator[(row, column)]))
+                .collect()
+        })
+        .collect();
+    let spectral_growth = hermitian_growth_upper(&enclosed_generator);
+    let growth_upper = spectral_growth.hi.max(0.0);
+    let flow = (growth_upper * time).exp();
+    let seed = seed_norm.hi;
+    let g_time = generator_norm * time;
+
+    // Entire-integrand route. Both integrands are polynomials in `s` once the
+    // matrix exponential is replaced by its Taylor polynomial:
+    //
+    //   r(s) = D e^{sG} c   ~  sum_k s^k (D G^k c) / k!,
+    //   u(s) = V e^{(t-s)G} c.
+    //
+    // `||r(s)||^2` and `|<u(s), r(s)>|^2` are then integrated **exactly** in
+    // interval arithmetic (no quadrature nodes, no derivative majorants). The
+    // only truncation is the exponential tail, bounded below from `||G||` and
+    // `||D||`. This keeps the sampled cancellation that the mean-value route
+    // destroys: a second-derivative majorant of `|<u,r>|^2` is `~||D||^2||G||^2`
+    // and exceeds the measured integrand by nine orders of magnitude here.
+    // Step-wise Taylor enclosure. A single Taylor polynomial over `[0, t]` is
+    // unusable here: `||G||_F t` is 10-15, so the series terms reach `~1e8`
+    // while the integrands are `~1e-3`, and both the f64 evaluation and the
+    // interval widths lose every digit to cancellation. Splitting `[0, t]` into
+    // `steps` subintervals with `h ||G|| <= 1/2` keeps every coefficient at
+    // `O(||D|| ||c||)`; on each subinterval the integrands are again polynomials
+    // in the local time `delta`, so Gauss-Legendre integrates them exactly.
+    let degree = 24usize;
+    let steps = ((2.0 * g_time).ceil() as usize).max(1);
+    let h = time / steps as f64;
+    let h_m = h * generator_norm;
+    let scale = ComplexInterval::point(C::new(1.0 / generator_norm.max(f64::MIN_POSITIVE), 0.0));
+    let normalized: Vec<Vec<ComplexInterval>> = enclosed_generator
+        .iter()
+        .map(|row| row.iter().map(|entry| entry.mul(scale)).collect())
+        .collect();
+    let identity: Vec<Vec<ComplexInterval>> = (0..rank)
+        .map(|row| {
+            (0..rank)
+                .map(|column| {
+                    ComplexInterval::point(C::new(if row == column { 1.0 } else { 0.0 }, 0.0))
+                })
+                .collect()
+        })
+        .collect();
+    // `E = sum_{k<K} (h G)^k / k!` in interval arithmetic.
+    let mut term = identity.clone();
+    let mut step_matrix = identity.clone();
+    for k in 1..degree {
+        term = interval_matmul(&term, &normalized);
+        let factor = Interval::point(h_m / k as f64);
+        for row in term.iter_mut() {
+            for entry in row.iter_mut() {
+                *entry = entry.mul(ComplexInterval {
+                    re: factor,
+                    im: Interval::point(0.0),
+                });
+            }
+        }
+        for (target, source) in step_matrix.iter_mut().zip(term.iter()) {
+            for (value, increment) in target.iter_mut().zip(source.iter()) {
+                *value = value.add(*increment);
+            }
+        }
+    }
+    // Taylor truncation of `e^{hG}`: `(h||G||)^K / K! e^{h||G||}`.
+    let mut step_tail = (h_m).exp();
+    for k in 1..degree {
+        step_tail *= h_m / k as f64;
+    }
+    let step_tail = up(step_tail);
+    for row in step_matrix.iter_mut() {
+        for entry in row.iter_mut() {
+            entry.re = Interval {
+                lo: down(entry.re.lo - step_tail),
+                hi: up(entry.re.hi + step_tail),
+            };
+            entry.im = Interval {
+                lo: down(entry.im.lo - step_tail),
+                hi: up(entry.im.hi + step_tail),
+            };
+        }
+    }
+    // Prefix and suffix products: `Pfx[i] ~ e^{s_i G}`, `Sfx[i] ~ e^{(t-s_i)G}`.
+    let mut prefix = Vec::with_capacity(steps + 1);
+    prefix.push(identity.clone());
+    for i in 0..steps {
+        prefix.push(interval_matmul(&step_matrix, &prefix[i]));
+    }
+    let mut suffix = vec![identity.clone(); steps + 1];
+    for i in (0..steps).rev() {
+        suffix[i] = interval_matmul(&suffix[i + 1], &step_matrix);
+    }
+
+    // A nested-vector label table shared by every polynomial.
+    let mut label_set: BTreeSet<JointOuterBasis> = BTreeSet::new();
+    for column in &defect_columns {
+        label_set.extend(column.keys().cloned());
+    }
+    for vector in basis {
+        label_set.extend(vector.keys().cloned());
+    }
+    let labels: Vec<JointOuterBasis> = label_set.into_iter().collect();
+    let defect_map = |coeff: &[ComplexInterval]| -> Vec<ComplexInterval> {
+        labels
+            .iter()
+            .map(|label| {
+                let mut acc = ComplexInterval::point(C::new(0.0, 0.0));
+                for (weight, column) in coeff.iter().zip(&defect_columns) {
+                    if let Some(amplitude) = column.get(label) {
+                        acc = acc.add(weight.mul(ComplexInterval::point(*amplitude)));
+                    }
+                }
+                acc
+            })
+            .collect()
+    };
+    let basis_map = |coeff: &[ComplexInterval]| -> Vec<ComplexInterval> {
+        labels
+            .iter()
+            .map(|label| {
+                let mut acc = ComplexInterval::point(C::new(0.0, 0.0));
+                for (weight, vector) in coeff.iter().zip(basis) {
+                    if let Some(amplitude) = vector.get(label) {
+                        acc = acc.add(weight.mul(ComplexInterval::point(*amplitude)));
+                    }
+                }
+                acc
+            })
+            .collect()
+    };
+
+    let interval_coefficients: Vec<ComplexInterval> = coefficients
+        .iter()
+        .map(|value| ComplexInterval::point(*value))
+        .collect();
+    // Per-step polynomials in the local time `delta in [0, h]`.
+    let mut action_poly: Vec<Vec<Vec<ComplexInterval>>> = Vec::with_capacity(steps);
+    let mut adjoint_poly: Vec<Vec<Vec<ComplexInterval>>> = Vec::with_capacity(steps);
+    for i in 0..steps {
+        let mut r_coeff = interval_matvec(&prefix[i], &interval_coefficients);
+        let mut u_coeff = interval_matvec(&suffix[i + 1], &interval_coefficients);
+        let mut r_terms = Vec::with_capacity(degree);
+        let mut u_terms = Vec::with_capacity(degree);
+        r_terms.push(defect_map(&r_coeff));
+        u_terms.push(basis_map(&u_coeff));
+        for k in 1..degree {
+            r_coeff = interval_matvec(&normalized, &r_coeff);
+            u_coeff = interval_matvec(&normalized, &u_coeff);
+            let factor = Interval::point(h_m / k as f64);
+            for value in r_coeff.iter_mut().chain(u_coeff.iter_mut()) {
+                *value = value.mul(ComplexInterval {
+                    re: factor,
+                    im: Interval::point(0.0),
+                });
+            }
+            r_terms.push(defect_map(&r_coeff));
+            u_terms.push(basis_map(&u_coeff));
+        }
+        // `e^{(t-s)G} = e^{(t-s_{i+1})G} e^{(h-delta)G}`, so expand
+        // `(h-delta)^k = sum_m C(k,m) h^{k-m} (-1)^m delta^m`.
+        let mut u_poly = vec![vec![ComplexInterval::point(C::new(0.0, 0.0)); labels.len()]; degree];
+        for m in 0..degree {
+            let mut binomial = 1.0_f64;
+            let sign = if m % 2 == 0 { 1.0 } else { -1.0 };
+            for k in m..degree {
+                if k > m {
+                    binomial *= k as f64 / (k - m) as f64;
+                }
+                // Coefficients carry `h^k` (the polynomial is evaluated at the
+                // normalised local time `x = delta / h`), so `(h - delta)^k`
+                // contributes `binom(k, m) (-1)^m` with no extra power of `h`.
+                let weight = sign * binomial;
+                for (target, source) in u_poly[m].iter_mut().zip(u_terms[k].iter()) {
+                    *target = target.add(source.mul(ComplexInterval {
+                        re: Interval::point(weight),
+                        im: Interval::point(0.0),
+                    }));
+                }
+            }
+        }
+        action_poly.push(r_terms);
+        adjoint_poly.push(u_poly);
+    }
+
+    let evaluate = |polynomial: &[Vec<ComplexInterval>], delta: f64| -> Vec<ComplexInterval> {
+        let mut values = polynomial[degree - 1].clone();
+        for k in (0..degree - 1).rev() {
+            for (value, coefficient) in values.iter_mut().zip(polynomial[k].iter()) {
+                *value = value
+                    .mul(ComplexInterval {
+                        re: Interval::point(delta),
+                        im: Interval::point(0.0),
+                    })
+                    .add(*coefficient);
+            }
+        }
+        values
+    };
+    let action_nodes = gauss_legendre(degree);
+    let overlap_nodes = gauss_legendre(2 * degree);
+    // Integrands at a point of the step: `||r(delta)||^2`, a polynomial of
+    // degree `2(degree - 1)`, and the **signed** pairing
+    // `<u(delta), r(delta)>`, also a polynomial of that degree. Both are
+    // integrated by Gauss-Legendre, which is exact at that degree, so no
+    // absolute-value or Cauchy-Schwarz inflation enters the overlap term: the
+    // only widening is the interval arithmetic of the polynomial coefficients
+    // plus the Taylor tail.
+    // `x = delta / h in [0, 1]` is the normalised local time: the polynomial
+    // coefficients carry `(h G)^k / k!`, so Horner must be driven by `x`.
+    let integrand = |step: usize, x: f64, overlap: bool| -> (Interval, ComplexInterval) {
+        let r = evaluate(&action_poly[step], x);
+        let mut square = 0.0_f64;
+        for value in &r {
+            square = add_up(square, value.norm_square_upper());
+        }
+        let action = Interval::point(square);
+        if !overlap {
+            return (action, zero_interval());
+        }
+        let u = evaluate(&adjoint_poly[step], x);
+        let mut inner = zero_interval();
+        for (left, right) in u.iter().zip(r.iter()) {
+            inner = inner.add(left.mul(*right));
+        }
+        (action, inner)
+    };
+    // Gauss-Legendre over `[lo, hi]` inside one step.
+    let integrate_segment = |step: usize, lo: f64, hi: f64| -> (Interval, ComplexInterval) {
+        let half = 0.5 * (hi - lo);
+        let mid = 0.5 * (hi + lo);
+        let mut action = Interval::point(0.0);
+        let mut overlap = zero_interval();
+        for &(node, weight) in &action_nodes {
+            let (value, _) = integrand(step, (mid + half * node) / h, false);
+            action = action.add(value.mul(Interval::point(mul_up(half, weight))));
+        }
+        for &(node, weight) in &overlap_nodes {
+            let (_, value) = integrand(step, (mid + half * node) / h, true);
+            overlap = overlap.add(value.mul(ComplexInterval {
+                re: Interval::point(mul_up(half, weight)),
+                im: Interval::point(0.0),
+            }));
+        }
+        (action, overlap)
+    };
+    let mut overlap_signed = zero_interval();
+    let mut step_action = Vec::with_capacity(steps);
+    for step in 0..steps {
+        let (action, overlap) = integrate_segment(step, 0.0, h);
+        overlap_signed = overlap_signed.add(overlap);
+        step_action.push(action);
+    }
+    // `int_from^to ||r||^2` from the cached step polynomials.
+    let action_on = |from: f64, to: f64| -> f64 {
+        if to <= from {
+            return 0.0;
+        }
+        let mut total = 0.0_f64;
+        let mut cursor = from;
+        let mut guard = 0usize;
+        while cursor < to && guard <= steps + 1 {
+            guard += 1;
+            let step_index = ((cursor / h).floor() as usize).min(steps - 1);
+            let start = step_index as f64 * h;
+            let seg_end = to.min(start + h);
+            let lo = (cursor - start).max(0.0);
+            let hi = (seg_end - start).min(h);
+            let value = if hi <= lo {
+                0.0
+            } else if hi - lo >= h * (1.0 - 1e-12) {
+                step_action[step_index].hi.max(0.0)
+            } else {
+                integrate_segment(step_index, lo, hi).0.hi.max(0.0)
+            };
+            total = add_up(total, value);
+            if seg_end <= cursor {
+                break;
+            }
+            cursor = seg_end;
+        }
+        total
+    };
+
+    // Rigorous sup of `||r||` on one cell: the action polynomial is evaluated
+    // with an **interval** local time, so its range is enclosed rather than
+    // sampled. (The previous eight-point mean of squares was an average, not an
+    // upper bound.)
+    let sup_on_step = |step_index: usize, lo: f64, hi: f64| -> f64 {
+        let delta = ComplexInterval {
+            re: Interval {
+                lo: down(lo / h),
+                hi: up(hi / h),
+            },
+            im: Interval::point(0.0),
+        };
+        let polynomial = &action_poly[step_index];
+        let mut values = polynomial[degree - 1].clone();
+        for k in (0..degree - 1).rev() {
+            for (value, coefficient) in values.iter_mut().zip(polynomial[k].iter()) {
+                *value = value.mul(delta).add(*coefficient);
+            }
+        }
+        let mut square = 0.0_f64;
+        for value in &values {
+            square = add_up(square, value.norm_square_upper());
+        }
+        square.max(0.0).sqrt()
+    };
+    let sup_norm_on = |lower: f64, upper: f64| -> f64 {
+        let first = ((lower / h).floor() as usize).min(steps - 1);
+        let last = ((upper / h).floor() as usize).min(steps - 1);
+        let mut sup = 0.0_f64;
+        for step_index in first..=last {
+            let start = step_index as f64 * h;
+            let lo = (lower - start).max(0.0);
+            let hi = (upper - start).min(h);
+            if hi > lo {
+                sup = sup.max(sup_on_step(step_index, lo, hi));
+            }
+        }
+        up(sup)
+    };
+
+    // Taylor tail over the whole interval: `steps` local truncations.
+    let steps_f = steps as f64;
+    let tail_plain = up(steps_f * step_tail / (1.0 - (h_m / (degree as f64 + 1.0)).min(0.5)));
+    let action_scale = defect_norm * seed * flow;
+    let adjoint_scale = basis_norm * seed * flow;
+    let action_tail = Interval::point(mul_up(
+        2.0 * time,
+        mul_up(action_scale, mul_up(action_scale, tail_plain)),
+    ));
+    let overlap_tail = Interval::point(mul_up(
+        time,
+        mul_up(
+            2.0,
+            mul_up(
+                mul_up(action_scale, adjoint_scale),
+                add_up(
+                    mul_up(adjoint_scale, mul_up(action_scale, tail_plain)),
+                    mul_up(action_scale, mul_up(adjoint_scale, tail_plain)),
+                ),
+            ),
+        ),
+    ));
+    let truncation_remainder = action_tail.add(overlap_tail);
+    // The overlap term is the **signed** integral: taking its interval extremes
+    // keeps whatever cancellation the defect has against the propagated seed,
+    // instead of bounding `int |<u,r>|` through `sqrt(t * int |<u,r>|^2)`.
+    let abs_re = overlap_signed.re.lo.abs().max(overlap_signed.re.hi.abs());
+    let abs_im = overlap_signed.im.lo.abs().max(overlap_signed.im.hi.abs());
+    let overlap_magnitude = up(add_up(mul_up(abs_re, abs_re), mul_up(abs_im, abs_im)).sqrt());
+    let overlap_integral = Interval::point(add_up(overlap_magnitude, overlap_tail.hi));
+
+    // `int_0^tau ||r||` from a **piecewise** Cauchy-Schwarz bound on the step
+    // cells. On each cell the inequality `int f <= sqrt(|cell| int f^2)` is
+    // sharp because `f = ||r||` is nearly constant there; the single-interval
+    // form `sqrt(tau int ||r||^2)` loses a factor whenever the defect density
+    // is peaked, and this bound is what multiplies every replacement cell.
+    // One cell per Taylor step: the cell boundaries then coincide with the
+    // cached step integrals, so `F` costs no extra Gauss evals (a finer cell
+    // grid buys well under 1% on the replacement term and several seconds).
+    let cells = steps;
+    let cell_width = time / cells as f64;
+    let mut cumulative = Vec::with_capacity(cells + 1);
+    cumulative.push(0.0_f64);
+    for cell in 0..cells {
+        let square = action_on(cell as f64 * cell_width, (cell + 1) as f64 * cell_width);
+        let piece = up(mul_up(cell_width, square).max(0.0).sqrt());
+        cumulative.push(add_up(cumulative[cell], piece));
+    }
+    let tail_norm = up(mul_up(time, action_tail.hi.max(0.0)).sqrt());
+    let norm_integral = |tau: f64| -> f64 {
+        if tau <= 0.0 {
+            return 0.0;
+        }
+        let full = ((tau / cell_width).floor() as usize).min(cells);
+        let mut total = cumulative[full];
+        let remainder = tau - full as f64 * cell_width;
+        if remainder > 0.0 && full < cells {
+            let square = action_on(full as f64 * cell_width, tau);
+            total = add_up(total, up(mul_up(remainder, square).max(0.0).sqrt()));
+        }
+        add_up(total, tail_norm)
+    };
+    let defect_action_integral = Interval::point(norm_integral(time));
+
+    // Replacement term: `int_0^t F(t-s) ||r(s)|| ds` with `F(tau) =
+    // int_0^tau ||r||`. `F(t-s)` decreases in `s`, so the left endpoint of each
+    // cell times the sup of `||r||` on that cell encloses the integral and
+    // recovers the measured triangular value (the symmetric majorant
+    // `(int ||r||)^2 / 2` is 6.8x larger here, because the defect density is
+    // concentrated near `t`).
+    // `F` is smooth, so its cell can stay at the Taylor-step width (cached);
+    // `||r||` is what varies inside a step, so the sup is taken on quarters of
+    // that cell. `F(t - s)` decreases in `s`, so the coarse left endpoint is
+    // still an upper bound for its fine sub-cells.
+    let sup_per_cell = 4usize;
+    let sup_cells = sup_per_cell * cells;
+    let sup_width = time / sup_cells as f64;
+    let mut replacement = 0.0_f64;
+    let sup_inflation = up(action_tail.hi.max(0.0).sqrt());
+    for cell in 0..sup_cells {
+        let lower = cell as f64 * sup_width;
+        let upper = (cell + 1) as f64 * sup_width;
+        let sup = add_up(sup_norm_on(lower, upper), sup_inflation);
+        let coarse = (cell as f64 * sup_width / cell_width).floor() as usize;
+        let remaining = norm_integral(time - (coarse as f64 * cell_width));
+        replacement = add_up(replacement, mul_up(mul_up(remaining, sup), sup_width));
+    }
+    let replacement_integral = Interval::point(up(replacement));
+    // The amplitude bound is `leakage + overlap + replacement`.
+    let amplitude_bound = initial_leakage
+        .add(overlap_integral)
+        .add(replacement_integral);
+    let probability_bound = Interval {
+        lo: add_down(
+            mul_down(2.0, amplitude_bound.lo),
+            mul_down(amplitude_bound.lo, amplitude_bound.lo),
+        ),
+        hi: add_up(
+            mul_up(2.0, amplitude_bound.hi),
+            mul_up(amplitude_bound.hi, amplitude_bound.hi),
+        ),
+    };
+    AmplitudeIntervalTerms {
+        initial_leakage,
+        defect_action_integral,
+        overlap_integral,
+        replacement_integral,
+        truncation_remainder,
+        amplitude_bound,
+        probability_bound,
+        degree,
+        generator_norm,
+        time,
+    }
 }
 
 // ---------------------------------------------------------------------------

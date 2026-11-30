@@ -37,17 +37,18 @@
           }
         },
         "hermite_cutoff": 4,
+        "id": "cutoff_sweep.method_contrast_fixed_rank_4.C4",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9673024240041677,
-        "runtime_ms": 36,
+        "runtime_ms": 39,
         "shift_invert": {
-          "error": 0.0008017726890889865,
-          "return_probability": 0.9681041966932566,
+          "error": 0.0008017726890880983,
+          "return_probability": 0.9681041966932558,
           "solver": {
             "cached_components": 414,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.7238857373383674
+              "max": 0.7238857373383655
             },
             "function_solve_iterations": {
               "count": 4,
@@ -64,8 +65,8 @@
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
             "gmres_iterations_total": 48,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 3.82511809338881e-16,
-            "orthogonality_defect": 9.992007221626409e-16,
+            "hermiticity_defect": 3.8781485151139207e-16,
+            "orthogonality_defect": 1.1102230246251565e-15,
             "shift_solve_iterations": {
               "count": 4,
               "max": 6,
@@ -78,7 +79,7 @@
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.49798863054134096
+              "max": 0.4979886305413414
             }
           }
         },
@@ -126,17 +127,18 @@
           }
         },
         "hermite_cutoff": 8,
+        "id": "cutoff_sweep.method_contrast_fixed_rank_4.C8",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9667365063147728,
-        "runtime_ms": 240,
+        "runtime_ms": 198,
         "shift_invert": {
-          "error": 0.0030742020154685967,
-          "return_probability": 0.9698107083302414,
+          "error": 0.0030742020154678196,
+          "return_probability": 0.9698107083302406,
           "solver": {
             "cached_components": 5940,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.6613301320520307
+              "max": 0.6613301320520313
             },
             "function_solve_iterations": {
               "count": 4,
@@ -153,8 +155,8 @@
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
             "gmres_iterations_total": 144,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 3.310522241775052e-16,
-            "orthogonality_defect": 1.5543122344752192e-15,
+            "hermiticity_defect": 4.739732994675703e-16,
+            "orthogonality_defect": 1.7763568394002505e-15,
             "shift_solve_iterations": {
               "count": 4,
               "max": 18,
@@ -167,7 +169,7 @@
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.33560817365378726
+              "max": 0.3356081736537877
             }
           }
         },
@@ -215,48 +217,49 @@
           }
         },
         "hermite_cutoff": 12,
+        "id": "cutoff_sweep.method_contrast_fixed_rank_4.C12",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9667225765802239,
-        "runtime_ms": 879,
+        "runtime_ms": 714,
         "shift_invert": {
-          "error": 0.00242965408903395,
-          "return_probability": 0.9691522306692578,
+          "error": 0.0024296540890341722,
+          "return_probability": 0.969152230669258,
           "solver": {
             "cached_components": 47530,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.6437489867963708
+              "max": 0.6437489867963757
             },
             "function_solve_iterations": {
               "count": 4,
-              "max": 45,
+              "max": 46,
               "values": [
-                43,
+                42,
                 43,
                 45,
-                45
+                46
               ]
             },
             "gmres_iterations_cap": 64,
             "gmres_iterations_max": 43,
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-            "gmres_iterations_total": 335,
+            "gmres_iterations_total": 336,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 5.039186154107665e-16,
-            "orthogonality_defect": 2.4424906541753444e-15,
+            "hermiticity_defect": 5.881145772318001e-16,
+            "orthogonality_defect": 2.6645352591003757e-15,
             "shift_solve_iterations": {
               "count": 4,
               "max": 43,
               "values": [
                 36,
                 40,
-                40,
+                41,
                 43
               ]
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.29768849713151735
+              "max": 0.29768849713151707
             }
           }
         },
@@ -304,17 +307,18 @@
           }
         },
         "hermite_cutoff": 16,
+        "id": "cutoff_sweep.method_contrast_fixed_rank_4.C16",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666887372381503,
-        "runtime_ms": 2943,
+        "runtime_ms": 2054,
         "shift_invert": {
-          "error": 0.002733360935142759,
-          "return_probability": 0.9694220981732931,
+          "error": 0.0027333609351358756,
+          "return_probability": 0.9694220981732862,
           "solver": {
             "cached_components": 253620,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.5908560008584954
+              "max": 0.5908560008506194
             },
             "function_solve_iterations": {
               "count": 4,
@@ -331,8 +335,8 @@
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
             "gmres_iterations_total": 620,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 1.1179746571028287e-15,
-            "orthogonality_defect": 2.1094237467877974e-15,
+            "hermiticity_defect": 8.58267317397597e-16,
+            "orthogonality_defect": 5.218048215738236e-15,
             "shift_solve_iterations": {
               "count": 4,
               "max": 81,
@@ -345,7 +349,7 @@
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.2229026806338745
+              "max": 0.22290268063319296
             }
           }
         },
@@ -393,17 +397,18 @@
           }
         },
         "hermite_cutoff": 20,
+        "id": "cutoff_sweep.method_contrast_fixed_rank_4.C20",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666764094895333,
-        "runtime_ms": 7711,
+        "runtime_ms": 5892,
         "shift_invert": {
-          "error": 0.0029888798240949033,
-          "return_probability": 0.9696652893136282,
+          "error": 0.0029888798240996772,
+          "return_probability": 0.9696652893136329,
           "solver": {
             "cached_components": 1020140,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.48803687105944266
+              "max": 0.4880368711205486
             },
             "function_solve_iterations": {
               "count": 4,
@@ -420,8 +425,8 @@
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
             "gmres_iterations_total": 1011,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 8.52490548690521e-16,
-            "orthogonality_defect": 6.5503158452884236e-15,
+            "hermiticity_defect": 1.2530403140993955e-15,
+            "orthogonality_defect": 4.440892098500626e-15,
             "shift_solve_iterations": {
               "count": 4,
               "max": 136,
@@ -434,7 +439,7 @@
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.13717310728801
+              "max": 0.13717310728837193
             }
           }
         },
@@ -482,17 +487,18 @@
           }
         },
         "hermite_cutoff": 22,
+        "id": "cutoff_sweep.method_contrast_fixed_rank_4.C22",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666809073553623,
-        "runtime_ms": 12482,
+        "runtime_ms": 11189,
         "shift_invert": {
-          "error": 0.0028994061486961042,
-          "return_probability": 0.9695803135040584,
+          "error": 0.0028994061487020995,
+          "return_probability": 0.9695803135040644,
           "solver": {
             "cached_components": 1888380,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.45492357379693915
+              "max": 0.45492357378877946
             },
             "function_solve_iterations": {
               "count": 4,
@@ -509,8 +515,8 @@
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
             "gmres_iterations_total": 1248,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 1.0648624806124125e-15,
-            "orthogonality_defect": 2.9976021664879227e-15,
+            "hermiticity_defect": 1.7002515075652397e-15,
+            "orthogonality_defect": 3.552713678800501e-15,
             "shift_solve_iterations": {
               "count": 4,
               "max": 172,
@@ -523,7 +529,7 @@
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.10712885857470694
+              "max": 0.1071288585753525
             }
           }
         },
@@ -571,35 +577,36 @@
           }
         },
         "hermite_cutoff": 24,
+        "id": "cutoff_sweep.method_contrast_fixed_rank_4.C24",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666775439926599,
-        "runtime_ms": 18594,
+        "runtime_ms": 18315,
         "shift_invert": {
-          "error": 0.002847765066671837,
-          "return_probability": 0.9695253090593318,
+          "error": 0.0028477650666900445,
+          "return_probability": 0.96952530905935,
           "solver": {
             "cached_components": 3346434,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.4239423287666993
+              "max": 0.4239423287655608
             },
             "function_solve_iterations": {
               "count": 4,
-              "max": 216,
+              "max": 215,
               "values": [
                 209,
-                212,
+                211,
                 214,
-                216
+                215
               ]
             },
             "gmres_iterations_cap": 64,
             "gmres_iterations_max": 209,
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-            "gmres_iterations_total": 1503,
+            "gmres_iterations_total": 1501,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 1.3236075099799e-15,
-            "orthogonality_defect": 3.9968028886505635e-15,
+            "hermiticity_defect": 1.6647676106641626e-15,
+            "orthogonality_defect": 3.219646771412954e-15,
             "shift_solve_iterations": {
               "count": 4,
               "max": 209,
@@ -612,7 +619,7 @@
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.08697162802800924
+              "max": 0.08697162802598908
             }
           }
         },
@@ -660,17 +667,18 @@
           }
         },
         "hermite_cutoff": 26,
+        "id": "cutoff_sweep.method_contrast_fixed_rank_4.C26",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785003538712,
-        "runtime_ms": 29888,
+        "runtime_ms": 34991,
         "shift_invert": {
-          "error": 0.002842324100960192,
-          "return_probability": 0.9695208244548313,
+          "error": 0.0028423241009593037,
+          "return_probability": 0.9695208244548305,
           "solver": {
             "cached_components": 5709480,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.3853116139115587
+              "max": 0.38531161391934315
             },
             "function_solve_iterations": {
               "count": 4,
@@ -678,30 +686,30 @@
               "values": [
                 240,
                 242,
-                246,
+                245,
                 247
               ]
             },
             "gmres_iterations_cap": 64,
-            "gmres_iterations_max": 239,
+            "gmres_iterations_max": 240,
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
             "gmres_iterations_total": 1717,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 1.7077913576820467e-15,
-            "orthogonality_defect": 1.176836406102666e-14,
+            "hermiticity_defect": 3.275002757161516e-15,
+            "orthogonality_defect": 7.771561172376096e-15,
             "shift_solve_iterations": {
               "count": 4,
-              "max": 239,
+              "max": 240,
               "values": [
                 141,
-                167,
-                195,
-                239
+                168,
+                194,
+                240
               ]
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.07345499749801311
+              "max": 0.07345499750146495
             }
           }
         },
@@ -749,17 +757,18 @@
           }
         },
         "hermite_cutoff": 28,
+        "id": "cutoff_sweep.method_contrast_fixed_rank_4.C28",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666790886415794,
-        "runtime_ms": 54283,
+        "runtime_ms": 60062,
         "shift_invert": {
-          "error": 0.002860267580592435,
-          "return_probability": 0.9695393562221718,
+          "error": 0.0028602675805943223,
+          "return_probability": 0.9695393562221737,
           "solver": {
             "cached_components": 9422220,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.3389293181307253
+              "max": 0.3389293181234509
             },
             "function_solve_iterations": {
               "count": 4,
@@ -768,7 +777,7 @@
                 278,
                 286,
                 284,
-                286
+                285
               ]
             },
             "gmres_iterations_cap": 64,
@@ -776,21 +785,21 @@
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
             "gmres_iterations_total": 1974,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 3.056851170850672e-15,
-            "orthogonality_defect": 1.3766765505351941e-14,
+            "hermiticity_defect": 3.662230120739344e-15,
+            "orthogonality_defect": 1.176836406102666e-14,
             "shift_solve_iterations": {
               "count": 4,
               "max": 275,
               "values": [
                 156,
-                189,
+                190,
                 220,
                 275
               ]
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.06298492468408441
+              "max": 0.06298492468381361
             }
           }
         },
@@ -838,17 +847,18 @@
           }
         },
         "hermite_cutoff": 30,
+        "id": "cutoff_sweep.method_contrast_fixed_rank_4.C30",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666782885362749,
-        "runtime_ms": 93474,
+        "runtime_ms": 104202,
         "shift_invert": {
-          "error": 0.0028778964020139686,
-          "return_probability": 0.9695561849382889,
+          "error": 0.0028778964020191866,
+          "return_probability": 0.9695561849382941,
           "solver": {
             "cached_components": 15098380,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.29022277673010316
+              "max": 0.2902227767309055
             },
             "function_solve_iterations": {
               "count": 4,
@@ -865,8 +875,8 @@
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
             "gmres_iterations_total": 2204,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 2.0125095374575263e-15,
-            "orthogonality_defect": 6.661338147750939e-15,
+            "hermiticity_defect": 3.891367543404472e-15,
+            "orthogonality_defect": 1.1102230246251565e-14,
             "shift_solve_iterations": {
               "count": 4,
               "max": 310,
@@ -879,7 +889,7 @@
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.053487602555407895
+              "max": 0.05348760255544926
             }
           }
         },
@@ -927,17 +937,18 @@
           }
         },
         "hermite_cutoff": 32,
+        "id": "cutoff_sweep.method_contrast_fixed_rank_4.C32",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785798155083,
-        "runtime_ms": 147824,
+        "runtime_ms": 179113,
         "shift_invert": {
-          "error": 0.0028846386256797807,
-          "return_probability": 0.9695632184411881,
+          "error": 0.002884638625686331,
+          "return_probability": 0.9695632184411946,
           "solver": {
             "cached_components": 23568630,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.24495829288629764
+              "max": 0.24495829288521956
             },
             "function_solve_iterations": {
               "count": 4,
@@ -954,8 +965,8 @@
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
             "gmres_iterations_total": 2459,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 2.632269030148713e-15,
-            "orthogonality_defect": 1.176836406102666e-14,
+            "hermiticity_defect": 2.7498110628478287e-15,
+            "orthogonality_defect": 1.509903313490213e-14,
             "shift_solve_iterations": {
               "count": 4,
               "max": 344,
@@ -968,7 +979,7 @@
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.044409230854222916
+              "max": 0.04440923085428672
             }
           }
         },
@@ -1016,48 +1027,49 @@
           }
         },
         "hermite_cutoff": 34,
+        "id": "cutoff_sweep.method_contrast_fixed_rank_4.C34",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666787398611685,
-        "runtime_ms": 251670,
+        "runtime_ms": 282019,
         "shift_invert": {
-          "error": 0.0028842390109112825,
-          "return_probability": 0.9695629788720798,
+          "error": 0.0028842390108860805,
+          "return_probability": 0.9695629788720546,
           "solver": {
             "cached_components": 35938044,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.20643862441875518
+              "max": 0.2064386244144134
             },
             "function_solve_iterations": {
               "count": 4,
               "max": 399,
               "values": [
                 384,
-                396,
-                398,
+                397,
+                399,
                 399
               ]
             },
             "gmres_iterations_cap": 64,
-            "gmres_iterations_max": 377,
+            "gmres_iterations_max": 378,
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-            "gmres_iterations_total": 2701,
+            "gmres_iterations_total": 2703,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 4.941951166808794e-15,
-            "orthogonality_defect": 1.2878587085651816e-14,
+            "hermiticity_defect": 2.4656790024269843e-15,
+            "orthogonality_defect": 1.3322676295501878e-14,
             "shift_solve_iterations": {
               "count": 4,
-              "max": 377,
+              "max": 378,
               "values": [
                 207,
                 246,
-                294,
-                377
+                293,
+                378
               ]
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.03597371768758488
+              "max": 0.035973717685920996
             }
           }
         },
@@ -1105,48 +1117,49 @@
           }
         },
         "hermite_cutoff": 36,
+        "id": "cutoff_sweep.method_contrast_fixed_rank_4.C36",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785142605553,
-        "runtime_ms": 386164,
+        "runtime_ms": 421724,
         "shift_invert": {
-          "error": 0.002881775308944734,
-          "return_probability": 0.9695602895695,
+          "error": 0.0028817753089509512,
+          "return_probability": 0.9695602895695062,
           "solver": {
             "cached_components": 53654290,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.1750872569210638
+              "max": 0.17508725693629174
             },
             "function_solve_iterations": {
               "count": 4,
-              "max": 435,
+              "max": 436,
               "values": [
                 419,
                 432,
-                433,
-                435
+                434,
+                436
               ]
             },
             "gmres_iterations_cap": 64,
             "gmres_iterations_max": 413,
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-            "gmres_iterations_total": 2939,
+            "gmres_iterations_total": 2941,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 3.178613096412199e-15,
-            "orthogonality_defect": 9.103828801926284e-15,
+            "hermiticity_defect": 4.117832534553379e-15,
+            "orthogonality_defect": 1.2212453270876722e-14,
             "shift_solve_iterations": {
               "count": 4,
               "max": 413,
               "values": [
-                224,
-                265,
+                223,
+                266,
                 318,
                 413
               ]
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.02858318477831445
+              "max": 0.028583184780123793
             }
           }
         },
@@ -1194,17 +1207,18 @@
           }
         },
         "hermite_cutoff": 38,
+        "id": "cutoff_sweep.method_contrast_fixed_rank_4.C38",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785685739365,
-        "runtime_ms": 596893,
+        "runtime_ms": 641165,
         "shift_invert": {
-          "error": 0.002879578746783462,
-          "return_probability": 0.96955814732072,
+          "error": 0.0028795787467805756,
+          "return_probability": 0.9695581473207171,
           "solver": {
             "cached_components": 78587810,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.14949994277981343
+              "max": 0.1494999427818096
             },
             "function_solve_iterations": {
               "count": 4,
@@ -1217,25 +1231,25 @@
               ]
             },
             "gmres_iterations_cap": 64,
-            "gmres_iterations_max": 449,
+            "gmres_iterations_max": 448,
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-            "gmres_iterations_total": 3200,
+            "gmres_iterations_total": 3199,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 4.356525951773893e-15,
-            "orthogonality_defect": 1.0658141036401503e-14,
+            "hermiticity_defect": 3.9993817161625755e-15,
+            "orthogonality_defect": 1.2212453270876722e-14,
             "shift_solve_iterations": {
               "count": 4,
-              "max": 449,
+              "max": 448,
               "values": [
                 241,
                 286,
                 342,
-                449
+                448
               ]
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.02251353266884845
+              "max": 0.022513532671065945
             }
           }
         },
@@ -1283,26 +1297,27 @@
           }
         },
         "hermite_cutoff": 40,
+        "id": "cutoff_sweep.method_contrast_fixed_rank_4.C40",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666786456856076,
-        "runtime_ms": 902521,
+        "runtime_ms": 1050603,
         "shift_invert": {
-          "error": 0.002878679901433645,
-          "return_probability": 0.9695573255870412,
+          "error": 0.002878679901478942,
+          "return_probability": 0.9695573255870865,
           "solver": {
             "cached_components": 113125320,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.12786233114090806
+              "max": 0.12786233114101364
             },
             "function_solve_iterations": {
               "count": 4,
-              "max": 518,
+              "max": 519,
               "values": [
                 500,
-                514,
+                513,
                 518,
-                518
+                519
               ]
             },
             "gmres_iterations_cap": 64,
@@ -1310,8 +1325,8 @@
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
             "gmres_iterations_total": 3464,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 4.278194237985299e-15,
-            "orthogonality_defect": 3.26405569239796e-14,
+            "hermiticity_defect": 1.4165204986742127e-15,
+            "orthogonality_defect": 3.197442310920451e-14,
             "shift_solve_iterations": {
               "count": 4,
               "max": 486,
@@ -1324,7 +1339,7 @@
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.017812383856163704
+              "max": 0.017812383856498252
             }
           }
         },
@@ -1372,17 +1387,18 @@
           }
         },
         "hermite_cutoff": 42,
+        "id": "cutoff_sweep.method_contrast_fixed_rank_4.C42",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785811786914,
-        "runtime_ms": 1308867,
+        "runtime_ms": 1551139,
         "shift_invert": {
-          "error": 0.002878845533202168,
-          "return_probability": 0.9695574267118936,
+          "error": 0.0028788455332064977,
+          "return_probability": 0.9695574267118979,
           "solver": {
             "cached_components": 160278030,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.10886546607435565
+              "max": 0.10886546607566283
             },
             "function_solve_iterations": {
               "count": 4,
@@ -1395,25 +1411,25 @@
               ]
             },
             "gmres_iterations_cap": 64,
-            "gmres_iterations_max": 522,
+            "gmres_iterations_max": 523,
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-            "gmres_iterations_total": 3718,
+            "gmres_iterations_total": 3719,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 6.099986332983633e-15,
-            "orthogonality_defect": 2.3092638912203256e-14,
+            "hermiticity_defect": 5.788715474302948e-15,
+            "orthogonality_defect": 2.6867397195928788e-14,
             "shift_solve_iterations": {
               "count": 4,
-              "max": 522,
+              "max": 523,
               "values": [
                 274,
                 324,
                 389,
-                522
+                523
               ]
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.014313166978724428
+              "max": 0.014313166978108345
             }
           }
         },
@@ -1461,17 +1477,18 @@
           }
         },
         "hermite_cutoff": 44,
+        "id": "cutoff_sweep.method_contrast_fixed_rank_4.C44",
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785732265716,
-        "runtime_ms": 1950856,
+        "runtime_ms": 2256827,
         "shift_invert": {
-          "error": 0.0028792727994196854,
-          "return_probability": 0.9695578460259913,
+          "error": 0.002879272799417465,
+          "return_probability": 0.969557846025989,
           "solver": {
             "cached_components": 223806054,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.091905304840092
+              "max": 0.09190530484083698
             },
             "function_solve_iterations": {
               "count": 4,
@@ -1488,8 +1505,8 @@
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
             "gmres_iterations_total": 3982,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 3.626717627701362e-15,
-            "orthogonality_defect": 3.097522238704187e-14,
+            "hermiticity_defect": 7.03503269247842e-15,
+            "orthogonality_defect": 2.2648549702353193e-14,
             "shift_solve_iterations": {
               "count": 4,
               "max": 561,
@@ -1502,7 +1519,7 @@
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.011721339379456916
+              "max": 0.011721339379848483
             }
           }
         },
@@ -1516,7 +1533,7 @@
       }
     ],
     "note": "the m=2 tail sweep follows the plan literally; at m=2 the ForwardProducts contrast is not yet visible (forward error 1.9e-3, 1.3e-3, 1.3e-3), so the method contrast is recorded at m=4 where it is. C = 16 and 20 extend the plan's C <= 12 range to windows that cover the seed many times over; C = 22 ... 44 extend it further to measure the tail's slow decay and to test whether the rank-4 inside-window error ever leaves its plateau. Every C >= 16 cell solves to 1e-10 relative residual with a 1024-step cap because the smallest scheduled shift stalls just above 1e-13 there",
-    "runtime_ms": 9049461,
+    "runtime_ms": 10419422,
     "status": "measured",
     "tail_sweep_fixed_rank_2": [
       {
@@ -1528,15 +1545,16 @@
           "t": 0.05
         },
         "hermite_cutoff": 4,
-        "inside_window_error": 0.013855361542169153,
+        "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C4",
+        "inside_window_error": 0.013855361542168265,
         "projected_action_tail_norms": [
           0.0,
-          1.7866200333785331
+          1.7866200333785327
         ],
         "requested_rank": 2,
-        "return_probability_sirk": 0.9811577855463368,
+        "return_probability_sirk": 0.9811577855463359,
         "return_probability_window_exact": 0.9673024240041677,
-        "runtime_ms": 22,
+        "runtime_ms": 28,
         "shifts": [
           {
             "im": 5.0,
@@ -1556,7 +1574,7 @@
           "cached_components": 414,
           "function_solve_error_bounds": {
             "count": 2,
-            "max": 0.6427290914684264
+            "max": 0.6427290914684265
           },
           "function_solve_iterations": {
             "count": 2,
@@ -1571,8 +1589,8 @@
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
           "gmres_iterations_total": 24,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 2.7177684114117987e-16,
-          "orthogonality_defect": 4.440892098500626e-16,
+          "hermiticity_defect": 2.7655609652447593e-16,
+          "orthogonality_defect": 6.661338147750939e-16,
           "shift_solve_iterations": {
             "count": 2,
             "max": 6,
@@ -1583,12 +1601,12 @@
           },
           "shift_solve_residuals": {
             "count": 2,
-            "max": 0.45503501618871567
+            "max": 0.45503501618871545
           }
         },
         "status": "measured",
         "window_labels": 15,
-        "window_tail_norm_max": 1.7866200333785331
+        "window_tail_norm_max": 1.7866200333785327
       },
       {
         "attained_rank": 2,
@@ -1599,15 +1617,16 @@
           "t": 0.05
         },
         "hermite_cutoff": 8,
+        "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C8",
         "inside_window_error": 0.013219412751013015,
         "projected_action_tail_norms": [
           0.0,
-          1.4001127006943637
+          1.4001127006943626
         ],
         "requested_rank": 2,
         "return_probability_sirk": 0.9799559190657858,
         "return_probability_window_exact": 0.9667365063147728,
-        "runtime_ms": 123,
+        "runtime_ms": 155,
         "shifts": [
           {
             "im": 5.0,
@@ -1627,7 +1646,7 @@
           "cached_components": 5940,
           "function_solve_error_bounds": {
             "count": 2,
-            "max": 0.4703607958998142
+            "max": 0.47036079589981256
           },
           "function_solve_iterations": {
             "count": 2,
@@ -1642,8 +1661,8 @@
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
           "gmres_iterations_total": 73,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 8.4315995016652e-17,
-          "orthogonality_defect": 6.661338147750939e-16,
+          "hermiticity_defect": 1.8007966422638883e-16,
+          "orthogonality_defect": 7.771561172376096e-16,
           "shift_solve_iterations": {
             "count": 2,
             "max": 19,
@@ -1654,12 +1673,12 @@
           },
           "shift_solve_residuals": {
             "count": 2,
-            "max": 0.3105192910892785
+            "max": 0.3105192910892779
           }
         },
         "status": "measured",
         "window_labels": 70,
-        "window_tail_norm_max": 1.4001127006943637
+        "window_tail_norm_max": 1.4001127006943626
       },
       {
         "attained_rank": 2,
@@ -1670,15 +1689,16 @@
           "t": 0.05
         },
         "hermite_cutoff": 12,
-        "inside_window_error": 0.012556001906656511,
+        "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C12",
+        "inside_window_error": 0.012556001906657399,
         "projected_action_tail_norms": [
           0.0,
-          0.8946226120268705
+          0.8946226120268735
         ],
         "requested_rank": 2,
-        "return_probability_sirk": 0.9792785784868804,
+        "return_probability_sirk": 0.9792785784868813,
         "return_probability_window_exact": 0.9667225765802239,
-        "runtime_ms": 438,
+        "runtime_ms": 529,
         "shifts": [
           {
             "im": 5.0,
@@ -1698,23 +1718,23 @@
           "cached_components": 47530,
           "function_solve_error_bounds": {
             "count": 2,
-            "max": 0.37788558931716976
+            "max": 0.377885589317169
           },
           "function_solve_iterations": {
             "count": 2,
-            "max": 45,
+            "max": 44,
             "values": [
               43,
-              45
+              44
             ]
           },
           "gmres_iterations_cap": 64,
           "gmres_iterations_max": 43,
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-          "gmres_iterations_total": 169,
+          "gmres_iterations_total": 168,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 4.957785758446858e-16,
-          "orthogonality_defect": 7.771561172376096e-16,
+          "hermiticity_defect": 1.2520853944073382e-16,
+          "orthogonality_defect": 8.881784197001252e-16,
           "shift_solve_iterations": {
             "count": 2,
             "max": 43,
@@ -1725,12 +1745,12 @@
           },
           "shift_solve_residuals": {
             "count": 2,
-            "max": 0.2650738398309868
+            "max": 0.2650738398309862
           }
         },
         "status": "measured",
         "window_labels": 210,
-        "window_tail_norm_max": 0.8946226120268705
+        "window_tail_norm_max": 0.8946226120268735
       },
       {
         "attained_rank": 2,
@@ -1741,15 +1761,16 @@
           "t": 0.05
         },
         "hermite_cutoff": 16,
-        "inside_window_error": 0.013366146670705903,
+        "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C16",
+        "inside_window_error": 0.013366146670710344,
         "projected_action_tail_norms": [
           0.0,
-          0.5067381194366107
+          0.5067381194369834
         ],
         "requested_rank": 2,
-        "return_probability_sirk": 0.9800548839088562,
+        "return_probability_sirk": 0.9800548839088606,
         "return_probability_window_exact": 0.9666887372381503,
-        "runtime_ms": 1227,
+        "runtime_ms": 1310,
         "shifts": [
           {
             "im": 5.0,
@@ -1769,14 +1790,14 @@
           "cached_components": 253620,
           "function_solve_error_bounds": {
             "count": 2,
-            "max": 0.2907596644742981
+            "max": 0.29075966447467044
           },
           "function_solve_iterations": {
             "count": 2,
-            "max": 82,
+            "max": 83,
             "values": [
               81,
-              82
+              83
             ]
           },
           "gmres_iterations_cap": 64,
@@ -1784,24 +1805,24 @@
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
           "gmres_iterations_total": 315,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 3.6692496867109044e-16,
-          "orthogonality_defect": 1.3322676295501878e-15,
+          "hermiticity_defect": 1.97945369247981e-16,
+          "orthogonality_defect": 2.6645352591003757e-15,
           "shift_solve_iterations": {
             "count": 2,
             "max": 82,
             "values": [
-              70,
+              69,
               82
             ]
           },
           "shift_solve_residuals": {
             "count": 2,
-            "max": 0.1722109556820421
+            "max": 0.17221095568212388
           }
         },
         "status": "measured",
         "window_labels": 495,
-        "window_tail_norm_max": 0.5067381194366107
+        "window_tail_norm_max": 0.5067381194369834
       },
       {
         "attained_rank": 2,
@@ -1812,15 +1833,16 @@
           "t": 0.05
         },
         "hermite_cutoff": 20,
-        "inside_window_error": 0.013325100788918909,
+        "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C20",
+        "inside_window_error": 0.01332510078891691,
         "projected_action_tail_norms": [
           0.0,
-          0.31891488024426284
+          0.318914880244688
         ],
         "requested_rank": 2,
-        "return_probability_sirk": 0.9800015102784522,
+        "return_probability_sirk": 0.9800015102784502,
         "return_probability_window_exact": 0.9666764094895333,
-        "runtime_ms": 3404,
+        "runtime_ms": 3669,
         "shifts": [
           {
             "im": 5.0,
@@ -1840,23 +1862,23 @@
           "cached_components": 1020140,
           "function_solve_error_bounds": {
             "count": 2,
-            "max": 0.1813800593082291
+            "max": 0.181380059308179
           },
           "function_solve_iterations": {
             "count": 2,
             "max": 140,
             "values": [
-              137,
+              138,
               140
             ]
           },
           "gmres_iterations_cap": 64,
           "gmres_iterations_max": 138,
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-          "gmres_iterations_total": 527,
+          "gmres_iterations_total": 528,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 4.674962622997103e-16,
-          "orthogonality_defect": 2.4424906541753444e-15,
+          "hermiticity_defect": 2.4000845264725086e-16,
+          "orthogonality_defect": 2.220446049250313e-16,
           "shift_solve_iterations": {
             "count": 2,
             "max": 138,
@@ -1867,12 +1889,12 @@
           },
           "shift_solve_residuals": {
             "count": 2,
-            "max": 0.09674316448857924
+            "max": 0.0967431644882729
           }
         },
         "status": "measured",
         "window_labels": 1001,
-        "window_tail_norm_max": 0.31891488024426284
+        "window_tail_norm_max": 0.318914880244688
       },
       {
         "attained_rank": 2,
@@ -1883,15 +1905,16 @@
           "t": 0.05
         },
         "hermite_cutoff": 22,
-        "inside_window_error": 0.013290920471363155,
+        "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C22",
+        "inside_window_error": 0.013290920471362933,
         "projected_action_tail_norms": [
           0.0,
-          0.26145082793956054
+          0.26145082794402247
         ],
         "requested_rank": 2,
-        "return_probability_sirk": 0.9799718278267254,
+        "return_probability_sirk": 0.9799718278267252,
         "return_probability_window_exact": 0.9666809073553623,
-        "runtime_ms": 6066,
+        "runtime_ms": 6154,
         "shifts": [
           {
             "im": 5.0,
@@ -1911,39 +1934,39 @@
           "cached_components": 1888380,
           "function_solve_error_bounds": {
             "count": 2,
-            "max": 0.14119007560676586
+            "max": 0.14119007560708227
           },
           "function_solve_iterations": {
             "count": 2,
-            "max": 174,
+            "max": 175,
             "values": [
-              172,
-              174
+              173,
+              175
             ]
           },
           "gmres_iterations_cap": 64,
           "gmres_iterations_max": 173,
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-          "gmres_iterations_total": 657,
+          "gmres_iterations_total": 658,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 1.2894647715402892e-15,
-          "orthogonality_defect": 5.551115123125783e-15,
+          "hermiticity_defect": 1.060831592134019e-15,
+          "orthogonality_defect": 6.439293542825908e-15,
           "shift_solve_iterations": {
             "count": 2,
             "max": 173,
             "values": [
-              138,
+              137,
               173
             ]
           },
           "shift_solve_residuals": {
             "count": 2,
-            "max": 0.07626081796990852
+            "max": 0.07626081797022802
           }
         },
         "status": "measured",
         "window_labels": 1365,
-        "window_tail_norm_max": 0.26145082793956054
+        "window_tail_norm_max": 0.26145082794402247
       },
       {
         "attained_rank": 2,
@@ -1954,15 +1977,16 @@
           "t": 0.05
         },
         "hermite_cutoff": 24,
-        "inside_window_error": 0.013292544972469345,
+        "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C24",
+        "inside_window_error": 0.013292544972468234,
         "projected_action_tail_norms": [
           0.0,
-          0.21292069718606413
+          0.2129206971861991
         ],
         "requested_rank": 2,
-        "return_probability_sirk": 0.9799700889651293,
+        "return_probability_sirk": 0.9799700889651282,
         "return_probability_window_exact": 0.9666775439926599,
-        "runtime_ms": 10577,
+        "runtime_ms": 11960,
         "shifts": [
           {
             "im": 5.0,
@@ -1982,23 +2006,23 @@
           "cached_components": 3346434,
           "function_solve_error_bounds": {
             "count": 2,
-            "max": 0.11363551212394692
+            "max": 0.11363551212292766
           },
           "function_solve_iterations": {
             "count": 2,
             "max": 214,
             "values": [
-              211,
+              212,
               214
             ]
           },
           "gmres_iterations_cap": 64,
           "gmres_iterations_max": 212,
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-          "gmres_iterations_total": 800,
+          "gmres_iterations_total": 801,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 3.6274131527973453e-16,
-          "orthogonality_defect": 9.658940314238862e-15,
+          "hermiticity_defect": 1.0516642224847303e-15,
+          "orthogonality_defect": 7.882583474838611e-15,
           "shift_solve_iterations": {
             "count": 2,
             "max": 212,
@@ -2009,12 +2033,12 @@
           },
           "shift_solve_residuals": {
             "count": 2,
-            "max": 0.06358476436326312
+            "max": 0.0635847643655331
           }
         },
         "status": "measured",
         "window_labels": 1820,
-        "window_tail_norm_max": 0.21292069718606413
+        "window_tail_norm_max": 0.2129206971861991
       },
       {
         "attained_rank": 2,
@@ -2025,15 +2049,16 @@
           "t": 0.05
         },
         "hermite_cutoff": 26,
-        "inside_window_error": 0.013301292478639093,
+        "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C26",
+        "inside_window_error": 0.013301292478642424,
         "projected_action_tail_norms": [
           0.0,
-          0.17032660831565372
+          0.17032660831305202
         ],
         "requested_rank": 2,
-        "return_probability_sirk": 0.9799797928325102,
+        "return_probability_sirk": 0.9799797928325136,
         "return_probability_window_exact": 0.9666785003538712,
-        "runtime_ms": 17654,
+        "runtime_ms": 16942,
         "shifts": [
           {
             "im": 5.0,
@@ -2053,7 +2078,7 @@
           "cached_components": 5709480,
           "function_solve_error_bounds": {
             "count": 2,
-            "max": 0.09486614960297786
+            "max": 0.09486614960178931
           },
           "function_solve_iterations": {
             "count": 2,
@@ -2064,28 +2089,28 @@
             ]
           },
           "gmres_iterations_cap": 64,
-          "gmres_iterations_max": 241,
+          "gmres_iterations_max": 242,
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-          "gmres_iterations_total": 915,
+          "gmres_iterations_total": 916,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 4.22574974214589e-16,
-          "orthogonality_defect": 8.215650382226158e-15,
+          "hermiticity_defect": 1.1808038461155865e-15,
+          "orthogonality_defect": 9.2148511043888e-15,
           "shift_solve_iterations": {
             "count": 2,
-            "max": 241,
+            "max": 242,
             "values": [
               190,
-              241
+              242
             ]
           },
           "shift_solve_residuals": {
             "count": 2,
-            "max": 0.05422224409778451
+            "max": 0.054222244096743255
           }
         },
         "status": "measured",
         "window_labels": 2380,
-        "window_tail_norm_max": 0.17032660831565372
+        "window_tail_norm_max": 0.17032660831305202
       },
       {
         "attained_rank": 2,
@@ -2096,15 +2121,16 @@
           "t": 0.05
         },
         "hermite_cutoff": 28,
-        "inside_window_error": 0.013309716764990154,
+        "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C28",
+        "inside_window_error": 0.013309716764985269,
         "projected_action_tail_norms": [
           0.0,
-          0.13371237421285104
+          0.13371237421707233
         ],
         "requested_rank": 2,
-        "return_probability_sirk": 0.9799888054065695,
+        "return_probability_sirk": 0.9799888054065646,
         "return_probability_window_exact": 0.9666790886415794,
-        "runtime_ms": 29107,
+        "runtime_ms": 28579,
         "shifts": [
           {
             "im": 5.0,
@@ -2124,23 +2150,23 @@
           "cached_components": 9422220,
           "function_solve_error_bounds": {
             "count": 2,
-            "max": 0.08032169311467306
+            "max": 0.08032169311543703
           },
           "function_solve_iterations": {
             "count": 2,
-            "max": 286,
+            "max": 285,
             "values": [
-              281,
-              286
+              280,
+              285
             ]
           },
           "gmres_iterations_cap": 64,
           "gmres_iterations_max": 281,
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-          "gmres_iterations_total": 1061,
+          "gmres_iterations_total": 1059,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 2.8757465907128875e-16,
-          "orthogonality_defect": 7.105427357601002e-15,
+          "hermiticity_defect": 1.6586379904688741e-15,
+          "orthogonality_defect": 5.551115123125783e-15,
           "shift_solve_iterations": {
             "count": 2,
             "max": 281,
@@ -2151,12 +2177,12 @@
           },
           "shift_solve_residuals": {
             "count": 2,
-            "max": 0.04566894504715239
+            "max": 0.04566894504588589
           }
         },
         "status": "measured",
         "window_labels": 3060,
-        "window_tail_norm_max": 0.13371237421285104
+        "window_tail_norm_max": 0.13371237421707233
       },
       {
         "attained_rank": 2,
@@ -2167,15 +2193,16 @@
           "t": 0.05
         },
         "hermite_cutoff": 30,
-        "inside_window_error": 0.01331514345111906,
+        "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C30",
+        "inside_window_error": 0.013315143451115063,
         "projected_action_tail_norms": [
           0.0,
-          0.10365320529195982
+          0.10365320530281555
         ],
         "requested_rank": 2,
-        "return_probability_sirk": 0.979993431987394,
+        "return_probability_sirk": 0.97999343198739,
         "return_probability_window_exact": 0.9666782885362749,
-        "runtime_ms": 52574,
+        "runtime_ms": 54150,
         "shifts": [
           {
             "im": 5.0,
@@ -2195,39 +2222,39 @@
           "cached_components": 15098380,
           "function_solve_error_bounds": {
             "count": 2,
-            "max": 0.06732977857999549
+            "max": 0.06732977858153966
           },
           "function_solve_iterations": {
             "count": 2,
-            "max": 319,
+            "max": 320,
             "values": [
-              311,
-              319
+              312,
+              320
             ]
           },
           "gmres_iterations_cap": 64,
           "gmres_iterations_max": 312,
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-          "gmres_iterations_total": 1182,
+          "gmres_iterations_total": 1183,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 1.0697439468202068e-15,
-          "orthogonality_defect": 1.84297022087776e-14,
+          "hermiticity_defect": 1.2649804906712118e-15,
+          "orthogonality_defect": 1.2656542480726785e-14,
           "shift_solve_iterations": {
             "count": 2,
             "max": 312,
             "values": [
-              240,
+              239,
               312
             ]
           },
           "shift_solve_residuals": {
             "count": 2,
-            "max": 0.03735564204606564
+            "max": 0.03735564204625943
           }
         },
         "status": "measured",
         "window_labels": 3876,
-        "window_tail_norm_max": 0.10365320529195982
+        "window_tail_norm_max": 0.10365320530281555
       },
       {
         "attained_rank": 2,
@@ -2238,15 +2265,16 @@
           "t": 0.05
         },
         "hermite_cutoff": 32,
-        "inside_window_error": 0.013316033525194504,
+        "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C32",
+        "inside_window_error": 0.013316033525194837,
         "projected_action_tail_norms": [
           0.0,
-          0.08017007880697495
+          0.08017007880813719
         ],
         "requested_rank": 2,
-        "return_probability_sirk": 0.9799946133407028,
+        "return_probability_sirk": 0.9799946133407031,
         "return_probability_window_exact": 0.9666785798155083,
-        "runtime_ms": 88905,
+        "runtime_ms": 86549,
         "shifts": [
           {
             "im": 5.0,
@@ -2266,7 +2294,7 @@
           "cached_components": 23568630,
           "function_solve_error_bounds": {
             "count": 2,
-            "max": 0.05517535895957654
+            "max": 0.05517535895983261
           },
           "function_solve_iterations": {
             "count": 2,
@@ -2281,8 +2309,8 @@
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
           "gmres_iterations_total": 1328,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 1.6791864499878884e-15,
-          "orthogonality_defect": 1.3988810110276972e-14,
+          "hermiticity_defect": 3.846715758823183e-16,
+          "orthogonality_defect": 1.4876988529977098e-14,
           "shift_solve_iterations": {
             "count": 2,
             "max": 350,
@@ -2293,12 +2321,12 @@
           },
           "shift_solve_residuals": {
             "count": 2,
-            "max": 0.029606803717067788
+            "max": 0.029606803717064863
           }
         },
         "status": "measured",
         "window_labels": 4845,
-        "window_tail_norm_max": 0.08017007880697495
+        "window_tail_norm_max": 0.08017007880813719
       },
       {
         "attained_rank": 2,
@@ -2309,15 +2337,16 @@
           "t": 0.05
         },
         "hermite_cutoff": 34,
-        "inside_window_error": 0.013315523375503346,
+        "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C34",
+        "inside_window_error": 0.01331552337551245,
         "projected_action_tail_norms": [
           0.0,
-          0.062528692577558
+          0.06252869257743301
         ],
         "requested_rank": 2,
-        "return_probability_sirk": 0.9799942632366718,
+        "return_probability_sirk": 0.9799942632366809,
         "return_probability_window_exact": 0.9666787398611685,
-        "runtime_ms": 136839,
+        "runtime_ms": 135639,
         "shifts": [
           {
             "im": 5.0,
@@ -2337,7 +2366,7 @@
           "cached_components": 35938044,
           "function_solve_error_bounds": {
             "count": 2,
-            "max": 0.04413212549540394
+            "max": 0.04413212549507629
           },
           "function_solve_iterations": {
             "count": 2,
@@ -2352,8 +2381,8 @@
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
           "gmres_iterations_total": 1459,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 1.208730060556508e-15,
-          "orthogonality_defect": 1.2878587085651816e-14,
+          "hermiticity_defect": 6.096167784277325e-16,
+          "orthogonality_defect": 1.27675647831893e-14,
           "shift_solve_iterations": {
             "count": 2,
             "max": 385,
@@ -2364,12 +2393,12 @@
           },
           "shift_solve_residuals": {
             "count": 2,
-            "max": 0.02289931922292871
+            "max": 0.02289931922303829
           }
         },
         "status": "measured",
         "window_labels": 5985,
-        "window_tail_norm_max": 0.062528692577558
+        "window_tail_norm_max": 0.06252869257743301
       },
       {
         "attained_rank": 2,
@@ -2380,15 +2409,16 @@
           "t": 0.05
         },
         "hermite_cutoff": 36,
-        "inside_window_error": 0.013315154001414697,
+        "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C36",
+        "inside_window_error": 0.013315154001421692,
         "projected_action_tail_norms": [
           0.0,
-          0.049484277685877806
+          0.04948427768717479
         ],
         "requested_rank": 2,
-        "return_probability_sirk": 0.97999366826197,
+        "return_probability_sirk": 0.979993668261977,
         "return_probability_window_exact": 0.9666785142605553,
-        "runtime_ms": 214796,
+        "runtime_ms": 221471,
         "shifts": [
           {
             "im": 5.0,
@@ -2408,39 +2438,39 @@
           "cached_components": 53654290,
           "function_solve_error_bounds": {
             "count": 2,
-            "max": 0.03467216216517794
+            "max": 0.0346721621667532
           },
           "function_solve_iterations": {
             "count": 2,
-            "max": 431,
+            "max": 432,
             "values": [
-              422,
-              431
+              423,
+              432
             ]
           },
           "gmres_iterations_cap": 64,
-          "gmres_iterations_max": 419,
+          "gmres_iterations_max": 421,
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-          "gmres_iterations_total": 1587,
+          "gmres_iterations_total": 1590,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 4.500470346976525e-16,
-          "orthogonality_defect": 1.354472090042691e-14,
+          "hermiticity_defect": 1.36318586942303e-15,
+          "orthogonality_defect": 5.995204332975845e-15,
           "shift_solve_iterations": {
             "count": 2,
-            "max": 419,
+            "max": 421,
             "values": [
-              315,
-              419
+              314,
+              421
             ]
           },
           "shift_solve_residuals": {
             "count": 2,
-            "max": 0.017534174029017194
+            "max": 0.01753417402881655
           }
         },
         "status": "measured",
         "window_labels": 7315,
-        "window_tail_norm_max": 0.049484277685877806
+        "window_tail_norm_max": 0.04948427768717479
       },
       {
         "attained_rank": 2,
@@ -2451,15 +2481,16 @@
           "t": 0.05
         },
         "hermite_cutoff": 38,
-        "inside_window_error": 0.013314748798309628,
+        "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C38",
+        "inside_window_error": 0.013314748798301634,
         "projected_action_tail_norms": [
           0.0,
-          0.0396941436992617
+          0.0396941437002295
         ],
         "requested_rank": 2,
-        "return_probability_sirk": 0.9799933173722462,
+        "return_probability_sirk": 0.9799933173722382,
         "return_probability_window_exact": 0.9666785685739365,
-        "runtime_ms": 346211,
+        "runtime_ms": 347847,
         "shifts": [
           {
             "im": 5.0,
@@ -2479,39 +2510,39 @@
           "cached_components": 78587810,
           "function_solve_error_bounds": {
             "count": 2,
-            "max": 0.027073959582975326
+            "max": 0.02707395958206591
           },
           "function_solve_iterations": {
             "count": 2,
-            "max": 471,
+            "max": 472,
             "values": [
               462,
-              471
+              472
             ]
           },
           "gmres_iterations_cap": 64,
-          "gmres_iterations_max": 458,
+          "gmres_iterations_max": 459,
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-          "gmres_iterations_total": 1731,
+          "gmres_iterations_total": 1733,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 4.647947313980974e-16,
-          "orthogonality_defect": 2.7533531010703882e-14,
+          "hermiticity_defect": 8.439634890460492e-16,
+          "orthogonality_defect": 2.731148640577885e-14,
           "shift_solve_iterations": {
             "count": 2,
-            "max": 458,
+            "max": 459,
             "values": [
               340,
-              458
+              459
             ]
           },
           "shift_solve_residuals": {
             "count": 2,
-            "max": 0.013544691285085442
+            "max": 0.013544691285248992
           }
         },
         "status": "measured",
         "window_labels": 8855,
-        "window_tail_norm_max": 0.0396941436992617
+        "window_tail_norm_max": 0.0396941437002295
       },
       {
         "attained_rank": 2,
@@ -2522,15 +2553,16 @@
           "t": 0.05
         },
         "hermite_cutoff": 40,
-        "inside_window_error": 0.013314587872418016,
+        "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C40",
+        "inside_window_error": 0.013314587872412798,
         "projected_action_tail_norms": [
           0.0,
-          0.03206457030006227
+          0.03206457029995299
         ],
         "requested_rank": 2,
-        "return_probability_sirk": 0.9799932335580256,
+        "return_probability_sirk": 0.9799932335580204,
         "return_probability_window_exact": 0.9666786456856076,
-        "runtime_ms": 507848,
+        "runtime_ms": 585373,
         "shifts": [
           {
             "im": 5.0,
@@ -2550,7 +2582,7 @@
           "cached_components": 113125320,
           "function_solve_error_bounds": {
             "count": 2,
-            "max": 0.021305524306268506
+            "max": 0.021305524305779408
           },
           "function_solve_iterations": {
             "count": 2,
@@ -2565,8 +2597,8 @@
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
           "gmres_iterations_total": 1878,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 1.9325904126886936e-15,
-          "orthogonality_defect": 3.6193270602780103e-14,
+          "hermiticity_defect": 3.74526729578949e-15,
+          "orthogonality_defect": 3.2862601528904634e-14,
           "shift_solve_iterations": {
             "count": 2,
             "max": 497,
@@ -2577,12 +2609,12 @@
           },
           "shift_solve_residuals": {
             "count": 2,
-            "max": 0.010723176760038521
+            "max": 0.01072317676002409
           }
         },
         "status": "measured",
         "window_labels": 10626,
-        "window_tail_norm_max": 0.03206457030006227
+        "window_tail_norm_max": 0.03206457029995299
       },
       {
         "attained_rank": 2,
@@ -2593,15 +2625,16 @@
           "t": 0.05
         },
         "hermite_cutoff": 42,
-        "inside_window_error": 0.013314710473701807,
+        "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C42",
+        "inside_window_error": 0.013314710473702585,
         "projected_action_tail_norms": [
           0.0,
-          0.025884564882487797
+          0.02588456488225384
         ],
         "requested_rank": 2,
-        "return_probability_sirk": 0.9799932916523932,
+        "return_probability_sirk": 0.979993291652394,
         "return_probability_window_exact": 0.9666785811786914,
-        "runtime_ms": 753391,
+        "runtime_ms": 877273,
         "shifts": [
           {
             "im": 5.0,
@@ -2621,7 +2654,7 @@
           "cached_components": 160278030,
           "function_solve_error_bounds": {
             "count": 2,
-            "max": 0.017067386676498656
+            "max": 0.017067386676524007
           },
           "function_solve_iterations": {
             "count": 2,
@@ -2636,8 +2669,8 @@
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
           "gmres_iterations_total": 2018,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 1.9605538920506597e-15,
-          "orthogonality_defect": 2.708944180085382e-14,
+          "hermiticity_defect": 2.4559108391038745e-15,
+          "orthogonality_defect": 2.6645352591003757e-14,
           "shift_solve_iterations": {
             "count": 2,
             "max": 535,
@@ -2648,12 +2681,12 @@
           },
           "shift_solve_residuals": {
             "count": 2,
-            "max": 0.008727504141232974
+            "max": 0.008727504140817265
           }
         },
         "status": "measured",
         "window_labels": 12650,
-        "window_tail_norm_max": 0.025884564882487797
+        "window_tail_norm_max": 0.02588456488225384
       },
       {
         "attained_rank": 2,
@@ -2664,15 +2697,16 @@
           "t": 0.05
         },
         "hermite_cutoff": 44,
-        "inside_window_error": 0.013314808215599494,
+        "id": "cutoff_sweep.tail_sweep_fixed_rank_2.C44",
+        "inside_window_error": 0.013314808215602936,
         "projected_action_tail_norms": [
           0.0,
-          0.020769220263131407
+          0.02076922026254206
         ],
         "requested_rank": 2,
-        "return_probability_sirk": 0.9799933814421711,
+        "return_probability_sirk": 0.9799933814421745,
         "return_probability_window_exact": 0.9666785732265716,
-        "runtime_ms": 1114472,
+        "runtime_ms": 1281618,
         "shifts": [
           {
             "im": 5.0,
@@ -2692,7 +2726,7 @@
           "cached_components": 223806054,
           "function_solve_error_bounds": {
             "count": 2,
-            "max": 0.013930872872110965
+            "max": 0.01393087287210708
           },
           "function_solve_iterations": {
             "count": 2,
@@ -2707,8 +2741,8 @@
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
           "gmres_iterations_total": 2168,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 5.056814602933661e-15,
-          "orthogonality_defect": 7.016609515630989e-14,
+          "hermiticity_defect": 3.658697575441094e-15,
+          "orthogonality_defect": 6.927791673660977e-14,
           "shift_solve_iterations": {
             "count": 2,
             "max": 575,
@@ -2719,12 +2753,12 @@
           },
           "shift_solve_residuals": {
             "count": 2,
-            "max": 0.00722600917044995
+            "max": 0.007226009170446512
           }
         },
         "status": "measured",
         "window_labels": 14950,
-        "window_tail_norm_max": 0.020769220263131407
+        "window_tail_norm_max": 0.02076922026254206
       }
     ]
   },
@@ -2735,10 +2769,56 @@
     "source": "docs/phi4_momentum_nested.cdb via cadabra2-cli"
   },
   "limitations": [
-    "the full-action charge is the amplitude-overlap bound (2 a + a^2 on <psi|e>), not the state bound: the state bound was tightened from 5.95 to 0.18 and its charge 0.39 -> 0.00076 (base), an ~500x improvement, which is what lets the defect route certify the 5.6e-2 momentum-spread response (charge 1.27e-2) but not the 1.6e-3 coupling response (charge 1.79e-3, a factor 1.1 short). The sharp tier (measured compressed-flow discrepancy against the exact seed-column evolution of the declared window) certifies both",
+    "the full-action charge is the interval-enclosed amplitude bound (2 a + a^2 on <psi|e>), not the state bound: the state bound was tightened from 5.95 to 0.18 and its charge 0.39 -> 0.00076 (base), an ~500x improvement. With the signed overlap and the piecewise norm bound (docs/VERIFY_PHI4_MOMENTUM.md §8.3) the charge at C = 12 is 6.82e-4 for the 1.68e-3 coupling response and 6.83e-3 for the 5.84e-2 momentum-spread response, so the defect route certifies both at rank 6 and at rank 4; rank 3 cannot be certified because its measured amplitude error is already ~40% of the coupling response. The sharp tier (measured compressed-flow discrepancy against the exact seed-column evolution of the declared window) is reported beside it",
     "the rank-2 cell on the degree-2 window reports the windowed return probability, which is 8.65e-4 below the converged window value because the omitted tail (squared norm 9/2) is projected out",
     "the ForwardProducts diagnostic is more accurate than shift-invert at m = 4 on these bounded windows; the plan's degradation claim appears only as growth with C, not as a rank-for-rank deficit",
     "momenta are continuous; no lattice or momentum sum is used anywhere in this record"
+  ],
+  "measured_cells": [
+    "cutoff_sweep.method_contrast_fixed_rank_4.C12",
+    "cutoff_sweep.method_contrast_fixed_rank_4.C16",
+    "cutoff_sweep.method_contrast_fixed_rank_4.C20",
+    "cutoff_sweep.method_contrast_fixed_rank_4.C22",
+    "cutoff_sweep.method_contrast_fixed_rank_4.C24",
+    "cutoff_sweep.method_contrast_fixed_rank_4.C26",
+    "cutoff_sweep.method_contrast_fixed_rank_4.C28",
+    "cutoff_sweep.method_contrast_fixed_rank_4.C30",
+    "cutoff_sweep.method_contrast_fixed_rank_4.C32",
+    "cutoff_sweep.method_contrast_fixed_rank_4.C34",
+    "cutoff_sweep.method_contrast_fixed_rank_4.C36",
+    "cutoff_sweep.method_contrast_fixed_rank_4.C38",
+    "cutoff_sweep.method_contrast_fixed_rank_4.C4",
+    "cutoff_sweep.method_contrast_fixed_rank_4.C40",
+    "cutoff_sweep.method_contrast_fixed_rank_4.C42",
+    "cutoff_sweep.method_contrast_fixed_rank_4.C44",
+    "cutoff_sweep.method_contrast_fixed_rank_4.C8",
+    "cutoff_sweep.tail_sweep_fixed_rank_2.C12",
+    "cutoff_sweep.tail_sweep_fixed_rank_2.C16",
+    "cutoff_sweep.tail_sweep_fixed_rank_2.C20",
+    "cutoff_sweep.tail_sweep_fixed_rank_2.C22",
+    "cutoff_sweep.tail_sweep_fixed_rank_2.C24",
+    "cutoff_sweep.tail_sweep_fixed_rank_2.C26",
+    "cutoff_sweep.tail_sweep_fixed_rank_2.C28",
+    "cutoff_sweep.tail_sweep_fixed_rank_2.C30",
+    "cutoff_sweep.tail_sweep_fixed_rank_2.C32",
+    "cutoff_sweep.tail_sweep_fixed_rank_2.C34",
+    "cutoff_sweep.tail_sweep_fixed_rank_2.C36",
+    "cutoff_sweep.tail_sweep_fixed_rank_2.C38",
+    "cutoff_sweep.tail_sweep_fixed_rank_2.C4",
+    "cutoff_sweep.tail_sweep_fixed_rank_2.C40",
+    "cutoff_sweep.tail_sweep_fixed_rank_2.C42",
+    "cutoff_sweep.tail_sweep_fixed_rank_2.C44",
+    "cutoff_sweep.tail_sweep_fixed_rank_2.C8",
+    "parity_and_comparisons",
+    "rank_sweep.m2",
+    "rank_sweep.m4",
+    "rank_sweep.m6",
+    "rank_two_cell",
+    "responses.base",
+    "responses.change_of_basis",
+    "responses.coupled",
+    "responses.null_control",
+    "responses.spread"
   ],
   "parity_and_comparisons": {
     "continuous": {
@@ -2748,35 +2828,36 @@
       "status": "comparison fixture",
       "variance": 17.281250000000004
     },
-    "even_seed_inner_excitation": 1.150319524131201,
+    "even_seed_inner_excitation": 1.1503195241312036,
+    "id": "parity_and_comparisons",
     "inner_excitation_note": "an inner excitation splitting, never the outer vacuum gap",
-    "odd_minus_even": 1.6005817724016562,
-    "odd_seed_inner_excitation": 2.750901296532857,
+    "odd_minus_even": 1.600581772401647,
+    "odd_seed_inner_excitation": 2.7509012965328505,
     "parity_cells": {
       "even": {
         "parity_conserved": true,
         "phi_parity": 0,
-        "ritz_ground": 1.150319524131201,
+        "ritz_ground": 1.1503195241312036,
         "ritz_values": [
           {
+            "norm": 1.0000000000000004,
+            "residual": 2.804514190782704,
+            "theta": 1.1503195241312036
+          },
+          {
+            "norm": 0.9999999999999996,
+            "residual": 17.534560796686215,
+            "theta": 13.955915017500285
+          },
+          {
+            "norm": 0.9999999999999996,
+            "residual": 46.07610196903521,
+            "theta": 54.62668936822952
+          },
+          {
             "norm": 1.0000000000000002,
-            "residual": 2.804514190782707,
-            "theta": 1.150319524131201
-          },
-          {
-            "norm": 0.9999999999999994,
-            "residual": 17.5345607966862,
-            "theta": 13.955915017500262
-          },
-          {
-            "norm": 0.9999999999999999,
-            "residual": 46.07610196903526,
-            "theta": 54.62668936822948
-          },
-          {
-            "norm": 0.9999999999999999,
-            "residual": 101.86052059276076,
-            "theta": 157.50848859982437
+            "residual": 101.8605205927607,
+            "theta": 157.50848859982474
           }
         ],
         "solver": {
@@ -2800,8 +2881,8 @@
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
           "gmres_iterations_total": 114,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 5.797462075091433e-16,
-          "orthogonality_defect": 7.771561172376096e-16,
+          "hermiticity_defect": 5.076342421910358e-16,
+          "orthogonality_defect": 8.881784197001252e-16,
           "shift_solve_iterations": {
             "count": 4,
             "max": 15,
@@ -2814,7 +2895,7 @@
           },
           "shift_solve_residuals": {
             "count": 4,
-            "max": 0.0005970738569187579
+            "max": 0.0005970738569187578
           }
         },
         "status": "measured",
@@ -2824,34 +2905,34 @@
       "odd": {
         "parity_conserved": true,
         "phi_parity": 1,
-        "ritz_ground": 2.750901296532857,
+        "ritz_ground": 2.7509012965328505,
         "ritz_values": [
           {
             "norm": 1.0000000000000002,
-            "residual": 6.513999729431428,
-            "theta": 2.750901296532857
+            "residual": 6.513999729431426,
+            "theta": 2.7509012965328505
           },
           {
             "norm": 1.0000000000000004,
-            "residual": 20.369808526956305,
-            "theta": 12.839765827909089
+            "residual": 20.369808526956295,
+            "theta": 12.839765827909098
           },
           {
             "norm": 1.0000000000000007,
-            "residual": 39.44149946929217,
-            "theta": 43.115093429480545
+            "residual": 39.441499469292175,
+            "theta": 43.115093429480524
           },
           {
             "norm": 1.0000000000000004,
-            "residual": 79.04739407959613,
-            "theta": 138.4627595283888
+            "residual": 79.04739407959616,
+            "theta": 138.46275952838874
           }
         ],
         "solver": {
           "cached_components": 1710,
           "function_solve_error_bounds": {
             "count": 4,
-            "max": 0.01260500630494802
+            "max": 0.012605006304948011
           },
           "function_solve_iterations": {
             "count": 4,
@@ -2868,8 +2949,8 @@
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
           "gmres_iterations_total": 80,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 2.1240149212028993e-16,
-          "orthogonality_defect": 4.440892098500626e-16,
+          "hermiticity_defect": 1.517047751478804e-16,
+          "orthogonality_defect": 1.1102230246251565e-16,
           "shift_solve_iterations": {
             "count": 4,
             "max": 10,
@@ -2882,7 +2963,7 @@
           },
           "shift_solve_residuals": {
             "count": 4,
-            "max": 0.0021828620028499913
+            "max": 0.002182862002849992
           }
         },
         "status": "measured",
@@ -2890,7 +2971,7 @@
         "window_labels": 35
       }
     },
-    "runtime_ms": 297,
+    "runtime_ms": 206,
     "static_jet": {
       "he2_k2_coupling": 0.0,
       "mean": 2.125,
@@ -2904,7 +2985,7 @@
       "variance": 21.06250000000001
     }
   },
-  "peak_rss_kb": 4239804,
+  "peak_rss_kb": 4240364,
   "rank_sweep": {
     "cells": [
       {
@@ -2916,10 +2997,11 @@
           "m": 2,
           "t": 0.05
         },
+        "id": "rank_sweep.m2",
         "inside_window_error": 0.013219412751013015,
         "requested_rank": 2,
         "return_probability_sirk": 0.9799559190657858,
-        "runtime_ms": 130,
+        "runtime_ms": 166,
         "shifts": [
           {
             "im": 5.0,
@@ -2934,7 +3016,7 @@
           "cached_components": 5940,
           "function_solve_error_bounds": {
             "count": 2,
-            "max": 0.4703607958998142
+            "max": 0.47036079589981256
           },
           "function_solve_iterations": {
             "count": 2,
@@ -2949,8 +3031,8 @@
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
           "gmres_iterations_total": 73,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 8.4315995016652e-17,
-          "orthogonality_defect": 6.661338147750939e-16,
+          "hermiticity_defect": 1.8007966422638883e-16,
+          "orthogonality_defect": 7.771561172376096e-16,
           "shift_solve_iterations": {
             "count": 2,
             "max": 19,
@@ -2961,11 +3043,11 @@
           },
           "shift_solve_residuals": {
             "count": 2,
-            "max": 0.3105192910892785
+            "max": 0.3105192910892779
           }
         },
         "status": "measured",
-        "window_tail_norm_outside_p_window": 1.4001127006943637
+        "window_tail_norm_outside_p_window": 1.4001127006943626
       },
       {
         "attained_rank": 4,
@@ -2976,10 +3058,11 @@
           "m": 4,
           "t": 0.05
         },
-        "inside_window_error": 0.0030742020154685967,
+        "id": "rank_sweep.m4",
+        "inside_window_error": 0.0030742020154678196,
         "requested_rank": 4,
-        "return_probability_sirk": 0.9698107083302414,
-        "runtime_ms": 152,
+        "return_probability_sirk": 0.9698107083302406,
+        "runtime_ms": 181,
         "shifts": [
           {
             "im": 11.0,
@@ -3002,7 +3085,7 @@
           "cached_components": 5940,
           "function_solve_error_bounds": {
             "count": 4,
-            "max": 0.6613301320520307
+            "max": 0.6613301320520313
           },
           "function_solve_iterations": {
             "count": 4,
@@ -3019,8 +3102,8 @@
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
           "gmres_iterations_total": 144,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 3.310522241775052e-16,
-          "orthogonality_defect": 1.5543122344752192e-15,
+          "hermiticity_defect": 4.739732994675703e-16,
+          "orthogonality_defect": 1.7763568394002505e-15,
           "shift_solve_iterations": {
             "count": 4,
             "max": 18,
@@ -3033,11 +3116,11 @@
           },
           "shift_solve_residuals": {
             "count": 4,
-            "max": 0.33560817365378726
+            "max": 0.3356081736537877
           }
         },
         "status": "measured",
-        "window_tail_norm_outside_p_window": 2.277918147785816
+        "window_tail_norm_outside_p_window": 2.2779181477858144
       },
       {
         "attained_rank": 6,
@@ -3048,10 +3131,11 @@
           "m": 6,
           "t": 0.05
         },
+        "id": "rank_sweep.m6",
         "inside_window_error": 0.0002525224603966425,
         "requested_rank": 6,
         "return_probability_sirk": 0.9664839838543762,
-        "runtime_ms": 210,
+        "runtime_ms": 187,
         "shifts": [
           {
             "im": 17.0,
@@ -3082,7 +3166,7 @@
           "cached_components": 5940,
           "function_solve_error_bounds": {
             "count": 6,
-            "max": 0.8383292210641693
+            "max": 0.8383292210640366
           },
           "function_solve_iterations": {
             "count": 6,
@@ -3101,8 +3185,8 @@
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
           "gmres_iterations_total": 217,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 4.882846621904089e-16,
-          "orthogonality_defect": 9.992007221626409e-16,
+          "hermiticity_defect": 3.3711243911951066e-16,
+          "orthogonality_defect": 1.5543122344752192e-15,
           "shift_solve_iterations": {
             "count": 6,
             "max": 18,
@@ -3117,16 +3201,16 @@
           },
           "shift_solve_residuals": {
             "count": 6,
-            "max": 0.3246627651430382
+            "max": 0.324662765143038
           }
         },
         "status": "measured",
-        "window_tail_norm_outside_p_window": 2.885132761061963
+        "window_tail_norm_outside_p_window": 2.885132761061964
       }
     ],
     "hermite_cutoff": 8,
     "return_probability_window_exact": 0.9667365063147728,
-    "runtime_ms": 559,
+    "runtime_ms": 632,
     "status": "measured",
     "window_labels": 70
   },
@@ -3134,7 +3218,7 @@
     "analytic_outside_window_squared": 4.500000000000002,
     "attained_rank": 2,
     "converged_inside_plan_interval": true,
-    "dissipative_growth": -4.793430100179621e-16,
+    "dissipative_growth": -1.4380290300538847e-15,
     "energy_convention": "H = 1/2 p^2 + 1/2 k^2 phi^2 + lambda/4 (phi^2 - v^2)^2, lambda v^4/4 retained",
     "fixture_seed_moments": {
       "mean": 2.125,
@@ -3148,6 +3232,7 @@
       "t": 0.01
     },
     "hermite_cutoff": 2,
+    "id": "rank_two_cell",
     "model": "ScalarMomCont (continuous k in R^3, phi in R), lambda = v = 1, unit Mehler widths",
     "observable": "return probability |<psi|exp(-iHt)|psi>|^2",
     "outside_window_tail_squared": 4.500000000000001,
@@ -3160,7 +3245,7 @@
     "return_probability_converged_window": 0.9982986001322911,
     "return_probability_sirk": 0.9978594340244482,
     "return_probability_window_exact": 0.998724351896546,
-    "runtime_ms": 93,
+    "runtime_ms": 116,
     "seed": "outer vacuum with one inner Gaussian, He_0(phi) label",
     "shifts": [
       {
@@ -3229,116 +3314,166 @@
       "base": {
         "amplitude_bound_dominates_gap": true,
         "amplitude_defect": {
-          "amplitude_bound": 0.00038138697986,
-          "defect_action_integral": 0.071245641925,
-          "initial_leakage": 4.44614460857e-16,
-          "overlap_integral": 9.0566438706e-6,
+          "amplitude_bound": 0.000124100121947,
+          "defect_action_integral": 0.0612984112632,
+          "initial_leakage": 3.68533428411e-8,
+          "overlap_integral": 0.0000161162261302,
           "panels": 512,
-          "probability_bound": 0.000762919415748,
-          "replacement_integral": 0.000372330335989,
-          "replacement_majorant": 0.00253797074665,
+          "probability_bound": 0.000248215644735,
+          "replacement_integral": 0.000107947042474,
+          "replacement_majorant": 0.0018787476117,
           "time": 0.05
         },
-        "attained_rank": 4,
+        "attained_rank": 5,
         "certified_charge": {
-          "kind": "2 a + a^2 from the full-action amplitude-overlap bound",
-          "value": 0.0007629194157480644
+          "interval": {
+            "amplitude_bound": {
+              "hi": 0.00013633163128769235,
+              "lo": 0.0001363316312876923
+            },
+            "defect_action_integral": {
+              "hi": 0.06133003641957268,
+              "lo": 0.06133003641957268
+            },
+            "degree": 24,
+            "initial_leakage": {
+              "hi": 3.6853342841373367e-8,
+              "lo": 3.6853342841373367e-8
+            },
+            "overlap_integral": {
+              "hi": 0.000010849856517351374,
+              "lo": 0.000010849856517351374
+            },
+            "probability_bound": {
+              "hi": 0.00027268184888907436,
+              "lo": 0.00027268184888907404
+            },
+            "replacement_integral": {
+              "hi": 0.00012544492142749957,
+              "lo": 0.00012544492142749957
+            },
+            "rounding": "f64-directed-endpoints",
+            "sampled_values_enclosed": false,
+            "time": 0.05,
+            "truncation_remainder": {
+              "hi": 2.63823804922011e-23,
+              "lo": 2.6382380492201095e-23
+            }
+          },
+          "kind": "2 a + a^2 from the interval-enclosed amplitude bound",
+          "value": 0.00027268184888907436
         },
         "certified_interval": [
-          0.9659868586147751,
-          0.9675126974462711
+          0.9664334628021385,
+          0.9669788264999166
         ],
         "full_action_defect": {
-          "defect_action_envelope": 3.6106905943907868,
-          "defect_frobenius": 118.9791522641586,
-          "defect_seed_action": 0.060927501100106016,
-          "evolution_bound": 0.1805345297195398,
-          "initial_leakage": 4.446144608574858e-16,
+          "defect_action_envelope": 3.758198758122523,
+          "defect_frobenius": 256.30529777722484,
+          "defect_seed_action": 0.0041976649999494135,
+          "evolution_bound": 0.18790997475946902,
+          "initial_leakage": 3.685334284112232e-8,
           "note": "the envelope is a grid-converged maximum sampled along the returned trajectory (the ||D G||_F ||c|| exp(omega t) product it replaced was shift-scaled and ~100 at this rank); it stays at 1e-1 here, ~23x the true state error and ~600x the true probability error",
-          "state_weighted_bound": 0.1805345297195398,
+          "state_weighted_bound": 0.18790997475946902,
           "status": "charged (sound, wide)"
         },
         "hashimoto": {
-          "N": 250.0,
+          "N": 600.0,
           "h": 50.0,
-          "m": 4,
+          "m": 6,
           "t": 0.05
         },
-        "hermite_cutoff": 8,
+        "hermite_cutoff": 12,
+        "id": "responses.base",
         "interval": [
-          0.9667365063147728,
-          0.9667630497462734
+          0.9666897127218312,
+          0.9667225765802239
         ],
         "lambda": 1.0,
-        "measured_amplitude_gap": 0.00003553124950294072,
-        "requested_rank": 4,
-        "return_probability_sirk": 0.9667497780305231,
-        "return_probability_window_exact": 0.9667365063147728,
-        "runtime_ms": 982,
+        "measured_amplitude_gap": 0.00001027624703517791,
+        "requested_rank": 6,
+        "return_probability_sirk": 0.9667061446510276,
+        "return_probability_window_exact": 0.9667225765802239,
+        "runtime_ms": 11202,
+        "sampled_charge": {
+          "kind": "2 a + a^2 from the sampled amplitude-overlap estimate",
+          "value": 0.00024821564473480426
+        },
         "sharp_charge": {
           "kind": "measured compressed-flow discrepancy |p_sirk - p_exact|",
-          "value": 0.00001327171575027375
+          "value": 0.00001643192919631442
         },
         "shifts": [
           {
-            "im": 200.0,
+            "im": 550.0,
             "re": 0.0
           },
           {
-            "im": 150.0,
+            "im": 500.0,
             "re": 0.0
           },
           {
-            "im": 100.0,
+            "im": 450.0,
             "re": 0.0
           },
           {
-            "im": 50.0,
+            "im": 400.0,
+            "re": 0.0
+          },
+          {
+            "im": 350.0,
+            "re": 0.0
+          },
+          {
+            "im": 300.0,
             "re": 0.0
           }
         ],
         "solver": {
-          "cached_components": 5940,
+          "cached_components": 47530,
           "function_solve_error_bounds": {
-            "count": 4,
-            "max": 0.01225723003702869
+            "count": 5,
+            "max": 0.0012471098650482626
           },
           "function_solve_iterations": {
-            "count": 4,
-            "max": 15,
+            "count": 5,
+            "max": 17,
             "values": [
-              15,
-              15,
-              15,
-              15
+              16,
+              17,
+              16,
+              16,
+              16
             ]
           },
           "gmres_iterations_cap": 64,
-          "gmres_iterations_max": 15,
+          "gmres_iterations_max": 16,
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-          "gmres_iterations_total": 114,
+          "gmres_iterations_total": 167,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 5.797462075091433e-16,
-          "orthogonality_defect": 7.771561172376096e-16,
+          "hermiticity_defect": 3.124894060102323e-16,
+          "orthogonality_defect": 2.886579864025407e-15,
           "shift_solve_iterations": {
-            "count": 4,
-            "max": 15,
+            "count": 6,
+            "max": 16,
             "values": [
-              12,
               13,
               14,
-              15
+              14,
+              14,
+              15,
+              16
             ]
           },
           "shift_solve_residuals": {
-            "count": 4,
-            "max": 0.0005970738569187579
+            "count": 6,
+            "max": 2.1055332131890604e-6
           }
         },
         "state_charge": {
           "kind": "2 eps + eps^2 from the full-action Duhamel state bound",
           "note": "kept for comparison: the state norm cannot see the near-orthogonality that the amplitude overlap does",
-          "value": 0.39366177586013495
+          "value": 0.41113010813304235
         },
         "status": "measured",
         "v": 1.0,
@@ -3348,116 +3483,166 @@
       "coupled": {
         "amplitude_bound_dominates_gap": true,
         "amplitude_defect": {
-          "amplitude_bound": 0.00051165166895,
-          "defect_action_integral": 0.0811612636296,
-          "initial_leakage": 5.5583129982e-16,
-          "overlap_integral": 0.0000124212309727,
-          "panels": 1024,
-          "probability_bound": 0.00102356512533,
-          "replacement_integral": 0.000499230437977,
-          "replacement_majorant": 0.00329357535698,
+          "amplitude_bound": 0.000185543065776,
+          "defect_action_integral": 0.0727329658043,
+          "initial_leakage": 4.56068409146e-8,
+          "overlap_integral": 0.0000223848608925,
+          "panels": 512,
+          "probability_bound": 0.000371120557781,
+          "replacement_integral": 0.000163112598042,
+          "replacement_majorant": 0.00264504215734,
           "time": 0.05
         },
-        "attained_rank": 4,
+        "attained_rank": 5,
         "certified_charge": {
-          "kind": "2 a + a^2 from the full-action amplitude-overlap bound",
-          "value": 0.0010235651253304033
+          "interval": {
+            "amplitude_bound": {
+              "hi": 0.0002046783684208836,
+              "lo": 0.00020467836842088356
+            },
+            "defect_action_integral": {
+              "hi": 0.07276968345360216,
+              "lo": 0.07276968345360216
+            },
+            "degree": 24,
+            "initial_leakage": {
+              "hi": 4.5606840914172585e-8,
+              "lo": 4.5606840914172585e-8
+            },
+            "overlap_integral": {
+              "hi": 0.000015418495831388077,
+              "lo": 0.000015418495831388077
+            },
+            "probability_bound": {
+              "hi": 0.00040939863007626677,
+              "lo": 0.00040939863007626644
+            },
+            "replacement_integral": {
+              "hi": 0.00018921426574858134,
+              "lo": 0.00018921426574858134
+            },
+            "rounding": "f64-directed-endpoints",
+            "sampled_values_enclosed": false,
+            "time": 0.05,
+            "truncation_remainder": {
+              "hi": 3.760051846441292e-23,
+              "lo": 3.7600518464412906e-23
+            }
+          },
+          "kind": "2 a + a^2 from the interval-enclosed amplitude bound",
+          "value": 0.00040939863007626677
         },
         "certified_interval": [
-          0.9640963192576518,
-          0.9661434495083127
+          0.9646139184942887,
+          0.9654327157544412
         ],
         "full_action_defect": {
-          "defect_action_envelope": 4.089648744249369,
-          "defect_frobenius": 130.74188556574347,
-          "defect_seed_action": 0.07682752873049566,
-          "evolution_bound": 0.20448243721246903,
-          "initial_leakage": 5.558312998201614e-16,
+          "defect_action_envelope": 4.373910844799158,
+          "defect_frobenius": 276.99112337653395,
+          "defect_seed_action": 0.005363539485089346,
+          "evolution_bound": 0.21869558784679882,
+          "initial_leakage": 4.560684091457387e-8,
           "note": "the envelope is a grid-converged maximum sampled along the returned trajectory (the ||D G||_F ||c|| exp(omega t) product it replaced was shift-scaled and ~100 at this rank); it stays at 1e-1 here, ~23x the true state error and ~600x the true probability error",
-          "state_weighted_bound": 0.20448243721246903,
+          "state_weighted_bound": 0.21869558784679882,
           "status": "charged (sound, wide)"
         },
         "hashimoto": {
-          "N": 250.0,
+          "N": 600.0,
           "h": 50.0,
-          "m": 4,
+          "m": 6,
           "t": 0.05
         },
-        "hermite_cutoff": 8,
+        "hermite_cutoff": 12,
+        "id": "responses.coupled",
         "interval": [
-          0.965116408756096,
-          0.9651233600098685
+          0.9650048994115313,
+          0.9650417348371986
         ],
         "lambda": 1.1,
-        "measured_amplitude_gap": 0.00004771416368752776,
-        "requested_rank": 4,
-        "return_probability_sirk": 0.9651198843829822,
-        "return_probability_window_exact": 0.9651233600098685,
-        "runtime_ms": 1556,
+        "measured_amplitude_gap": 0.000014474147703739577,
+        "requested_rank": 6,
+        "return_probability_sirk": 0.965023317124365,
+        "return_probability_window_exact": 0.9650417348371986,
+        "runtime_ms": 10350,
+        "sampled_charge": {
+          "kind": "2 a + a^2 from the sampled amplitude-overlap estimate",
+          "value": 0.00037112055778065766
+        },
         "sharp_charge": {
           "kind": "measured compressed-flow discrepancy |p_sirk - p_exact|",
-          "value": 3.4756268862956574e-6
+          "value": 0.00001841771283361826
         },
         "shifts": [
           {
-            "im": 200.0,
+            "im": 550.0,
             "re": 0.0
           },
           {
-            "im": 150.0,
+            "im": 500.0,
             "re": 0.0
           },
           {
-            "im": 100.0,
+            "im": 450.0,
             "re": 0.0
           },
           {
-            "im": 50.0,
+            "im": 400.0,
+            "re": 0.0
+          },
+          {
+            "im": 350.0,
+            "re": 0.0
+          },
+          {
+            "im": 300.0,
             "re": 0.0
           }
         ],
         "solver": {
-          "cached_components": 5940,
+          "cached_components": 47530,
           "function_solve_error_bounds": {
-            "count": 4,
-            "max": 0.01263689238900691
+            "count": 5,
+            "max": 0.001283629824676441
           },
           "function_solve_iterations": {
-            "count": 4,
-            "max": 15,
+            "count": 5,
+            "max": 17,
             "values": [
-              15,
-              15,
-              15,
-              15
+              16,
+              17,
+              17,
+              17,
+              17
             ]
           },
           "gmres_iterations_cap": 64,
-          "gmres_iterations_max": 15,
+          "gmres_iterations_max": 16,
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-          "gmres_iterations_total": 114,
+          "gmres_iterations_total": 171,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 5.480307355059453e-16,
-          "orthogonality_defect": 7.771561172376096e-16,
+          "hermiticity_defect": 4.101494242387078e-16,
+          "orthogonality_defect": 2.220446049250313e-15,
           "shift_solve_iterations": {
-            "count": 4,
-            "max": 15,
+            "count": 6,
+            "max": 16,
             "values": [
-              12,
               13,
               14,
-              15
+              14,
+              15,
+              15,
+              16
             ]
           },
           "shift_solve_residuals": {
-            "count": 4,
-            "max": 0.000659692292496421
+            "count": 6,
+            "max": 2.54604478393607e-6
           }
         },
         "state_charge": {
           "kind": "2 eps + eps^2 from the full-action Duhamel state bound",
           "note": "kept for comparison: the state norm cannot see the near-orthogonality that the amplitude overlap does",
-          "value": 0.45077794155328943
+          "value": 0.48521893583725456
         },
         "status": "measured",
         "v": 1.0,
@@ -3467,116 +3652,166 @@
       "null_control": {
         "amplitude_bound_dominates_gap": true,
         "amplitude_defect": {
-          "amplitude_bound": 0.00038138697986,
-          "defect_action_integral": 0.071245641925,
-          "initial_leakage": 4.44614460857e-16,
-          "overlap_integral": 9.0566438706e-6,
+          "amplitude_bound": 0.000124100121947,
+          "defect_action_integral": 0.0612984112632,
+          "initial_leakage": 3.68533428411e-8,
+          "overlap_integral": 0.0000161162261302,
           "panels": 512,
-          "probability_bound": 0.000762919415748,
-          "replacement_integral": 0.000372330335989,
-          "replacement_majorant": 0.00253797074665,
+          "probability_bound": 0.000248215644735,
+          "replacement_integral": 0.000107947042474,
+          "replacement_majorant": 0.0018787476117,
           "time": 0.05
         },
-        "attained_rank": 4,
+        "attained_rank": 5,
         "certified_charge": {
-          "kind": "2 a + a^2 from the full-action amplitude-overlap bound",
-          "value": 0.0007629194157480644
+          "interval": {
+            "amplitude_bound": {
+              "hi": 0.00013633163128769235,
+              "lo": 0.0001363316312876923
+            },
+            "defect_action_integral": {
+              "hi": 0.06133003641957268,
+              "lo": 0.06133003641957268
+            },
+            "degree": 24,
+            "initial_leakage": {
+              "hi": 3.6853342841373367e-8,
+              "lo": 3.6853342841373367e-8
+            },
+            "overlap_integral": {
+              "hi": 0.000010849856517351374,
+              "lo": 0.000010849856517351374
+            },
+            "probability_bound": {
+              "hi": 0.00027268184888907436,
+              "lo": 0.00027268184888907404
+            },
+            "replacement_integral": {
+              "hi": 0.00012544492142749957,
+              "lo": 0.00012544492142749957
+            },
+            "rounding": "f64-directed-endpoints",
+            "sampled_values_enclosed": false,
+            "time": 0.05,
+            "truncation_remainder": {
+              "hi": 2.63823804922011e-23,
+              "lo": 2.6382380492201095e-23
+            }
+          },
+          "kind": "2 a + a^2 from the interval-enclosed amplitude bound",
+          "value": 0.00027268184888907436
         },
         "certified_interval": [
-          0.9659868586147751,
-          0.9675126974462711
+          0.9664334628021385,
+          0.9669788264999166
         ],
         "full_action_defect": {
-          "defect_action_envelope": 3.6106905943907868,
-          "defect_frobenius": 118.9791522641586,
-          "defect_seed_action": 0.060927501100106016,
-          "evolution_bound": 0.1805345297195398,
-          "initial_leakage": 4.446144608574858e-16,
+          "defect_action_envelope": 3.758198758122523,
+          "defect_frobenius": 256.30529777722484,
+          "defect_seed_action": 0.0041976649999494135,
+          "evolution_bound": 0.18790997475946902,
+          "initial_leakage": 3.685334284112232e-8,
           "note": "the envelope is a grid-converged maximum sampled along the returned trajectory (the ||D G||_F ||c|| exp(omega t) product it replaced was shift-scaled and ~100 at this rank); it stays at 1e-1 here, ~23x the true state error and ~600x the true probability error",
-          "state_weighted_bound": 0.1805345297195398,
+          "state_weighted_bound": 0.18790997475946902,
           "status": "charged (sound, wide)"
         },
         "hashimoto": {
-          "N": 250.0,
+          "N": 600.0,
           "h": 50.0,
-          "m": 4,
+          "m": 6,
           "t": 0.05
         },
-        "hermite_cutoff": 8,
+        "hermite_cutoff": 12,
+        "id": "responses.null_control",
         "interval": [
-          0.9667365063147728,
-          0.9667630497462734
+          0.9666897127218312,
+          0.9667225765802239
         ],
         "lambda": 1.0,
-        "measured_amplitude_gap": 0.00003553124950294072,
-        "requested_rank": 4,
-        "return_probability_sirk": 0.9667497780305231,
-        "return_probability_window_exact": 0.9667365063147728,
-        "runtime_ms": 984,
+        "measured_amplitude_gap": 0.00001027624703517791,
+        "requested_rank": 6,
+        "return_probability_sirk": 0.9667061446510276,
+        "return_probability_window_exact": 0.9667225765802239,
+        "runtime_ms": 11351,
+        "sampled_charge": {
+          "kind": "2 a + a^2 from the sampled amplitude-overlap estimate",
+          "value": 0.00024821564473480426
+        },
         "sharp_charge": {
           "kind": "measured compressed-flow discrepancy |p_sirk - p_exact|",
-          "value": 0.00001327171575027375
+          "value": 0.00001643192919631442
         },
         "shifts": [
           {
-            "im": 200.0,
+            "im": 550.0,
             "re": 0.0
           },
           {
-            "im": 150.0,
+            "im": 500.0,
             "re": 0.0
           },
           {
-            "im": 100.0,
+            "im": 450.0,
             "re": 0.0
           },
           {
-            "im": 50.0,
+            "im": 400.0,
+            "re": 0.0
+          },
+          {
+            "im": 350.0,
+            "re": 0.0
+          },
+          {
+            "im": 300.0,
             "re": 0.0
           }
         ],
         "solver": {
-          "cached_components": 5940,
+          "cached_components": 47530,
           "function_solve_error_bounds": {
-            "count": 4,
-            "max": 0.01225723003702869
+            "count": 5,
+            "max": 0.0012471098650482626
           },
           "function_solve_iterations": {
-            "count": 4,
-            "max": 15,
+            "count": 5,
+            "max": 17,
             "values": [
-              15,
-              15,
-              15,
-              15
+              16,
+              17,
+              16,
+              16,
+              16
             ]
           },
           "gmres_iterations_cap": 64,
-          "gmres_iterations_max": 15,
+          "gmres_iterations_max": 16,
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-          "gmres_iterations_total": 114,
+          "gmres_iterations_total": 167,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 5.797462075091433e-16,
-          "orthogonality_defect": 7.771561172376096e-16,
+          "hermiticity_defect": 3.124894060102323e-16,
+          "orthogonality_defect": 2.886579864025407e-15,
           "shift_solve_iterations": {
-            "count": 4,
-            "max": 15,
+            "count": 6,
+            "max": 16,
             "values": [
-              12,
               13,
               14,
-              15
+              14,
+              14,
+              15,
+              16
             ]
           },
           "shift_solve_residuals": {
-            "count": 4,
-            "max": 0.0005970738569187579
+            "count": 6,
+            "max": 2.1055332131890604e-6
           }
         },
         "state_charge": {
           "kind": "2 eps + eps^2 from the full-action Duhamel state bound",
           "note": "kept for comparison: the state norm cannot see the near-orthogonality that the amplitude overlap does",
-          "value": 0.39366177586013495
+          "value": 0.41113010813304235
         },
         "status": "measured",
         "v": 1.0,
@@ -3586,116 +3821,166 @@
       "spread": {
         "amplitude_bound_dominates_gap": true,
         "amplitude_defect": {
-          "amplitude_bound": 0.00592911189865,
-          "defect_action_integral": 0.25965302471,
-          "initial_leakage": 6.72766693665e-16,
-          "overlap_integral": 0.000125916472046,
-          "panels": 2048,
-          "probability_bound": 0.0118933781652,
-          "replacement_integral": 0.0058031954266,
-          "replacement_majorant": 0.0337098466204,
+          "amplitude_bound": 0.00333552343457,
+          "defect_action_integral": 0.259487994641,
+          "initial_leakage": 1.75112503604e-7,
+          "overlap_integral": 0.000198137161702,
+          "panels": 1024,
+          "probability_bound": 0.00668217258573,
+          "replacement_integral": 0.00313721116037,
+          "replacement_majorant": 0.0336670096815,
           "time": 0.05
         },
-        "attained_rank": 4,
+        "attained_rank": 5,
         "certified_charge": {
-          "kind": "2 a + a^2 from the full-action amplitude-overlap bound",
-          "value": 0.01189337816519763
+          "interval": {
+            "amplitude_bound": {
+              "hi": 0.0032715243983243492,
+              "lo": 0.0032715243983243484
+            },
+            "defect_action_integral": {
+              "hi": 0.2517924884434675,
+              "lo": 0.2517924884434675
+            },
+            "degree": 24,
+            "initial_leakage": {
+              "hi": 1.7511250360414144e-7,
+              "lo": 1.7511250360414144e-7
+            },
+            "overlap_integral": {
+              "hi": 0.00014879799010354233,
+              "lo": 0.00014879799010354233
+            },
+            "probability_bound": {
+              "hi": 0.006553751668537532,
+              "lo": 0.006553751668537527
+            },
+            "replacement_integral": {
+              "hi": 0.0031225512957172023,
+              "lo": 0.0031225512957172023
+            },
+            "rounding": "f64-directed-endpoints",
+            "sampled_values_enclosed": false,
+            "time": 0.05,
+            "truncation_remainder": {
+              "hi": 6.466526330116836e-23,
+              "lo": 6.466526330116834e-23
+            }
+          },
+          "kind": "2 a + a^2 from the interval-enclosed amplitude bound",
+          "value": 0.006553751668537532
         },
         "certified_interval": [
-          0.8980723479359684,
-          0.9218591042663636
+          0.901711496234706,
+          0.9148189995717811
         ],
         "full_action_defect": {
-          "defect_action_envelope": 12.58644457388598,
-          "defect_frobenius": 212.026619151341,
-          "defect_seed_action": 0.33930018282443114,
-          "evolution_bound": 0.6293222286942998,
-          "initial_leakage": 6.727666936654863e-16,
+          "defect_action_envelope": 14.68785346268168,
+          "defect_frobenius": 341.65500437291735,
+          "defect_seed_action": 0.023333007372001297,
+          "evolution_bound": 0.7343928482465877,
+          "initial_leakage": 1.7511250360397302e-7,
           "note": "the envelope is a grid-converged maximum sampled along the returned trajectory (the ||D G||_F ||c|| exp(omega t) product it replaced was shift-scaled and ~100 at this rank); it stays at 1e-1 here, ~23x the true state error and ~600x the true probability error",
-          "state_weighted_bound": 0.6293222286942998,
+          "state_weighted_bound": 0.7343928482465877,
           "status": "charged (sound, wide)"
         },
         "hashimoto": {
-          "N": 250.0,
+          "N": 600.0,
           "h": 50.0,
-          "m": 4,
+          "m": 6,
           "t": 0.05
         },
-        "hermite_cutoff": 8,
+        "hermite_cutoff": 12,
+        "id": "responses.spread",
         "interval": [
-          0.909355454756888,
-          0.910575997445444
+          0.9081306068945485,
+          0.9083998889119387
         ],
         "lambda": 1.0,
-        "measured_amplitude_gap": 0.0003646685872093599,
-        "requested_rank": 4,
-        "return_probability_sirk": 0.909965726101166,
-        "return_probability_window_exact": 0.910575997445444,
-        "runtime_ms": 2969,
+        "measured_amplitude_gap": 0.00013709607502269608,
+        "requested_rank": 6,
+        "return_probability_sirk": 0.9082652479032436,
+        "return_probability_window_exact": 0.9081306068945485,
+        "runtime_ms": 21391,
+        "sampled_charge": {
+          "kind": "2 a + a^2 from the sampled amplitude-overlap estimate",
+          "value": 0.00668217258572728
+        },
         "sharp_charge": {
           "kind": "measured compressed-flow discrepancy |p_sirk - p_exact|",
-          "value": 0.0006102713442780461
+          "value": 0.0001346410086950911
         },
         "shifts": [
           {
-            "im": 200.0,
+            "im": 550.0,
             "re": 0.0
           },
           {
-            "im": 150.0,
+            "im": 500.0,
             "re": 0.0
           },
           {
-            "im": 100.0,
+            "im": 450.0,
             "re": 0.0
           },
           {
-            "im": 50.0,
+            "im": 400.0,
+            "re": 0.0
+          },
+          {
+            "im": 350.0,
+            "re": 0.0
+          },
+          {
+            "im": 300.0,
             "re": 0.0
           }
         ],
         "solver": {
-          "cached_components": 5940,
+          "cached_components": 47530,
           "function_solve_error_bounds": {
-            "count": 4,
-            "max": 0.014523434646989465
+            "count": 5,
+            "max": 0.00134133931811325
           },
           "function_solve_iterations": {
-            "count": 4,
-            "max": 16,
+            "count": 5,
+            "max": 19,
             "values": [
-              15,
-              16,
-              16,
-              16
+              19,
+              19,
+              19,
+              19,
+              19
             ]
           },
           "gmres_iterations_cap": 64,
-          "gmres_iterations_max": 16,
+          "gmres_iterations_max": 19,
           "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
-          "gmres_iterations_total": 123,
+          "gmres_iterations_total": 196,
           "gmres_relative_tolerance": 1e-13,
-          "hermiticity_defect": 2.860139889618402e-16,
-          "orthogonality_defect": 1.1102230246251565e-15,
+          "hermiticity_defect": 3.068563463995513e-16,
+          "orthogonality_defect": 2.220446049250313e-15,
           "shift_solve_iterations": {
-            "count": 4,
-            "max": 16,
+            "count": 6,
+            "max": 19,
             "values": [
-              14,
               15,
-              15,
-              16
+              16,
+              16,
+              17,
+              18,
+              19
             ]
           },
           "shift_solve_residuals": {
-            "count": 4,
-            "max": 0.0017341224393469055
+            "count": 6,
+            "max": 0.00001054562294439584
           }
         },
         "state_charge": {
           "kind": "2 eps + eps^2 from the full-action Duhamel state bound",
           "note": "kept for comparison: the state norm cannot see the near-orthogonality that the amplitude overlap does",
-          "value": 1.65469092491736
+          "value": 2.008118552048911
         },
         "status": "measured",
         "v": 1.0,
@@ -3707,18 +3992,18 @@
       "cells": {
         "base": {
           "attained_rank": 4,
-          "return_probability_sirk": 0.838723759845828,
+          "return_probability_sirk": 0.8387237598458271,
           "return_probability_window_exact": 0.8386832970142508,
-          "runtime_ms": 75,
+          "runtime_ms": 78,
           "sharp_charge": {
             "kind": "measured compressed-flow discrepancy |p_sirk - p_exact|",
-            "value": 0.000040462831577214864
+            "value": 0.000040462831576326685
           },
           "solver": {
             "cached_components": 1710,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.01260500630494802
+              "max": 0.012605006304948011
             },
             "function_solve_iterations": {
               "count": 4,
@@ -3735,8 +4020,8 @@
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
             "gmres_iterations_total": 80,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 2.1240149212028993e-16,
-            "orthogonality_defect": 4.440892098500626e-16,
+            "hermiticity_defect": 1.517047751478804e-16,
+            "orthogonality_defect": 1.1102230246251565e-16,
             "shift_solve_iterations": {
               "count": 4,
               "max": 10,
@@ -3749,25 +4034,25 @@
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.0021828620028499913
+              "max": 0.002182862002849992
             }
           },
           "status": "measured"
         },
         "transported": {
           "attained_rank": 4,
-          "return_probability_sirk": 0.8387237598458225,
+          "return_probability_sirk": 0.8387237598458233,
           "return_probability_window_exact": 0.8386832970142508,
-          "runtime_ms": 303,
+          "runtime_ms": 155,
           "sharp_charge": {
             "kind": "measured compressed-flow discrepancy |p_sirk - p_exact|",
-            "value": 0.00004046283157166375
+            "value": 0.000040462831572440905
           },
           "solver": {
             "cached_components": 1710,
             "function_solve_error_bounds": {
               "count": 4,
-              "max": 0.012605006304948176
+              "max": 0.012605006304947632
             },
             "function_solve_iterations": {
               "count": 4,
@@ -3784,7 +4069,7 @@
             "gmres_iterations_note": "Arnoldi steps actually taken per solve, recorded by gmres_shift; basis solves and bounded-resolvent solves are reported separately",
             "gmres_iterations_total": 80,
             "gmres_relative_tolerance": 1e-13,
-            "hermiticity_defect": 1.877429119772302e-16,
+            "hermiticity_defect": 1.5862149339496386e-16,
             "orthogonality_defect": 5.551115123125783e-16,
             "shift_solve_iterations": {
               "count": 4,
@@ -3798,7 +4083,7 @@
             },
             "shift_solve_residuals": {
               "count": 4,
-              "max": 0.0021828620028499905
+              "max": 0.002182862002849991
             }
           },
           "status": "measured"
@@ -3819,21 +4104,22 @@
         "t": 0.05
       },
       "hermite_cutoff": 8,
+      "id": "responses.change_of_basis",
       "operator_matrix_difference": 78.61634226635364,
       "operator_matrix_difference_kind": "Frobenius norm of P H' P - P H P on the declared window",
       "requested_rank": 4,
-      "runtime_ms": 465,
+      "runtime_ms": 342,
       "seed": "one field quantum He_1(phi), phi-parity-1 window; theta_phi = 0 leaves it bit-identical, so the transport acts on the momentum basis",
       "seed_is_invariant": true,
       "sirk": {
-        "difference": 5.551115123125783e-15,
+        "difference": 3.885780586188048e-15,
         "excludes_zero": false,
         "interval": [
-          -0.0000809256631433275,
-          0.00008092566315442973
+          -0.00008092566314488181,
+          0.00008092566315265337
         ],
         "note": "the two arms are different matrices and different Krylov bases, so each carries its own compressive defect; the exact arm is the zero-response statement",
-        "sharp_charge": 0.00008092566314887861
+        "sharp_charge": 0.00008092566314876759
       },
       "status": "measured",
       "theta": [
@@ -3849,74 +4135,74 @@
       "cell_a": "lambda = 1.0",
       "cell_b": "lambda = 1.1",
       "certified": {
-        "certified_charge": 0.0017864845410784677,
-        "difference": 0.0016298936475408476,
-        "excludes_zero": false,
+        "certified_charge": 0.0006820804789653412,
+        "difference": 0.0016828275266626003,
+        "excludes_zero": true,
         "interval": [
-          -0.00015659089353762005,
-          0.0034163781886193153
+          0.001000747047697259,
+          0.0023649080056279415
         ]
       },
       "exact": {
-        "difference": 0.0016131463049042782,
+        "difference": 0.0016808417430252964,
         "excludes_zero": true,
         "interval": [
-          0.0015963989622677088,
-          0.0016298936475408476
+          0.0016459921009953637,
+          0.0017156913850552291
         ],
-        "sharp_charge": 0.000016747342636569407
+        "sharp_charge": 0.00003484964202993268
       },
       "sirk": {
-        "difference": 0.0016298936475408476,
+        "difference": 0.0016828275266626003,
         "excludes_zero": true,
         "interval": [
-          0.0016131463049042782,
-          0.001646640990177417
+          0.0016479778846326676,
+          0.001717677168692533
         ],
-        "sharp_charge": 0.000016747342636569407
+        "sharp_charge": 0.00003484964202993268
       }
     },
     "momentum_spread_response": {
       "cell_a": "width_k = 1.0",
       "cell_b": "width_k = 1.5",
       "certified": {
-        "certified_charge": 0.012656297580945695,
-        "difference": 0.05678405192935709,
+        "certified_charge": 0.006826433517426607,
+        "difference": 0.058440896747783966,
         "excludes_zero": true,
         "interval": [
-          0.0441277543484114,
-          0.06944034951030278
+          0.05161446323035736,
+          0.06526733026521057
         ]
       },
       "exact": {
-        "difference": 0.056160508869328774,
+        "difference": 0.05859196968567537,
         "excludes_zero": true,
         "interval": [
-          0.055536965809300454,
-          0.05678405192935709
+          0.058440896747783966,
+          0.05874304262356678
         ],
-        "sharp_charge": 0.0006235430600283198
+        "sharp_charge": 0.00015107293789140552
       },
       "sirk": {
-        "difference": 0.05678405192935709,
+        "difference": 0.058440896747783966,
         "excludes_zero": true,
         "interval": [
-          0.056160508869328774,
-          0.05740759498938541
+          0.05828982380989256,
+          0.05859196968567537
         ],
-        "sharp_charge": 0.0006235430600283198
+        "sharp_charge": 0.00015107293789140552
       }
     },
     "null_control": {
       "cell_a": "lambda = 1.0, width_k = 1.0",
       "cell_b": "lambda = 1.0, width_k = 1.0",
       "certified": {
-        "certified_charge": 0.0015258388314961287,
+        "certified_charge": 0.0005453636977781487,
         "difference": 0.0,
         "excludes_zero": false,
         "interval": [
-          -0.0015258388314961287,
-          0.0015258388314961287
+          -0.0005453636977781487,
+          0.0005453636977781487
         ]
       },
       "contains_zero": true,
@@ -3924,30 +4210,35 @@
         "difference": 0.0,
         "excludes_zero": false,
         "interval": [
-          -0.0000265434315005475,
-          0.0000265434315005475
+          -0.00003286385839262884,
+          0.00003286385839262884
         ],
-        "sharp_charge": 0.0000265434315005475
+        "sharp_charge": 0.00003286385839262884
       },
       "sirk": {
         "difference": 0.0,
         "excludes_zero": false,
         "interval": [
-          -0.0000265434315005475,
-          0.0000265434315005475
+          -0.00003286385839262884,
+          0.00003286385839262884
         ],
-        "sharp_charge": 0.0000265434315005475
+        "sharp_charge": 0.00003286385839262884
       }
     },
-    "runtime_ms": 6960,
+    "runtime_ms": 54645,
     "status": "measured",
     "time": 0.05
   },
-  "runtime_ms": 9057523,
+  "runtime_ms": 10335773,
   "schema": "phi4-momentum-sirk-sweep/v1",
+  "selection": {
+    "cells": null,
+    "merged_from": null,
+    "note": "a merged record's root runtime_ms and peak_rss_kb describe the last invocation only; each cell's runtime_ms is that cell's own measure"
+  },
   "source_revision": {
     "crate": "fock_sirk",
-    "git_head": "2ea63562dad776b0b4c0dc231025ca77b3547ed6",
+    "git_head": "eb35019643d2a93697ca7be1e33e3df2ee363ca9",
     "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
     "version": "0.1.0"
   }

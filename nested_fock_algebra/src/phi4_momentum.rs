@@ -88,6 +88,64 @@ pub fn localized_packet_wall(packets: &[([f64; 3], f64)], lam: f64, v: f64) -> f
     lam * norm_sq / 4.0
 }
 
+/// One continuous Mehler–Hermite factor `He_n(q) e^{−q²/4}` at `q`.
+#[cfg(test)]
+fn mehler_factor(n: u32, q: f64) -> Option<f64> {
+    let hermite = match n {
+        0 => 1.0,
+        2 => q * q - 1.0,
+        4 => q * q * q * q - 6.0 * q * q + 3.0,
+        _ => return None,
+    };
+    Some(hermite * (-q * q / 4.0).exp())
+}
+
+/// The exact one-dimensional convolution `∫ g_a(p) g_b(Q−p) dp` of
+/// `g_n(p) = He_n(p) e^{−p²/4}`, for the pairs the Cadabra2 fixture certifies.
+fn convolution_factor(a: u32, b: u32, q: f64) -> Option<f64> {
+    let gaussian = (-q * q / 8.0).exp() * (2.0 * std::f64::consts::PI).sqrt();
+    match (a.min(b), a.max(b)) {
+        (0, 0) => Some(gaussian),
+        (0, 2) => Some(gaussian * q * q / 4.0),
+        (2, 2) => Some(gaussian * (q.powi(4) / 16.0 - q * q + 2.0)),
+        _ => None,
+    }
+}
+
+/// Continuous momentum-convolution `Ψ_{α,β}(Q) = ∫_{ℝ³} g_α(p) g_β(Q−p) d³p`
+/// of the Mehler–Hermite functions `g_α(p) = ∏_r He_{α_r}(p_r) e^{−p_r²/4}`.
+///
+/// The integral is over **continuous** `ℝ³_p` — there is no momentum sum and no
+/// finite-mode projection. The closed forms are the ones certified in
+/// `docs/phi4_momentum_nested.cdb` (section 7) and recorded in
+/// `docs/fixtures/phi4_momentum_convolution.json`; only the pairs
+/// `(0,0,0)∗(0,0,0)`, `(2,0,0)∗(0,0,0)` and `(2,0,0)∗(0,2,0)` are covered, and
+/// an unsupported pair returns `None` rather than a guess.
+pub fn continuous_mehler_convolution(alpha: [u32; 3], beta: [u32; 3], q: [f64; 3]) -> Option<f64> {
+    let mut total = 1.0;
+    for r in 0..3 {
+        total *= convolution_factor(alpha[r], beta[r], q[r])?;
+    }
+    Some(total)
+}
+
+/// `∫_{ℝ³} |Ψ_{α,β}(Q)|² d³Q`, the same quantity as the Plancherel integral
+/// `∫_{ℝ³} |ĝ_α(x) ĝ_β(x)|² d³x`. Per-coordinate factors are exact:
+/// `4π^{3/2}` for `(0,0)`, `3π^{3/2}` for `(2,0)`, `41π^{3/2}/4` for `(2,2)`.
+pub fn continuous_mehler_convolution_norm(alpha: [u32; 3], beta: [u32; 3]) -> Option<f64> {
+    let pi = std::f64::consts::PI;
+    let mut total = 1.0;
+    for r in 0..3 {
+        total *= match (alpha[r].min(beta[r]), alpha[r].max(beta[r])) {
+            (0, 0) => 4.0 * pi.powf(1.5),
+            (0, 2) => 3.0 * pi.powf(1.5),
+            (2, 2) => 41.0 * pi.powf(1.5) / 4.0,
+            _ => return None,
+        };
+    }
+    Some(total)
+}
+
 /// A continuous-momentum λφ⁴ inner Hamiltonian `h_cont`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScalarMomCont {
@@ -863,6 +921,104 @@ mod tests {
             difference > 50.0,
             "the transported operator must differ inside the window, got {difference}"
         );
+    }
+
+    /// `Q4`/`Q8`: the closed-form continuous Mehler–Hermite convolutions and
+    /// their Plancherel norms are bound to the Cadabra2 record emitted by
+    /// `docs/phi4_momentum_nested.cdb` section 7.
+    #[test]
+    fn continuous_mehler_convolution_matches_fixture() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../docs/fixtures/phi4_momentum_convolution.json"
+        );
+        let text = std::fs::read_to_string(path).expect("convolution fixture is checked in");
+        let record: serde_json::Value = serde_json::from_str(&text).expect("fixture JSON");
+        assert_eq!(
+            record["schema"].as_str(),
+            Some("phi4-momentum-convolution/v1")
+        );
+        let pairs = record["pairs"].as_array().expect("pairs");
+        assert_eq!(pairs.len(), 3, "three certified continuous pairs");
+        for pair in pairs {
+            let read = |key: &str| -> [u32; 3] {
+                let values = pair[key].as_array().expect(key);
+                std::array::from_fn(|r| values[r].as_u64().expect("occupation") as u32)
+            };
+            let alpha = read("alpha");
+            let beta = read("beta");
+            let rational = |text: &str| -> f64 {
+                match text.split_once('/') {
+                    Some((numerator, denominator)) => {
+                        numerator.parse::<f64>().expect("numerator")
+                            / denominator.parse::<f64>().expect("denominator")
+                    }
+                    None => text.parse().expect("rational"),
+                }
+            };
+            for sample in pair["samples"].as_array().expect("samples") {
+                let q: [f64; 3] = std::array::from_fn(|r| {
+                    rational(sample["q"][r].as_str().expect("rational string"))
+                });
+                let expected = sample["value"].as_f64().expect("value");
+                let actual = continuous_mehler_convolution(alpha, beta, q).expect("covered pair");
+                assert!(
+                    (actual - expected).abs() <= 1e-12 * (1.0 + expected.abs()),
+                    "Ψ_{alpha:?},{beta:?}({q:?}): got {actual}, fixture {expected}"
+                );
+            }
+            let expected_norm = pair["plancherel_float"].as_f64().expect("norm");
+            let actual_norm =
+                continuous_mehler_convolution_norm(alpha, beta).expect("covered pair");
+            assert!(
+                (actual_norm - expected_norm).abs() <= 1e-12 * (1.0 + expected_norm.abs()),
+                "Plancherel norm for {alpha:?}*{beta:?}: got {actual_norm}, fixture {expected_norm}"
+            );
+        }
+        assert_eq!(
+            record["mutation_control"]["name"].as_str(),
+            Some("drop-cross-coordinate-factor")
+        );
+    }
+
+    /// The closed forms are not just fitted to the fixture: each one-dimensional
+    /// convolution is checked against a continuous Simpson quadrature of
+    /// `∫ He_a(p) He_b(Q−p) e^{−(p²+(Q−p)²)/4} dp` on a truncated real line whose
+    /// Gaussian tail is far below `1e-12`.
+    #[test]
+    fn continuous_mehler_convolution_matches_numerical_integration() {
+        let limit = 40.0;
+        let steps = 400_000usize;
+        let h = 2.0 * limit / steps as f64;
+        let integrate = |a: u32, b: u32, q: f64| -> f64 {
+            let integrand =
+                |p: f64| mehler_factor(a, p).unwrap() * mehler_factor(b, q - p).unwrap();
+            (0..=steps)
+                .map(|i| {
+                    let p = -limit + i as f64 * h;
+                    let weight = if i == 0 || i == steps {
+                        1.0
+                    } else if i % 2 == 1 {
+                        4.0
+                    } else {
+                        2.0
+                    };
+                    weight * integrand(p)
+                })
+                .sum::<f64>()
+                * h
+                / 3.0
+        };
+        for (a, b) in [(0, 0), (0, 2), (2, 2)] {
+            for q in [-2.3, -0.7, 0.0, 0.4, 1.7] {
+                let closed = convolution_factor(a, b, q).expect("covered pair");
+                let numeric = integrate(a, b, q);
+                assert!(
+                    (closed - numeric).abs() <= 1e-9 * (1.0 + closed.abs()),
+                    "1D convolution ({a},{b}) at {q}: closed {closed}, numeric {numeric}"
+                );
+            }
+        }
     }
 
     #[test]

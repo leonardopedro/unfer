@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Reassemble the three parallel per-family P5 logs into one campaign transcript.
+
+The declared campaign runs one process per paired seed family (parallel on a
+12-core host); this script stitches the per-family rows together and recomputes
+the across-family aggregates from the *reported* per-family values.
+
+The result is **not** the gated artifact: the example aggregates the full
+`f64` values, this script can only read the `5`-decimal printed ones, so the
+`aggregate`/`fidelity` block can differ in the last digit (`se=0.00029` vs
+`0.00028`, `+0.00000` vs `-0.00000`).  Write it to
+`logs/pcnl_r14_gates/rl_edge0_declared_parallel.log`; the gated
+`rl_edge0_declared.log` must be a serial run's own transcript.
+
+Usage: `scripts/pcnl-r14-declared-merge [9001=PATH 9002=PATH 9003=PATH …]`
+(defaults to the declared three families at `/tmp/r14_fam_<family>.log`; the
+arguments name the family set, so the same script reassembles the five-family
+R9 full-budget run).
+"""
+import re
+import statistics
+import sys
+
+FAMS_DEFAULT = [9001, 9002, 9003]
+ARMS = [
+    "rlcd-single",
+    "rlcd-ensemble",
+    "supervised-ensemble",
+    "satisficing-pcnl",
+    "satisficing-hitrun",
+    "init-only",
+]
+
+
+def load(fam, paths):
+    path = paths.get(fam, f"/tmp/r14_fam_{fam}.log")
+    return open(path).read().splitlines()
+
+
+def num(tok):
+    return float(tok.split("=", 1)[1])
+
+
+def parse_arm(line):
+    out = {}
+    for tok in line.split():
+        if "=" in tok:
+            k, v = tok.split("=", 1)
+            out[k] = v
+    return out
+
+
+def main():
+    paths = {}
+    for arg in sys.argv[1:]:
+        fam, _, path = arg.partition("=")
+        paths[int(fam)] = path
+    # Explicit `9001=…` arguments name the families; no arguments keeps the
+    # declared three-family default.
+    fams = sorted(paths) if paths else FAMS_DEFAULT
+    logs = {f: load(f, paths) for f in fams}
+    for f in fams:
+        if not any(l.startswith("runtime_ok") for l in logs[f]):
+            sys.exit(f"family {f} did not finish")
+
+    out = []
+    for f in fams:
+        lines = logs[f]
+        if f == fams[0]:
+            for l in lines:
+                if l.startswith("r14="):
+                    # Each per-family process was built with a one-element
+                    # family list, so its header says `families=1`.  The
+                    # merged transcript must state the real count, otherwise a
+                    # serial replay of the gated row cannot match it.
+                    if l.startswith("r14=p5-edge0-declared "):
+                        l = re.sub(r"families=\d+", f"families={len(fams)}", l, count=1)
+                    out.append(l)
+        for l in lines:
+            if l.startswith(f"family={f} ") or l.startswith(f"family={f}"):
+                out.append(l)
+
+    rows = {f: {} for f in fams}
+    for f in fams:
+        for l in logs[f]:
+            if l.startswith(f"family={f} arm="):
+                d = parse_arm(l)
+                rows[f][d["arm"]] = d
+
+    def agg(vals):
+        m = sum(vals) / len(vals)
+        se = statistics.stdev(vals) / (len(vals) ** 0.5) if len(vals) > 1 else float("nan")
+        return m, se
+
+    for arm in ARMS:
+        bt = [float(rows[f][arm]["brier_test"]) for f in fams]
+        bc = [float(rows[f][arm]["brier_cal"]) for f in fams]
+        ir = [float(rows[f][arm]["in_region"]) for f in fams]
+        m, s = agg(bt)
+        cm, _ = agg(bc)
+        im, _ = agg(ir)
+        out.append(
+            f"aggregate arm={arm} brier_test_mean={m:.5f} se={s:.5f} "
+            f"brier_cal_mean={cm:.5f} in_region_mean={im:.3f}"
+        )
+    for arm in ARMS:
+        dv = [float(rows[f][arm]["diversity_tv"]) for f in fams]
+        rk = [float(rows[f][arm]["eff_rank"]) for f in fams]
+        dm, dse = agg(dv)
+        rm, rse = agg(rk)
+        out.append(
+            f"aggregate arm={arm} diversity_tv_mean={dm:.4f} se={dse:.4f} "
+            f"eff_rank_mean={rm:.3f} se={rse:.3f}"
+        )
+
+    dist = {}
+    for f in fams:
+        for l in logs[f]:
+            if l.startswith(f"family={f} distillation "):
+                dist[f] = parse_arm(l)
+
+    def mean_of(key, fmt, sign=False):
+        vals = [float(dist[f][key]) for f in fams]
+        m, _ = agg(vals)
+        return f"{m:+.5f}" if sign else f"{m:.5f}"
+
+    sb = [float(dist[f]["student_brier"]) for f in fams]
+    sb_se = [0.0]
+    sb_m, sb_s = agg(sb)
+    tb_m, _ = agg([float(dist[f]["teacher_brier"]) for f in fams])
+    pd = [float(dist[f]["paired_delta"].replace("+", "")) for f in fams]
+    pd_m, pd_s = agg(pd)
+    out.append(
+        f"fidelity split=test student_brier_mean={sb_m:.5f} se={sb_s:.5f} "
+        f"teacher_brier_mean={tb_m:.5f} paired_delta_mean={pd_m:+.5f} se={pd_s:.5f} "
+        f"kl_mean={mean_of('student_kl', 5)} tv_mean={mean_of('student_tv', 5)}"
+    )
+    sb_c, _ = agg([float(dist[f]["cal_student_brier"]) for f in fams])
+    tb_c, _ = agg([float(dist[f]["cal_teacher_brier"]) for f in fams])
+    pdc, pdc_s = agg([float(dist[f]["cal_paired_delta"].replace("+", "")) for f in fams])
+    out.append(
+        f"fidelity split=cal student_brier_mean={sb_c:.5f} teacher_brier_mean={tb_c:.5f} "
+        f"paired_delta_mean={pdc:+.5f} se={pdc_s:.5f} "
+        f"kl_mean={mean_of('cal_kl', 5)} tv_mean={mean_of('cal_tv', 5)}"
+    )
+
+    pairs = {
+        "ensemble_minus_single": "ensemble_minus_single",
+        "pcnl_minus_ensemble": "pcnl_minus_ensemble",
+        "hitrun_minus_ensemble": "hitrun_minus_ensemble",
+    }
+    for name, key in pairs.items():
+        vals = [float(dist[f][key].split("±")[0].replace("+", "")) for f in fams]
+        m, s = agg(vals)
+        out.append(f"paired {name} delta_mean={m:+.5f} se={s:.5f}")
+
+    walls = [
+        float(parse_arm(l)["wall_s"])
+        for f in fams
+        for l in logs[f]
+        if l.startswith(f"family={f} wall_s=")
+    ]
+    wm, _ = agg(walls)
+    out.append(
+        "r14=scope declared R9 world split; linear softmax student on "
+        "teacher-independent surface features; shifted readout = calibration split"
+    )
+    out.append(f"seed_wall_clock_mean seconds={wm:.1f}")
+    out.append("runtime_ok")
+    print("\n".join(out))
+
+
+if __name__ == "__main__":
+    main()
