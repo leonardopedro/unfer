@@ -22,10 +22,11 @@
 //! ```
 
 use candle_core::{Device, Tensor};
+use pcnl::constrained::{ConstrainedSamplerConfig, run_feasible_return_sampler};
 use pcnl::distill::{ensemble_probs, fit_softmax_student};
 use pcnl::edge0_campaign::{Arm, BatchUnit, CampaignConfig, Sample, build_samples, run};
 use pcnl::edge0_model::{Edge0Config, ModelInput, forward};
-use pcnl::edge0_potential::Edge0Potential;
+use pcnl::edge0_potential::{Edge0Potential, EdgeReturnTarget};
 use pcnl::edge0_world::{QuestionKind, Split};
 use pcnl::ensemble_diag::{effective_rank, tv_distance};
 use pcnl::satisficing::{Hinge, Satisficing, SatisficingConfig};
@@ -268,6 +269,7 @@ fn main() {
     let mut arm_in: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
     let mut arm_rank: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
     let mut arm_div: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
+    let mut arm_ret: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
     let mut student_brier_test = Vec::new();
     let mut teacher_brier_test = Vec::new();
     let mut student_kl = Vec::new();
@@ -276,6 +278,10 @@ fn main() {
     let mut paired_pcnl = Vec::new();
     let mut paired_hit = Vec::new();
     let mut paired_student = Vec::new();
+    let mut paired_ret_hit = Vec::new();
+    let mut paired_ret_ens = Vec::new();
+    let mut paired_constrained_hit = Vec::new();
+    let mut paired_constrained_ens = Vec::new();
 
     for &family in &families {
         // Train and persist real RLCD/supervised checkpoints for this family.
@@ -303,6 +309,34 @@ fn main() {
             prior.push(pcnl::edge0_model::init(&config, cfg.seed));
         }
 
+        // Return-aware hit-and-run: NLL satisficing plus a floor on the
+        // expected truth mass, with the knee (RLCD) return as the reference.
+        let mut ret_target = EdgeReturnTarget::new(
+            Edge0Potential::new(config.clone(), train.clone(), vec![true; dim]),
+            tau,
+            config_sat.kappa,
+            0.0,
+            0.0,
+            0.0,
+        )
+        .expect("return target");
+        let knee_ret = mean(
+            &rlcd
+                .iter()
+                .map(|t| ret_target.return_surrogate(t).expect("return"))
+                .collect::<Vec<_>>(),
+        );
+        let floor_margin = std::env::var("R14_EDGE0_FLOOR_MARGIN")
+            .ok()
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0005);
+        let kappa_return = std::env::var("R14_EDGE0_KAPPA_RETURN")
+            .ok()
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(15_000.0);
+        ret_target.return_floor = knee_ret + floor_margin;
+        ret_target.kappa_return = kappa_return;
+
         // Satisficing pCNL and hit-and-run on the Edge0 NLL.
         let chain_cfg = VectorSamplerConfig {
             steps: 30,
@@ -324,6 +358,8 @@ fn main() {
         };
         let mut pcnl: Vec<Tensor> = Vec::new();
         let mut hitrun: Vec<Tensor> = Vec::new();
+        let mut hitrun_return: Vec<Tensor> = Vec::new();
+        let mut constrained_return: Vec<Tensor> = Vec::new();
         let mut pcnl_accept = (0usize, 0usize);
         let mut hit_accept = (0usize, 0usize);
         let mut hit_in = (0usize, 0usize);
@@ -363,14 +399,59 @@ fn main() {
             let theta = Tensor::from_vec(hr.theta.clone(), dim, &Device::Cpu).expect("theta");
             save_checkpoint("hitrun", family, k, &theta);
             hitrun.push(load_checkpoint(&checkpoint_path("hitrun", family, k)));
+
+            let rr = run_hit_and_run(
+                &ret_target,
+                &prior_c,
+                hit_cfg.clone(),
+                flat(&rlcd[k]),
+                family * 7919 + 300 + k as u64,
+            )
+            .expect("hitrun return");
+            let theta = Tensor::from_vec(rr.theta.clone(), dim, &Device::Cpu).expect("theta");
+            save_checkpoint("hitrun-return", family, k, &theta);
+            hitrun_return.push(load_checkpoint(&checkpoint_path(
+                "hitrun-return",
+                family,
+                k,
+            )));
+
+            // Hard-constrained arm: every accepted draw satisfies L <= tau.
+            let cr = run_feasible_return_sampler(
+                &ret_target,
+                flat(&rlcd[k]),
+                &ConstrainedSamplerConfig {
+                    tau,
+                    moves: 20,
+                    thin: 1,
+                    step: 0.05,
+                    max_step: 2.0,
+                    min_step: 1e-6,
+                    max_expand: 6,
+                    backtrack: 20,
+                    random_mix: 0.2,
+                    exploration: 0.2,
+                },
+                family * 7919 + 500 + k as u64,
+            )
+            .expect("constrained return");
+            let theta = Tensor::from_vec(cr.best.theta.clone(), dim, &Device::Cpu).expect("theta");
+            save_checkpoint("constrained-return", family, k, &theta);
+            constrained_return.push(load_checkpoint(&checkpoint_path(
+                "constrained-return",
+                family,
+                k,
+            )));
         }
 
-        let arms: [(&str, &[Tensor]); 5] = [
+        let arms: [(&str, &[Tensor]); 7] = [
             ("rlcd-single", &rlcd[..1]),
             ("rlcd-ensemble", &rlcd),
             ("supervised-ensemble", &supervised),
             ("satisficing-pcnl", &pcnl),
             ("satisficing-hitrun", &hitrun),
+            ("satisficing-hitrun-return", &hitrun_return),
+            ("constrained-return", &constrained_return),
         ];
         let mut test_world: BTreeMap<&str, BTreeMap<u32, f64>> = BTreeMap::new();
         let mut mean_marginals: Vec<Vec<Vec<f64>>> = Vec::new();
@@ -407,8 +488,13 @@ fn main() {
                 .map(|m| m.iter().flatten().copied().collect())
                 .collect();
             let rank = effective_rank(&per_member_flat).unwrap_or(f64::NAN);
+            let ret = mean(
+                &ts.iter()
+                    .map(|t| ret_target.return_surrogate(t).expect("return"))
+                    .collect::<Vec<_>>(),
+            );
             println!(
-                "family={family} arm={name} in_region={in_region:.3} nll_mean={:.4} brier_test={b_test:.5} brier_test_se={se_test:.5} brier_cal={b_cal:.5} diversity_tv={div:.4} eff_rank={rank:.3}",
+                "family={family} arm={name} in_region={in_region:.3} nll_mean={:.4} return_mean={ret:.5} brier_test={b_test:.5} brier_test_se={se_test:.5} brier_cal={b_cal:.5} diversity_tv={div:.4} eff_rank={rank:.3}",
                 mean(&losses)
             );
             arm_brier_test.entry(name).or_default().push(b_test);
@@ -416,6 +502,7 @@ fn main() {
             arm_in.entry(name).or_default().push(in_region);
             arm_rank.entry(name).or_default().push(rank);
             arm_div.entry(name).or_default().push(div);
+            arm_ret.entry(name).or_default().push(ret);
             test_world.insert(name, wm_test);
             if *name == "rlcd-ensemble" {
                 mean_marginals = per_test_all;
@@ -492,6 +579,32 @@ fn main() {
         student_kl.push(mean(&kl));
         student_tv.push(mean(&tv));
         paired_student.push(s_brier - t_brier);
+        let (rh, rh_se) = paired_worlds(
+            &test_world["satisficing-hitrun-return"],
+            &test_world["satisficing-hitrun"],
+        );
+        let (re, re_se) = paired_worlds(
+            &test_world["satisficing-hitrun-return"],
+            &test_world["rlcd-ensemble"],
+        );
+        paired_ret_hit.push(rh);
+        paired_ret_ens.push(re);
+        let (ch, ch_se) = paired_worlds(
+            &test_world["constrained-return"],
+            &test_world["satisficing-hitrun"],
+        );
+        let (ce, ce_se) = paired_worlds(
+            &test_world["constrained-return"],
+            &test_world["rlcd-ensemble"],
+        );
+        paired_constrained_hit.push(ch);
+        paired_constrained_ens.push(ce);
+        println!(
+            "family={family} paired constrained_minus_hitrun={ch:+.5}±{ch_se:.5} constrained_minus_ensemble={ce:+.5}±{ce_se:.5}"
+        );
+        println!(
+            "family={family} paired hitrun_return_minus_hitrun={rh:+.5}±{rh_se:.5} hitrun_return_minus_ensemble={re:+.5}±{re_se:.5}"
+        );
 
         let (e_s, e_s_se) = paired_worlds(&test_world["rlcd-ensemble"], &test_world["rlcd-single"]);
         let (p_v, p_se) = paired_worlds(
@@ -525,8 +638,9 @@ fn main() {
         let (m, s) = mean_se(vals);
         let (cm, _) = mean_se(arm_brier_cal.get(name).expect("cal"));
         let (im, _) = mean_se(arm_in.get(name).expect("in"));
+        let (rm, _) = mean_se(arm_ret.get(name).expect("ret"));
         println!(
-            "aggregate arm={name} brier_test_mean={m:.5} se={s:.5} brier_cal_mean={cm:.5} in_region_mean={im:.3}"
+            "aggregate arm={name} brier_test_mean={m:.5} se={s:.5} brier_cal_mean={cm:.5} in_region_mean={im:.3} return_mean={rm:.5}"
         );
     }
     for name in arm_brier_test.keys() {
@@ -548,6 +662,10 @@ fn main() {
         ("ensemble_minus_single", &paired_e_s),
         ("pcnl_minus_ensemble", &paired_pcnl),
         ("hitrun_minus_ensemble", &paired_hit),
+        ("hitrun_return_minus_hitrun", &paired_ret_hit),
+        ("hitrun_return_minus_ensemble", &paired_ret_ens),
+        ("constrained_minus_hitrun", &paired_constrained_hit),
+        ("constrained_minus_ensemble", &paired_constrained_ens),
     ] {
         let (m, s) = mean_se(vals);
         println!("paired {name} delta_mean={m:+.5} se={s:.5}");

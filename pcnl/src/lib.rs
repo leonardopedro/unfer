@@ -79,6 +79,7 @@ pub mod approx_pricing;
 pub mod budget;
 pub mod certificate;
 pub mod chart_lipschitz;
+pub mod constrained;
 pub mod continual;
 pub mod diag;
 pub mod dim_benchmark;

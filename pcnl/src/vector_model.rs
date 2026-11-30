@@ -226,6 +226,62 @@ pub fn predict(
     forward(&theta, shapes, &e)?.to_vec1::<f32>()
 }
 
+/// `f_θ(E)` for a batch of embeddings, shape `[B, q]`.  Rows never interact,
+/// so this is the same function as a stack of per-row [`forward`] calls without
+/// the per-call parameter rebuild.
+pub fn forward_batch(
+    theta: &Tensor,
+    shapes: &VectorShapes,
+    embeddings: &Tensor,
+) -> candle_core::Result<Tensor> {
+    if theta.dims() != [shapes.flat_size()] {
+        return Err(candle_core::Error::Msg(format!(
+            "theta must be [{}], got {:?}",
+            shapes.flat_size(),
+            theta.dims()
+        )));
+    }
+    if embeddings.dims().len() != 2 || embeddings.dim(1)? != shapes.input {
+        return Err(candle_core::Error::Msg(format!(
+            "embeddings must be [B, {}], got {:?}",
+            shapes.input,
+            embeddings.dims()
+        )));
+    }
+    let b = embeddings.dim(0)?;
+    let s = unflatten(theta, shapes)?;
+    let mut x = embeddings
+        .matmul(&s.projection)?
+        .reshape((b, shapes.tokens, shapes.width))?;
+    let tau = (shapes.width as f64).sqrt();
+    for w in &s.layers {
+        x = layer(&x, w, Variant::Standard, tau, NormGrad::Exact)?;
+    }
+    let last = x.narrow(1, shapes.tokens - 1, 1)?.squeeze(1)?;
+    last.matmul(&s.readout)?
+        .broadcast_add(&s.bias.reshape((1, shapes.output))?)
+}
+
+/// Flat-vector convenience wrapper around [`forward_batch`]; returns
+/// `B × output` values in row-major order.
+pub fn predict_batch(
+    theta: &[f32],
+    shapes: &VectorShapes,
+    embeddings: &[f32],
+    batch: usize,
+) -> candle_core::Result<Vec<f32>> {
+    if batch == 0 || embeddings.len() != batch * shapes.input {
+        return Err(candle_core::Error::Msg(
+            "embeddings length must equal batch * input".into(),
+        ));
+    }
+    let theta = Tensor::from_vec(theta.to_vec(), shapes.flat_size(), &Device::Cpu)?;
+    let e = Tensor::from_vec(embeddings.to_vec(), (batch, shapes.input), &Device::Cpu)?;
+    forward_batch(&theta, shapes, &e)?
+        .flatten_all()?
+        .to_vec1::<f32>()
+}
+
 /// Deterministic prior/working-scale initial vector.
 pub fn init_flat(shapes: &VectorShapes, std: f64, seed: u64) -> Tensor {
     let mut rng = StdRng::seed_from_u64(seed);

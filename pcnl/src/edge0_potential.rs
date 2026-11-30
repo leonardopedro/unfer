@@ -101,6 +101,11 @@ impl Edge0Potential {
         &self.samples
     }
 
+    /// The freeze mask, so wrappers keep frozen entries fixed too.
+    pub fn trainable(&self) -> &[bool] {
+        &self.trainable
+    }
+
     /// Per-example exact-marginal NLL. `None` if any marginal is non-finite.
     pub fn losses(&self, theta: &Tensor) -> Result<Option<Vec<f64>>> {
         let mut out = Vec::with_capacity(self.samples.len());
@@ -855,4 +860,175 @@ pub fn one_hot(index: usize, len: usize) -> Tensor {
     let mut v = vec![0f32; len];
     v[index] = 1.0;
     Tensor::from_vec(v, vec![len], &candle_core::Device::Cpu).expect("cpu tensor")
+}
+
+/// Return-aware Edge0 target: NLL satisficing plus a floor on the expected
+/// truth mass `R̂(θ) = mean_s Σ_a p_θ(a|s) truth_s(a)`.
+///
+/// `truth_s` is the world's own outcome law, so `R̂` is the probability the
+/// model assigns to the realised world — a differentiable return surrogate,
+/// not a sampled rollout.  Both terms use autograd through the Edge0 chart and
+/// share the potential's freeze mask.
+pub struct EdgeReturnTarget {
+    potential: Edge0Potential,
+    pub tau: f64,
+    pub kappa: f64,
+    pub alpha: f64,
+    pub return_floor: f64,
+    pub kappa_return: f64,
+}
+
+impl EdgeReturnTarget {
+    pub fn new(
+        potential: Edge0Potential,
+        tau: f64,
+        kappa: f64,
+        alpha: f64,
+        return_floor: f64,
+        kappa_return: f64,
+    ) -> std::result::Result<Self, String> {
+        for (name, v) in [
+            ("tau", tau),
+            ("kappa", kappa),
+            ("alpha", alpha),
+            ("return_floor", return_floor),
+            ("kappa_return", kappa_return),
+        ] {
+            if !v.is_finite() {
+                return Err(format!("edge0 return: {name} must be finite"));
+            }
+        }
+        if kappa < 0.0 || alpha < 0.0 || kappa_return < 0.0 {
+            return Err("edge0 return: kappa, alpha and kappa_return must be >= 0".into());
+        }
+        Ok(Self {
+            potential,
+            tau,
+            kappa,
+            alpha,
+            return_floor,
+            kappa_return,
+        })
+    }
+
+    pub fn potential(&self) -> &Edge0Potential {
+        &self.potential
+    }
+
+    fn return_tensor(&self, theta: &Tensor) -> Option<(Tensor, Var)> {
+        let var = Var::from_tensor(theta).ok()?;
+        let mut terms = Vec::with_capacity(self.potential.samples.len());
+        for s in self.potential.samples() {
+            let input = ModelInput {
+                state: &s.input_state,
+                questions: std::slice::from_ref(&s.question),
+            };
+            let out = forward(var.as_tensor(), &self.potential.config, &input).ok()?;
+            let q = out.per_question.first()?;
+            let p = q.marginal().ok()?;
+            let n = p.dims1().ok()?;
+            if n != s.truth.len() {
+                return None;
+            }
+            let tv = Tensor::from_vec(
+                s.truth.iter().map(|v| *v as f32).collect::<Vec<f32>>(),
+                n,
+                &candle_core::Device::Cpu,
+            )
+            .ok()?;
+            terms.push(p.mul(&tv).ok()?.sum_all().ok()?);
+        }
+        let n = terms.len().max(1) as f64;
+        let mut total = terms[0].clone();
+        for t in &terms[1..] {
+            total = total.add(t).ok()?;
+        }
+        Some((total.affine(1.0 / n, 0.0).ok()?, var))
+    }
+
+    /// `R̂(θ)` — mean probability mass on the world's truth.
+    pub fn return_surrogate(&self, theta: &Tensor) -> Option<f64> {
+        let (r, _) = self.return_tensor(theta)?;
+        r.to_scalar::<f32>().ok().map(f64::from)
+    }
+
+    pub fn return_grad(&self, theta: &Tensor) -> Option<Vec<f32>> {
+        let (r, var) = self.return_tensor(theta)?;
+        let grads = r.backward().ok()?;
+        let grad = grads.get(var.as_tensor())?;
+        let values = grad.flatten_all().ok()?.to_vec1::<f32>().ok()?;
+        Some(
+            values
+                .into_iter()
+                .zip(self.potential.trainable())
+                .map(|(g, keep)| if *keep { g } else { 0.0 })
+                .collect(),
+        )
+    }
+}
+
+impl crate::vector_model::EnergyTarget for EdgeReturnTarget {
+    fn dim(&self) -> usize {
+        self.potential.config.flat_size()
+    }
+
+    fn energy_and_grad(&self, theta: &[f32]) -> Option<(f64, Vec<f32>)> {
+        let dim = self.dim();
+        if theta.len() != dim || theta.iter().any(|v| !v.is_finite()) {
+            return None;
+        }
+        let t = Tensor::from_vec(theta.to_vec(), dim, &candle_core::Device::Cpu).ok()?;
+        let loss = self.potential.mean_loss(&t);
+        let grad_loss = self.potential.mean_grad(&t)?;
+        let ret = self.return_surrogate(&t)?;
+        let grad_ret = self.return_grad(&t)?;
+        if !loss.is_finite() || !ret.is_finite() {
+            return None;
+        }
+        let l_ex = (loss - self.tau).max(0.0);
+        let r_ex = (self.return_floor - ret).max(0.0);
+        let phi = 0.5 * self.kappa * l_ex * l_ex
+            + self.alpha * loss
+            + 0.5 * self.kappa_return * r_ex * r_ex;
+        let dl = self.kappa * l_ex + self.alpha;
+        let dr = -self.kappa_return * r_ex;
+        let grad_loss = grad_loss.flatten_all().ok()?.to_vec1::<f32>().ok()?;
+        let grad: Vec<f32> = grad_loss
+            .iter()
+            .zip(&grad_ret)
+            .map(|(gl, gr)| (dl * f64::from(*gl) + dr * f64::from(*gr)) as f32)
+            .collect();
+        if !phi.is_finite() || grad.iter().any(|g| !g.is_finite()) {
+            return None;
+        }
+        Some((phi, grad))
+    }
+}
+
+impl crate::constrained::FeasibleReturn for EdgeReturnTarget {
+    fn dim(&self) -> usize {
+        self.potential.config.flat_size()
+    }
+    fn loss(&self, theta: &[f32]) -> Option<f64> {
+        let t = Tensor::from_vec(theta.to_vec(), self.dim(), &candle_core::Device::Cpu).ok()?;
+        let l = self.potential.mean_loss(&t);
+        l.is_finite().then_some(l)
+    }
+    fn loss_grad(&self, theta: &[f32]) -> Option<Vec<f32>> {
+        let t = Tensor::from_vec(theta.to_vec(), self.dim(), &candle_core::Device::Cpu).ok()?;
+        self.potential
+            .mean_grad(&t)?
+            .flatten_all()
+            .ok()?
+            .to_vec1::<f32>()
+            .ok()
+    }
+    fn ret(&self, theta: &[f32]) -> Option<f64> {
+        let t = Tensor::from_vec(theta.to_vec(), self.dim(), &candle_core::Device::Cpu).ok()?;
+        self.return_surrogate(&t)
+    }
+    fn ret_grad(&self, theta: &[f32]) -> Option<Vec<f32>> {
+        let t = Tensor::from_vec(theta.to_vec(), self.dim(), &candle_core::Device::Cpu).ok()?;
+        self.return_grad(&t)
+    }
 }

@@ -8328,7 +8328,7 @@ episode member draw is `−8.4099 ± 0.6909` versus per-step BMA `−8.4250`.
 ### P5 on RLCD/Edge0 checkpoints (reduced budget)
 
 `cargo run --offline --release -p pcnl --example r14_rl_edge0_multiseed`
-(log `logs/pcnl_r14_gates/rl_edge0_multiseed.log`, ≈34 s).  The synthetic
+(log `logs/pcnl_r14_gates/rl_edge0_multiseed.log`, ≈100 s).  The synthetic
 48-transition corpus is replaced by the Edge0 world model: three seed
 families × three members, each member a real `edge0_campaign` RLCD checkpoint
 written to `target/r14_edge0_checkpoints/*.safetensors` and reloaded before
@@ -8336,22 +8336,63 @@ use.  Reduced split `[24, 8, 8, 16]` worlds, 60 updates, 30 warm-start
 updates, 1684 parameters, `τ = 1.05`; the pCNL/hit-and-run chains run on the
 Edge0 training NLL through an `EnergyTarget` adapter.
 
-| arm (3 families) | test Brier | calibration Brier | in-region | div. TV | eff. rank |
-|---|---|---|---|---|---|
-| RLCD single | 0.14905 ± 0.00354 | 0.16933 | 1.000 | 0.000 | 1.000 |
-| RLCD ensemble (`M = 3`) | 0.14629 ± 0.00086 | 0.16791 | 1.000 | 0.0364 | 1.086 |
-| supervised ensemble | **0.14628 ± 0.00010** | **0.16508** | 1.000 | 0.0050 | 1.495 |
-| satisficing pCNL | 0.19051 ± 0.01131 | 0.22146 | **0.000** | 0.3349 | 1.798 |
-| satisficing hit-and-run | 0.14630 ± 0.00067 | 0.16926 | 1.000 | 0.0373 | 1.188 |
-| distilled student (no-ul) | 0.15638 ± 0.00043 | — | — | — | — |
+| arm (3 families) | test Brier | calibration Brier | in-region | div. TV | eff. rank | return `R̂` |
+|---|---|---|---|---|---|---|
+| RLCD single | 0.14905 ± 0.00354 | 0.16933 | 1.000 | 0.000 | 1.000 | 0.38711 |
+| RLCD ensemble (`M = 3`) | 0.14629 ± 0.00086 | 0.16791 | 1.000 | 0.0364 | 1.086 | 0.38779 |
+| supervised ensemble | **0.14628 ± 0.00010** | **0.16508** | 1.000 | 0.0050 | 1.495 | 0.38881 |
+| satisficing pCNL | 0.19051 ± 0.01131 | 0.22146 | **0.000** | 0.3349 | 1.798 | 0.38887 |
+| satisficing hit-and-run | 0.14630 ± 0.00067 | 0.16926 | 1.000 | 0.0373 | 1.188 | 0.38775 |
+| **hit-and-run + return floor** | 0.14658 ± 0.00127 | 0.16728 | 1.000 | 0.0416 | 1.227 | 0.38787 |
+| **hard-constrained return** | 0.19347 ± 0.00510 | **0.13937** | **1.000** | 0.1667 | 1.510 | **0.41145** |
+| distilled student (no-ul) | 0.15638 ± 0.00043 | — | — | — | — | — |
 
 The paired, world-clustered contrasts are: RLCD ensemble − single
 `−0.00275 ± 0.00399` (not significant), hit-and-run − ensemble
 `+0.00001 ± 0.00020` (indistinguishable), and pCNL − ensemble
-`+0.04422 ± 0.01068` (pCNL is worse).  pCNL accepted only `3/90` moves and its
+`+0.04422 ± 0.01068` (pCNL is worse); the return floor's paired contrasts are
+`+0.00028 ± 0.00062` against plain hit-and-run and `+0.00029 ± 0.00041`
+against the ensemble; the hard-constrained arm is `+0.04717 ± 0.00565` worse
+than plain hit-and-run on test Brier.  pCNL accepted only `3/90` moves and its
 retained NLL (`1.18–1.27`) left the `τ = 1.05` region in all three families;
 hit-and-run accepted `24/24` with `6/6` in-region draws.  This is the same
 region-retention pattern seen on the synthetic corpus, now on the Edge0 NLL.
+
+The return-aware tier uses `EdgeReturnTarget`: the same NLL satisficing hinge
+plus a floor on the expected truth mass
+`R̂(θ) = mean_s Σ_a p_θ(a|s) truth_s(a)` (world law as reward), with autograd
+through the Edge0 chart and the potential's freeze mask.  With
+`τ = 1.05`, floor `= knee + 0.0005` and `κ_R = 15 000`, hit-and-run keeps all
+three families in-region and improves the **calibration** Brier
+(`0.16926 → 0.16728`, close to the ensemble's `0.16791`), but the return itself
+moves only `+0.00008` (`0.38779 → 0.38787`) and test Brier is unchanged within
+noise (`+0.00028 ± 0.00062`).  The floor is **not reached**.  Raising `κ_R` to
+`5e4` and `1e6` does move `R̂` to `0.393–0.404`, but `in_region` falls to
+`0.33–0.44` and test Brier degrades to `0.17–0.19`; on Edge0 the truth-mass
+return and the NLL region are tightly coupled, so there is no free return
+inside `L ≤ τ`.  The calibration gain is reported as such, not as a return win.
+
+#### Constrained sampler
+
+`pcnl::constrained` takes the constraint literally instead of penalising it:
+`maximise R(θ) subject to L(θ) ≤ τ`.  Each move builds a return-tilted direction
+(the loss-tangent projection of `∇R`, mixed with a random direction and
+projected so it is not first-order loss-increasing), expands/backtracks a step
+until the endpoint is feasible, scores four fractions of that feasible step by
+`R`, and re-evaluates `L` **before committing**.  Every retained draw and the
+returned best point therefore satisfy `L ≤ τ` by construction; an infeasible
+start is refused rather than silently repaired.  It is an optimization
+sampler, not a π-invariant MCMC kernel.
+
+On Edge0 (`τ = 1.05`, 20 moves from each RLCD checkpoint) the hard-constrained
+arm reaches `R̂ = 0.41145` — `+0.0237` over the knee and `+0.0236` over the
+penalised return floor — with `in_region = 1.000` in every family (NLL at the
+`1.0500` boundary).  The price is test Brier: `0.19347` (`+0.04717 ± 0.00565`
+vs plain hit-and-run), while calibration improves to `0.13937`.  This is the
+honest trade-off the earlier penalty could not make: the guarantee is real,
+but maximizing truth mass is not the same as minimizing Brier, so the
+constrained arm should be reported as a return-target diagnostic, not as a
+better forecaster.
 
 The KL-distilled linear student uses eight **teacher-independent** surface
 features (state-token buckets/sum, question-token sum, option count, outcome
@@ -8400,6 +8441,37 @@ members toward the same high-reward region.  pCNL on this target accepted
 `0/900` proposals and stayed at its knee starts, so the viable sampler for
 the return-aware objective is hit-and-run, not pCNL.
 
+#### Multi-step return surrogate
+
+`RlReturnTarget::with_multistep(env, H, γ)` replaces the one-step `R̂` with the
+exact finite-horizon expected return over the action tree,
+`E_π[Σ_{t<H} γ^t r(s_t,a_t)]`, using the environment's deterministic dynamics.
+The expectation is enumerated exactly (`5^H` paths per cached state) and
+differentiated by the score function, so it is unbiased for that tree but is
+still not a sampled rollout.  Four tests pin it: `H = 1` equals the one-step
+surrogate, the value matches an independent path enumeration at `H = 3`, the
+energy gradient matches central differences, and invalid `H`/`γ` are rejected.
+
+`R14_RETURN_HORIZON=2|3 R14_RETURN_GAMMA=0.95` reruns the same campaign
+(logs `return_aware_multistep_h2.log`, `return_aware_multistep_h3.log`):
+
+| return floor | in-region | surrogate | div. TV | nominal return | shifted | vs knee |
+|---|---|---|---|---|---|---|
+| one-step | 1.000 | −0.16997 | 0.174 | −6.0169 | −8.6475 | +0.0031 ± 0.3472 |
+| **2-step, γ=0.95** | 1.000 | −0.29887 | 0.217 | **−5.5425** | **−8.4587** | **+0.4774 ± 0.0786** |
+| 3-step, γ=0.95 | 0.889 | −0.42209 | 0.266 | −5.5022 | −8.0586 | +0.5178 ± 0.3506 |
+
+Both multi-step floors buy real return rather than merely closing the deficit:
+`+0.477 ± 0.079` nominal against the knee ensemble at `H = 2`, where the
+one-step floor was flat (`+0.003 ± 0.347`).  They also recover some diversity
+(`0.174 → 0.217 → 0.266`) without reaching the plain tier's `0.334`.  At
+`H = 3` one of nine members leaves the region (`in_region_mean = 0.889`), so
+the larger horizon trades the constraint for another `0.04` of return — the
+`H = 2` row is the better satisficing point.  pCNL still accepts `0/900` at
+`H = 2`; at `H = 3` it moves slightly (`−6.0026` nominal, diversity `0.253`)
+but remains behind hit-and-run.  The `H = 3` run costs `3.25 s` versus
+`0.33 s` for one-step, consistent with `5^H` enumeration.
+
 ### Serving cost: distilled student vs `M = 3` ensemble
 
 `cargo run --offline --release -p pcnl --example r14_serving_bench`
@@ -8420,7 +8492,7 @@ architecture, so this is not a compressed student):
 | student `predict` | 107.4 µs | 106.8 µs | 110.6 µs | 113.9 µs | 9 308 | 363 544 B | 229 512 |
 
 Memory ratio is exactly `3.000` (688 536 / 229 512; allocator delta
-688 608 B including the `Vec` headers), and the student is `3.04×` faster
+688 608 B including the `Vec` headers), and the student is `3.02×` faster
 end-to-end.  The flat-slice `predict` entry point clones the parameter vector
 per call, which is why it allocates ~3× the forward path; the ensemble pays
 that clone three times.
@@ -8435,8 +8507,99 @@ softmax student):
 
 Here the student is only `12.5 %` smaller than the three-member ensemble
 (160 vs 180 bytes — the members are compact `f32` flat policies, the student
-stores `f64` weights plus a bias) but is `3.2×` faster.  At these sizes the
+stores `f64` weights plus a bias) but is `3.06×` faster.  At these sizes the
 latency, not the bytes, is the serving argument.
+
+Per-arm cost, measured on the same host (each P4 vector arm shares the
+57 378-parameter architecture, so cost depends only on the member count; the
+P4 student and label control also keep that architecture):
+
+| case | arms | members | model bytes | mean | p99 | qps | alloc/query |
+|---|---|---|---|---|---|---|---|
+| P4 single | radical, SGD-SWA, sharp Gibbs, student, label control | 1 | 229 512 | 104.4 µs | 111.3 µs | 9 574 | 130 448 B |
+| P4 ensemble | radical-deep, knee, pCNL, hit-run, prior-only | 3 | 688 536 | 314.8 µs | 360.5 µs | 3 177 | 391 296 B |
+| P5 single | radical, SGD-SWA, sharp Gibbs | 1 | 60 | 0.103 µs | 0.157 µs | 7 003 207 | 88 B |
+| P5 ensemble | radical-deep, knee, pCNL, hit-run, hit-run-return, prior-only | 3 | 180 | 0.333 µs | 0.417 µs | 2 692 522 | 360 B |
+| P4 compressed student | width 8, 2 layers, 25 618 parameters | 1 | 102 472 | 54.2 µs | 60.6 µs | 18 420 | 68 656 B |
+| P5 student | distilled student, label control | 1 | 160 | 0.109 µs | 0.157 µs | 6 737 380 | 88 B |
+
+A genuinely compressed P4 student (`VectorShapes::with_width(768, 2, 8, 16, 2, 4)`,
+25 618 parameters) was trained on the same teacher mean and measured on the
+same 120/60 fixture split (`serving_compressed` in the log):
+
+| model | parameters | bytes | mean | p99 | qps | test RMSE |
+|---|---|---|---|---|---|---|
+| P4 ensemble (3) | 172 134 | 688 536 | 312.2 µs | 324.9 µs | 3 203 | **0.15276** |
+| full-size student | 57 378 | 229 512 | 103.1 µs | 110.1 µs | 9 699 | 0.69367 |
+| **compressed student** | **25 618** | **102 472** | **54.2 µs** | 60.6 µs | 18 420 | 0.47950 |
+
+Compression buys real serving cost: `2.24×` fewer weights than the full-size
+student, `6.72×` fewer than the ensemble, `1.90×` faster than the full student
+and `5.76×` faster than the ensemble (`68 656` B/query vs `391 296` B/query).
+The accuracy cost is real too: on this single fit the compressed student's test
+RMSE is `3.14×` the ensemble's, though it beats the full-size student
+(`0.479` vs `0.694`) on the small 120-row training set.  These are one-fit
+numbers from the serving bench, not the multi-seed campaign.
+
+### Batched serving
+
+`forward_batch` evaluates a `[B, 768]` embedding batch without rebuilding the
+parameters per row; rows never interact, and a test pins it to the stacked
+single-row `forward`.  Throughput over 2 048 rows, batch sizes 1/8/32/64
+(`serving_batch.log`; timings are host-specific):
+
+| P4 arm | B=1 rows/s | B=8 | B=32 | B=64 | B=64 per row |
+|---|---|---|---|---|---|
+| ensemble (3) | 3 550 | 16 743 | 24 150 | 24 987 | 40.0 µs |
+| full-size student | 10 649 | 50 011 | 76 439 | 80 830 | 12.4 µs |
+| compressed student | 20 600 | 110 979 | 214 048 | 198 915 | 5.0 µs |
+
+Batching pays for every P4 arm (`7.0×` ensemble, `7.6×` full student, `9.7×`
+compressed student from B=1 to B=64).  At B=64 the compressed student serves
+`7.96×` the ensemble's rows/s (`3.23×` for the full student), and its per-row
+cost is `8.0×` lower than the ensemble.  The B=32→64 plateau for the compressed
+student is per-call allocation/flatten overhead, not a matrix limit.
+
+The P5 policy has only a per-row softmax path (no batch kernel), so its
+`serving_batch` rows are the loop itself: ensemble `2.36M→3.21M` rows/s,
+student `5.24M→12.36M` from B=1 to B=64, marked `note=per-row-loop`.  Those
+gains are dispatch amortisation and should not be read as a batched matmul.
+
+### Multi-threaded serving
+
+No CUDA device exists on this host (`nvidia-smi` absent, no `/dev/nvidia*`), so
+no GPU number is claimed.  Scale-out was measured with rayon over independent
+rows at B=64 (4 096 rows); the thread=1 row is the same-harness baseline.
+
+| threads | P4 ensemble | full student | compressed student |
+|---|---|---|---|
+| 1 | 33 877 | 102 015 | 258 711 |
+| 2 | 53 641 | 159 633 | **335 405** |
+| 4 | **55 465** | **167 142** | 323 282 |
+| 8 | 27 876 | 86 422 | 165 821 |
+| 12 | 27 036 | 80 245 | 154 769 |
+
+Rows/s with Candle's inner pool pinned (`RAYON_NUM_THREADS=1`); with the
+default 12-thread inner pool the outer pools gain only `1.03–1.07×` at two
+threads and regress at four or more — Candle's CPU matmul already uses the
+machine.  Even pinned, speed-up is sub-linear: `1.58×` at 2 threads for the
+ensemble, `1.64×` at 4 for the full student, `1.30×` at 2 for the compressed
+student, all dropping below single-thread throughput at 8–12 threads
+(allocation and bandwidth contention, since every batch allocates its output).
+
+P5 does not benefit at all: student `12.79M` rows/s at 1 thread falls to
+`6.10M` at 2 and `5.73M` at 4; ensemble `3.11M → 1.62M → 1.45M`.  Its per-row
+`Vec` allocation contends worse than the scalar softmax work, so the P5
+serving path should stay on one thread.
+
+Consequences: the P4 distilled student is **3.02× faster** than the
+three-member ensemble but does **not** save weights (`229 512` bytes is one
+full vector head, not a smaller one); the compressed student is the only P4
+variant that saves both.  The P5 student is **3.06× faster** than
+the ensemble and uses `160` bytes versus `180`, but it is **2.67× larger**
+than one raw `f32` policy (`60` bytes) because it stores `f64` weights and a
+bias.  Neither student is a compressed model; the saving is ensemble
+replication, not distillation.
 
 ### P6 — written-review gate and scoped heterogeneity evaluation
 

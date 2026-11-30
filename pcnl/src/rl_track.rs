@@ -23,7 +23,7 @@
 //! D5 estimator lives in [`crate::policy_readout`].
 
 use crate::ensemble_diag::{kl_divergence, tv_distance};
-use crate::mdp::Corpus;
+use crate::mdp::{Corpus, MdpEnv};
 use crate::vector_model::EnergyTarget;
 
 /// One offline transition with its nonnegative training weight.
@@ -256,6 +256,12 @@ impl EnergyTarget for RlLoss {
 /// surrogate, not the sampled rollout return; the campaign reports both.
 /// Adding the return floor changes the target from the plain satisficing
 /// potential, so results must be labelled as such.
+///
+/// [`RlReturnTarget::with_multistep`] replaces `R̂` with the exact finite-horizon
+/// expected return over the action tree, `E_π[Σ_{t<H} γ^t r(s_t,a_t)]`, using the
+/// environment's deterministic dynamics.  It is still not a sampled rollout:
+/// the expectation is enumerated exactly (`A^H` paths) and differentiated by the
+/// score function, so it is unbiased for the tree it defines.
 #[derive(Clone, Copy, Debug)]
 pub struct ReturnAwareConfig {
     pub tau: f64,
@@ -285,12 +291,19 @@ impl ReturnAwareConfig {
     }
 }
 
-/// `RlLoss` plus a differentiable one-step return floor.
+struct MultiStepReturn {
+    env: MdpEnv,
+    horizon: usize,
+    gamma: f64,
+}
+
+/// `RlLoss` plus a differentiable return floor (one-step by default).
 pub struct RlReturnTarget {
     loss: RlLoss,
     states: Vec<Vec<f64>>,
     rewards: Vec<Vec<f64>>,
     config: ReturnAwareConfig,
+    multistep: Option<MultiStepReturn>,
 }
 
 impl RlReturnTarget {
@@ -320,7 +333,38 @@ impl RlReturnTarget {
             states,
             rewards,
             config,
+            multistep: None,
         })
+    }
+
+    /// Replace the one-step surrogate with the exact `H`-step expected return
+    /// over the action tree.  States are the first two policy features
+    /// (`[x₀, x₁, 1]`); dynamics and rewards come from `env`, with zero process
+    /// noise.
+    pub fn with_multistep(
+        mut self,
+        env: MdpEnv,
+        horizon: usize,
+        gamma: f64,
+    ) -> Result<Self, String> {
+        if horizon == 0 {
+            return Err("rl: multistep horizon must be >= 1".into());
+        }
+        if !gamma.is_finite() || !(0.0..=1.0).contains(&gamma) {
+            return Err("rl: multistep gamma must be in [0, 1]".into());
+        }
+        if self.loss.features() < 2 {
+            return Err("rl: multistep needs at least two state features".into());
+        }
+        if env.actions.len() != self.loss.classes() {
+            return Err("rl: multistep action count must match policy classes".into());
+        }
+        self.multistep = Some(MultiStepReturn {
+            env,
+            horizon,
+            gamma,
+        });
+        Ok(self)
     }
 
     pub fn inner(&self) -> &RlLoss {
@@ -336,14 +380,21 @@ impl RlReturnTarget {
         self.loss.loss(theta)
     }
 
-    /// Differentiable one-step return surrogate `R̂(θ)`.
+    /// Differentiable return surrogate `R̂(θ)` (one-step unless configured).
     pub fn return_surrogate(&self, theta: &[f32]) -> Option<f64> {
         self.return_surrogate_and_grad(theta).map(|(r, _)| r)
+    }
+
+    pub fn return_value_and_grad(&self, theta: &[f32]) -> Option<(f64, Vec<f32>)> {
+        self.return_surrogate_and_grad(theta)
     }
 
     fn return_surrogate_and_grad(&self, theta: &[f32]) -> Option<(f64, Vec<f32>)> {
         if theta.len() != self.loss.flat_size() || theta.iter().any(|v| !v.is_finite()) {
             return None;
+        }
+        if let Some(ms) = &self.multistep {
+            return self.multistep_surrogate_and_grad(theta, ms);
         }
         let features = self.loss.features();
         let n = self.states.len() as f64;
@@ -367,6 +418,88 @@ impl RlReturnTarget {
             return None;
         }
         Some((total / n, grad.into_iter().map(|g| g as f32).collect()))
+    }
+
+    fn multistep_surrogate_and_grad(
+        &self,
+        theta: &[f32],
+        ms: &MultiStepReturn,
+    ) -> Option<(f64, Vec<f32>)> {
+        let n = self.states.len() as f64;
+        let mut total = 0.0f64;
+        let mut grad = vec![0.0f64; theta.len()];
+        for s in &self.states {
+            let x = [s[0] as f32, s[1] as f32];
+            let mut score = vec![0.0f64; theta.len()];
+            self.walk_return_tree(theta, ms, x, 0, 1.0, 0.0, &mut score, &mut total, &mut grad)?;
+        }
+        if !total.is_finite() || grad.iter().any(|g| !g.is_finite()) {
+            return None;
+        }
+        Some((
+            total / n,
+            grad.into_iter().map(|g| (g / n) as f32).collect(),
+        ))
+    }
+
+    /// Enumerate one action-tree path.  `prob` is the path probability and
+    /// `score` is `∇θ log p(path)`; the leaf adds `prob·G` to the mean return
+    /// and `prob·G·score` to its gradient.
+    #[allow(clippy::too_many_arguments)]
+    fn walk_return_tree(
+        &self,
+        theta: &[f32],
+        ms: &MultiStepReturn,
+        x: [f32; 2],
+        depth: usize,
+        prob: f64,
+        ret: f64,
+        score: &mut [f64],
+        total: &mut f64,
+        grad: &mut [f64],
+    ) -> Option<()> {
+        if depth == ms.horizon {
+            *total += prob * ret;
+            for (g, s) in grad.iter_mut().zip(score.iter()) {
+                *g += prob * ret * s;
+            }
+            return Some(());
+        }
+        let features = self.loss.features();
+        let classes = self.loss.classes();
+        let phi = [f64::from(x[0]), f64::from(x[1]), 1.0];
+        if features != phi.len() {
+            // Features beyond [x₀, x₁, 1] cannot be reconstructed from the state.
+            return None;
+        }
+        let p = self.loss.probs(theta, &phi).ok()?;
+        let disc = ms.gamma.powi(depth as i32);
+        for (a, pa) in p.iter().enumerate() {
+            let child = ms.env.step(x, a, [0.0, 0.0]);
+            let r = f64::from(ms.env.reward(x, a));
+            let mut child_score = score.to_vec();
+            for c in 0..classes {
+                let d = (if c == a { 1.0 } else { 0.0 }) - p[c];
+                if d == 0.0 {
+                    continue;
+                }
+                for (f, ph) in phi.iter().enumerate() {
+                    child_score[c * features + f] += d * ph;
+                }
+            }
+            self.walk_return_tree(
+                theta,
+                ms,
+                child,
+                depth + 1,
+                prob * pa,
+                ret + disc * r,
+                &mut child_score,
+                total,
+                grad,
+            )?;
+        }
+        Some(())
     }
 }
 
@@ -510,4 +643,22 @@ pub fn linear_policy_probs(
             .sum();
     }
     crate::distill::softmax(&z)
+}
+
+impl crate::constrained::FeasibleReturn for RlReturnTarget {
+    fn dim(&self) -> usize {
+        self.loss.flat_size()
+    }
+    fn loss(&self, theta: &[f32]) -> Option<f64> {
+        self.loss.loss(theta)
+    }
+    fn loss_grad(&self, theta: &[f32]) -> Option<Vec<f32>> {
+        self.loss.energy_and_grad(theta).map(|(_, g)| g)
+    }
+    fn ret(&self, theta: &[f32]) -> Option<f64> {
+        self.return_surrogate(theta)
+    }
+    fn ret_grad(&self, theta: &[f32]) -> Option<Vec<f32>> {
+        self.return_value_and_grad(theta).map(|(_, g)| g)
+    }
 }

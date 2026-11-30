@@ -195,11 +195,27 @@ fn main() {
         .ok()
         .and_then(|v| v.parse::<f64>().ok())
         .unwrap_or(0.03);
+    let return_horizon = std::env::var("R14_RETURN_HORIZON")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(0);
+    let return_gamma = std::env::var("R14_RETURN_GAMMA")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+        .unwrap_or(0.95);
     let episodes = 200usize;
     let mut shifted = env.clone();
     shifted.a_mat[0][1] = 0.25;
     shifted.noise = 0.1;
 
+    println!(
+        "return_mode={}",
+        if return_horizon == 0 {
+            "one-step".to_string()
+        } else {
+            format!("multistep horizon={return_horizon} gamma={return_gamma}")
+        }
+    );
     println!(
         "r14=p5-return-aware seeds={} members={m} dim={} tau={tau} tau_return_arm={} kappa_return={kappa_return} floor_margin={floor_margin} objective=kappa*hinge(L-tau)+alpha*L+kappa_R*hinge(R_floor-Rhat)",
         families.len(),
@@ -227,6 +243,13 @@ fn main() {
         };
         let probe =
             RlReturnTarget::new(loss.clone(), states.clone(), rewards.clone(), probe_cfg).unwrap();
+        let probe = if return_horizon > 0 {
+            probe
+                .with_multistep(env.clone(), return_horizon, return_gamma)
+                .unwrap()
+        } else {
+            probe
+        };
         let knee_ret = mean(
             &knee
                 .iter()
@@ -243,6 +266,13 @@ fn main() {
         };
         let target =
             RlReturnTarget::new(loss.clone(), states.clone(), rewards.clone(), return_cfg).unwrap();
+        let target = if return_horizon > 0 {
+            target
+                .with_multistep(env.clone(), return_horizon, return_gamma)
+                .unwrap()
+        } else {
+            target
+        };
         let target_sat = Satisficing::new(&target, config, "rl-return", "mean").expect("sat");
         let target_strict = Satisficing::new(&target, strict, "rl-return", "mean").expect("strict");
 

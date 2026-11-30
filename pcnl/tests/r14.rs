@@ -642,3 +642,184 @@ fn return_aware_gradient_step_increases_the_return_surrogate() {
     let after = target.return_surrogate(&stepped).unwrap();
     assert!(after > start, "return did not improve: {start} -> {after}");
 }
+
+#[test]
+fn batch_forward_matches_stacked_single_row_forward() {
+    use pcnl::vector_model::{predict, predict_batch};
+    let shapes = pcnl::vector_model::VectorShapes::with_width(8, 2, 4, 4, 1, 2).unwrap();
+    let batch = 5usize;
+    let theta: Vec<f32> = (0..shapes.flat_size())
+        .map(|i| 0.05 * ((i as f32 * 0.37).sin()))
+        .collect();
+    let x: Vec<f32> = (0..batch * 8)
+        .map(|i| 0.1 * ((i as f32 * 0.91).cos()))
+        .collect();
+    let batched = predict_batch(&theta, &shapes, &x, batch).unwrap();
+    assert_eq!(batched.len(), batch * 2);
+    for row in 0..batch {
+        let single = predict(&theta, &shapes, &x[row * 8..(row + 1) * 8]).unwrap();
+        for (k, v) in single.iter().enumerate() {
+            let b = batched[row * 2 + k];
+            assert!((f64::from(b) - f64::from(*v)).abs() < 1e-6, "{b} vs {v}");
+        }
+    }
+}
+
+fn multistep_target(
+    loss: RlLoss,
+    states: Vec<Vec<f64>>,
+    rewards: Vec<Vec<f64>>,
+    horizon: usize,
+    gamma: f64,
+) -> RlReturnTarget {
+    RlReturnTarget::new(loss, states, rewards, base_return_config())
+        .unwrap()
+        .with_multistep(MdpEnv::default(), horizon, gamma)
+        .unwrap()
+}
+
+#[test]
+fn multistep_horizon_one_equals_the_one_step_surrogate() {
+    let (loss, states, rewards, theta) = return_aware_parts();
+    let one = RlReturnTarget::new(
+        loss.clone(),
+        states.clone(),
+        rewards.clone(),
+        base_return_config(),
+    )
+    .unwrap();
+    let multi = multistep_target(loss, states, rewards, 1, 1.0);
+    let a = one.return_surrogate(&theta).unwrap();
+    let b = multi.return_surrogate(&theta).unwrap();
+    assert!((a - b).abs() < 1e-9, "one-step {a} vs horizon-1 {b}");
+}
+
+#[test]
+fn multistep_return_matches_independent_path_enumeration() {
+    let (loss, states, rewards, theta) = return_aware_parts();
+    let env = MdpEnv::default();
+    let horizon = 3usize;
+    let gamma = 0.9f64;
+    let target = multistep_target(loss.clone(), states.clone(), rewards, horizon, gamma);
+    let got = target.return_surrogate(&theta).unwrap();
+
+    fn walk(
+        loss: &RlLoss,
+        env: &MdpEnv,
+        theta: &[f32],
+        x: [f32; 2],
+        depth: usize,
+        horizon: usize,
+        gamma: f64,
+        prob: f64,
+        ret: f64,
+    ) -> f64 {
+        if depth == horizon {
+            return prob * ret;
+        }
+        let phi = [f64::from(x[0]), f64::from(x[1]), 1.0];
+        let p = loss.probs(theta, &phi).unwrap();
+        let mut out = 0.0;
+        for (a, pa) in p.iter().enumerate() {
+            let child = env.step(x, a, [0.0, 0.0]);
+            let r = f64::from(env.reward(x, a));
+            out += walk(
+                loss,
+                env,
+                theta,
+                child,
+                depth + 1,
+                horizon,
+                gamma,
+                prob * pa,
+                ret + gamma.powi(depth as i32) * r,
+            );
+        }
+        out
+    }
+
+    let want: f64 = states
+        .iter()
+        .map(|s| {
+            walk(
+                &loss,
+                &env,
+                &theta,
+                [s[0] as f32, s[1] as f32],
+                0,
+                horizon,
+                gamma,
+                1.0,
+                0.0,
+            )
+        })
+        .sum::<f64>()
+        / states.len() as f64;
+    assert!(
+        (got - want).abs() < 1e-9,
+        "surrogate {got} vs enumeration {want}"
+    );
+}
+
+#[test]
+fn multistep_gradient_matches_finite_differences() {
+    let (loss, states, rewards, theta) = return_aware_parts();
+    let mut cfg = base_return_config();
+    cfg.return_floor = 1_000.0; // keep the return hinge active
+    cfg.kappa_return = 5.0;
+    let target = RlReturnTarget::new(loss, states, rewards, cfg)
+        .unwrap()
+        .with_multistep(MdpEnv::default(), 3, 0.9)
+        .unwrap();
+    let (value, grad) = target.energy_and_grad(&theta).unwrap();
+    assert!(value.is_finite());
+    let fd = fd_grad(|t| target.energy_and_grad(t).map(|(v, _)| v), &theta, 1e-3);
+    for (g, f) in grad.iter().zip(&fd) {
+        assert!(
+            (f64::from(*g) - f).abs() < 5e-2 * f.abs().max(1.0),
+            "{g} vs {f}"
+        );
+    }
+}
+
+#[test]
+fn multistep_config_rejects_invalid_horizon_and_gamma() {
+    let (loss, states, rewards, _) = return_aware_parts();
+    let a = RlReturnTarget::new(
+        loss.clone(),
+        states.clone(),
+        rewards.clone(),
+        base_return_config(),
+    )
+    .unwrap();
+    let b = RlReturnTarget::new(loss, states, rewards, base_return_config()).unwrap();
+    assert!(a.with_multistep(MdpEnv::default(), 0, 0.9).is_err());
+    assert!(b.with_multistep(MdpEnv::default(), 2, 1.5).is_err());
+}
+
+#[test]
+fn constrained_sampler_keeps_the_mdp_return_target_feasible() {
+    use pcnl::constrained::{ConstrainedSamplerConfig, run_feasible_return_sampler};
+    let (loss, states, rewards, theta) = return_aware_parts();
+    let target = RlReturnTarget::new(loss, states, rewards, base_return_config()).unwrap();
+    let start = target.loss_value(&theta).unwrap();
+    let run = run_feasible_return_sampler(
+        &target,
+        theta,
+        &ConstrainedSamplerConfig {
+            tau: start + 1e-4,
+            moves: 30,
+            step: 1e-3,
+            max_step: 1e-1,
+            min_step: 1e-9,
+            ..Default::default()
+        },
+        11,
+    )
+    .unwrap();
+    assert!(run.accepted > 0);
+    assert!(run.best.loss <= start + 1e-4);
+    for d in &run.draws {
+        assert!(d.loss <= start + 1e-4, "infeasible draw {}", d.loss);
+    }
+}

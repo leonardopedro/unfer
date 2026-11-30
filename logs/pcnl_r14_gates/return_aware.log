@@ -1,14 +1,4 @@
-    Blocking waiting for file lock on build directory
-   Compiling pcnl v0.1.0 (/home/leo/Projects/unfer/pcnl)
-warning: unknown and unstable feature specified for `-Ctarget-feature`: `fullfp16`
-  |
-  = note: it is still passed through to the codegen backend, but use of this feature might be unsound and the behavior of this feature can change in the future
-  = help: you might have meant: `fp16`
-
-warning: `pcnl` (lib) generated 1 warning
-warning: `pcnl` (example "r14_return_aware") generated 1 warning (1 duplicate)
-    Finished `release` profile [optimized] target(s) in 35.73s
-     Running `target/release/examples/r14_return_aware`
+return_mode=one-step
 r14=p5-return-aware seeds=3 members=3 dim=15 tau=1.2 tau_return_arm=1.0999999999999999 kappa_return=15000 floor_margin=0.03 objective=kappa*hinge(L-tau)+alpha*L+kappa_R*hinge(R_floor-Rhat)
 seed=401 pcnl_accept=0/900
 seed=401 arm=knee-stopped in_region=1.000 surrogate=-0.17281 diversity_tv=0.2044 nominal_return=-6.5367 nominal_se=0.617410 shifted_return=-9.4527 shifted_se=0.928119

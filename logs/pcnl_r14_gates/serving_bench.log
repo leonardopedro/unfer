@@ -1,9 +1,62 @@
+warning: unknown and unstable feature specified for `-Ctarget-feature`: `fullfp16`
+  |
+  = note: it is still passed through to the codegen backend, but use of this feature might be unsound and the behavior of this feature can change in the future
+  = help: you might have meant: `fp16`
+
+warning: `pcnl` (lib) generated 1 warning
+warning: `pcnl` (example "r14_serving_bench") generated 1 warning (1 duplicate)
+    Finished `release` profile [optimized] target(s) in 0.12s
+     Running `target/release/examples/r14_serving_bench`
 serving case=p4 members=3 bytes_per_member=229512 ensemble_bytes=688536 student_bytes=229512 memory_ratio=3.0000 heap_delta_bytes=688608
-serving case=p4 arm=member-forward n=9000 mean_us=104.283 p50_us=103.647 p90_us=107.189 p99_us=110.834 qps=9585.5 alloc_bytes_per_query=130448.0
-serving case=p4 arm=ensemble-forward-m3 n=3000 mean_us=312.457 p50_us=310.785 p90_us=316.566 p99_us=320.785 qps=3200.0 alloc_bytes_per_query=391296.0
-serving case=p4 arm=student-forward n=3000 mean_us=103.866 p50_us=103.335 p90_us=106.720 p99_us=110.366 qps=9623.8 alloc_bytes_per_query=130448.0
-serving case=p4 arm=ensemble-predict-m3 n=3000 mean_us=326.404 p50_us=324.587 p90_us=330.785 p99_us=336.983 qps=3063.3 alloc_bytes_per_query=1090584.0
-serving case=p4 arm=student-predict n=3000 mean_us=107.400 p50_us=106.772 p90_us=110.627 p99_us=113.907 qps=9307.5 alloc_bytes_per_query=363544.0
+serving case=p4 arm=member-forward n=9000 mean_us=103.023 p50_us=102.397 p90_us=105.730 p99_us=109.012 qps=9702.7 alloc_bytes_per_query=130448.0
+serving case=p4 arm=ensemble-forward-m3 n=3000 mean_us=308.841 p50_us=307.555 p90_us=312.192 p99_us=315.837 qps=3237.5 alloc_bytes_per_query=391296.0
+serving case=p4 arm=student-forward n=3000 mean_us=103.262 p50_us=102.813 p90_us=105.990 p99_us=108.908 qps=9680.2 alloc_bytes_per_query=130448.0
+serving case=p4 arm=ensemble-predict-m3 n=3000 mean_us=321.718 p50_us=320.369 p90_us=325.108 p99_us=327.452 qps=3107.9 alloc_bytes_per_query=1090584.0
+serving case=p4 arm=student-predict n=3000 mean_us=108.104 p50_us=107.084 p90_us=111.095 p99_us=115.991 qps=9247.0 alloc_bytes_per_query=363544.0
+serving case=p4 arm=compressed-student-forward n=3000 mean_us=54.235 p50_us=53.907 p90_us=54.220 p99_us=60.209 qps=18424.3 alloc_bytes_per_query=68656.0
+serving_compressed params=25618 bytes=102472 ratio_vs_full_student=0.4465 ratio_vs_ensemble=0.1488 mean_us=54.235 p99_us=60.209 qps=18424.3 alloc_bytes_per_query=68656.0 test_rmse=0.479498 full_student_rmse=0.693666 ensemble_rmse=0.152760
 serving case=p5 members=3 bytes_per_member=60 ensemble_bytes=180 student_bytes=160 memory_ratio=1.1250 heap_delta_bytes=252
-serving case=p5 arm=ensemble-probs-m3 n=200000 mean_us=0.333 p50_us=0.313 p90_us=0.416 p99_us=0.417 qps=2690886.6 alloc_bytes_per_query=360.0
-serving case=p5 arm=student-probs n=200000 mean_us=0.104 p50_us=0.104 p90_us=0.156 p99_us=0.157 qps=7008065.0 alloc_bytes_per_query=88.0
+serving case=p5 arm=ensemble-probs-m3 n=200000 mean_us=0.333 p50_us=0.313 p90_us=0.416 p99_us=0.417 qps=2690976.7 alloc_bytes_per_query=360.0
+serving case=p5 arm=student-probs n=200000 mean_us=0.104 p50_us=0.104 p90_us=0.156 p99_us=0.157 qps=7014600.7 alloc_bytes_per_query=88.0
+serving_batch case=p4 arm=ensemble batch=1 rows=2048 batch_us=281.724 per_row_us=281.724 rows_per_s=3549.6
+serving_batch case=p4 arm=full-student batch=1 rows=2048 batch_us=93.903 per_row_us=93.903 rows_per_s=10649.3
+serving_batch case=p4 arm=compressed-student batch=1 rows=2048 batch_us=48.545 per_row_us=48.545 rows_per_s=20599.6
+serving_batch case=p5 arm=ensemble batch=1 rows=2048 batch_us=0.424 per_row_us=0.424 rows_per_s=2360086.0 note=per-row-loop
+serving_batch case=p5 arm=student batch=1 rows=2048 batch_us=0.191 per_row_us=0.191 rows_per_s=5238561.7 note=per-row-loop
+serving_batch case=p4 arm=ensemble batch=8 rows=2048 batch_us=477.799 per_row_us=59.725 rows_per_s=16743.4
+serving_batch case=p4 arm=full-student batch=8 rows=2048 batch_us=159.966 per_row_us=19.996 rows_per_s=50010.7
+serving_batch case=p4 arm=compressed-student batch=8 rows=2048 batch_us=72.085 per_row_us=9.011 rows_per_s=110979.4
+serving_batch case=p5 arm=ensemble batch=8 rows=2048 batch_us=2.699 per_row_us=0.337 rows_per_s=2964047.9 note=per-row-loop
+serving_batch case=p5 arm=student batch=8 rows=2048 batch_us=0.843 per_row_us=0.105 rows_per_s=9486576.1 note=per-row-loop
+serving_batch case=p4 arm=ensemble batch=32 rows=2048 batch_us=1325.064 per_row_us=41.408 rows_per_s=24149.8
+serving_batch case=p4 arm=full-student batch=32 rows=2048 batch_us=418.633 per_row_us=13.082 rows_per_s=76439.3
+serving_batch case=p4 arm=compressed-student batch=32 rows=2048 batch_us=149.499 per_row_us=4.672 rows_per_s=214048.4
+serving_batch case=p5 arm=ensemble batch=32 rows=2048 batch_us=10.122 per_row_us=0.316 rows_per_s=3161357.3 note=per-row-loop
+serving_batch case=p5 arm=student batch=32 rows=2048 batch_us=2.710 per_row_us=0.085 rows_per_s=11807981.9 note=per-row-loop
+serving_batch case=p4 arm=ensemble batch=64 rows=2048 batch_us=2561.323 per_row_us=40.021 rows_per_s=24987.1
+serving_batch case=p4 arm=full-student batch=64 rows=2048 batch_us=791.790 per_row_us=12.372 rows_per_s=80829.5
+serving_batch case=p4 arm=compressed-student batch=64 rows=2048 batch_us=321.745 per_row_us=5.027 rows_per_s=198915.1
+serving_batch case=p5 arm=ensemble batch=64 rows=2048 batch_us=19.914 per_row_us=0.311 rows_per_s=3213829.5 note=per-row-loop
+serving_batch case=p5 arm=student batch=64 rows=2048 batch_us=5.177 per_row_us=0.081 rows_per_s=12361402.0 note=per-row-loop
+serving_arm case=p4 arm=compressed-student members=1 model_bytes=102472 mean_us=54.235 p99_us=60.209 qps=18424.3 alloc_bytes_per_query=68656.0
+serving_arm case=p4 arm=radical-single members=1 model_bytes=229512 mean_us=103.852 p99_us=111.199 qps=9624.8 alloc_bytes_per_query=130448.0
+serving_arm case=p4 arm=sgd-swa members=1 model_bytes=229512 mean_us=103.852 p99_us=111.199 qps=9624.8 alloc_bytes_per_query=130448.0
+serving_arm case=p4 arm=sharp-gibbs members=1 model_bytes=229512 mean_us=103.852 p99_us=111.199 qps=9624.8 alloc_bytes_per_query=130448.0
+serving_arm case=p4 arm=distilled-student members=1 model_bytes=229512 mean_us=103.852 p99_us=111.199 qps=9624.8 alloc_bytes_per_query=130448.0
+serving_arm case=p4 arm=label-control members=1 model_bytes=229512 mean_us=103.852 p99_us=111.199 qps=9624.8 alloc_bytes_per_query=130448.0
+serving_arm case=p4 arm=radical-deep members=3 model_bytes=688536 mean_us=310.516 p99_us=320.316 qps=3220.0 alloc_bytes_per_query=391296.0
+serving_arm case=p4 arm=knee-stopped members=3 model_bytes=688536 mean_us=310.516 p99_us=320.316 qps=3220.0 alloc_bytes_per_query=391296.0
+serving_arm case=p4 arm=satisficing-pcnl members=3 model_bytes=688536 mean_us=310.516 p99_us=320.316 qps=3220.0 alloc_bytes_per_query=391296.0
+serving_arm case=p4 arm=satisficing-hitrun members=3 model_bytes=688536 mean_us=310.516 p99_us=320.316 qps=3220.0 alloc_bytes_per_query=391296.0
+serving_arm case=p4 arm=prior-only members=3 model_bytes=688536 mean_us=310.516 p99_us=320.316 qps=3220.0 alloc_bytes_per_query=391296.0
+serving_arm case=p5 arm=radical-single members=1 model_bytes=60 mean_us=0.103 p99_us=0.157 qps=7038773.8 alloc_bytes_per_query=88.0
+serving_arm case=p5 arm=sgd-swa members=1 model_bytes=60 mean_us=0.103 p99_us=0.157 qps=7038773.8 alloc_bytes_per_query=88.0
+serving_arm case=p5 arm=sharp-gibbs members=1 model_bytes=60 mean_us=0.103 p99_us=0.157 qps=7038773.8 alloc_bytes_per_query=88.0
+serving_arm case=p5 arm=radical-deep members=3 model_bytes=180 mean_us=0.332 p99_us=0.417 qps=2694532.3 alloc_bytes_per_query=360.0
+serving_arm case=p5 arm=knee-stopped members=3 model_bytes=180 mean_us=0.332 p99_us=0.417 qps=2694532.3 alloc_bytes_per_query=360.0
+serving_arm case=p5 arm=satisficing-pcnl members=3 model_bytes=180 mean_us=0.332 p99_us=0.417 qps=2694532.3 alloc_bytes_per_query=360.0
+serving_arm case=p5 arm=satisficing-hitrun members=3 model_bytes=180 mean_us=0.332 p99_us=0.417 qps=2694532.3 alloc_bytes_per_query=360.0
+serving_arm case=p5 arm=satisficing-hitrun-return members=3 model_bytes=180 mean_us=0.332 p99_us=0.417 qps=2694532.3 alloc_bytes_per_query=360.0
+serving_arm case=p5 arm=prior-only members=3 model_bytes=180 mean_us=0.332 p99_us=0.417 qps=2694532.3 alloc_bytes_per_query=360.0
+serving_arm case=p5 arm=distilled-student members=1 model_bytes=160 mean_us=0.103 p99_us=0.157 qps=7055872.1 alloc_bytes_per_query=88.0
+serving_arm case=p5 arm=label-control members=1 model_bytes=160 mean_us=0.103 p99_us=0.157 qps=7055872.1 alloc_bytes_per_query=88.0
