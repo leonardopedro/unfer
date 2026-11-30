@@ -1,0 +1,20 @@
+serving_batch case=p4 arm=ensemble batch=1 rows=2048 batch_us=281.724 per_row_us=281.724 rows_per_s=3549.6
+serving_batch case=p4 arm=full-student batch=1 rows=2048 batch_us=93.903 per_row_us=93.903 rows_per_s=10649.3
+serving_batch case=p4 arm=compressed-student batch=1 rows=2048 batch_us=48.545 per_row_us=48.545 rows_per_s=20599.6
+serving_batch case=p5 arm=ensemble batch=1 rows=2048 batch_us=0.424 per_row_us=0.424 rows_per_s=2360086.0 note=per-row-loop
+serving_batch case=p5 arm=student batch=1 rows=2048 batch_us=0.191 per_row_us=0.191 rows_per_s=5238561.7 note=per-row-loop
+serving_batch case=p4 arm=ensemble batch=8 rows=2048 batch_us=477.799 per_row_us=59.725 rows_per_s=16743.4
+serving_batch case=p4 arm=full-student batch=8 rows=2048 batch_us=159.966 per_row_us=19.996 rows_per_s=50010.7
+serving_batch case=p4 arm=compressed-student batch=8 rows=2048 batch_us=72.085 per_row_us=9.011 rows_per_s=110979.4
+serving_batch case=p5 arm=ensemble batch=8 rows=2048 batch_us=2.699 per_row_us=0.337 rows_per_s=2964047.9 note=per-row-loop
+serving_batch case=p5 arm=student batch=8 rows=2048 batch_us=0.843 per_row_us=0.105 rows_per_s=9486576.1 note=per-row-loop
+serving_batch case=p4 arm=ensemble batch=32 rows=2048 batch_us=1325.064 per_row_us=41.408 rows_per_s=24149.8
+serving_batch case=p4 arm=full-student batch=32 rows=2048 batch_us=418.633 per_row_us=13.082 rows_per_s=76439.3
+serving_batch case=p4 arm=compressed-student batch=32 rows=2048 batch_us=149.499 per_row_us=4.672 rows_per_s=214048.4
+serving_batch case=p5 arm=ensemble batch=32 rows=2048 batch_us=10.122 per_row_us=0.316 rows_per_s=3161357.3 note=per-row-loop
+serving_batch case=p5 arm=student batch=32 rows=2048 batch_us=2.710 per_row_us=0.085 rows_per_s=11807981.9 note=per-row-loop
+serving_batch case=p4 arm=ensemble batch=64 rows=2048 batch_us=2561.323 per_row_us=40.021 rows_per_s=24987.1
+serving_batch case=p4 arm=full-student batch=64 rows=2048 batch_us=791.790 per_row_us=12.372 rows_per_s=80829.5
+serving_batch case=p4 arm=compressed-student batch=64 rows=2048 batch_us=321.745 per_row_us=5.027 rows_per_s=198915.1
+serving_batch case=p5 arm=ensemble batch=64 rows=2048 batch_us=19.914 per_row_us=0.311 rows_per_s=3213829.5 note=per-row-loop
+serving_batch case=p5 arm=student batch=64 rows=2048 batch_us=5.177 per_row_us=0.081 rows_per_s=12361402.0 note=per-row-loop

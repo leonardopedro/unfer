@@ -1,0 +1,27 @@
+return_mode=multistep horizon=3 gamma=0.95
+r14=p5-return-aware seeds=3 members=3 dim=15 tau=1.2 tau_return_arm=1.0999999999999999 kappa_return=15000 floor_margin=0.03 objective=kappa*hinge(L-tau)+alpha*L+kappa_R*hinge(R_floor-Rhat)
+seed=401 pcnl_accept=0/900
+seed=401 arm=knee-stopped in_region=1.000 surrogate=-0.45058 diversity_tv=0.2044 nominal_return=-6.5367 nominal_se=0.617410 shifted_return=-9.4527 shifted_se=0.928119
+seed=401 arm=satisficing-pcnl-return in_region=1.000 surrogate=-0.45058 diversity_tv=0.2044 nominal_return=-6.5367 nominal_se=0.617410 shifted_return=-9.4527 shifted_se=0.928119
+seed=401 arm=satisficing-hitrun in_region=1.000 surrogate=-0.49464 diversity_tv=0.2956 nominal_return=-7.1692 nominal_se=0.646770 shifted_return=-10.6408 shifted_se=0.995737
+seed=401 arm=satisficing-hitrun-return in_region=1.000 surrogate=-0.42387 diversity_tv=0.2368 nominal_return=-5.3445 nominal_se=0.494651 shifted_return=-7.9263 shifted_se=0.819979
+seed=401 paired hitrun_return_minus_hitrun nominal=+1.8247 se=0.2619 shifted=+2.7145 hitrun_return_minus_knee nominal=+1.1923 se=0.2470
+seed=502 pcnl_accept=42/900
+seed=502 arm=knee-stopped in_region=1.000 surrogate=-0.44799 diversity_tv=0.2538 nominal_return=-5.8252 nominal_se=0.527196 shifted_return=-8.3686 shifted_se=0.844154
+seed=502 arm=satisficing-pcnl-return in_region=1.000 surrogate=-0.44796 diversity_tv=0.3457 nominal_return=-5.7731 nominal_se=0.529436 shifted_return=-8.4946 shifted_se=0.844560
+seed=502 arm=satisficing-hitrun in_region=1.000 surrogate=-0.48950 diversity_tv=0.3833 nominal_return=-8.0707 nominal_se=0.755152 shifted_return=-12.1181 shifted_se=1.158463
+seed=502 arm=satisficing-hitrun-return in_region=1.000 surrogate=-0.42499 diversity_tv=0.2282 nominal_return=-5.8106 nominal_se=0.623825 shifted_return=-8.4268 shifted_se=0.939623
+seed=502 paired hitrun_return_minus_hitrun nominal=+2.2601 se=0.3045 shifted=+3.6913 hitrun_return_minus_knee nominal=+0.0146 se=0.2485
+seed=603 pcnl_accept=0/900
+seed=603 arm=knee-stopped in_region=1.000 surrogate=-0.43888 diversity_tv=0.2088 nominal_return=-5.6980 nominal_se=0.516026 shifted_return=-8.2774 shifted_se=0.833224
+seed=603 arm=satisficing-pcnl-return in_region=1.000 surrogate=-0.43888 diversity_tv=0.2088 nominal_return=-5.6980 nominal_se=0.516026 shifted_return=-8.2774 shifted_se=0.833224
+seed=603 arm=satisficing-hitrun in_region=1.000 surrogate=-0.53346 diversity_tv=0.3215 nominal_return=-9.5344 nominal_se=0.883677 shifted_return=-13.6231 shifted_se=1.326908
+seed=603 arm=satisficing-hitrun-return in_region=0.667 surrogate=-0.41742 diversity_tv=0.3343 nominal_return=-5.3516 nominal_se=0.546567 shifted_return=-7.8228 shifted_se=0.862223
+seed=603 paired hitrun_return_minus_hitrun nominal=+4.1829 se=0.4275 shifted=+5.8004 hitrun_return_minus_knee nominal=+0.3464 se=0.1978
+aggregate arm=knee-stopped in_region_mean=1.000 surrogate_mean=-0.44582 diversity_tv_mean=0.2223 nominal_return_mean=-6.0200 nominal_se_across_seeds=0.2610 shifted_return_mean=-8.6996 shifted_se_across_seeds=0.3775
+aggregate arm=satisficing-pcnl-return in_region_mean=1.000 surrogate_mean=-0.44581 diversity_tv_mean=0.2530 nominal_return_mean=-6.0026 nominal_se_across_seeds=0.2679 shifted_return_mean=-8.7416 shifted_se_across_seeds=0.3611
+aggregate arm=satisficing-hitrun in_region_mean=1.000 surrogate_mean=-0.50587 diversity_tv_mean=0.3335 nominal_return_mean=-8.2581 nominal_se_across_seeds=0.6892 shifted_return_mean=-12.1273 shifted_se_across_seeds=0.8609
+aggregate arm=satisficing-hitrun-return in_region_mean=0.889 surrogate_mean=-0.42209 diversity_tv_mean=0.2664 nominal_return_mean=-5.5022 nominal_se_across_seeds=0.1542 shifted_return_mean=-8.0586 shifted_se_across_seeds=0.1865
+paired hitrun_return_vs_hitrun nominal_delta=+2.7559 se_across_seeds=0.7245 shifted_delta=+4.0687 se=0.9106
+paired hitrun_return_vs_knee nominal_delta=+0.5178 se_across_seeds=0.3506
+return_floor_mean=-0.41582 objective=return-aware target (changes pi_tau_kappa_alpha)

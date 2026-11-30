@@ -1,0 +1,25 @@
+serving_threads case=p4 arm=ensemble threads=1 batch=64 rows=4096 per_row_us=29.519 rows_per_s=33876.5
+serving_threads case=p4 arm=full-student threads=1 batch=64 rows=4096 per_row_us=9.803 rows_per_s=102014.7
+serving_threads case=p4 arm=compressed-student threads=1 batch=64 rows=4096 per_row_us=3.865 rows_per_s=258711.4
+serving_threads case=p5 arm=ensemble threads=1 batch=1 rows=4096 per_row_us=0.3219 rows_per_s=3106671.2 note=per-row-loop
+serving_threads case=p5 arm=student threads=1 batch=1 rows=4096 per_row_us=0.0782 rows_per_s=12787372.5 note=per-row-loop
+serving_threads case=p4 arm=ensemble threads=2 batch=64 rows=4096 per_row_us=18.642 rows_per_s=53641.4
+serving_threads case=p4 arm=full-student threads=2 batch=64 rows=4096 per_row_us=6.264 rows_per_s=159632.8
+serving_threads case=p4 arm=compressed-student threads=2 batch=64 rows=4096 per_row_us=2.981 rows_per_s=335404.6
+serving_threads case=p5 arm=ensemble threads=2 batch=1 rows=4096 per_row_us=0.6177 rows_per_s=1618954.4 note=per-row-loop
+serving_threads case=p5 arm=student threads=2 batch=1 rows=4096 per_row_us=0.1639 rows_per_s=6100567.0 note=per-row-loop
+serving_threads case=p4 arm=ensemble threads=4 batch=64 rows=4096 per_row_us=18.029 rows_per_s=55465.3
+serving_threads case=p4 arm=full-student threads=4 batch=64 rows=4096 per_row_us=5.983 rows_per_s=167142.0
+serving_threads case=p4 arm=compressed-student threads=4 batch=64 rows=4096 per_row_us=3.093 rows_per_s=323282.4
+serving_threads case=p5 arm=ensemble threads=4 batch=1 rows=4096 per_row_us=0.6917 rows_per_s=1445737.0 note=per-row-loop
+serving_threads case=p5 arm=student threads=4 batch=1 rows=4096 per_row_us=0.1745 rows_per_s=5731108.1 note=per-row-loop
+serving_threads case=p4 arm=ensemble threads=8 batch=64 rows=4096 per_row_us=35.873 rows_per_s=27875.9
+serving_threads case=p4 arm=full-student threads=8 batch=64 rows=4096 per_row_us=11.571 rows_per_s=86421.5
+serving_threads case=p4 arm=compressed-student threads=8 batch=64 rows=4096 per_row_us=6.031 rows_per_s=165821.4
+serving_threads case=p5 arm=ensemble threads=8 batch=1 rows=4096 per_row_us=1.3274 rows_per_s=753329.3 note=per-row-loop
+serving_threads case=p5 arm=student threads=8 batch=1 rows=4096 per_row_us=0.3268 rows_per_s=3059533.9 note=per-row-loop
+serving_threads case=p4 arm=ensemble threads=12 batch=64 rows=4096 per_row_us=36.987 rows_per_s=27036.4
+serving_threads case=p4 arm=full-student threads=12 batch=64 rows=4096 per_row_us=12.462 rows_per_s=80244.7
+serving_threads case=p4 arm=compressed-student threads=12 batch=64 rows=4096 per_row_us=6.461 rows_per_s=154768.7
+serving_threads case=p5 arm=ensemble threads=12 batch=1 rows=4096 per_row_us=1.4311 rows_per_s=698750.9 note=per-row-loop
+serving_threads case=p5 arm=student threads=12 batch=1 rows=4096 per_row_us=0.3773 rows_per_s=2650566.5 note=per-row-loop
