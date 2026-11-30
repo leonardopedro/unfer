@@ -294,8 +294,13 @@ fn adam(
 /// The `src/constrained.rs` interface on the transformer tier: `L` is the
 /// training NLL and `R` the exact two-step surrogate, with separate gradients
 /// so the sampler can project the return direction onto `∇L`'s tangent.
+///
+/// `L` always comes from the full-corpus target, so `τ` and the final
+/// feasibility check mean the same thing for every member; `R̂` comes from the
+/// member's own fold target (see [`member_return_states`]).
 struct ConstrainedTransformer<'a> {
     inner: &'a TransformerReturnTarget,
+    ret_target: &'a TransformerReturnTarget,
 }
 
 impl pcnl::constrained::FeasibleReturn for ConstrainedTransformer<'_> {
@@ -312,11 +317,11 @@ impl pcnl::constrained::FeasibleReturn for ConstrainedTransformer<'_> {
     }
 
     fn ret(&self, theta: &[f32]) -> Option<f64> {
-        self.inner.rhat_and_grad(theta).map(|(r, _)| r)
+        self.ret_target.rhat_and_grad(theta).map(|(r, _)| r)
     }
 
     fn ret_grad(&self, theta: &[f32]) -> Option<Vec<f32>> {
-        self.inner.rhat_and_grad(theta).map(|(_, g)| g)
+        self.ret_target.rhat_and_grad(theta).map(|(_, g)| g)
     }
 }
 
@@ -364,6 +369,44 @@ fn jittered_feasible_start(
         }
     }
     theta
+}
+
+/// Number of disjoint folds the training transitions are split into; member
+/// `k` takes fold `k`.  Fixed before the run and not tuned after it.
+const RETURN_FOLDS: usize = 2;
+
+/// A member-specific **disjoint fold** of the training transitions, used as
+/// that member's **return** estimate.
+///
+/// Distinct feasible starts alone did not break the collapse: with one shared
+/// `R̂` the feasible argmax is a single point, and both members still ended at
+/// `L ≈ τ` (member TV `0.0245`, family 702 `0.0045`, `policy_scaling.log`
+/// 2026-11-30).  A boundary layer is non-unique only if the objective is, so
+/// each member now maximizes `R̂` on its own fold of the state set (a seeded
+/// Fisher–Yates permutation, seed `family·7919 + 4000`).  A full-`n` bootstrap
+/// draw was tried first and was too weak: it reweights the same states by
+/// `O(1/√n)`, so the argmax barely moves (measured mean member TV
+/// `0.0245 → 0.0259`, every member still `L ≈ τ`).  `L` stays on the full
+/// corpus, so `τ` and the feasibility guarantee are unchanged and the members
+/// remain comparable through the shared `nll`/`rhat` readout.
+fn member_return_states(
+    states: &[[f32; 2]],
+    acts: &[u32],
+    seed: u64,
+    fold: usize,
+) -> (Vec<[f32; 2]>, Vec<u32>) {
+    let mut rng = StdRng::seed_from_u64(seed);
+    let mut order: Vec<usize> = (0..states.len()).collect();
+    for i in (1..order.len()).rev() {
+        let j = rng.random_range(0..=i);
+        order.swap(i, j);
+    }
+    order
+        .into_iter()
+        .enumerate()
+        .filter(|(pos, _)| pos % RETURN_FOLDS == fold % RETURN_FOLDS)
+        .map(|(_, i)| (states[i], acts[i]))
+        .unzip()
 }
 
 /// Plain gradient descent (`theta -= lr * grad`), used only for the κ_R curve
@@ -835,11 +878,31 @@ fn main() {
             0.0,
             0.0,
         );
-        let ct = ConstrainedTransformer { inner: &unconstrained };
         let mut constrained_members = Vec::new();
         let mut c_acc = (0usize, 0usize);
         for k in 0..m {
             let ((idx, start_nll), start) = &starts[k % starts.len()];
+            // The member's own return estimate, so the feasible argmax is not
+            // the same point for both members.
+            let (fold_states, fold_acts) =
+                member_return_states(&states, &acts, family * 7919 + 4000, k);
+            let member_target = TransformerReturnTarget::new(
+                &env,
+                shapes,
+                fold_states,
+                fold_acts,
+                2,
+                gamma,
+                tau,
+                kappa_l,
+                alpha_l,
+                15_000.0,
+                floor,
+            );
+            let ct = ConstrainedTransformer {
+                inner: &unconstrained,
+                ret_target: &member_target,
+            };
             // Distinct feasible starts per member: with one warm member under
             // `τ` both chains used to leave the same point, and since the
             // sampler caps its commit by the persistent radius, the start is
@@ -855,13 +918,16 @@ fn main() {
             )
             .expect("constrained");
             let (best_nll, best_ret) = unconstrained.scalars(&out.best.theta).expect("constrained scalars");
+            let (_, member_ret) = member_target
+                .scalars(&out.best.theta)
+                .expect("member scalars");
             if best_nll > tau {
                 panic!("constrained best point is infeasible: L={best_nll} > tau={tau}");
             }
             c_acc.0 += out.accepted;
             c_acc.1 += out.accepted + out.rejected;
             println!(
-                "family={family} constrained_member={k} start_member={idx} start_nll={start_nll:.6} jittered_start_nll={jitter_nll:.6} best_nll={best_nll:.6} best_rhat={best_ret:.6} accepted={} rejected={} feasible={}",
+                "family={family} constrained_member={k} start_member={idx} start_nll={start_nll:.6} jittered_start_nll={jitter_nll:.6} best_nll={best_nll:.6} best_rhat={best_ret:.6} member_rhat={member_ret:.6} accepted={} rejected={} feasible={}",
                 out.accepted,
                 out.rejected,
                 best_nll <= tau

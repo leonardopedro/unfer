@@ -8830,7 +8830,7 @@ times.  Both are recorded here because each is invisible in the endpoint.
 | knee-transformer (warm) | 0.250 | 0.44463 | 1.84 | 0.1309 | −0.0986 | −0.3020 |
 | satisficing hit-and-run + return | 0.500 | 0.45434 | 1.83 | 0.1323 | −0.1008 | −0.2973 |
 | satisficing pCNL + return | 0.250 | 0.44463 | 1.84 | 0.1309 | −0.0986 | −0.3020 |
-| **constrained hard** (`L ≤ τ`) | **1.000** | 0.44461 | 2.05 | **0.0245** | −0.1024 | −0.3020 |
+| **constrained hard** (`L ≤ τ`) | **1.000** | 0.44457 | 2.04 | **0.0437** | −0.1030 | −0.2858 |
 
 Per-family paired contrasts against the knee transformer are `−0.0015 ± 0.0028`
 (family `701`) and `−0.0029 ± 0.0040` (`702`) nominal: the return floor does
@@ -8846,9 +8846,9 @@ families, and it accepted `80/80` moves with zero rejections.  Family `702` had
 no warm member under `τ`, so its start was repaired by ordinary supervised
 descent (`L = 0.382012`) **before** the constrained run; the sampler itself
 never accepted an infeasible point.  What the guarantee buys is not return —
-paired against the knee transformer it is `−0.0061 ± 0.0078` (family `701`) and
-`−0.0016 ± 0.0058` (`702`) — and it costs both diversity (member `TV 0.0245`
-against `0.1309` for the knee arm) and held-out NLL (`2.05`, the worst of the
+paired against the knee transformer it is `−0.0071 ± 0.0079` (family `701`) and
+`−0.0018 ± 0.0056` (`702`) — and it costs both diversity (member `TV 0.0437`
+against `0.1309` for the knee arm) and held-out NLL (`2.04`, the worst of the
 four arms).  That is the same trade R14 measured on the Edge0 tier, now on a
 nonlinear policy.
 
@@ -8887,6 +8887,42 @@ monotonically maximises `R̂` toward that same boundary layer; distinct starts
 buy trajectory diversity, not distinct optima.  The knee arm remains `5×` more
 diverse.
 
+**Per-member return estimates (2026-11-30).**  Distinct starts decide where a
+chain *enters* the boundary layer, not which point of it maximises `R̂`.  Each
+member now maximises its own return estimate — a disjoint fold of the 192
+training transitions (seeded Fisher–Yates permutation, seed `family·7919 +
+4000`, `RETURN_FOLDS = 2`, declared before the run) — and reports both its own
+`member_rhat` and the shared full-corpus `rhat`.  `L`, `τ` and `feasible_all`
+stay on the full corpus, so the constraint and the final check mean the same
+thing for every member.  Measured on the same row: member TV `0.0245 → 0.0437`
+(`701` `0.0444 → 0.0374`, `702` `0.0045 → 0.0500`), `nll_mean 0.44461 →
+0.44457`, held-out `2.096 → 2.086` (`701`) and `2.004 → 2.002` (`702`), paired
+`−0.0071 ± 0.0079` / `−0.0018 ± 0.0056`.  Family `702` is what the change
+fixes: its two members now differ by the same order as `701`'s instead of
+collapsing to `TV 0.0045`, at a small cost to `701`.  Members still end at
+`L ≈ τ` (`0.44448`–`0.44461`), which is the objective rather than a defect:
+`R̂` rises as `L` falls, so the feasible argmax sits on the wall.  Three
+measurements replaced the guess that the wall was merely unexplored:
+
+* a **full-`n` bootstrap draw** instead of folds (same seed base) moved the mean
+  only `0.0245 → 0.0259`, although the members' own objectives were genuinely
+  distinct (`member_rhat` `−1.079` / `−1.016` for `701`): resampling the same
+  states is too weak to move the argmax;
+* **ten times the move budget** (`moves: 400`, diagnostic, not recorded) made the
+  members *more* alike — member TV `0.0259 → 0.0189`, all four still at
+  `L ≈ τ` — so the wall is reachable at 40 moves and longer walks converge the
+  members instead of diversifying them;
+* **holding** the trust radius when a move hits the wall (rather than pinning it
+  to the consumed step) changed nothing (`TV 0.0247`) and broke
+  `slack_target_controls_proximity_to_the_surface`, so it was reverted;
+  `src/constrained.rs` keeps the tested adaptation.
+
+So the earlier collapse had three causes, in order of size: the resetting step
+(`0.002`), the shared start (`0.0095`), and the shared objective.  What remains
+is the knee arm's `3×` diversity — the hard-constrained arm is still the least
+diverse of the four, which is what a hard constraint on a fitted policy
+implies.
+
 **Cross-machine replay.**  One host only (this `x86_64` box; no second machine
 is reachable from the repository), so the row was re-recorded here and the
 other checkable half of "replays across `x86` machines" was run instead: the
@@ -8894,8 +8930,11 @@ whole example rebuilt with `RUSTFLAGS=-Ctarget-cpu=x86-64-v2` — no FMA/AVX-512
 i.e. the conservative codegen another `x86` box would use — reproduces all `50`
 summary lines byte-exactly apart from `wall_clock_s` (`179.97` vs `192.84`).  So
 this row, unlike R14's fast `supervised` row, is not sensitive to `x86` target
-features; a different-CPU replay remains untested because no second host exists
-and the `r13-reference` runner is unregistered.
+features.  That comparison was measured on the per-member-start revision; it was
+**not** repeated after the per-member return folds were added (the same seed
+stream and `BTreeMap` visit order are the only ordering inputs, but the claim is
+not re-verified for this log).  A different-CPU replay remains untested because
+no second host exists and the `r13-reference` runner is unregistered.
 
 **Distillation.**  The return-aware hit-and-run ensemble is the teacher; states
 come from 96 of its own rollouts, so the weighting is the *visitation* count

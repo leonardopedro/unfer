@@ -131,16 +131,23 @@ policy $\pi_{\text{stu}}(a\mid s)$ (same and compressed widths), and report:
 > travel off them. The hard-constrained tier was then ported
 > (`FeasibleReturn` on the transformer): it is feasible by construction
 > (`in_region = 1.000`, `80/80` accepted) but buys no return
-> (`−0.0061 ± 0.0078` / `−0.0016 ± 0.0058`), keeps only a fraction of the other
-> arms' diversity (`TV 0.0245` vs `0.1309`) and raises held-out NLL to `2.05`.
+> (`−0.0071 ± 0.0079` / `−0.0018 ± 0.0056`), keeps only a fraction of the other
+> arms' diversity (`TV 0.0437` vs `0.1309`) and raises held-out NLL to `2.04`.
 > The sampler's step is now a persistent, slack-aware trust radius (it used to
-> reset and double every move), and each member now starts from its own
-> jittered feasible point (both used to share one warm member): member TV rose
-> `0.0025 → 0.0095 → 0.0245` in those two steps, but the chains still end at
-> `L ≈ τ`, so the boundary saturation itself is not removed — the sampler
-> monotonically maximises the return toward that layer. The row is shape-gated
-> per push by `scripts/check-pcnl-r15-gates` and exactly replayed in the
-> self-hosted lane.
+> reset and double every move), each member now starts from its own jittered
+> feasible point (both used to share one warm member), and each member now
+> maximises its own return estimate — a disjoint fold of the training
+> transitions (`RETURN_FOLDS = 2`) — while `L` and `τ` stay on the full corpus.
+> Member TV rose `0.0025 → 0.0095 → 0.0245 → 0.0437` over those three steps,
+> mostly by fixing family `702` (`0.0045 → 0.0500`); `701` gave back a little
+> (`0.0444 → 0.0374`). The chains still end at `L ≈ τ` (`0.44448`–`0.44461`),
+> and that is the objective, not a defect: `R̂` rises as `L` falls, so the
+> feasible argmax is on the wall. A full-`n` bootstrap (instead of folds)
+> moved the mean only to `0.0259`, and ten times the move budget (`moves: 400`,
+> diagnostic) moved it *down* to `0.0189`, so the wall is reachable, not
+> unexplored; holding the trust radius at wall contact was tried, changed
+> nothing (`0.0247`) and was reverted. The row is shape-gated per push by
+> `scripts/check-pcnl-r15-gates` and exactly replayed in the self-hosted lane.
 > Lean parity and the declared campaign remain unclaimed.
 
 ### 15.5 Binding continual streams, Lean↔Rust parity, and P6 disposition

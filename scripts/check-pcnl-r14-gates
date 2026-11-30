@@ -83,6 +83,7 @@ SLOW_ROWS=(
   "declared|r14_supervised_declared|supervised_declared"
   "stream|r14_continual_stream|continual_stream"
   "rl-declared|r14_rl_edge0_declared|rl_edge0_declared"
+  "rl-edge0-multiseed|r14_rl_edge0_multiseed|rl_edge0_multiseed"
   "policy-scaling|r15_policy_scaling|policy_scaling|logs/pcnl_r15_gates"
 )
 ALL_ROWS=("${ROWS[@]}" "${SLOW_ROWS[@]}")
@@ -178,11 +179,34 @@ shape_ok() {
     # Each member must carry its own jittered feasible start; a log from the
     # shared-start version would pass every other check here.
     [ "$(grep -cE '^family=[0-9]+ constrained_member=[01] .*jittered_start_nll=[0-9.]+ ' "$file")" -eq 4 ] || return 1
+    # ... and its own return estimate (`member_rhat`); a log from the shared-`R̂`
+    # version would otherwise pass too, which is exactly the collapse the folds
+    # were added to break.
+    [ "$(grep -cE '^family=[0-9]+ constrained_member=[01] .* member_rhat=[-0-9.]+ ' "$file")" -eq 4 ] || return 1
     [ "$(grep -cE '^family=[0-9]+ constrained_accept=[0-9]+/[0-9]+ feasible_all=true$' "$file")" -eq 2 ] || return 1
     [ "$(grep -cE '^distillation family=[0-9]+ student=(same|compressed) ' "$file")" -eq 4 ] || return 1
     [ "$(grep -cE '^curve kappa_R=[0-9]+ H=[12] ' "$file")" -eq 8 ] || return 1
     grep -qE '^aggregate arm=constrained-hard in_region_mean=1\.000 ' "$file" || return 1
     grep -qx 'runtime_ok' "$file" || return 1
+    ;;
+  rl-edge0-multiseed)
+    # Reduced-budget R14 Edge0 multiseed row (~5 min on 12 cores), recorded
+    # 2026-11-30.  It used to be selected by no replay row at all, so its
+    # numbers could be edited by hand without a gate noticing; the shape below
+    # pins the declared 7 arms x 3 families, the constrained arm's paired
+    # contrasts and every re-aggregated mean.  It is `SLOW_ROWS` because of the
+    # runtime, not the budget: the row itself is the reduced-budget campaign
+    # (`scope=reduced-budget`), not the declared R9 split.
+    grep -qF 'kinds test={"choice": 16, "noul": 16, "score": 16}' "$file" || return 1
+    grep -qE '^r14=p5-edge0-multiseed source=rlcd-checkpoints params=1684 families=3 members=3 worlds=\[24, 8, 8, 16\] tau=1\.05 ' "$file" || return 1
+    grep -qE ' updates=60 warm_start=30 scope=reduced-budget$' "$file" || return 1
+    [ "$(grep -cE '^family=[0-9]+ arm=(rlcd-single|rlcd-ensemble|supervised-ensemble|satisficing-pcnl|satisficing-hitrun|satisficing-hitrun-return|constrained-return) in_region=' "$file")" -eq 21 ] || return 1
+    [ "$(grep -cE '^family=[0-9]+ paired constrained_minus_hitrun=[-+0-9.]+.* constrained_minus_ensemble=' "$file")" -eq 3 ] || return 1
+    [ "$(grep -cE '^family=[0-9]+ distillation noul_train=24 noul_test=16 ' "$file")" -eq 3 ] || return 1
+    [ "$(grep -cE '^aggregate arm=(rlcd-single|rlcd-ensemble|supervised-ensemble|satisficing-pcnl|satisficing-hitrun|satisficing-hitrun-return|constrained-return) brier_test_mean=' "$file")" -eq 7 ] || return 1
+    [ "$(grep -cE '^aggregate arm=(rlcd-single|rlcd-ensemble|supervised-ensemble|satisficing-pcnl|satisficing-hitrun|satisficing-hitrun-return|constrained-return) diversity_tv_mean=' "$file")" -eq 7 ] || return 1
+    [ "$(grep -cE '^paired [a-z_]+ delta_mean=[-+0-9.]+ se=[0-9.]+$' "$file")" -eq 7 ] || return 1
+    grep -qF 'scope source=RLCD/Edge0 checkpoints; reduced-budget campaign' "$file" || return 1
     ;;
   rl-declared)
     local arms=(rlcd-single rlcd-ensemble supervised-ensemble \
