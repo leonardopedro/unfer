@@ -175,6 +175,9 @@ shape_ok() {
     grep -qE '^r15=warm_start .*warm_nll=0\.444632 ' "$file" || return 1
     [ "$(grep -cE '^family=[0-9]+ arm=(knee-transformer|satisficing-hitrun-return|satisficing-pcnl-return|constrained-hard) ' "$file")" -eq 8 ] || return 1
     [ "$(grep -cE '^family=[0-9]+ constrained_member=[01] ' "$file")" -eq 4 ] || return 1
+    # Each member must carry its own jittered feasible start; a log from the
+    # shared-start version would pass every other check here.
+    [ "$(grep -cE '^family=[0-9]+ constrained_member=[01] .*jittered_start_nll=[0-9.]+ ' "$file")" -eq 4 ] || return 1
     [ "$(grep -cE '^family=[0-9]+ constrained_accept=[0-9]+/[0-9]+ feasible_all=true$' "$file")" -eq 2 ] || return 1
     [ "$(grep -cE '^distillation family=[0-9]+ student=(same|compressed) ' "$file")" -eq 4 ] || return 1
     [ "$(grep -cE '^curve kappa_R=[0-9]+ H=[12] ' "$file")" -eq 8 ] || return 1

@@ -6,7 +6,7 @@ first campaign; it is not the declared §15.4 campaign.
 
 | log | command | verdict |
 |---|---|---|
-| `policy_scaling.log` | `cargo run --offline --release -p pcnl --example r15_policy_scaling` | first transformer-policy campaign: the softened RL tier reaches `in_region = 0.500` while pCNL stalls (`0/80`, identical to its starts); the hard-constrained arm is feasible by construction (`in_region = 1.000`, `feasible_all = true`, `80/80` accepted) but buys no return (`−0.0001 ± 0.0047` / `−0.0021 ± 0.0058`) and keeps only `TV 0.0095` of the knee arm's `0.1309` diversity while `heldout_nll` rises to `2.06`; distillation onto the teacher's visited states reaches `KL 0.002756` (visitation-weighted) / `0.068018` (uniform) with Pinsker-scaled bounds `3.10` / `15.51` return units, far below R14's vacuous uniform `55.58`, but the students route worse (`−0.1650 ± 0.0771` paired); the `κ_R × H` descent curve is non-monotone — all reported verbatim as **negative** results |
+| `policy_scaling.log` | `cargo run --offline --release -p pcnl --example r15_policy_scaling` | first transformer-policy campaign: the softened RL tier reaches `in_region = 0.500` while pCNL stalls (`0/80`, identical to its starts); the hard-constrained arm is feasible by construction (`in_region = 1.000`, `feasible_all = true`, `80/80` accepted) but buys no return (`−0.0061 ± 0.0078` / `−0.0016 ± 0.0058`) and keeps only `TV 0.0245` of the knee arm's `0.1309` diversity while `heldout_nll` rises to `2.05`; distillation onto the teacher's visited states reaches `KL 0.002756` (visitation-weighted) / `0.068018` (uniform) with Pinsker-scaled bounds `3.10` / `15.51` return units, far below R14's vacuous uniform `55.58`, but the students route worse (`−0.1650 ± 0.0771` paired); the `κ_R × H` descent curve is non-monotone — all reported verbatim as **negative** results |
 
 Replay-gated by `scripts/check-pcnl-r15-gates` (a thin wrapper over the R14
 comparator; the row carries this directory as a fourth field):
@@ -24,9 +24,16 @@ visitation weighting is order-stable. Only one host was available, so the
 rebuilding with `RUSTFLAGS=-Ctarget-cpu=x86-64-v2` (no FMA/AVX-512) reproduces
 all `50` summary lines except `wall_clock_s`. The constrained arm's numbers in
 this log are the *adaptive trust radius* ones — the step is persistent and is
-shrunk when a move consumes more than `slack_target` of the remaining `τ − L`;
-the pre-adaptation run (`40/40` accepted, `TV 0.0021` / `0.0029`) is in git
-history and in the 2026-11-30 revision of `docs/PCNL_STATUS.md` §R15.4.
+shrunk when a move consumes more than `slack_target` of the remaining `τ − L` —
+with a *per-member feasible start*: before its run each member takes a short
+random walk (radius `0.25` in 680-dimensional parameter space, `24` attempts,
+seed `family·7919 + 700 + k`) and commits only moves that keep `L ≤ τ`.  The
+four resulting start NLLs are all distinct (`0.425048`, `0.390946`, `0.383463`,
+`0.385593`), and mean member TV moved `0.0095 → 0.0245` — but only family `701`
+(`0.0089 → 0.0444`); family `702` fell to `0.0045`, and both members still end
+at `L ≈ τ`.  The pre-adaptation run (`40/40` accepted, `TV 0.0021` / `0.0029`)
+and the shared-start run (`TV 0.0095`) are in git history and in the 2026-11-30
+revisions of `docs/PCNL_STATUS.md` §R15.4.
 
 **Declared before the run.** Corpus `24/8/8` trajectories of horizon `8`
 (192 train transitions, 64 test); per-step policy (RTG bins `1`, no return

@@ -1,0 +1,204 @@
+#!/usr/bin/env bash
+# Preflight a host for the `r13-reference` self-hosted GitHub Actions runner and
+# print (or run) the exact registration path the PCNL gate lanes expect.
+#
+# Why this exists: `gates-byte-exact` and `r14-slow-rows-exact` in
+# `.github/workflows/pcnl-gates.yml` run on `[self-hosted, r13-reference]` and
+# stay `skipped` until a host carries that label and the repository variable
+# `RUN_R13_BYTE_EXACT=true` is set.  The label is not enough on its own: the
+# committed logs are byte-exact only on x86_64 with the rustc that recorded
+# them, which is why the jobs have a `reference-host preflight` step.  This
+# script runs the same checks *before* anyone installs a runner, so a wrong
+# host fails in a second instead of showing up as a red byte-exact job.
+#
+# Usage:
+#   ./scripts/register-r13-runner                 # preflight + print the steps
+#   ./scripts/register-r13-runner --check         # preflight only (exit 0/1)
+#   ./scripts/register-r13-runner --fingerprint   # preflight + host fingerprint
+#   ./scripts/register-r13-runner --apply         # preflight, then configure a
+#                                                 # runner (needs RUNNER_TOKEN and
+#                                                 # RUNNER_URL; see below)
+#
+# `--apply` runs, in `$RUNNER_DIR` (default `$HOME/actions-runner`):
+#   ./config.sh --url "$RUNNER_URL" --token "$RUNNER_TOKEN" \
+#               --labels r13-reference --name "$RUNNER_NAME" --unattended --replace
+# It downloads the runner tarball only if `config.sh` is absent, and it never
+# starts the runner: enabling it is a deliberate, separate step (`./run.sh`, or
+# `./svc.sh install && ./svc.sh start`) so an operator decides when the lane can
+# go green.  It refuses to run as root and never invents a token.
+#
+# After registration the operator still has to, out of this repository:
+#   1. set the repository variable RUN_R13_BYTE_EXACT=true
+#      (Settings -> Secrets and variables -> Actions -> Variables), and
+#   2. let one `pcnl-gates` run (schedule or workflow_dispatch) finish so the
+#      first byte-exact result is observed and recorded in docs/PCNL_STATUS.md.
+#
+# Exit status: 0 all preflight checks pass; 1 a check failed; 2 usage problem.
+set -uo pipefail
+
+cd "$(dirname "$0")/.." || exit 2
+
+MODE=print
+for arg in "$@"; do
+  case "$arg" in
+    --check) MODE=check ;;
+    --fingerprint) MODE=fingerprint ;;
+    --apply) MODE=apply ;;
+    -h|--help) sed -n '2,38p' "$0"; exit 0 ;;
+    *) echo "register-r13-runner: unknown argument $arg" >&2; exit 2 ;;
+  esac
+done
+
+fail=0
+note() { printf '%-28s %s\n' "$1" "$2"; }
+ok() { note "$1 OK" "$2"; }
+bad() {
+  note "$1 FAIL" "$2"
+  fail=1
+}
+
+# --- the same checks the workflow's `reference-host preflight` makes ---------
+arch=$(uname -m)
+if [ "$arch" = x86_64 ]; then
+  ok arch "$arch"
+else
+  bad arch "$arch (the committed slow-row and R15 logs are x86_64)"
+fi
+
+rustc_line=$(rustc -vV 2>/dev/null | sed -n '1p')
+rustc_version=$(printf '%s' "$rustc_line" | sed -n 's/^rustc \([0-9][0-9.]*\).*/\1/p')
+if [ "$rustc_version" = 1.99.0 ]; then
+  ok rustc "$rustc_line"
+else
+  bad rustc "${rustc_line:-not found} (logs recorded with 1.99.0; rust-toolchain.toml pins it)"
+fi
+
+cores=$(nproc 2>/dev/null || echo 0)
+if [ "$cores" -ge 12 ]; then
+  ok cores "$cores (byte-exact lane measured ~4 h)"
+else
+  bad cores "$cores (12+ recommended; the lane is not wrong on fewer, only slower)"
+fi
+
+# Cargo loads every workspace member's manifest even for `-p pcnl`, so the two
+# sibling path deps must resolve next to this checkout, exactly as the job's
+# checkout layout provides them.
+for sibling in ../dynamic-arctic ../australVM; do
+  if [ -d "$sibling" ]; then
+    ok "sibling $sibling" "present"
+  else
+    bad "sibling $sibling" "missing (the workflow checks it out beside 'unfer')"
+  fi
+done
+
+# The acceptance test is the replay itself, so the gate scripts must exist and
+# the logs they compare against must be recorded for this host.
+for script in scripts/check-pcnl-gates scripts/check-pcnl-r14-gates \
+  scripts/check-pcnl-r15-gates; do
+  if [ -x "$script" ]; then
+    ok "gate ${script#scripts/}" "executable"
+  else
+    bad "gate ${script#scripts/}" "missing or not executable"
+  fi
+done
+
+[ "$MODE" = check ] && exit "$fail"
+[ "$fail" = 0 ] || {
+  echo
+  echo "Preflight failed: do not register this host; the byte-exact lane cannot hold here." >&2
+  exit 1
+}
+
+if [ "$MODE" = fingerprint ]; then
+  echo
+  echo "# r13-reference host fingerprint"
+  echo "recorded: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "arch: $arch"
+  echo "cores: $cores"
+  echo "$rustc_line"
+  (ldd --version 2>&1 | head -1) || true
+  (lscpu 2>/dev/null | grep -E 'Model name|Flags' | cut -c1-200) || true
+  exit 0
+fi
+
+runner_dir="${RUNNER_DIR:-$HOME/actions-runner}"
+runner_name="${RUNNER_NAME:-$(hostname -s)-r13-reference}"
+
+echo
+echo "Registration path (labels: r13-reference; directory: $runner_dir):"
+echo
+
+if [ "$MODE" = apply ]; then
+  :
+else
+  cat <<'EOF'
+  # 1. On the host, as the user that should own the runner (not root):
+  mkdir -p "$RUNNER_DIR" && cd "$RUNNER_DIR"
+  #    Use the tarball GitHub shows under
+  #    Settings -> Actions -> Runners -> New self-hosted runner (linux x64).
+  curl -fsSLO <actions-runner-linux-x64-*.tar.gz url>
+  tar xzf actions-runner-linux-x64-*.tar.gz
+
+  # 2. Register with the label the workflows select on.  The token is the
+  #    short-lived *registration* token from the same settings page.
+  RUNNER_URL=https://github.com/leonardopedro/unfer \
+  RUNNER_TOKEN=<registration token> \
+    ./scripts/register-r13-runner --apply
+
+  # 3. Start it (kept separate on purpose, so a registration mistake cannot
+  #    silently begin consuming the exactness lane's ~4 h budget):
+  ./run.sh            # foreground, or:
+  ./svc.sh install && ./svc.sh start
+
+  # 4. In the repository, set the variable that enables the gated jobs:
+  #    Settings -> Secrets and variables -> Actions -> Variables
+  #    RUN_R13_BYTE_EXACT = true
+
+  # 5. Accept the first result: dispatch `pcnl-gates` (workflow_dispatch) with
+  #    the default `r14_rows` (`declared stream`) and let
+  #    `gates-byte-exact` + `r14-slow-rows-exact` finish.  Then record the run
+  #    id and any diff in docs/PCNL_STATUS.md; until that run exists, no CI
+  #    execution of these jobs may be claimed.
+
+  # To verify a replay locally before enabling the variable:
+  bash scripts/check-pcnl-gates --all
+  bash scripts/check-pcnl-r14-gates declared
+  bash scripts/check-pcnl-r14-gates stream
+  bash scripts/check-pcnl-r15-gates
+EOF
+  exit 0
+fi
+
+: "${RUNNER_TOKEN:?set RUNNER_TOKEN to the short-lived registration token}"
+: "${RUNNER_URL:=https://github.com/leonardopedro/unfer}"
+
+if [ "$(id -u)" = 0 ]; then
+  echo "register-r13-runner: refusing to configure a runner as root" >&2
+  exit 2
+fi
+
+mkdir -p "$runner_dir" || exit 2
+cd "$runner_dir" || exit 2
+
+if [ ! -x ./config.sh ]; then
+  echo "register-r13-runner: no config.sh in $runner_dir; unpack the runner tarball first" >&2
+  echo "  see Settings -> Actions -> Runners -> New self-hosted runner (linux x64)" >&2
+  exit 2
+fi
+
+set -e
+./config.sh \
+  --url "$RUNNER_URL" \
+  --token "$RUNNER_TOKEN" \
+  --labels r13-reference \
+  --name "$runner_name" \
+  --unattended \
+  --replace
+set +e
+
+cat <<EOF
+
+Configured '$runner_name' with label r13-reference in $runner_dir.
+Not started.  Next: ./run.sh (or ./svc.sh install && ./svc.sh start), then set
+RUN_R13_BYTE_EXACT=true and observe one pcnl-gates run.
+EOF

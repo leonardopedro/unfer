@@ -275,6 +275,9 @@ jobs:
   # x86_64 host is registered with the `r13-reference` label the job stays
   # `skipped` (the variable is unset/absent), which is why the preflight below
   # fails on architecture instead of silently comparing across platforms.
+  # Registration path: `./scripts/register-r13-runner --check` (same preflight
+  # as the step below), then `--apply` with RUNNER_URL/RUNNER_TOKEN; the
+  # operator checklist is in docs/PCNL_STATUS.md.
   # Dispatch input `r14_rows` narrows the set; `rl-declared` is opt-in there
   # because it costs ~135 min on the reference machine.
   # ---------------------------------------------------------------------------

@@ -32,7 +32,7 @@
 //! ```
 
 use candle_core::{D, Device, Tensor, Var};
-use pcnl::constrained::{ConstrainedSamplerConfig, run_feasible_return_sampler};
+use pcnl::constrained::{ConstrainedSamplerConfig, FeasibleReturn, run_feasible_return_sampler};
 use pcnl::distill::ensemble_probs;
 use pcnl::mdp::{BehaviourPolicy, Corpus, MdpEnv};
 use pcnl::model::Variant;
@@ -318,6 +318,52 @@ impl pcnl::constrained::FeasibleReturn for ConstrainedTransformer<'_> {
     fn ret_grad(&self, theta: &[f32]) -> Option<Vec<f32>> {
         self.inner.rhat_and_grad(theta).map(|(_, g)| g)
     }
+}
+
+/// Radius of the feasible-start displacement, in parameter space (the walk
+/// below moves a total of `START_JITTER` before any shrink).  Fixed before the
+/// run and not tuned after it.
+const START_JITTER: f64 = 0.25;
+const START_JITTER_TRIES: usize = 24;
+
+/// Give each constrained member its own **feasible** start.
+///
+/// Both members of a family used to start from the same warm point, so the two
+/// constrained chains — deterministic given `(start, seed)` — met the same wall
+/// from the same side and reported one boundary optimum (`40/40` accepted,
+/// member TV `0.002` against the knee arm's `0.17`).  Each member now takes a
+/// short random walk (seed `family·7919 + 700 + k`) whose moves commit only
+/// when `L ≤ τ`; the sampler's own guarantee is untouched, since it still
+/// refuses an infeasible start and never accepts an infeasible point.
+fn jittered_feasible_start(
+    problem: &ConstrainedTransformer<'_>,
+    start: Vec<f32>,
+    tau: f64,
+    seed: u64,
+) -> Vec<f32> {
+    let mut rng = StdRng::seed_from_u64(seed);
+    let mut theta = start;
+    let dim = theta.len();
+    let radius = START_JITTER / (dim.max(1) as f64).sqrt();
+    for _ in 0..START_JITTER_TRIES {
+        let dir: Vec<f64> = (0..dim)
+            .map(|_| rng.sample::<f64, _>(StandardNormal))
+            .collect();
+        let n = dir.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-24);
+        let amplitude = radius * (0.5 + rng.random::<f64>());
+        let candidate: Vec<f32> = theta
+            .iter()
+            .zip(&dir)
+            .map(|(t, d)| (f64::from(*t) + amplitude * d / n) as f32)
+            .collect();
+        if problem
+            .loss(&candidate)
+            .is_some_and(|l| l.is_finite() && l <= tau)
+        {
+            theta = candidate;
+        }
+    }
+    theta
 }
 
 /// Plain gradient descent (`theta -= lr * grad`), used only for the κ_R curve
@@ -794,9 +840,16 @@ fn main() {
         let mut c_acc = (0usize, 0usize);
         for k in 0..m {
             let ((idx, start_nll), start) = &starts[k % starts.len()];
+            // Distinct feasible starts per member: with one warm member under
+            // `τ` both chains used to leave the same point, and since the
+            // sampler caps its commit by the persistent radius, the start is
+            // part of what the chain carries into its boundary layer.
+            let start =
+                jittered_feasible_start(&ct, start.clone(), tau, family * 7919 + 700 + k as u64);
+            let jitter_nll = ct.loss(&start).expect("jittered start loss");
             let out = run_feasible_return_sampler(
                 &ct,
-                start.clone(),
+                start,
                 &constrained_cfg,
                 family + 1000 + k as u64,
             )
@@ -808,7 +861,7 @@ fn main() {
             c_acc.0 += out.accepted;
             c_acc.1 += out.accepted + out.rejected;
             println!(
-                "family={family} constrained_member={k} start_member={idx} start_nll={start_nll:.6} best_nll={best_nll:.6} best_rhat={best_ret:.6} accepted={} rejected={} feasible={}",
+                "family={family} constrained_member={k} start_member={idx} start_nll={start_nll:.6} jittered_start_nll={jitter_nll:.6} best_nll={best_nll:.6} best_rhat={best_ret:.6} accepted={} rejected={} feasible={}",
                 out.accepted,
                 out.rejected,
                 best_nll <= tau

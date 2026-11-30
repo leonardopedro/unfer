@@ -8503,7 +8503,8 @@ episode member draw is `−8.4099 ± 0.6909` versus per-step BMA `−8.4250`.
 ### P5 on RLCD/Edge0 checkpoints (reduced budget)
 
 `cargo run --offline --release -p pcnl --example r14_rl_edge0_multiseed`
-(log `logs/pcnl_r14_gates/rl_edge0_multiseed.log`, ≈100 s).  The synthetic
+(log `logs/pcnl_r14_gates/rl_edge0_multiseed.log`, ≈5 min on this 12-core
+host).  The synthetic
 48-transition corpus is replaced by the Edge0 world model: three seed
 families × three members, each member a real `edge0_campaign` RLCD checkpoint
 written to `target/r14_edge0_checkpoints/*.safetensors` and reloaded before
@@ -8513,23 +8514,23 @@ Edge0 training NLL through an `EnergyTarget` adapter.
 
 | arm (3 families) | test Brier | calibration Brier | in-region | div. TV | eff. rank | return `R̂` |
 |---|---|---|---|---|---|---|
-| RLCD single | 0.14905 ± 0.00354 | 0.16933 | 1.000 | 0.000 | 1.000 | 0.38711 |
-| RLCD ensemble (`M = 3`) | 0.14629 ± 0.00086 | 0.16791 | 1.000 | 0.0364 | 1.086 | 0.38779 |
+| RLCD single | 0.14904 ± 0.00354 | 0.16933 | 1.000 | 0.0000 | 1.000 | 0.38711 |
+| RLCD ensemble (`M = 3`) | 0.14626 ± 0.00088 | 0.16799 | 1.000 | 0.0376 | 1.072 | 0.38780 |
 | supervised ensemble | **0.14628 ± 0.00010** | **0.16508** | 1.000 | 0.0050 | 1.495 | 0.38881 |
-| satisficing pCNL | 0.19051 ± 0.01131 | 0.22146 | **0.000** | 0.3349 | 1.798 | 0.38887 |
-| satisficing hit-and-run | 0.14630 ± 0.00067 | 0.16926 | 1.000 | 0.0373 | 1.188 | 0.38775 |
-| **hit-and-run + return floor** | 0.14658 ± 0.00127 | 0.16728 | 1.000 | 0.0416 | 1.227 | 0.38787 |
-| **hard-constrained return** | 0.19347 ± 0.00510 | **0.13937** | **1.000** | 0.1667 | 1.510 | **0.41145** |
+| satisficing pCNL | 0.18936 ± 0.01253 | 0.21884 | **0.000** | 0.3380 | 1.801 | 0.38902 |
+| satisficing hit-and-run | 0.14624 ± 0.00071 | 0.16932 | 1.000 | 0.0387 | 1.159 | 0.38777 |
+| **hit-and-run + return floor** | 0.14656 ± 0.00128 | 0.16735 | 1.000 | 0.0424 | 1.173 | 0.38788 |
+| **hard-constrained return** | 0.23122 ± 0.01135 | **0.14827** | **1.000** | 0.1365 | 1.639 | **0.42261** |
 | distilled student (no-ul) | 0.15638 ± 0.00043 | — | — | — | — | — |
 
 The paired, world-clustered contrasts are: RLCD ensemble − single
-`−0.00275 ± 0.00399` (not significant), hit-and-run − ensemble
-`+0.00001 ± 0.00020` (indistinguishable), and pCNL − ensemble
-`+0.04422 ± 0.01068` (pCNL is worse); the return floor's paired contrasts are
-`+0.00028 ± 0.00062` against plain hit-and-run and `+0.00029 ± 0.00041`
-against the ensemble; the hard-constrained arm is `+0.04717 ± 0.00565` worse
+`−0.00279 ± 0.00397` (not significant), hit-and-run − ensemble
+`−0.00001 ± 0.00020` (indistinguishable), and pCNL − ensemble
+`+0.04311 ± 0.01188` (pCNL is worse); the return floor's paired contrasts are
+`+0.00032 ± 0.00061` against plain hit-and-run and `+0.00031 ± 0.00041`
+against the ensemble; the hard-constrained arm is `+0.08498 ± 0.01167` worse
 than plain hit-and-run on test Brier.  pCNL accepted only `3/90` moves and its
-retained NLL (`1.18–1.27`) left the `τ = 1.05` region in all three families;
+retained NLL (`1.18–1.28`) left the `τ = 1.05` region in all three families;
 hit-and-run accepted `24/24` with `6/6` in-region draws.  This is the same
 region-retention pattern seen on the synthetic corpus, now on the Edge0 NLL.
 
@@ -8564,24 +8565,33 @@ on an interior move and halves on a rejection or when a move consumes more than
 and doubled until the surface, which pinned every chain to the same boundary
 point (see §R15.4 for the measured before/after on the transformer tier).
 
-The Edge0 row below was recorded under the **pre-adaptation** sampler and is
-kept as the historical capture: replaying the current tree with the old
-sampler still disagrees with the committed log on the non-constrained arms
-(`rlcd-ensemble`, `satisficing-*`, distillation) because the Edge0 campaign
-code moved after the capture, so that log is not re-recorded here and its
-constrained numbers are not current-code numbers.  Replaying it with the old
-sampler versus the adaptive one differs in exactly the `20` constrained lines
-and nothing else, which is the clean control for the sampler change itself.
+The Edge0 row above was **re-recorded on 2026-11-30 against the current tree**
+(the log carries a `# recording-host:` block).  The previous capture was stale
+for the non-constrained arms as well as the constrained one: replaying the
+current code with the *pre-adaptation* sampler already disagreed with it on
+`rlcd-ensemble`, `satisficing-*` and distillation, so only the constrained
+lines could not be attributed to the sampler change.  The clean control for
+that change was measured separately: old versus adaptive sampler on this row
+differs in exactly the `20` constrained lines and in nothing else.
 
 On Edge0 (`τ = 1.05`, 20 moves from each RLCD checkpoint) the hard-constrained
-arm reaches `R̂ = 0.41145` — `+0.0237` over the knee and `+0.0236` over the
-penalised return floor — with `in_region = 1.000` in every family (NLL at the
-`1.0500` boundary).  The price is test Brier: `0.19347` (`+0.04717 ± 0.00565`
-vs plain hit-and-run), while calibration improves to `0.13937`.  This is the
-honest trade-off the earlier penalty could not make: the guarantee is real,
-but maximizing truth mass is not the same as minimizing Brier, so the
-constrained arm should be reported as a return-target diagnostic, not as a
-better forecaster.
+arm reaches `R̂ = 0.42261` — `+0.0348` over the knee ensemble and `+0.0347`
+over the penalised return floor — with `in_region = 1.000` in every family (NLL
+at the `1.048–1.049` boundary).  The price is test Brier: `0.23122`
+(`+0.08498 ± 0.01167` vs plain hit-and-run), while calibration improves to
+`0.14827`.  Relative to the pre-adaptation capture (`R̂ 0.41145`, Brier
+`0.19347`, calibration `0.13937`, TV `0.1667`) the adaptive radius buys return
+and a little diversity (`TV 0.1365`) and costs Brier.  This is the honest
+trade-off the earlier penalty could not make: the guarantee is real, but
+maximizing truth mass is not the same as minimizing Brier, so the constrained
+arm should be reported as a return-target diagnostic, not as a better
+forecaster.
+
+This log is **not selected by any replay row** (`scripts/check-pcnl-r14-gates`
+gates five fast rows plus the three `SLOW_ROWS` campaigns; `rl_edge0_multiseed`
+is not among them), so its numbers can drift silently — the 2026-11-30
+re-record is the current capture, and a future change to the Edge0 campaign or
+the sampler must re-record it again by hand.
 
 The KL-distilled linear student uses eight **teacher-independent** surface
 features (state-token buckets/sum, question-token sum, option count, outcome
@@ -8820,7 +8830,7 @@ times.  Both are recorded here because each is invisible in the endpoint.
 | knee-transformer (warm) | 0.250 | 0.44463 | 1.84 | 0.1309 | −0.0986 | −0.3020 |
 | satisficing hit-and-run + return | 0.500 | 0.45434 | 1.83 | 0.1323 | −0.1008 | −0.2973 |
 | satisficing pCNL + return | 0.250 | 0.44463 | 1.84 | 0.1309 | −0.0986 | −0.3020 |
-| **constrained hard** (`L ≤ τ`) | **1.000** | 0.44454 | 2.06 | **0.0095** | −0.0996 | −0.2997 |
+| **constrained hard** (`L ≤ τ`) | **1.000** | 0.44461 | 2.05 | **0.0245** | −0.1024 | −0.3020 |
 
 Per-family paired contrasts against the knee transformer are `−0.0015 ± 0.0028`
 (family `701`) and `−0.0029 ± 0.0040` (`702`) nominal: the return floor does
@@ -8836,9 +8846,9 @@ families, and it accepted `80/80` moves with zero rejections.  Family `702` had
 no warm member under `τ`, so its start was repaired by ordinary supervised
 descent (`L = 0.382012`) **before** the constrained run; the sampler itself
 never accepted an infeasible point.  What the guarantee buys is not return —
-paired against the knee transformer it is `−0.0001 ± 0.0047` (family `701`) and
-`−0.0021 ± 0.0058` (`702`) — and it costs both diversity (member `TV 0.0095`
-against `0.1309` for the knee arm) and held-out NLL (`2.06`, the worst of the
+paired against the knee transformer it is `−0.0061 ± 0.0078` (family `701`) and
+`−0.0016 ± 0.0058` (`702`) — and it costs both diversity (member `TV 0.0245`
+against `0.1309` for the knee arm) and held-out NLL (`2.05`, the worst of the
 four arms).  That is the same trade R14 measured on the Edge0 tier, now on a
 nonlinear policy.
 
@@ -8855,12 +8865,27 @@ effect on the same row: member TV `0.0021 → 0.0089` (`701`) and `0.0029 →
 0.0102` (`702`), `nll_mean 0.44457 → 0.44454`, held-out `2.126 → 2.111`
 (`701`, `702` unchanged at `2.006`), and the paired contrast against the knee
 moves from `−0.0035 ± 0.0056` to `−0.0001 ± 0.0047` (`701`; `702` stays
-`−0.0021 ± 0.0058`).  Every other arm is byte-identical, which is the control
-that only the constrained arm changed.  It is a **partial** result: TV is still
-`14×` below the knee arm and both members still saturate `L ≈ τ`, because they
-share one feasible start (`starts[k % starts.len()]` with a single warm member
-under `τ`) and the sampler maximises `R̂` monotonically from it — the remaining
-collapse is a start-diversity question, not a step-size one.
+`−0.0021 ± 0.0058`).
+
+**Distinct feasible starts (2026-11-30).**  The radius change left both members
+of a family starting from the same warm point (`starts[k % starts.len()]`, a
+single warm member under `τ`), so they met the same wall from the same side.
+Each member now takes a short random walk before its constrained run
+(`jittered_feasible_start`, seed `family·7919 + 700 + k`, radius `0.25` in
+680-dimensional parameter space, `24` attempts) whose moves commit only when
+`L ≤ τ`; the sampler's guarantee is unchanged, since it still refuses an
+infeasible start.  Measured on the same row: the four jittered start NLLs are
+`0.425048` / `0.390946` (`701`) and `0.383463` / `0.385593` (`702`) — all
+distinct, all feasible.  Mean member TV moves `0.0095 → 0.0245`, but almost all
+of that is family `701` (`0.0089 → 0.0444`); family `702` falls (`0.0102 →
+0.0045`).  `nll_mean 0.44454 → 0.44461`, held-out `2.111 → 2.096` (`701`,
+`702` `2.006 → 2.004`), and the paired contrast is `−0.0061 ± 0.0078` (`701`)
+and `−0.0016 ± 0.0058` (`702`).  Every other arm is byte-identical, which is
+the control that only the constrained arm changed.  It is still a **partial**
+result: both members still end at `L ≈ τ` (`0.4446`), because the sampler
+monotonically maximises `R̂` toward that same boundary layer; distinct starts
+buy trajectory diversity, not distinct optima.  The knee arm remains `5×` more
+diverse.
 
 **Cross-machine replay.**  One host only (this `x86_64` box; no second machine
 is reachable from the repository), so the row was re-recorded here and the
@@ -9127,6 +9152,31 @@ comparison that cannot hold. The job's shell logic was exercised locally (row
 validation, build-argument construction, and `--compare-only` against all three
 committed transcripts, exit 0); the registration itself is the remaining step
 and no CI run of this job has been observed.
+
+**Operator path.** `./scripts/register-r13-runner` is the checked-in version of
+the paragraph above; it runs the workflow's own preflight **before** anything is
+installed, so a wrong host fails in a second instead of as a red exactness job:
+
+1. `./scripts/register-r13-runner --check` — arch (`x86_64`), rustc (`1.99.0`,
+the version that recorded the logs), `12+` cores, the two sibling path deps
+(`../dynamic-arctic`, `../australVM`) and the three gate scripts. Exit `1`
+means do not register this host. `--fingerprint` prints the same report the
+jobs' `host fingerprint` step records (glibc, CPU flags, model name), for the
+run log.
+2. Unpack the linux-x64 runner tarball into `$RUNNER_DIR` (default
+`$HOME/actions-runner`) as the user that will own it, then
+`RUNNER_URL=… RUNNER_TOKEN=… ./scripts/register-r13-runner --apply`. It refuses
+to run as root and refuses without a token; it registers with
+`--labels r13-reference --unattended --replace` and **does not start** the
+runner.
+3. Start it deliberately (`./run.sh`, or `./svc.sh install && ./svc.sh start`).
+4. Set the repository variable `RUN_R13_BYTE_EXACT=true`. Until this exists the
+jobs stay `skipped`, which is why a runner-gated job cannot sit in `queued`
+forever.
+5. Dispatch `pcnl-gates` with the default `r14_rows` (`declared stream`) and
+observe the first `gates-byte-exact` + `r14-slow-rows-exact` result. Record the
+run id (and any diff) here; only then may an executed byte-exact lane be
+claimed.
 
 ```bash
 cargo test --release -p pcnl --test r14
