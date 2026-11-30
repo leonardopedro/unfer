@@ -3,8 +3,9 @@
 # ~3 s each); the R14 manifest check is the `--check-manifest` line below and
 # the per-push shape check lives in ci.yml's `pcnl-quick-gates`.
 #
-# The slow R14 rows (`declared`, `stream`) are not in this lane: they are ~70 min
-# together.  The `r14-slow-rows-exact` job below replays each to its own
+# The slow R14 rows (`declared`, `stream`, and the opt-in `rl-declared`) are
+# not in this lane: they are ~70 min together (~205 min with `rl-declared`).
+# The `r14-slow-rows-exact` job below replays each selected row to its own
 # transcript on the reference host and compares that transcript with
 # `check-pcnl-r14-gates --compare-only` (byte-exact at the default band).
 #
@@ -50,6 +51,10 @@ on:
         description: "byte-exact lane only: also run the documented alternates (+~75 min)"
         type: boolean
         default: false
+      r14_rows:
+        description: "R14 slow rows to replay byte-exactly (space separated: declared stream rl-declared)"
+        type: string
+        default: "declared stream"
 
 permissions:
   contents: read
@@ -263,14 +268,26 @@ jobs:
   #
   # Gated on the same RUN_R13_BYTE_EXACT variable as `gates-byte-exact`: the
   # committed logs are bitwise on this host, so a hosted runner's different
-  # CPU/libm would make the lane red for reasons nobody can act on.
+  # CPU/libm would make the lane red for reasons nobody can act on.  Until an
+  # x86_64 host is registered with the `r13-reference` label the job stays
+  # `skipped` (the variable is unset/absent), which is why the preflight below
+  # fails on architecture instead of silently comparing across platforms.
+  # Dispatch input `r14_rows` narrows the set; `rl-declared` is opt-in there
+  # because it costs ~135 min on the reference machine.
   # ---------------------------------------------------------------------------
   r14-slow-rows-exact:
-    name: byte-exact replay of the slow R14 rows (declared, stream)
+    name: byte-exact replay of the slow R14 rows
     if: vars.RUN_R13_BYTE_EXACT == 'true'
     runs-on: [self-hosted, r13-reference]
-    # 48 + 20 min measured, doubled for load and a cold cargo cache.
-    timeout-minutes: 180
+    # Default set 48 + 20 min measured, doubled for load and a cold cargo
+    # cache; `rl-declared` adds ~135 min, so the ceiling covers all three rows.
+    timeout-minutes: 360
+    env:
+      # Dispatch can narrow (or widen to `rl-declared`) the replay set.  The
+      # scheduled/default run is the two fast slow-rows; an explicit dispatch
+      # is how a reference host checks the 135-min P5 campaign without holding
+      # a lane open every week.
+      R14_ROWS: ${{ inputs.r14_rows || 'declared stream' }}
     steps:
       - name: checkout unfer (sibling layout)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
@@ -305,43 +322,73 @@ jobs:
           (ldd --version 2>&1 | head -1) || true
           (lscpu | grep -E 'Model name|Flags' | cut -c1-200) || true
           rustc -vV | sed -n '1,3p'
+      # Fail here rather than after 70 min: the committed slow-row logs were
+      # recorded on x86_64/rustc 1.99.0 (the `supervised` log now carries the
+      # same fingerprint in its `# recording-host:` block).  The label says
+      # `r13-reference`, but a mislabelled runner would otherwise look like a
+      # regression; registering the label is described in docs/PCNL_STATUS.md.
+      - name: reference-host preflight
+        working-directory: unfer
+        run: |
+          set -euo pipefail
+          arch=$(uname -m)
+          if [ "$arch" != "x86_64" ]; then
+            echo "::error::R14 slow-row logs are recorded on x86_64/rustc 1.99.0; this runner is $arch. Register an x86_64 host with the r13-reference label; a byte-exact claim cannot hold here."
+            exit 1
+          fi
+          rustc -vV | sed -n '2p'
       # One row per invocation: the script takes a single row name, and a second
       # one would silently win over the first.
-      - name: manifest shapes first (cheap, fails before 70 min of compute)
+      - name: manifest shapes first (cheap, fails before the compute)
         working-directory: unfer
         run: |
           set -euo pipefail
-          for row in declared stream; do
+          for row in $R14_ROWS; do
+            case "$row" in declared|stream|rl-declared) ;; *)
+              echo "::error::unknown R14 row '$row' (expected declared, stream, rl-declared)"
+              exit 2 ;;
+            esac
             bash scripts/check-pcnl-r14-gates --check-manifest "$row"
           done
-      - name: build the two slow-row examples
+      - name: build the selected slow-row examples
         working-directory: unfer
         run: |
           set -euo pipefail
-          cargo build --locked --release -p pcnl \
-            --example r14_supervised_declared \
-            --example r14_continual_stream
-      - name: replay declared to its own transcript
+          args=()
+          for row in $R14_ROWS; do
+            case "$row" in
+              declared) args+=(--example r14_supervised_declared) ;;
+              stream) args+=(--example r14_continual_stream) ;;
+              rl-declared) args+=(--example r14_rl_edge0_declared) ;;
+            esac
+          done
+          cargo build --locked --release -p pcnl "${args[@]}"
+      - name: replay each row to its own transcript
         working-directory: unfer
-        run: ./target/release/examples/r14_supervised_declared | tee "$RUNNER_TEMP/r14_declared.log"
-      - name: replay stream to its own transcript
-        working-directory: unfer
-        run: ./target/release/examples/r14_continual_stream | tee "$RUNNER_TEMP/r14_stream.log"
+        run: |
+          set -euo pipefail
+          for row in $R14_ROWS; do
+            case "$row" in
+              declared) ex=r14_supervised_declared ;;
+              stream) ex=r14_continual_stream ;;
+              rl-declared) ex=r14_rl_edge0_declared ;;
+            esac
+            ./target/release/examples/$ex | tee "$RUNNER_TEMP/r14_$row.log"
+          done
       # Default band (no --band): byte-exact.  Wall-clock keys are filtered out
       # by the script, so only the measured lines have to match.
       - name: require byte-identical summaries
         working-directory: unfer
         run: |
           set -euo pipefail
-          bash scripts/check-pcnl-r14-gates --compare-only "$RUNNER_TEMP/r14_declared.log" declared
-          bash scripts/check-pcnl-r14-gates --compare-only "$RUNNER_TEMP/r14_stream.log" stream
-      - name: keep both transcripts even when the comparison failed
+          for row in $R14_ROWS; do
+            bash scripts/check-pcnl-r14-gates --compare-only "$RUNNER_TEMP/r14_$row.log" "$row"
+          done
+      - name: keep the transcripts even when the comparison failed
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # actions/upload-artifact@v4.6.2
         with:
           name: r14-slow-row-transcripts
-          path: |
-            ${{ runner.temp }}/r14_declared.log
-            ${{ runner.temp }}/r14_stream.log
+          path: ${{ runner.temp }}/r14_*.log
           if-no-files-found: warn
           retention-days: 30

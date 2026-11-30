@@ -118,6 +118,19 @@ policy $\pi_{\text{stu}}(a\mid s)$ (same and compressed widths), and report:
    worst-case Pinsker bound (replacing R14's vacuous uniform bound `55.58`), and
 3. Return-vs-diversity trade-off curves across `κ_R` and horizon `H`.
 
+> **Execution note (2026-11-30).** The first §15.4 campaign exists:
+> `examples/r15_policy_scaling.rs` puts the `H = 2` return-aware objective on a
+> per-step transformer policy, distills the hit-and-run ensemble into `d=8` and
+> `d=4` transformer students, and reports visitation-weighted KL/TV next to the
+> Pinsker bound. Measured (log `logs/pcnl_r15_gates/policy_scaling.log`,
+> recorded in [`docs/PCNL_STATUS.md`](../docs/PCNL_STATUS.md) §R15.4): the
+> return floor did **not** improve paired return (`−0.165 ± 0.077` for the
+> distilled students, `−0.0015 ± 0.0028` for hit-and-run itself), pCNL stalled
+> (`0/80`), and the `κ_R × H` curve is non-monotone. The distillation fit is
+> close on visited states (`KL 0.002756` visitation-weighted) but does not
+> travel off them. The constrained tier, Lean parity and the declared campaign
+> remain unported/unclaimed.
+
 ### 15.5 Binding continual streams, Lean↔Rust parity, and P6 disposition
 
 - **Binding shift continual stream:** Test a multi-domain / document-shift continual stream

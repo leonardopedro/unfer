@@ -8186,41 +8186,41 @@ embeddings, 96 train / 48 test rows, `w2_ff4_l1_t2` head (3 110 parameters),
 
 | arm | RMSE | NLL | 90 % cov. | `z²` | in-region | eff. rank | disagreement |
 |---|---|---|---|---|---|---|---|
-| radical single | 0.344692 | 20.77 | 0.250 | 47.53 | 0.000 | 1.00 | 0 |
-| radical deep | 0.206873 | −1.30 | 0.927 | 1.04 | 0.000 | 2.804 | 0.256 |
-| knee-stopped | 0.210869 | −1.27 | 0.833 | 1.27 | 1.000 | 2.567 | 0.229 |
-| SGD-SWA single | 0.268738 | 11.45 | 0.406 | 28.89 | 1.000 | 1.00 | 0 |
+| radical single | 0.346193 | 20.97 | 0.260 | 47.94 | 0.000 | 1.00 | 0 |
+| radical deep | 0.205695 | −1.28 | 0.927 | 1.09 | 0.000 | 2.792 | 0.256 |
+| knee-stopped | 0.210364 | −1.27 | 0.833 | 1.26 | 1.000 | 2.558 | 0.229 |
+| SGD-SWA single | 0.266943 | 11.26 | 0.396 | 28.50 | 1.000 | 1.00 | 0 |
 | sharp Gibbs pCNL | — | — | — | — | — | — | accept 0/900 |
-| satisficing pCNL | 0.210869 | −1.27 | 0.833 | 1.27 | 1.000 | 2.567 | 0.229 |
+| satisficing pCNL | 0.210364 | −1.27 | 0.833 | 1.26 | 1.000 | 2.558 | 0.229 |
 | prior-only | 1.164893 | 57.34 | 0.000 | 118.98 | 0.000 | 2.515 | 0.156 |
-| distilled student | 0.209682 | 5.80 | 0.385 | 17.59 | 0.000 | 1.00 | 0 |
-| label control | 0.194120 | 4.54 | 0.438 | 15.07 | 0.000 | 1.00 | 0 |
+| distilled student | 0.207139 | 5.59 | 0.385 | 17.16 | 0.000 | 1.00 | 0 |
+| label control | 0.194418 | 4.56 | 0.438 | 15.12 | 0.000 | 1.00 | 0 |
 
 **Measured curved-boundary stall.**  Satisficing pCNL accepted **0/1200**
 moves; the same kernel at proposal scales `1e-6` and `1e-8` accepted `0/300`
 and moved `0.000000e0`.  A random proposal of per-coordinate sd
 `√(0.19·10⁻⁸ c_i)` moves `Φ` from `0.035` to `1808.9` (`L` from `0.71` to
-`≈13.4`): the feasible set is a thin shell in weight space (warm norm `78.672`
+`≈13.4`): the feasible set is a thin shell in weight space (warm norm `78.694`
 versus the prior draw `77.912`, but 10 % radial shrinkage gives `Φ ≈ 1808.9`).
 The satisficing arm is therefore identical to the knee-stopped arm — a
 negative/inconclusive contrast, not a gain.  SWA weight-vs-last-iterate RMSE
-delta `−0.000300` (output mean `−0.000171`), barrier `0.000000`; the
+delta `+0.000023` (output mean `+0.000000`), barrier `0.000000`; the
 ensemble/SWA checkpoint round-trip is bitwise exact.
 
 **Distillation contrast is negative:** the ensemble-distilled student is
-*worse* than the equal-budget label-trained control by `+0.012193 ± 0.002330`
+*worse* than the equal-budget label-trained control by `+0.010082 ± 0.001924`
 (paired absolute error over 96 test coordinates); teacher–student RMSE
-`0.185324`, spread-head 90 % coverage `0.3854`.  Reported verbatim; this pilot
+`0.181617`, spread-head 90 % coverage `0.3958`.  Reported verbatim; this pilot
 does not promote the distilled student.
 
 **Geometry-aware follow-up (same target, same probes).**  Exact hit-and-run
 slice moves (random prior-whitened direction, exact 1-D conditional, no
-gradient-scale knob) also move `300/300` and `moved_norm = 24.36`, but at
-`κ = 20` the retained state leaves the plateau (`L = 2.169`): the stationary
+gradient-scale knob) also move `300/300` and `moved_norm = 24.80`, but at
+`κ = 20` the retained state leaves the plateau (`L = 2.279`): the stationary
 target's mass sits on the `L ≈ τ` boundary layer, not inside the set.  Raising
 the hinge stiffness narrows that layer: `κ = 2e3` gives `L = 0.850` (0/20 draws
 in region), `κ = 2e5` gives `L = 0.756` (8/20), and `κ = 2e6` gives
-`L = 0.7496` with 16/20 retained draws inside `L ≤ τ`.  The kernel stays exact;
+`L = 0.7490` with 14/20 retained draws inside `L ≤ τ`.  The kernel stays exact;
 this is a target-confinement choice, not a corrected MH ratio.
 
 ### P4 multi-seed, declared 57 378-parameter architecture
@@ -8663,23 +8663,28 @@ clocks move (`family=… wall_s=` and `seed_wall_clock_mean`, excluded from the
 comparison).  `scripts/check-pcnl-r14-gates rl-declared` therefore compares this
 row at exact equality — a coarser `--band` is clamped to `1e-6` relative.
 
-**Cross-host reproducibility (2026-11-29).** The fast `supervised` row is the
-one exception, and it is a codegen effect, not nondeterminism.  On this
-`x86_64` host it is fully deterministic: five reruns, `RAYON_NUM_THREADS=1`,
-and two `RUSTFLAGS` variants produced summary lines that differ only in
-`wall_clock_s`.  But its printed endpoint is chaotic in the last bits, and the
-committed log was recorded on the `aarch64` reference host — the log's own
-capture carries the `-Ctarget-feature: fullfp16` warning that only
-`.cargo/config.toml`'s `aarch64` section supplies, and
-`logs/pcnl_r14_gates/README.md` already says the committed numbers are the
-recording host's.  Rebuilding with `-Ctarget-cpu=native` here reproduces the
-first loss exactly (`radical_single_trace0=567.137512`) but not the endpoint:
-after 300 Adam steps the arms move by `~1.5 %` (`satisficing_vs_knee`,
+**Cross-host reproducibility (2026-11-29, re-recorded 2026-11-30).** The fast
+`supervised` row is the one codegen-sensitive row.  Its committed log was
+recorded on the `aarch64` reference host on 2026-11-27 (the capture carries the
+`-Ctarget-feature: fullfp16` warning that only `.cargo/config.toml`'s `aarch64`
+section supplies); on this `x86_64` host the same build is fully deterministic
+but prints a different endpoint — five reruns, `RAYON_NUM_THREADS=1` and two
+`RUSTFLAGS` variants agree byte for byte with each other, while the aarch64
+numbers move by `~1.5 %` after 300 Adam steps (`satisficing_vs_knee`,
 `functional_rank 2.5670 / 2.5579`) and one hit-and-run count flips
 (`in_region_draws 16/20 / 14/20`, `swa weight_vs_last_rmse_delta −0.000300 /
-+0.000023`).  So this row is byte-reproducible only against a log recorded by
-the same build on the same architecture; the `--band 0.2` comparison is what
-the CI lane uses to separate a real regression from the platform.
++0.000023`).  Rebuilding with `-Ctarget-cpu=native` reproduces the first loss
+(`radical_single_trace0=567.1375`) but not the endpoint.
+
+On 2026-11-30 the row was therefore **re-recorded on this `x86_64` host** and
+its log carries a leading `# recording-host:` provenance block (comment lines
+are not summary lines and are never compared).  Two consecutive replays of
+`r14_supervised_campaign` now compare byte-exactly with the committed log at
+the default band, so `--compare-only … supervised` is a usable same-host check
+on this architecture; the aarch64 numbers are preserved in git history and in
+the 2026-11-29 revision of this section.  Exactness remains an
+**architecture-local** claim: the `--band 0.2` comparison is what the CI lane
+uses to separate a real regression from a different CPU/libm.
 
 The three slow rows were then replayed serially in one pass on this host
 (`declared`, then `stream`, then `rl-declared`): all three came back **exact** —
@@ -8763,6 +8768,74 @@ the larger horizon trades the constraint for another `0.04` of return — the
 `H = 2`; at `H = 3` it moves slightly (`−6.0026` nominal, diversity `0.253`)
 but remains behind hit-and-run.  The `H = 3` run costs `3.25 s` versus
 `0.33 s` for one-step, consistent with `5^H` enumeration.
+
+### R15.4 first campaign: non-RLCD RL on transformer policies
+
+`cargo run --offline --release -p pcnl --example r15_policy_scaling`
+(log `logs/pcnl_r15_gates/policy_scaling.log`, README beside it).  R14's
+return-aware satisficing and its distillation readout were measured on a
+15-parameter linear softmax policy; this campaign starts §15.4 by putting the
+same objective on `src/policy_model.rs`'s decision transformer as a **per-step
+policy** (length-1 sequence, RTG bins `1`, so training and evaluation are the
+same conditional) over `src/mdp.rs`.  The objective is R14's
+
+```text
+Φ(θ) = κ ψ(L − τ) + α L + κ_R ψ(R_floor − R̂(θ)),  ψ(u)=½ max(0,u)²
+```
+
+with `R̂` the exact `H`-step action tree under the transformer's own
+probabilities, differentiated through candle autograd (two forwards: corpus
+states and their one-step children).  `τ = 0.444632` is the 200-step
+warm-started ensemble's mean training-corpus NLL and `R_floor` its mean
+`R̂ + 0.03`,
+both fixed before any chain ran; `κ = 200`, `α = 0.05`, `κ_R = 15 000`, `γ = 0.95`,
+`H = 2`, two seed families × two members, 192 train / 64 test transitions.
+
+The target itself is the satisficing objective, so the kernels take it
+directly.  Two measured dead ends shaped that: wrapping it in `Satisficing`
+again re-hinges `Φ` as if it were a loss and flattened the return term by `κ`
+(energies `~8e-4` instead of `~9`), and a `κ_R × H` curve started above its
+owner floor leaves the return hinge dormant and restates one point eight
+times.  Both are recorded here because each is invisible in the endpoint.
+
+| arm (mean across 2 families, 2 members) | in-region | NLL | held-out NLL | div. TV | nominal return | shifted |
+|---|---|---|---|---|---|---|
+| knee-transformer (warm) | 0.250 | 0.44463 | 1.84 | 0.1309 | −0.0986 | −0.3020 |
+| satisficing hit-and-run + return | 0.500 | 0.45434 | 1.83 | 0.1323 | −0.1008 | −0.2973 |
+| satisficing pCNL + return | 0.250 | 0.44463 | 1.84 | 0.1309 | −0.0986 | −0.3020 |
+
+Per-family paired contrasts against the knee transformer are `−0.0015 ± 0.0028`
+(family `701`) and `−0.0029 ± 0.0040` (`702`) nominal: the return floor does
+**not** buy return at this budget, and it slightly raises the training NLL.  The
+pCNL row is identical to its starts because it accepted `0/80` proposals — the
+688-parameter boundary layer reproduces R14's pCNL stall on the linear tier.
+The large train/held-out NLL gap (`0.44` vs `1.8`) is 192 transitions against
+680 parameters: the tier is fitted, not a generalizing policy, and the report
+keeps both numbers for that reason.
+
+**Distillation.**  The return-aware hit-and-run ensemble is the teacher; states
+come from 96 of its own rollouts, so the weighting is the *visitation* count
+(`BTreeMap`, hence order-stable).  Students are transformer widths `d=8` and
+`d=4` (`680` / `212` parameters).  On the visited states the students fit
+closely — visitation-weighted `KL 0.002756`, `TV 0.012726` (uniform `0.068018` /
+`0.069271`) — and the Pinsker-scaled return bounds `R_span·√(KL/2)` are
+`3.10` and `15.51` return units, against R14's vacuous uniform `55.58`.  The
+fit does not travel: paired sampled returns are `−0.1650 ± 0.0771` below the
+teacher, so the distilled students are reported as a negative result, and the
+off-visitation uniform KL (`0.068`) is the number that predicts it.
+
+**κ_R × H curve (600 SGD steps, `lr = 2e-4`, one member).**  It is not a
+monotone frontier: at `H = 1` the row is `nll 0.4187 / return −0.1005 / entropy
+0.507` at `κ_R = 0`, `0.4516 / −0.0930 / 0.472` at `5 000`, `0.4232 / −0.1009 /
+0.485` at `15 000`, and `0.9410 / −0.4244 / 0.938` at `50 000`; at `H = 2` it is
+`0.4187 / −0.1005 / 0.507`, `0.4499 / −0.0898 / 0.427`, `0.8300 / −0.2726 /
+0.811`, `0.9724 / −0.2805 / 0.829`.  Four of eight cells leave `L ≤ τ`, and high
+`κ_R` degrades both the NLL and the sampled return at fixed descent steps, so
+this is recorded as a negative/inconclusive trade-off, not a frontier.
+
+Limits: no Lean S0–S6 parity was compiled or checked, the hard-constrained
+tier has not been ported, the two students are widths of one architecture, and
+the curve is an objective probe rather than a sampler result.
 
 ### Serving cost: distilled student vs `M = 3` ensemble
 
@@ -8965,10 +9038,27 @@ promotion follows.
   (`rl-declared`) are `SLOW_ROWS` entries: `--check-manifest` verifies their
   logs, and a replay happens only when the row is named
   (`./scripts/check-pcnl-r14-gates declared|stream|rl-declared`) so the
-  per-push canary stays fast.  The default byte-exact replay is host-local: on the host that produced
-  this record every row except the reduced `supervised` pilot matches exactly,
-  and `--band 0.2` matches all six (the pristine `HEAD` script reproduces the
-  same mismatch, so it is host numerics, not gate drift).
+  per-push canary stays fast.  The default byte-exact replay is host-local: on
+  the host that produced this record every row now matches exactly
+  (`supervised` was re-recorded there on 2026-11-30 and its log carries a
+  `# recording-host:` block), and `--band 0.2` matches them too.
+
+The exactness lane (`r14-slow-rows-exact` in `pcnl-gates.yml`) replays the
+selected slow rows to transcripts of their own and compares each with
+`--compare-only` at the default band; the `r14_rows` dispatch input selects
+them (default `declared stream`, `rl-declared` opt-in because it costs ~135 min
+on the reference machine). It is gated on the `RUN_R13_BYTE_EXACT` repository
+variable and runs on `[self-hosted, r13-reference]`, so it stays `skipped`
+until a host is registered. Registering one is out-of-repo work: on an x86_64
+machine with rustc 1.99.0, 12+ cores and ~4 h free, add a repository-level
+GitHub Actions runner (`config.sh --labels r13-reference`), then set
+`RUN_R13_BYTE_EXACT=true` under Settings → Secrets and variables → Actions →
+Variables. The job's `reference-host preflight` fails in seconds on a
+non-x86_64 runner with an explicit message rather than spending 70 minutes on a
+comparison that cannot hold. The job's shell logic was exercised locally (row
+validation, build-argument construction, and `--compare-only` against all three
+committed transcripts, exit 0); the registration itself is the remaining step
+and no CI run of this job has been observed.
 
 ```bash
 cargo test --release -p pcnl --test r14

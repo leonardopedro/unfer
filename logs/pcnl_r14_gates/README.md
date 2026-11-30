@@ -27,6 +27,10 @@ tests).  Full crate suite: `cargo test --release -p pcnl --locked` (354 tests, a
 passing on 2026-11-27).
 
 The examples are seeded, but the committed numbers are the recording host's.
+`supervised_campaign.log` was re-recorded on 2026-11-30 on `x86_64` (rustc
+1.99.0); its leading `#` lines are provenance and are not compared — a
+re-record on another host should replace that block, not the numbers in
+place.
 `scripts/check-pcnl-r14-gates` replays four rows and compares their logs
 (`--check-manifest`, `--band R`, `--structure`): the fast RL multiseed row is
 gated on every push, and the ~2.5 min supervised multiseed row is replayed

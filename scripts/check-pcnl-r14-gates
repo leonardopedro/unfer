@@ -23,17 +23,19 @@
 # Exit status: 0 all compared rows matched; 1 mismatch or failed run;
 # 2 setup problem (missing log, unknown row, no python3).
 #
-# Known cross-host sensitivity (measured 2026-11-29).  `supervised` is
-# deterministic on one host (five reruns, `RAYON_NUM_THREADS=1` and two
-# RUSTFLAGS variants all agree byte for byte), but its printed endpoint is
-# chaotic in the last bits: the committed log was recorded on the aarch64
-# reference host (its capture carries the `+fullfp16` warning that only
-# `.cargo/config.toml`'s aarch64 section supplies), and on x86_64 even
-# `-Ctarget-cpu=native` reproduces the first loss (`567.137512`) but not the
-# 300-step Adam endpoint or a hit-and-run accept count (`in_region_draws`
-# `16/20` here vs `14/20`).  So an exact-equality failure on this row means a
-# different architecture or codegen, not a regression; use `--band 0.2` (the CI
-# default) to separate the two, and treat the exact-equality claim as
+# Known cross-host sensitivity (measured 2026-11-29, log re-recorded
+# 2026-11-30).  `supervised` is deterministic per host (five reruns,
+# `RAYON_NUM_THREADS=1` and two RUSTFLAGS variants all agree byte for byte), but
+# its printed endpoint is chaotic in the last bits across codegen: the 2026-11-27
+# capture came from the aarch64 reference host (it carries the `+fullfp16`
+# warning that only `.cargo/config.toml`'s aarch64 section supplies) and the
+# 2026-11-30 capture from this x86_64 host; the two differ by ~1.5 % after 300
+# Adam steps and one hit-and-run count flips (`in_region_draws` 16/20 vs 14/20).
+# The committed log is the x86_64 one and replays exactly there; it starts with
+# a `# recording-host:` comment block, which is provenance and is never
+# compared (only summary lines are).  On another architecture an
+# exact-equality failure on this row means different codegen, not a regression;
+# use `--band 0.2` (the CI default) there, and treat the exact-equality claim as
 # same-build-same-arch only.
 set -uo pipefail
 

@@ -62,6 +62,8 @@ logs/*
 !logs/pcnl_r13_gates/**
 !logs/pcnl_r14_gates/
 !logs/pcnl_r14_gates/**
+!logs/pcnl_r15_gates/
+!logs/pcnl_r15_gates/**
 
 # Python bytecode caches (X5 build-artifact hygiene): regenerated on every run.
 __pycache__/
