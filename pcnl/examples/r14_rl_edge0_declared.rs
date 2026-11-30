@@ -37,10 +37,14 @@
 //! cargo run --offline --release -p pcnl --example r14_rl_edge0_declared
 //! ```
 //!
-//! Defaults reproduce the declared row above.  `--updates N`, `--members N`
-//! and `--families a,b,c` re-run the same protocol at another budget; the R9
-//! full-budget setting is `--updates 2000 --families 9001,9002,9003,9004,9005`
-//! (≈11.5 h serially on this host, ≈4 h as five parallel processes).
+//! Defaults reproduce the declared row above (verified: `--families 9001` at
+//! the default budget reprints family `9001`'s rows byte for byte).
+//! `--updates N`, `--members N` and `--families a,b,c` exist for cheap
+//! diagnostics of the same protocol, not for a full-budget campaign: R9 /
+//! Edge0-RLCD is **retired** (2026-11-25; `pcnl/RESEARCH_PLAN.md`, no new Edge0
+//! or four-path RLCD campaigns), and the 2000-update pilot stays logged and
+//! unused.  Re-running it at `--updates 2000` over five families would be a new
+//! retired-config campaign, so treat any such run as unapproved work.
 
 use candle_core::{Device, Tensor};
 use pcnl::distill::{ensemble_probs, fit_softmax_student};
