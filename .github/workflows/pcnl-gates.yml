@@ -3,8 +3,9 @@
 # ~3 s each); the R14 manifest check is the `--check-manifest` line below and
 # the per-push shape check lives in ci.yml's `pcnl-quick-gates`.
 #
-# The slow R14 rows (`declared`, `stream`, and the opt-in `rl-declared`) are
-# not in this lane: they are ~70 min together (~205 min with `rl-declared`).
+# The slow R14 rows (`declared`, `stream`, `rl-edge0-multiseed`, and the
+# opt-in `rl-declared`) are not in this lane: they are ~75 min together
+# (~210 min with `rl-declared`).
 # The `r14-slow-rows-exact` job below replays each selected row to its own
 # transcript on the reference host and compares that transcript with
 # `check-pcnl-r14-gates --compare-only` (byte-exact at the default band).
@@ -52,9 +53,9 @@ on:
         type: boolean
         default: false
       r14_rows:
-        description: "R14 slow rows to replay byte-exactly (space separated: declared stream rl-declared)"
+        description: "R14 slow rows to replay byte-exactly (space separated: declared stream rl-edge0-multiseed rl-declared)"
         type: string
-        default: "declared stream"
+        default: "declared stream rl-edge0-multiseed"
 
 permissions:
   contents: read
@@ -258,8 +259,9 @@ jobs:
   # Slow R14 rows and the R15.4 row, byte-exact (self-hosted reference host).
   #
   # `declared` and `stream` sit far above the per-push budget (`~48 min` and
-  # `~20 min` measured on the reference machine, 2026-11-29) and are skipped by
-  # the plain `check-pcnl-r14-gates` run, which only shape-checks their logs.
+  # `~20 min` measured on the reference machine, 2026-11-29), and so does
+  # `rl-edge0-multiseed` (`~5 min`); the plain `check-pcnl-r14-gates` run only
+  # shape-checks their logs.
   # This job is the exactness claim in CI: it re-runs each example to a
   # transcript of its own and then compares that transcript to the committed
   # log with `--compare-only`, which is byte-exact at the default band.  It also
@@ -285,15 +287,15 @@ jobs:
     name: byte-exact replay of the slow R14/R15 rows
     if: vars.RUN_R13_BYTE_EXACT == 'true'
     runs-on: [self-hosted, r13-reference]
-    # Default set 48 + 20 min measured, doubled for load and a cold cargo
-    # cache; `rl-declared` adds ~135 min, so the ceiling covers all three rows.
+    # Default set 48 + 20 + 5 min measured, doubled for load and a cold cargo
+    # cache; `rl-declared` adds ~135 min, so the ceiling covers all four rows.
     timeout-minutes: 360
     env:
       # Dispatch can narrow (or widen to `rl-declared`) the replay set.  The
-      # scheduled/default run is the two fast slow-rows; an explicit dispatch
-      # is how a reference host checks the 135-min P5 campaign without holding
-      # a lane open every week.
-      R14_ROWS: ${{ inputs.r14_rows || 'declared stream' }}
+      # scheduled/default run is the three non-opt-in slow rows; an explicit
+      # dispatch is how a reference host checks the 135-min P5 campaign
+      # without holding a lane open every week.
+      R14_ROWS: ${{ inputs.r14_rows || 'declared stream rl-edge0-multiseed' }}
     steps:
       - name: checkout unfer (sibling layout)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
@@ -350,8 +352,8 @@ jobs:
         run: |
           set -euo pipefail
           for row in $R14_ROWS; do
-            case "$row" in declared|stream|rl-declared) ;; *)
-              echo "::error::unknown R14 row '$row' (expected declared, stream, rl-declared)"
+            case "$row" in declared|stream|rl-edge0-multiseed|rl-declared) ;; *)
+              echo "::error::unknown R14 row '$row' (expected declared, stream, rl-edge0-multiseed, rl-declared)"
               exit 2 ;;
             esac
             bash scripts/check-pcnl-r14-gates --check-manifest "$row"
@@ -365,6 +367,7 @@ jobs:
             case "$row" in
               declared) args+=(--example r14_supervised_declared) ;;
               stream) args+=(--example r14_continual_stream) ;;
+              rl-edge0-multiseed) args+=(--example r14_rl_edge0_multiseed) ;;
               rl-declared) args+=(--example r14_rl_edge0_declared) ;;
             esac
           done
@@ -377,6 +380,7 @@ jobs:
             case "$row" in
               declared) ex=r14_supervised_declared ;;
               stream) ex=r14_continual_stream ;;
+              rl-edge0-multiseed) ex=r14_rl_edge0_multiseed ;;
               rl-declared) ex=r14_rl_edge0_declared ;;
             esac
             ./target/release/examples/$ex | tee "$RUNNER_TEMP/r14_$row.log"

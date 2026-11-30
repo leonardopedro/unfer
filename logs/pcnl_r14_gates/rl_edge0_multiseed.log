@@ -1,6 +1,6 @@
 # recording-host: x86_64, 12 cores, rustc 1.99.0 (b940084d7 2026-09-28), recorded 2026-11-30.
 # replay: cargo run --offline --release -p pcnl --example r14_rl_edge0_multiseed
-# status: reduced-budget R14 Edge0 multiseed row on the current constrained sampler; no replay gate selects this log
+# status: reduced-budget R14 Edge0 multiseed row on the current constrained sampler; replayed byte-exactly by the r14-slow-rows-exact CI lane
 kinds test={"choice": 16, "noul": 16, "score": 16}
 r14=p5-edge0-multiseed source=rlcd-checkpoints params=1684 families=3 members=3 worlds=[24, 8, 8, 16] tau=1.05 kappa_pcnl=20 kappa_strict=2000000 updates=60 warm_start=30 scope=reduced-budget
 family=1 arm=rlcd-single in_region=1.000 nll_mean=0.9619 return_mean=0.38854 brier_test=0.14530 brier_test_se=0.01924 brier_cal=0.16445 diversity_tv=0.0000 eff_rank=1.000

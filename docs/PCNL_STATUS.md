@@ -8587,11 +8587,14 @@ maximizing truth mass is not the same as minimizing Brier, so the constrained
 arm should be reported as a return-target diagnostic, not as a better
 forecaster.
 
-This log is **not selected by any replay row** (`scripts/check-pcnl-r14-gates`
-gates five fast rows plus the three `SLOW_ROWS` campaigns; `rl_edge0_multiseed`
-is not among them), so its numbers can drift silently — the 2026-11-30
-re-record is the current capture, and a future change to the Edge0 campaign or
-the sampler must re-record it again by hand.
+This log is the `rl-edge0-multiseed` **slow** row: `scripts/check-pcnl-r14-gates`
+shape-checks it per push and the `r14-slow-rows-exact` CI lane replays it
+byte-exactly, the row having been added to that lane's default `r14_rows` set
+(`declared stream rl-edge0-multiseed`) on 2026-11-30.  The lane is gated on the
+`RUN_R13_BYTE_EXACT` variable and a registered `r13-reference` runner, so until
+such a run exists the 2026-11-30 capture is still the current record and a
+change to the Edge0 campaign or the sampler must be replayed by hand
+(`./scripts/check-pcnl-r14-gates rl-edge0-multiseed`).
 
 The KL-distilled linear student uses eight **teacher-independent** surface
 features (state-token buckets/sum, question-token sum, option count, outcome
@@ -9152,7 +9155,7 @@ promotion follows.
   human sign-off.
 * Lean S0–S6 parity (`timepiece/pcnl.md`) — no Lean compilation was run.
 * R14 CI-gate wiring — `scripts/check-pcnl-r14-gates` replays five fast rows
-  plus three `SLOW_ROWS` entries (`--check-manifest`, `--band`, `--structure`).
+  plus the `SLOW_ROWS` entries (`--check-manifest`, `--band`, `--structure`).
   Slow rows are checked in shape, not just for existence: for `rl-declared` the
   manifest check asserts the declared header (2048/256/256/512 worlds,
   `batch_worlds=32`, `updates=400`, `warm_start=30`, data seed `20261115`,
@@ -9169,18 +9172,20 @@ promotion follows.
   the continual-stream arm (`stream`) and the declared-split P5 campaign
   (`rl-declared`) are `SLOW_ROWS` entries: `--check-manifest` verifies their
   logs, and a replay happens only when the row is named
-  (`./scripts/check-pcnl-r14-gates declared|stream|rl-declared`) so the
-  per-push canary stays fast.  The default byte-exact replay is host-local: on
-  the host that produced this record every row now matches exactly
+  (`./scripts/check-pcnl-r14-gates declared|stream|rl-edge0-multiseed|rl-declared`)
+  so the per-push canary stays fast.  The default byte-exact replay is
+  host-local: on the host that produced this record every row now matches
+  exactly
   (`supervised` was re-recorded there on 2026-11-30 and its log carries a
   `# recording-host:` block), and `--band 0.2` matches them too.
 
 The exactness lane (`r14-slow-rows-exact` in `pcnl-gates.yml`) replays the
 selected slow rows to transcripts of their own and compares each with
 `--compare-only` at the default band; the `r14_rows` dispatch input selects
-them (default `declared stream`, `rl-declared` opt-in because it costs ~135 min
-on the reference machine). It is gated on the `RUN_R13_BYTE_EXACT` repository
-variable and runs on `[self-hosted, r13-reference]`, so it stays `skipped`
+them (default `declared stream rl-edge0-multiseed`, `rl-declared` opt-in
+because it costs ~135 min on the reference machine). It is gated on the
+`RUN_R13_BYTE_EXACT` repository variable and runs on
+`[self-hosted, r13-reference]`, so it stays `skipped`
 until a host is registered. Registering one is out-of-repo work: on an x86_64
 machine with rustc 1.99.0, 12+ cores and ~4 h free, add a repository-level
 GitHub Actions runner (`config.sh --labels r13-reference`), then set
