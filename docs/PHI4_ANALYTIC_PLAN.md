@@ -161,6 +161,9 @@ outer shift $d\Gamma(h+cI) = d\Gamma(h)+cN_{\rm out}$ on occupations $0, 1, 2$.
    | `coreGrad_inner_eq_integral` | `⟨ψ, \|k\|²φ² ψ⟩ = ∫ ‖k‖² φ² ‖ψ‖²`, the identification |
    | `coreX_zero_norm_sq_eq_integral` | `‖φ ψ‖² = ∫ φ² ‖ψ‖²` |
    | `dispersion_floor_composed_of_support` | the composed 4-D floor from the support hypothesis alone |
+   | `dispersion_floor_composed_of_support_mono` | support above radius `k₁` gives the floor at every `k₀ ≤ k₁` (the instantiation rule for a cell record) |
+   | `dispersion_floor_composed_of_support_zero` | the vacuous `k₀ = 0` instantiation — what a record with no stated radius encodes |
+   | `momentum_floor_of_fourier_support` | the momentum half: `‖ξ‖ < k₀ ⇒ 𝓕 f ξ = 0` gives `k₀² ∫ ‖f‖² ≤ ∑_m ∫ ‖∂_{b_m} f‖²` |
    | `localizedWall_energy_nonneg` | `0 ≤ (λ/4) ∫ (χ (φ² − v²))²` for `λ ≥ 0`, `φ ∈ 𝒮(V, ℝ)`, `χ = wallProfile = e^{−π‖x‖²}` |
    | `localizedWall_mixed_coefficient_nonneg` | `0 ≤ ∫ (3/2) χ² f₀² f₁²`, the wall's `a²b²` coefficient |
 
@@ -177,6 +180,16 @@ outer shift $d\Gamma(h+cI) = d\Gamma(h)+cN_{\rm out}$ on occupations $0, 1, 2$.
    then states the floor with `‖k‖ < k₀ ⇒ ψ = 0` as its only hypothesis. Nothing is
    assumed: no momentum lattice, no window, no Krylov rank, and the constant is
    independent of all three.
+
+   The momentum half is derived the same way, not assumed:
+   `momentum_floor_of_fourier_support` takes the support condition on the Fourier
+   side and returns `k₀² ∫ ‖f‖² ≤ ∑_m ∫ ‖∂_{b_m} f‖²`, through Plancherel, the
+   symbol identity `fourier_grad_sq_identity` and the basis sum recovering `‖ξ‖²`.
+   The sweep record has no `k₀` to instantiate: it stores `hermite_cutoff`, the
+   Krylov ranks and `window_labels` as a label *count*, so its only consistent
+   reading is the vacuous `k₀ = 0` (`dispersion_floor_composed_of_support_zero`);
+   `dispersion_floor_composed_of_support_mono` is the rule a record with a
+   declared momentum-support radius would use.
 
    Replay: `cd ../timepiece && lake build BookProof.Phi4.ChapterScalarFourierIntegral && lake build Work.Phi4Audit`.
 

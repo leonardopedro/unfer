@@ -2185,10 +2185,14 @@ about 35 s on a quiet host and `58 s` on a shared one (2026-11-28 measurement).
 | `coreGrad_inner_eq_integral` | `⟨ψ, |k|²φ² ψ⟩ = ∫ ‖k‖² φ² ‖ψ‖²` (the identification, via `L²` inner = integral and `pgFun` algebra) |
 | `coreX_zero_norm_sq_eq_integral` | `‖φ ψ‖² = ∫ φ² ‖ψ‖²` (the field-weight half of the identification) |
 | `dispersion_floor_composed_of_support` | the composed 4-D floor with the **support** hypothesis instead of the quadratic-form one |
+| `dispersion_floor_composed_of_support_mono` | support above radius `k₁` gives the floor at every `k₀ ≤ k₁` — the interface a cell record uses when its window radius and floor constant differ |
+| `dispersion_floor_composed_of_support_zero` | the `k₀ = 0` instantiation: with no radius stated the floor is only the nonnegativity of the quadratic form |
+| `integrable_norm_sq_schwartz` | `‖h‖²` is integrable for a Schwartz `h` (via `MemLp`) |
+| `momentum_floor_of_fourier_support` | the **momentum half**: `𝓕 f` supported above `k₀` gives `k₀² ∫ ‖f‖² ≤ ∑_m ∫ ‖∂_{b_m} f‖²` |
 | `localizedWall_energy_nonneg` | `0 ≤ (λ/4) ∫ (χ (φ² − v²))²` on `𝒮(V, ℝ)`, `λ ≥ 0` |
 | `localizedWall_mixed_coefficient_nonneg` | `0 ≤ ∫ (3/2) χ² f₀² f₁²` |
 
-with `wallProfile x = e^{−π‖x‖²}`. `Work/Phi4Audit.lean` audits all 29 rows for this
+with `wallProfile x = e^{−π‖x‖²}`. `Work/Phi4Audit.lean` audits all 33 rows for this
 chapter; the only axioms are `propext`, `Classical.choice`, `Quot.sound`. Replay:
 
 ```bash
@@ -2214,7 +2218,33 @@ unfolding the `L²` pairing into the Lebesgue integral through
 The support hypothesis can therefore be fed straight in:
 `dispersion_floor_composed_of_support` states the floor with
 `‖k‖ < k₀ ⇒ ψ = 0` as its hypothesis and nothing else. **No inequality is assumed
-anywhere on this chain.** The wall results
+anywhere on this chain.**
+
+The two halves of `p_φ² + |k|²φ² ≥ k₀²` are now both derived, in the same shape.
+The field half is `multiplier_floor_weighted_field` (the `|k|²φ²` term from
+`‖k‖ < k₀ ⇒ ψ = 0`); the momentum half is `momentum_floor_of_fourier_support`,
+which takes the support condition on the *Fourier* side,
+`‖ξ‖ < k₀ ⇒ 𝓕 f ξ = 0`, and returns `k₀² ∫ ‖f‖² ≤ ∑_m ∫ ‖∂_{b_m} f‖²` for an
+orthonormal basis `b` of `V`. Plancherel moves `‖f‖²` to `‖𝓕 f‖²`
+(`SchwartzMap.integral_norm_sq_fourier`), `fourier_grad_sq_identity` rewrites each
+summand as the continuous symbol `(2π⟪ξ, b_m⟫)² ‖𝓕 f ξ‖²`, summing the symbol over
+the basis recovers `‖ξ‖²`, and the support condition makes `‖ξ‖² ≥ k₀²` on the
+support. Position and momentum enter symmetrically: the field half weights by
+`φ²`, the momentum half by `1`, and neither assumes a lattice, a window or a
+Krylov rank.
+
+The sweep record carries no `k₀` to instantiate. `phi4_momentum_sirk_sweep.json`
+records per cell `hermite_cutoff` (an integer `C`), requested/attained Krylov rank,
+`window_labels` as a **count** of occupation labels (not momenta), and the physics
+and timing scalars; there is no momentum support radius anywhere in it. So the
+record's `k₀` is the vacuous `0` (`dispersion_floor_composed_of_support_zero`,
+which holds for every state), and a substantive per-cell `k₀` would need a new
+recorded momentum-support field. What Lean *can* state today is the instantiation
+rule the record would use: `dispersion_floor_composed_of_support_mono` — a state
+supported above a window radius `k₁` satisfies the floor at every declared
+`k₀ ≤ k₁`. Nothing in the fixture currently exercises that inequality, because the
+sweep never declares a radius; the floor is a property of the continuum operator
+the sweep discretizes, not a per-cell measurement. The wall results
 are the nonnegativity of a square — the fixture's *value*
 `(1+e^{−2π/3})(1+e^{−8π/3})/√6` is a numerical identity, not formalized.
 

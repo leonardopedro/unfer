@@ -294,6 +294,39 @@ connection, so testing the handler directly would mean testing nothing.
 CI run it, because `timepiece` is the source of record for `book.tex`/`ODE.tex` and
 `unfer` carries a synced copy.
 
+### Re-timing the Phi4 sweep cells
+
+`docs/fixtures/phi4_momentum_sirk_sweep.json` is the record the `Q8` fixture test
+binds, so a re-timed cell must reproduce its physics exactly. The timings are
+host-bound, which is why a re-measure follows a fixed protocol:
+
+1. **Idle gate.** Start only when no `r14_*` job of the other session is running
+   (`pgrep -f 'release/examples/r14_'` empty) *and* `/proc/loadavg`'s 1-minute
+   load has stayed below `1.0` for two consecutive minutes. Both conditions, not
+   just the load: a single-core campaign job keeps load near `1.0` while still
+   stealing a core. Sample the load every 15 s during the run into a log so the
+   measurement carries its own provenance.
+2. **Cells only above the ceiling.** `C = 26…44` needs
+   `PHI4_EXTENDED_CUTOFFS=1`; without it those cells are merged and report `0`.
+   `PHI4_CELLS=<ids>` restricts the run, `PHI4_MERGE=<record>` keeps the sections
+   that were not re-timed, `PHI4_OUT=<file>` writes the merged result.
+3. **Install `runtime_ms` only.** Assert every non-timing field of every
+   re-measured cell is byte-identical to the record *before* substituting, then
+   patch the numbers textually (a JSON round-trip reformats floats and produces
+   noise). Leave the root `runtime_ms` alone: it is the full-sweep total, and a
+   `PHI4_CELLS` run reports `0` for the merged sections.
+4. **Re-bind the fixture.** `cargo test -p fock_sirk --release --test
+   phi4_momentum_sirk` (about 40 s) must stay green, and the docs' timing
+   paragraph (`VERIFY_PHI4_MOMENTUM.md` §8.3) gets the new load profile and
+   per-cell ratio band.
+
+Two mechanical notes: a `pkill -f <name>` pattern that also appears in the
+invoking shell's own command line kills that shell — match on an absolute
+`release/examples/...` path instead, or kill by PID. And `/tmp` is not durable
+on this host (a `systemd-tmpfiles` sweep removed a queued runner overnight); keep
+the runner script and its logs under the gitignored `target/` and launch it with
+`setsid` so it survives the tool call that started it.
+
 ---
 
 ## Related
