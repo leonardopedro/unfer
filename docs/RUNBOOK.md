@@ -305,11 +305,18 @@ host-bound, which is why a re-measure follows a fixed protocol:
    load has stayed below `1.0` for two consecutive minutes. Both conditions, not
    just the load: a single-core campaign job keeps load near `1.0` while still
    stealing a core. Sample the load every 15 s during the run into a log so the
-   measurement carries its own provenance.
+   measurement carries its own provenance. The driver enforces its *own* gate and
+   will refuse cells that ours would allow (`PHI4_IDLE_MAX=2.5`, ten 30 s idle
+   samples, abandon at `PHI4_BURST_MAX=6.0`), so a manual run is stricter at the
+   start and looser afterwards: state which gate a given timing was taken under.
 2. **Cells only above the ceiling.** `C = 26…44` needs
    `PHI4_EXTENDED_CUTOFFS=1`; without it those cells are merged and report `0`.
-   `PHI4_CELLS=<ids>` restricts the run, `PHI4_MERGE=<record>` keeps the sections
-   that were not re-timed, `PHI4_OUT=<file>` writes the merged result.
+   `PHI4_CELLS=<ids>` does **not** restrict the run — it forces those cells to be
+   re-measured even though they are already in the record, while every *pending*
+   cell still runs (`scripts/sweep-phi4-cells`, `--help`). To time a subset, stop
+   the run after the wanted cells and merge with `PHI4_MERGE=<record>`, which
+   keeps the sections that were not re-timed; `PHI4_OUT=<file>` writes the merged
+   result.
 3. **Install `runtime_ms` only.** Assert every non-timing field of every
    re-measured cell is byte-identical to the record *before* substituting, then
    patch the numbers textually (a JSON round-trip reformats floats and produces
