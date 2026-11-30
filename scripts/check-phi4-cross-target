@@ -53,13 +53,31 @@ resolve_nix() {
     nix eval --raw "nixpkgs#$attr"
 }
 
+# The nix cross `stdenv.cc` wrapper installs only the *unprefixed* driver names
+# (`cc`, `gcc`) — it bakes the target into its specs instead of prefixing the
+# binaries. Assuming `${target}-cc` there made the env-var-free path fail closed
+# at exit 69 with a toolchain nix had just built correctly. A distro cross
+# toolchain (`gcc-aarch64-linux-gnu`) does use the prefix, so try that first and
+# accept whatever the wrapper actually provides.
+resolve_cross_cc() {
+    local dir candidate
+    dir="$(resolve_nix "$cross_attr.stdenv.cc")/bin"
+    for candidate in "$target-cc" "$target-gcc" cc gcc; do
+        if [ -x "$dir/$candidate" ]; then
+            printf '%s' "$dir/$candidate"
+            return 0
+        fi
+    done
+    printf '%s' "$dir/$target-cc"
+}
+
 if [ -z "${PHI4_CROSS_CC:-}" ] || [ -z "${PHI4_CROSS_QEMU:-}" ] || [ -z "${PHI4_CROSS_SYSROOT:-}" ]; then
     if ! command -v nix >/dev/null 2>&1; then
         echo "nix required to provide the $target cross linker, sysroot and qemu;" >&2
         echo "set PHI4_CROSS_CC, PHI4_CROSS_QEMU and PHI4_CROSS_SYSROOT to supply them." >&2
         exit 69
     fi
-    PHI4_CROSS_CC="${PHI4_CROSS_CC:-$(resolve_nix "$cross_attr.stdenv.cc")/bin/${target}-cc}"
+    PHI4_CROSS_CC="${PHI4_CROSS_CC:-$(resolve_cross_cc)}"
     PHI4_CROSS_QEMU="${PHI4_CROSS_QEMU:-$(resolve_nix qemu)/bin/${qemu_name}}"
     PHI4_CROSS_SYSROOT="${PHI4_CROSS_SYSROOT:-$(resolve_nix "$cross_attr.glibc")}"
 fi
