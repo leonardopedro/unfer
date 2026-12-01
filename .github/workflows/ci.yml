@@ -166,7 +166,7 @@ jobs:
               -c bash -c '
                 set -u
                 # A fresh image has no prover configuration; without detection
-                # `why3 prove -P alt-ergo` has no engine to run. Detection's own
+                # `why3 prove -P alt-ergo` has no engine to run. The detection
                 # exit code is not the check — the registered provers are.
                 why3 config detect >/dev/null 2>&1 \
                   || echo "::warning::why3 config detect found no prover"
