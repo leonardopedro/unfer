@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+#
+# nix-tool-roots — pin the H11 subprocess tools against `nix store gc`.
+#
+# The gates shell out to `mm0-rs`/`mm0-c`, `why3`/`alt-ergo` and
+# `cadabra2-cli`, so nothing in the built Rust binaries references their store
+# paths. With no GC root a collection deletes them, and the checks then degrade
+# silently: the mm0 cross-checks self-skip (`[gap]` in scripts/smoke_gate), the
+# WhyML obligations cannot be discharged, and prob_kernel::symbolic falls back to
+# the engine-absent path (symbolic.rs 35.4% instead of 87.8%). None of that
+# fails loudly, which is exactly why the roots belong in a script rather than in
+# someone's shell history.
+#
+# Each root is an ordinary `nix build --out-link` symlink; nix records an
+# indirect root in /nix/var/nix/gcroots/auto that points back at it. Two
+# consequences worth knowing:
+#   * the roots are only as durable as this directory — deleting .nix-roots/
+#     (or a `git clean -xdf`, or a fresh clone) drops the protection, so re-run
+#     this script afterwards;
+#   * the tools stay buildable from the flake, so re-running is cheap and
+#     idempotent when the paths are already in the store.
+#
+# Why3 resolves the toolchain from the pinned `why3-nixpkgs` input shared with
+# ../australVM (one version, one build); Cadabra2 comes from the `nixpkgs-unstable`
+# input the default devShell uses, so `--include-devshell` shares its closure
+# rather than pulling a second Cadabra2.
+#
+# Usage:
+#   ./scripts/nix-tool-roots                  # mm0 + why3 (+provers) + cadabra2
+#   ./scripts/nix-tool-roots --include-devshell   # also the CUDA devShell env
+#   UNFER_NIX_ROOTS=/some/dir ./scripts/nix-tool-roots   # roots elsewhere
+#
+# Exit codes: 0 all pins present, 1 a pin failed.
+set -uo pipefail
+
+usage() {
+    sed -n '3,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+}
+
+include_devshell=0
+case ${1:-} in
+    "-h" | "--help")
+        usage
+        exit 0
+        ;;
+    "--include-devshell")
+        include_devshell=1
+        ;;
+    "")
+        ;;
+    *)
+        echo "nix-tool-roots: unknown argument '$1'" >&2
+        usage >&2
+        exit 2
+        ;;
+esac
+
+command -v nix >/dev/null 2>&1 || {
+    echo "nix-tool-roots: nix is not on PATH" >&2
+    exit 1
+}
+
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+roots_dir=${UNFER_NIX_ROOTS:-$repo/.nix-roots}
+
+# Evaluate the flake through its GIT reference, never `path:$repo`.
+# `builtins.getFlake "path:$repo"` copies the whole working directory into the
+# store to evaluate it, and `target/` is ~16 GiB of build artifacts — one run
+# cost 25 GiB and filled the disk. A `git+file://` reference exports the tracked
+# tree plus non-ignored additions, so `target/` stays out of the store.
+flake_ref="git+file://$repo"
+mkdir -p "$roots_dir" || exit 1
+
+failed=0
+
+# pin <name> <nix build args...> — build/substitute and link into the roots dir.
+pin() {
+    local name=$1
+    shift
+    if nix build --out-link "$roots_dir/$name" "$@" >/dev/null; then
+        echo "  pinned $name -> $(readlink "$roots_dir/$name")"
+    else
+        echo "  FAILED  $name" >&2
+        failed=1
+    fi
+}
+
+echo "nix-tool-roots: roots under $roots_dir"
+
+# S31: the frozen MM0 toolchain, the same pin ../australVM uses.
+pin mm0 "$repo#packages.x86_64-linux.mm0"
+
+# S36: Why3 plus the provers the WhyML gate asks for, from the shared pin.
+pin why3 --impure --expr "
+let f = builtins.getFlake \"$flake_ref\";
+    w = import f.inputs.why3-nixpkgs { system = \"x86_64-linux\"; config.allowUnfree = true; };
+    b = import f.inputs.nixpkgs       { system = \"x86_64-linux\"; config.allowUnfree = true; };
+in w.buildEnv {
+    name = \"why3-toolchain\";
+    paths = [ w.why3 w.alt-ergo b.z3 b.cvc5 ];
+}"
+
+# S30: Cadabra2, the subprocess CAS (never linked — GPL-3.0).
+pin cadabra --impure --expr "
+let f = builtins.getFlake \"$flake_ref\";
+    p = import f.inputs.nixpkgs-unstable { system = \"x86_64-linux\"; config.allowUnfree = true; };
+in p.cadabra2"
+
+if [ "$include_devshell" = 1 ]; then
+    pin devshell "$repo#devShells.x86_64-linux.default"
+fi
+
+echo
+for tool in mm0 why3 cadabra; do
+    link="$roots_dir/$tool"
+    if [ -L "$link" ] && [ -e "$link" ]; then
+        # Show the indirect root nix recorded, so a missing one is visible here
+        # rather than as a mysterious [gap] after the next collection.
+        root=$(nix-store --query --roots "$(readlink -f "$link")" 2>/dev/null | head -1)
+        if [ -n "$root" ]; then
+            echo "  root ok: $(basename "$tool")"
+        else
+            echo "  root MISSING: $(basename "$tool") — the store path is unprotected" >&2
+            failed=1
+        fi
+    elif [ -L "$link" ]; then
+        echo "  root DANGLING: $(basename "$tool") -> $(readlink "$link")" >&2
+        failed=1
+    else
+        failed=1
+    fi
+done
+
+echo
+if [ "$failed" -ne 0 ]; then
+    echo "nix-tool-roots: some tools are not pinned (see above)" >&2
+    exit 1
+fi
+
+echo "nix-tool-roots: all tools pinned. Put them on PATH with:"
+echo "  export PATH=\"$roots_dir/mm0/bin:$roots_dir/why3/bin:$roots_dir/cadabra/bin:\$PATH\""
+echo "  export CADABRA_CLI=\"$roots_dir/cadabra/bin/cadabra2-cli\""

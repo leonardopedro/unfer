@@ -551,3 +551,31 @@ rev in one and change it in the other.
 
 For a host install, `MM0_RS` and `MM0_C` name the two binaries explicitly and
 take precedence over the `PATH` lookup.
+
+### Keeping the tools across `nix store gc`
+
+mm0, Why3 (with `alt-ergo`, `z3`, `cvc5`) and Cadabra2 are *subprocess* tools,
+so no store path in this repo's binaries references them. Without a GC root a
+collection deletes all three, and nothing fails loudly: the mm0 cross-checks
+self-skip as a `[gap]`, the WhyML obligations stop being discharged, and
+`prob_kernel::symbolic` reverts to the engine-absent path (`symbolic.rs` 35.4 %
+instead of 87.8 %). That is a green-looking downgrade, so the roots live in a
+script rather than in a shell history:
+
+```
+./scripts/nix-tool-roots                        # mm0 + why3 (+provers) + cadabra2
+./scripts/nix-tool-roots --include-devshell     # also the CUDA 12.6 devShell env
+```
+
+It is idempotent — already-realised paths are re-linked, not rebuilt — and it
+verifies each indirect root, so a dangling link reports `root MISSING` instead
+of quietly leaving the store path unprotected. The roots are ordinary
+`nix build --out-link` symlinks under `.nix-roots/` (git-ignored), which means
+they are only as durable as the checkout: re-run the script after
+`git clean -xdf`, a fresh clone, or deleting that directory.
+
+Why3 needs one more piece the pin cannot supply: a prover config whose paths
+match the current store. If `why3 prove` answers `No prover in ~/.why3.conf
+corresponds to "alt-ergo"`, the config is stale — regenerate a project-local one
+with `why3 -C target/tmp/why3.conf config detect` and export
+`WHY3CONFIG=target/tmp/why3.conf`, which leaves `~/.why3.conf` untouched.
