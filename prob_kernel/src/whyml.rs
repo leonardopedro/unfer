@@ -207,10 +207,19 @@ fn prove_with_cli(
         })?;
     let _ = file.sync_all();
 
+    // An explicit, short per-goal timelimit. A goal that is *false* costs the
+    // whole limit (there is nothing for the prover to find), so this is what
+    // bounds a falsification test on a slower engine: measured on why3 1.7.2 +
+    // alt-ergo 2.5.4 an unprovable ground word goal runs to the limit instead
+    // of returning early, while the true goals of this fragment close in
+    // milliseconds on every version tried (1.7.2/2.5.4 and 1.8.2/2.6.3).
+    let timelimit = (timeout_ms / 1000).clamp(1, 5).to_string();
     let child = Command::new(cli)
         .arg("prove")
         .arg("-P")
         .arg("alt-ergo")
+        .arg("-t")
+        .arg(&timelimit)
         .arg(&path)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -793,6 +802,14 @@ fn build_trl_u_mlw(module_name: &str, decls: &[TrlUDeclaration]) -> String {
 //
 // A tampered claim or a wrapped budget leaves a goal unproved, so this leg can
 // reject a bound that the structural checker believed.
+//
+// `E6002` (declared transfer edge) and `E6003` (address visibility) are **not**
+// in this fragment: each is the bit test `mask & (1 << index)`, which needs
+// `bw_and`/`lsl`, and the pointwise `bw_*` axioms do not close at 64 bits. This
+// leg refuses them by name ([`arithmetic_obligations`] is the view it can emit);
+// they are certified by [`crate::bvcert`], whose bit-blasted LRAT derivation has
+// no such width limit. The gate requires the whole set, so no code falls between
+// the two legs.
 
 /// Fixed-theory `goal`s every emitted hardware-bound module declares: the
 /// `ule` order the seam rule folds over.
@@ -826,6 +843,12 @@ pub enum HwObligation {
         claimed: Footprint,
         required: Footprint,
     },
+    /// `E6002` — a transfer hop: bit `index` of the declared-edge `mask` out of
+    /// the source space must be set.
+    Edge { name: String, mask: u64, index: u32 },
+    /// `E6003` — a placement: bit `index` of the space's visibility `mask`
+    /// (indexed by scope) must be set.
+    Visibility { name: String, mask: u64, index: u32 },
 }
 
 impl HwObligation {
@@ -873,8 +896,29 @@ impl HwObligation {
         }
     }
 
-    /// How many `goal`s this obligation contributes.
-    fn goal_count(&self) -> usize {
+    /// `E6002` for a hop out of a space with declared-edge `mask` (see
+    /// [`crate::hwprofile::MachineProfile::edge_mask`]).
+    pub fn edge(name: impl Into<String>, mask: u64, index: u32) -> HwObligation {
+        HwObligation::Edge {
+            name: name.into(),
+            mask,
+            index,
+        }
+    }
+
+    /// `E6003` for a placement in a space with visibility `mask` (see
+    /// [`crate::hwprofile::MemSpaceDecl::visibility_mask`]).
+    pub fn visibility(name: impl Into<String>, mask: u64, index: u32) -> HwObligation {
+        HwObligation::Visibility {
+            name: name.into(),
+            mask,
+            index,
+        }
+    }
+
+    /// How many `goal`s this obligation contributes. The `QF_BV` certificate
+    /// leg ([`crate::bvcert::hw_goals`]) must agree with this count.
+    pub fn goal_count(&self) -> usize {
         match self {
             // no-wrap rounding + admission
             HwObligation::Capacity { .. } => 2,
@@ -882,6 +926,8 @@ impl HwObligation {
             HwObligation::Peak { sizes, .. } => sizes.len().max(1),
             // one goal per hop, plus the demand
             HwObligation::Seam { hops, .. } => hops.len() + 1,
+            // one bit test
+            HwObligation::Edge { .. } | HwObligation::Visibility { .. } => 1,
         }
     }
 }
@@ -901,6 +947,27 @@ pub struct HwReport {
     pub engine_ms: u64,
 }
 
+/// The arithmetic half of an obligation set: the `E6009`/`E6010`/`E6029`
+/// obligations this leg can emit. `E6002`/`E6003` are bit tests, which
+/// [`hw_emit`] refuses (see its validation) and [`crate::bvcert`] certifies.
+///
+/// A caller that wants both legs to cover a plan passes the full set to the
+/// certificate path and this view of it to the solver path — so the solver is a
+/// cross-check of what it can decide, and the bit tests are still proven rather
+/// than dropped.
+pub fn arithmetic_obligations(obligations: &[HwObligation]) -> Vec<HwObligation> {
+    obligations
+        .iter()
+        .filter(|o| {
+            !matches!(
+                o,
+                HwObligation::Edge { .. } | HwObligation::Visibility { .. }
+            )
+        })
+        .cloned()
+        .collect()
+}
+
 /// Emit (and optionally prove) the hardware-bound `QF_BV` obligations.
 pub fn hw_emit(
     module_name: &str,
@@ -915,12 +982,7 @@ pub fn hw_emit(
     }
     for obligation in obligations {
         match obligation {
-            HwObligation::Capacity {
-                name,
-                bytes,
-                granule,
-                ..
-            } => {
+            HwObligation::Capacity { name, granule, .. } => {
                 if *granule == 0 {
                     return Err(KernelError::WhymlInvalid {
                         reason: format!(
@@ -944,6 +1006,19 @@ pub fn hw_emit(
                         reason: format!("`{name}`: a seam with no hop has no footprint to check"),
                     });
                 }
+            }
+            // `E6002`/`E6003` are bit tests (`mask & (1 << index)`), which this
+            // leg cannot emit: they need `bw_and`/`lsl`, and the pointwise
+            // `bw_*` axioms only close on small widths (see the module header).
+            // They are refused here and certified by `crate::bvcert` instead,
+            // whose bit-blasted LRAT path is not limited to the ground
+            // `ule`/`ult` fragment.
+            HwObligation::Edge { name, .. } | HwObligation::Visibility { name, .. } => {
+                return Err(KernelError::WhymlInvalid {
+                    reason: format!(
+                        "`{name}`: a membership obligation is a 64-bit bit test, outside the ground `ule`/`ult` fragment this leg emits; certify it with `crate::bvcert` instead"
+                    ),
+                });
             }
         }
     }
@@ -997,7 +1072,7 @@ fn bv(v: u64) -> String {
 
 /// The footprint word the seam rule compares: `Bot = 0`, `Const = 1`,
 /// `Top = 2` — the information order is also the unsigned order.
-fn footprint_word(f: Footprint) -> u64 {
+pub fn footprint_word(f: Footprint) -> u64 {
     match f {
         Footprint::Bot => 0,
         Footprint::Const => 1,
@@ -1069,6 +1144,15 @@ fn build_hw_mlw(module_name: &str, obligations: &[HwObligation]) -> String {
                     req = bv(footprint_word(*required)),
                 ))
             }
+            // Unreachable: `hw_emit` refuses these before the module is built
+            // (a 64-bit bit test is outside the fragment this leg emits). The
+            // arm exists so a future caller that reaches it gets a stated
+            // reason rather than a silently missing goal.
+            HwObligation::Edge { name, .. } | HwObligation::Visibility { name, .. } => {
+                goals.push_str(&format!(
+                    "  (* {name}: NOT EMITTED — a bit test is outside the ground `ule`/`ult` fragment;\n     it is certified by the LRAT/BV path in `bvcert`. *)\n\n"
+                ))
+            }
         }
     }
 
@@ -1127,7 +1211,7 @@ fn paren_if_call(term: &str) -> String {
 /// rounding that does not fit a 64-bit word saturates here, which makes the
 /// emitted `_round` goal (and usually `_fits`) unprovable — the solver, not the
 /// emitter, is what refuses it.
-fn align_up_u64(bytes: u64, granule: u64) -> u64 {
+pub fn align_up_u64(bytes: u64, granule: u64) -> u64 {
     let b = u128::from(bytes);
     let g = u128::from(granule);
     let rounded = b.div_ceil(g) * g;
@@ -1653,6 +1737,41 @@ mod tests {
         let empty_seam = HwObligation::seam("no hop", &[], Footprint::Const);
         let err = hw_emit("HwBad", &[empty_seam], WhymlOp::Emit, 30_000).unwrap_err();
         assert!(matches!(err, KernelError::WhymlInvalid { .. }), "{err:?}");
+    }
+
+    #[test]
+    fn the_arithmetic_view_keeps_the_cross_check_alive() {
+        // A plan's obligations include bit tests the solver leg cannot emit, so
+        // the cross-check sees the arithmetic half instead of silently losing
+        // the whole set.
+        let full = vec![
+            HwObligation::capacity("tile", MemSpace::Smem, 4096, 128, 233472),
+            HwObligation::edge("cpu_dram -> hbm", 0b10, 1),
+            HwObligation::visibility("hbm from device", 0b1111, 3),
+            HwObligation::seam("stage", &[Footprint::Const], Footprint::Const),
+        ];
+        let arithmetic = arithmetic_obligations(&full);
+        assert_eq!(arithmetic.len(), 2);
+        assert!(matches!(arithmetic[0], HwObligation::Capacity { .. }));
+        assert!(matches!(arithmetic[1], HwObligation::Seam { .. }));
+        // And it emits, which the full set does not.
+        assert!(hw_emit("HwHalf", &arithmetic, WhymlOp::Emit, 30_000).is_ok());
+    }
+
+    #[test]
+    fn hw_refuses_the_bit_tests_it_cannot_emit() {
+        // `E6002`/`E6003` are `mask & (1 << index)`: bitwise, and the pointwise
+        // `bw_*` axioms do not close at 64 bits, so this leg refuses them rather
+        // than emitting a goal it cannot discharge. They stay certified — by
+        // `bvcert`, which bit-blasts them (see the `buildgate` tests).
+        for obligation in [
+            HwObligation::edge("cpu_dram -> hbm", 0b10, 1),
+            HwObligation::visibility("hbm from device", 0b1111, 3),
+        ] {
+            let err = hw_emit("HwBits", &[obligation], WhymlOp::Emit, 30_000).unwrap_err();
+            assert!(matches!(err, KernelError::WhymlInvalid { .. }), "{err:?}");
+            assert!(err.to_string().contains("bit test"), "{err}");
+        }
     }
 
     #[test]

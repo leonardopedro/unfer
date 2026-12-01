@@ -18,7 +18,11 @@
 #   5. the UL4b hardware-bound corpus (`MachineProfile`/`HostProfile`,
 #      `E6002`/`E6003`/`E6009`/`E6010`/`E6029`/`E6033`) over the shipped
 #      `fleet_profiles/`, plus the same obligations emitted as ground 64-bit
-#      word goals (`bv.BV64`) that `why3`/alt-ergo re-checks.
+#      word goals (`bv.BV64`) that `why3`/alt-ergo re-checks;
+#   6. UL4b as a build gate: SIRK/PCNL placement plans are admitted only when
+#      their obligations produce a checked LRAT/BV certificate, and the
+#      certificate is re-derived from its DIMACS + LRAT texts alone (RUP, no
+#      solver verdict consulted).
 #
 # Tools are required: a missing `mm0-rs`/`mm0-c`/`why3`/`alt-ergo` fails the
 # gate rather than turning it into a silent pass. `MM0_RS`, `MM0_C`, `CARGO`
@@ -117,5 +121,25 @@ echo "  ok: TRL-U obligations emitted as WhyML and discharged by why3/alt-ergo"
 "$CARGO" test -p prob_kernel --test hardware_bounds_validation
 echo "  ok: MachineProfile/HostProfile schema + E6002/E6003/E6009/E6010/E6029/E6033 corpus"
 echo "  ok: E6009/E6010/E6029 obligations discharged as QF_BV word goals"
+
+# ── 6. UL4b — the build gate and its LRAT/BV certificate ────────────────────
+# `bvcert` bit-blasts each obligation into a CNF and derives a RUP refutation
+# of the negated conjunction; `lrat` checks that derivation from the two texts
+# alone. Nothing here consults a solver: the certificate *is* the verdict, which
+# is the clause of N9 the SMT legs cannot satisfy. The gate then refuses any
+# placement plan whose derived obligations do not certify (`E6034`).
+#
+# The set covers every code the pass can refuse: `E6002`/`E6003` are the bit
+# tests `mask & (1 << index)`, which the Why3 leg refuses by name (bitwise ops do
+# not close at 64 bits) and only this leg proves. The Austral backend's own
+# footprint walk (`logos::austral_codegen::hardware`) is gated the same way: a
+# module whose locals/accumulators/arena exceed the declared SKU is never emitted.
+"$CARGO" test -p prob_kernel --lib 'lrat::'
+"$CARGO" test -p prob_kernel --lib 'bvcert::'
+"$CARGO" test -p prob_kernel --lib 'buildgate::'
+"$CARGO" test -p logos --lib 'austral_codegen::hardware::'
+"$CARGO" test -p prob_kernel --test build_gate_validation
+echo "  ok: DIMACS + LRAT (RUP) certificate re-checked from text; tampered proofs rejected"
+echo "  ok: E6002/E6003/E6009/E6010/E6029 goals certify; an out-of-SKU Austral module is not emitted"
 
 echo "[check-ultrafinitist-usmk] all checks passed"

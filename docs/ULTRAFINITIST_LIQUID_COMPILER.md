@@ -21,6 +21,10 @@ it regresses.
 | **UL2** (Why3 leg) | [`prob_kernel/src/whyml.rs`](../prob_kernel/src/whyml.rs): `trl_u_emit` turns witness values (`Rat`, `Enclosure`, `ProbVec`, `GramWitness`) into a WhyML module whose fixed theory is the `TRL-U` carrier/enclosure predicates plus four interval lemmas, and whose per-instance `goal`s are closed **integer** formulas (no real carrier, no Zarith, no transcendental SMT heuristic). `WhymlOp::Prove` runs `why3 prove -P alt-ergo` as a subprocess (`WHY3_CLI` override). | `why3 prove -P alt-ergo` discharges every goal of a valid certificate set; an inverted enclosure and a `2⁶²` rational are **not** discharged; emission is deterministic and the goal count is declared. |
 | **UL4b** (schema + checks) | [`prob_kernel/src/hwprofile.rs`](../prob_kernel/src/hwprofile.rs): declarative `MachineProfile`/`HostProfile` (`within:`, `capacity`, `alignment`, `granule`, `replicas`, `scope`, `visible_from`, `dtypes`, `levels`, directional `transfers`, required provenance tags) with `E6002` (missing transfer edge), `E6003` (visibility/pointer domain), `E6009` (single-allocation capacity, undeclared space), `E6010` (peak live working set, half-open intervals), `E6029` (per-hop seam: `Bot`/`Const`/`Top` footprint, `relaxed` only inside one scope, host arrival needs the DMA wait, a chain is as strong as its weakest hop), `E6033` (register arrays: native `dtypes`, compile-time-constant in-range indices, refused rather than spilled), plus the `CompilerArena` ceiling. Shipped SKUs: [`prob_kernel/fleet_profiles/`](../prob_kernel/fleet_profiles/). | `prob_kernel/tests/hardware_bounds_validation.rs`: SIRK/PCNL buffers fit declared `HBM`/`SMEM`/`NPU_SRAM`; the host→GPU→SMEM staging seam and the NPU return seam are admitted, an unawaited/relaxed one and a `Top` arrival refused; a static register tile fits, a dynamic index and an undeclared `fp4` op are refused; oversized HBM, oversized sharp-ceiling tile, overcommitted NPU checkpoints, a 3 GiB arena, a host dereference of device memory, an unannounced hop, and scratch on a space the SKU does not have all fail with their codes. The same bounds are emitted as ground 64-bit word goals (`whyml::hw_emit`, `bv.BV64`) and re-checked by `why3 prove -P alt-ergo`: no-wrap of the granule rounding, admission `total <= cap`, and the seam's footprint order; a budget that only fits by wrapping and a tampered seam claim stay unproved. |
 
+| **UL4b** (build gate) | [`prob_kernel/src/buildgate.rs`](../prob_kernel/src/buildgate.rs): the pass `gate_build` walks a whole lowering — every SIRK buffer and PCNL checkpoint with its space, addressing scope and half-open live interval, the seams values cross, the arrays kept in registers, and the compiler's own `CompilerArena` — runs the structural checks, derives the `E6002`/`E6003`/`E6009`/`E6010`/`E6029`/`E6033` obligations **from the placements**, and consumes a certificate for them. Refusals are collected, not first-error. A bound the hardware does not meet has no certificate, so the build is refused with `E6034`; a lowering that places nothing makes no claim and is admitted uncertified rather than failing on an empty goal set. | `prob_kernel/tests/build_gate_validation.rs` (13 tests): a SIRK plan and a PCNL plan are admitted; overcommitted NPU checkpoints, an oversized SMEM tile, scratch on a space the SKU lacks, an unawaited/unknown seam, a dynamic register index and an over-`CompilerArena` plan are refused with their codes; a tampered obligation set is refused `E6034`; an undeclared hop has no `E6002` edge to certify; the gate's goal count equals the two legs' derivation; the pass needs no solver; the emitted Austral is the gate's output and an out-of-SKU module produces no source. |
+| **UL4b** (Austral pass) | [`prob_kernel/src/buildgate.rs`](../prob_kernel/src/buildgate.rs) `HardwareBoundsGate` is the emission entry point: [`logos/src/austral_codegen/hardware.rs`](../logos/src/austral_codegen/hardware.rs) reports the footprint the Austral backend will have — every materialized local, every `fold` accumulator with its live interval, the constructor payloads, and the walk's own per-node arena (`N10`) — and the gate maps it onto the declared SKU, runs `gate_build`, and returns the emitted source **only** when the verdict admits it. A refusal carries no source at all, so an out-of-bounds module cannot be emitted, only reported. The split exists because `logos` must not depend on `prob_kernel`; the SKU numbers stay in the declared profiles. | `buildgate` unit tests and `build_gate_validation.rs`: an H100-fold module is emitted behind a re-checked certificate whose goals include the accumulator's `E6009` placement; the same module against a one-register SKU is refused `E6009` with no source; a `CompilerArena` of 8 bytes refuses it, so the compiler is not exempt from its own bound; a constant module places nothing and is admitted without a claim. `logos` unit tests: `let`/`Con`/`fold`/nested-`fold` intervals, and determinism. |
+| **UL4b** (LRAT/BV certificate) | [`prob_kernel/src/bvcert.rs`](../prob_kernel/src/bvcert.rs) bit-blasts the same obligations into a CNF over `bv.BV64` (ground constants, ripple-carry `add`/`sub`, a per-bit `and` and a constant `shl` — which is what makes the `E6002`/`E6003` bit tests provable here and nowhere else — and an `ult` chain that runs least-significant bit first so the most significant difference decides) and derives a RUP refutation of their negated conjunction; [`prob_kernel/src/lrat.rs`](../prob_kernel/src/lrat.rs) is the independent checker — DIMACS + LRAT text in, verdict out, RUP only (a negative/RAT hint is refused, not ignored). `certify` self-checks every certificate before returning it, so a wrong bit-blast cannot leave the process. This is the clause of N9 the SMT legs cannot satisfy: no solver verdict is consulted. | `lrat`/`bvcert` unit tests: a RUP refutation checks, a short-of-conflict or satisfied hint is rejected, a substituted clause and a truncated CNF are rejected, RAT hints are refused, and the texts round-trip; `a_tampered_proof_is_rejected` / `a_tampered_cnf_is_rejected`; a set mask bit certifies while the adjacent clear bit does not, and `bit_of` agrees with `mask >> index` over all 64 positions; emission is deterministic (the hash is a build fingerprint). |
+
 The transcendental discipline is the load-bearing part: `exp`/`log` never enter
 as floats. `ln` is computed as `2·atanh z` in magnitudes kept on a `2⁻⁴⁸` dyadic
 grid and rounded **up**, with the remainder
@@ -36,13 +40,19 @@ growing a new common denominator per operation.
 - **UL2 plugins** — the `decideGram` OCaml plugin extracted through
   `unfer_ocaml.drv` and loaded by `../australVM/lib/Compiler_plugin.ml`; also
   the `../australVM/lib/liquid/LiquidConstraints.ml` side of the emission.
-- **UL4b remainder** — the `LratBvCheck.ml` in-compiler LRAT/BV checker, the
-  `HardwareBoundsGate.ml` compiler pass, and the LRAT proofs an independent
-  checker would consume. The `QF_BV` leg itself is implemented for the
-  arithmetic classes (E6009/E6010/E6029) in the fragment alt-ergo actually
-  decides — ground `add`/`ule`/`ult` over `bv.BV64`; the pointwise `bw_*`
-  encoding of a bit-packed footprint is **not** emitted, because it does not
-  close at 64 bits (measured), so no claim is made about it.
+- **UL4b remainder** — the OCaml side: `HardwareBoundsGate.ml` calling the
+  `buildgate` API from inside `../australVM`, and an `LratBvCheck.ml` wrapper
+  that hands `lrat::verify_text`'s inputs to an external checker inside the
+  compiler pipeline. The checker, the bit-blaster, the pass and this
+  repository's own Austral backend (`HardwareBoundsGate::emit`) are implemented
+  here (above); what is missing is the call from the `../australVM` compiler,
+  which is a different repository.
+- **Bitwise goals in the Why3 leg** — `E6002`/`E6003` are the bit test
+  `mask & (1 << index)`. The certificate leg bit-blasts them (per-bit `and`, a
+  constant shift as a wire rename), but the Why3 leg refuses them by name
+  (`hw_emit`, `arithmetic_obligations` is the view it can emit): the pointwise
+  `bw_and`/`bw_not` axioms do not close at 64 bits (measured). So each code is
+  proven by the leg that can prove it, and neither leg silently drops one.
 - **UL5–UL7** — MM0 preservation proofs for `Tast + TRL-U → CoreIR/CPS`,
   the `clif`/`isa`/`mlir_pass`/`layout_certificate` transfer certificates,
   `trusted_edges.json`, and the Why3 self-extension round trip.
@@ -66,7 +76,10 @@ must fail), (3) runs the `usmk` witness tests, (4) emits the `TRL-U` obligations
 and discharges them with `why3 prove -P alt-ergo` (tests that also require the
 falsified witnesses to stay unproved), and (5) runs the `hwprofile` schema tests,
 the SIRK/PCNL hardware-bound corpus, and the `E6009`/`E6010`/`E6029` obligations
-re-proved as ground 64-bit word goals. It requires `mm0-rs`, `mm0-c`, `why3`
+re-proved as ground 64-bit word goals. Section (6) then runs the build gate and
+the certificate leg — `lrat` and `bvcert` derive and re-check the refutations
+from text, and `buildgate` admits only the placement plans whose obligations
+certify. It requires `mm0-rs`, `mm0-c`, `why3`
 and `alt-ergo` (a missing tool fails the gate rather than skipping) and honours
 `MM0_RS`, `MM0_C`, `WHY3_CLI` and `CARGO`. `scripts/verify-invariants` runs it
 when the toolchain is present and reports an explained `[gap]` otherwise; the
@@ -87,10 +100,15 @@ when the toolchain is present and reports an explained `[gap]` otherwise; the
 - The hardware profiles are *declarations*: the gate checks declared numbers
   against declared placements, and does not measure the hardware. `E6002`
   enforces that a transfer has a declared edge, not that the edge is fast.
-- No LRAT/BV checker or SMT-verdict checker is implemented, so the last clause
-  of N9 ("never accept an `unsat`/`sat` verdict without the in-compiler
-  checker") remains design-only here: the `TRL-U` goals are re-derived from the
-  witness integers, not from a solver's claim about them.
+- The LRAT checker is the **RUP fragment only**: a RAT (negative-hint) step is
+  refused rather than skipped, and no DRAT/FRAT input is accepted. Nothing here
+  reads a solver's proof output, so a solver's `unsat` line is still never what
+  a bound rests on: the certificate is derived in-process from the goal and
+  re-checked from its own two texts (`bvcert` + `lrat`), and the `why3` legs are
+  a separate cross-check whose verdict is quoted as a verdict.
+- `bvcert` covers ground 64-bit `add`/`sub` and the unsigned comparisons. It has
+  no multiplication, no bitwise op and no memory model, so it certifies the
+  arithmetic of `E6009`/`E6010`/`E6029` and nothing else.
 - Why3 and Alt-Ergo are invoked as subprocesses only. Nothing in this crate
   links LGPL code (N8), and the emitted WhyML is checked with `int` arithmetic
   so the extraction path never pulls in Zarith.

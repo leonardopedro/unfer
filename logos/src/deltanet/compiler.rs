@@ -1,5 +1,5 @@
 use super::types::*;
-use crate::core_ir::{CoreIR, Pattern};
+use crate::core_ir::{CONS_TAG, CoreIR, NIL_TAG, Pattern, PrimOp};
 
 pub fn compile_to_net(term: &CoreIR) -> Result<Net, String> {
     let mut net = Net::new();
@@ -23,7 +23,7 @@ fn emit(term: &CoreIR, net: &mut Net) -> Result<Port, String> {
             Ok(Port::principal(node))
         }
         CoreIR::Con(tag, args) => {
-            let arity = args.len() as u8;
+            let arity = u8::try_from(args.len()).map_err(|_| "constructor arity exceeds 255")?;
             let node = net.alloc_node(AgentKind::Con(*tag, arity));
             for (i, arg) in args.iter().enumerate() {
                 let arg_port = emit(arg, net)?;
@@ -48,6 +48,9 @@ fn emit(term: &CoreIR, net: &mut Net) -> Result<Port, String> {
             Ok(Port::new(node, 2))
         }
         CoreIR::Fold(f, init, list) => {
+            if let Some(port) = emit_literal_fold(net, f, init, list)? {
+                return Ok(port);
+            }
             let node = net.alloc_node(AgentKind::Fold);
             let f_port = emit(f, net)?;
             let init_port = emit(init, net)?;
@@ -109,6 +112,70 @@ fn emit(term: &CoreIR, net: &mut Net) -> Result<Port, String> {
             }
             Ok(Port::principal(match_node))
         }
+    }
+}
+
+/// Specialize a right fold whose length is visible in the constructor spine.
+/// Each cell contributes one ordinary primitive to the net. Limiting the
+/// nonempty case to a closed binary primitive step avoids duplicating a
+/// captured linear value. Other steps and open spines retain the Fold node.
+fn emit_literal_fold(
+    net: &mut Net,
+    step: &CoreIR,
+    seed: &CoreIR,
+    mut list: &CoreIR,
+) -> Result<Option<Port>, String> {
+    let mut heads = Vec::new();
+    loop {
+        match list {
+            CoreIR::Con(NIL_TAG, args) if args.is_empty() => break,
+            CoreIR::Con(CONS_TAG, args) if args.len() == 2 => {
+                heads.push(&args[0]);
+                list = &args[1];
+            }
+            CoreIR::Con(..) => return Err("fold requires Nil or Cons(head, tail)".into()),
+            _ => return Ok(None),
+        }
+    }
+    if heads.is_empty() {
+        return emit(seed, net).map(Some);
+    }
+    let Some((op, head_first)) = binary_fold_step(step) else {
+        return Ok(None);
+    };
+    let mut acc = emit(seed, net)?;
+    for head in heads.into_iter().rev() {
+        let head = emit(head, net)?;
+        let (left, right) = if head_first { (head, acc) } else { (acc, head) };
+        let node = net.alloc_node(AgentKind::Prim(op));
+        net.wire(Port::new(node, 1), left);
+        net.wire(Port::new(node, 2), right);
+        acc = Port::principal(node);
+    }
+    Ok(Some(acc))
+}
+
+fn binary_fold_step(step: &CoreIR) -> Option<(PrimOp, bool)> {
+    let CoreIR::Lam(head, inner) = step else {
+        return None;
+    };
+    let CoreIR::Lam(acc, body) = inner.as_ref() else {
+        return None;
+    };
+    let CoreIR::Prim(op, args) = body.as_ref() else {
+        return None;
+    };
+    let [CoreIR::Var(left), CoreIR::Var(right)] = args.as_slice() else {
+        return None;
+    };
+    if head == acc {
+        None
+    } else if left == head && right == acc {
+        Some((*op, true))
+    } else if left == acc && right == head {
+        Some((*op, false))
+    } else {
+        None
     }
 }
 

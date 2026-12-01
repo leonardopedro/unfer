@@ -16,8 +16,11 @@
 //! form with a symbolic expression involving numerical calculations"
 //! direction.
 
+pub mod hardware;
 pub mod parser;
 pub mod validate;
+mod word;
+pub use word::extract_word;
 
 pub use parser::{
     parse_austral_expr, parse_austral_function, parse_austral_module, parse_austral_statements,
@@ -106,6 +109,8 @@ impl AustralEmitter {
                     PrimOp::Mul64 => format!("({left} * {right})"),
                     PrimOp::Eq64 => format!("({left} = {right})"),
                     PrimOp::Gt64 => format!("({left} > {right})"),
+                    PrimOp::Le64 | PrimOp::LeF64 => format!("({left} <= {right})"),
+                    PrimOp::Ge64 | PrimOp::GeF64 => format!("({left} >= {right})"),
                     PrimOp::Lt64 => format!("({left} < {right})"),
                     PrimOp::AddF64 => format!("({left} + {right})"),
                     PrimOp::SubF64 => format!("({left} - {right})"),

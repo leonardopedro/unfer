@@ -3,7 +3,7 @@ use std::fmt;
 
 pub type NodeId = u32;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Port {
     pub node: NodeId,
     pub slot: u8,

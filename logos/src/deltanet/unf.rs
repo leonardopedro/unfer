@@ -52,6 +52,8 @@ mod tag {
     /// A port whose node is absent, or a freed node with no target. Distinct
     /// from `BACKREF`, and never standing in for a real agent.
     pub const ABSENT: u8 = 0xFF;
+    pub const ENTRY_SLOT: u8 = 0x0C;
+    pub const EXPLICIT_PRINCIPAL: u8 = 0x0D;
 }
 
 /// Depth bound on the walk.
@@ -63,52 +65,76 @@ mod tag {
 const MAX_DEPTH: u32 = 4096;
 
 pub fn canonical_serialize(net: &Net) -> Result<Vec<u8>, String> {
-    let mut output = Vec::new();
-    let mut seen: HashMap<usize, u32> = HashMap::new();
-    let mut next_index: u32 = 0;
-    serialize_port(net, &net.root, &mut output, &mut seen, &mut next_index, 0)?;
-    Ok(output)
+    Ok(canonical_form(net)?.0)
 }
 
-fn serialize_port(
-    net: &Net,
-    port: &Port,
-    out: &mut Vec<u8>,
-    seen: &mut HashMap<usize, u32>,
-    next_index: &mut u32,
-    depth: u32,
-) -> Result<(), String> {
-    if depth > MAX_DEPTH {
-        return Err(format!(
-            "unf: net deeper than {MAX_DEPTH} nodes; refusing to hash it"
-        ));
-    }
-    let Some(node) = net.nodes.get(port.node as usize).and_then(|n| n.as_ref()) else {
-        out.push(tag::ABSENT);
-        return Ok(());
-    };
-
-    // A freed node is a forwarding stub: follow it, so the encoding depends on
-    // the term rather than on the reduction's leftovers.
-    if node.freed {
-        return match node.ports.get(port.slot as usize).and_then(|p| p.as_ref()) {
-            Some(target) => serialize_port(net, target, out, seen, next_index, depth + 1),
-            None => {
-                out.push(tag::ABSENT);
-                Ok(())
-            }
+/// Resolve reduction leftovers before comparing endpoint identities.
+fn live_port<'a>(net: &'a Net, mut port: Option<&'a Port>) -> Result<Option<Port>, String> {
+    for _ in 0..=MAX_DEPTH {
+        let Some(p) = port else { return Ok(None) };
+        let Some(node) = net.nodes.get(p.node as usize).and_then(Option::as_ref) else {
+            return Ok(None);
         };
+        if !node.freed {
+            if usize::from(p.slot) >= node.ports.len() {
+                return Err("unf: wire points outside live agent".into());
+            }
+            return Ok(Some(p.clone()));
+        }
+        port = node.ports.get(p.slot as usize).and_then(Option::as_ref);
     }
+    Err("unf: forwarding chain exceeds depth limit".into())
+}
 
-    if let Some(index) = seen.get(&(port.node as usize)) {
-        out.push(tag::BACKREF);
-        out.extend_from_slice(&index.to_le_bytes());
-        return Ok(());
+/// Canonical bytes and the node occupying each first-visit position. An
+/// ordinary tree edge enters the child's principal port, which points back
+/// to the parent. Encode that common case implicitly to keep tree identities
+/// stable. Other entries carry their slot, and a different principal target
+/// is walked explicitly (in particular, the callee on App.0).
+fn canonical_form(net: &Net) -> Result<(Vec<u8>, Vec<NodeId>), String> {
+    let mut bytes = Vec::new();
+    let mut order = Vec::new();
+    let mut seen = HashMap::new();
+    let mut pending = vec![(Some(net.root.clone()), None::<Port>, 0)];
+    while let Some((target, parent, depth)) = pending.pop() {
+        if depth > MAX_DEPTH {
+            return Err(format!("unf: net deeper than {MAX_DEPTH} nodes"));
+        }
+        let Some(port) = live_port(net, target.as_ref())? else {
+            bytes.push(tag::ABSENT);
+            continue;
+        };
+        let node = net.nodes[port.node as usize].as_ref().unwrap();
+        if port.slot != 0 {
+            bytes.extend_from_slice(&[tag::ENTRY_SLOT, port.slot]);
+        }
+        if let Some(index) = seen.get(&port.node) {
+            bytes.push(tag::BACKREF);
+            bytes.extend_from_slice(&u32::to_le_bytes(*index));
+            continue;
+        }
+        seen.insert(port.node, order.len() as u32);
+        order.push(port.node);
+
+        let principal = live_port(net, node.ports[0].as_ref())?;
+        let implicit = port.slot == 0 && principal == parent;
+        if !implicit {
+            bytes.push(tag::EXPLICIT_PRINCIPAL);
+        }
+        encode_label(node, &mut bytes);
+        let first = if implicit { 1 } else { 0 };
+        for slot in (first..=node.kind.aux_count()).rev() {
+            pending.push((
+                node.ports[slot as usize].clone(),
+                Some(Port::new(port.node, slot)),
+                depth + 1,
+            ));
+        }
     }
-    let index = *next_index;
-    *next_index += 1;
-    seen.insert(port.node as usize, index);
+    Ok((bytes, order))
+}
 
+fn encode_label(node: &Node, out: &mut Vec<u8>) {
     match &node.kind {
         AgentKind::Lit(Literal::Int64(n)) => {
             out.push(tag::INT64);
@@ -147,21 +173,6 @@ fn serialize_port(
             }
         }
     }
-
-    for slot in 1..=node.kind.aux_count() {
-        // An unwired aux port is a real state, not an error: it is what an
-        // unbound variable looks like in the net. `Net::get_aux` refuses those,
-        // which is right for a caller that needs a port it cannot have but wrong
-        // here — encoding "nothing here" keeps an open term hashable, and keeps
-        // its hash distinct from any term that *does* have a node in that slot.
-        match node.ports.get(slot as usize).and_then(|p| p.as_ref()) {
-            Some(aux) => {
-                serialize_port(net, aux, out, seen, next_index, depth + 1)?;
-            }
-            None => out.push(tag::ABSENT),
-        }
-    }
-    Ok(())
 }
 
 fn agent_tag(kind: &AgentKind) -> u8 {
@@ -202,6 +213,10 @@ fn prim_tag(op: PrimOp) -> u8 {
         PrimOp::And => 0x0D,
         PrimOp::Or => 0x0E,
         PrimOp::Not => 0x0F,
+        PrimOp::Le64 => 0x10,
+        PrimOp::Ge64 => 0x11,
+        PrimOp::LeF64 => 0x12,
+        PrimOp::GeF64 => 0x13,
     }
 }
 
@@ -259,200 +274,58 @@ impl IsomorphismWitness {
     /// that wire to *matching canonical positions* on both sides. Sharing,
     /// cycles (back-references) and unwired aux ports all have to agree.
     pub fn verifies(&self, g1: &Net, g2: &Net) -> bool {
-        let walk1 = match canonical_walk(g1) {
-            Ok(w) => w,
-            Err(_) => return false,
+        let Ok((_, order)) = canonical_form(g1) else {
+            return false;
         };
-        let walk2 = match canonical_walk(g2) {
-            Ok(w) => w,
-            Err(_) => return false,
-        };
-        if walk1.len() != self.pairs.len() || walk2.len() != self.pairs.len() {
+        if !order.into_iter().eq(self.pairs.iter().map(|pair| pair.0)) {
             return false;
         }
-        // The pairing must be exactly the canonical zip.
-        for (c, (n1, n2)) in self.pairs.iter().enumerate() {
-            if walk1[c] != *n1 || walk2[c] != *n2 {
-                return false;
-            }
+        let mapping: HashMap<_, _> = self.pairs.iter().copied().collect();
+        let image: std::collections::HashSet<_> = mapping.values().collect();
+        if image.len() != mapping.len() {
+            return false;
         }
-        // Structural agreement under π: canonical position -> position.
-        let pos1: HashMap<NodeId, u32> = walk1
-            .iter()
-            .enumerate()
-            .map(|(c, n)| (*n, c as u32))
-            .collect();
-        let pos2: HashMap<NodeId, u32> = walk2
-            .iter()
-            .enumerate()
-            .map(|(c, n)| (*n, c as u32))
-            .collect();
-        for (n1, n2) in &self.pairs {
-            let (Some(node1), Some(node2)) = (
-                g1.nodes.get(*n1 as usize).and_then(|n| n.as_ref()),
-                g2.nodes.get(*n2 as usize).and_then(|n| n.as_ref()),
-            ) else {
+        let endpoints_agree =
+            |a: Option<&Port>, b: Option<&Port>| match (live_port(g1, a), live_port(g2, b)) {
+                (Ok(None), Ok(None)) => true,
+                (Ok(Some(a)), Ok(Some(b))) => {
+                    mapping.get(&a.node) == Some(&b.node) && a.slot == b.slot
+                }
+                _ => false,
+            };
+        if !endpoints_agree(Some(&g1.root), Some(&g2.root)) {
+            return false;
+        }
+        self.pairs.iter().all(|&(i, j)| {
+            let a = g1.nodes[i as usize].as_ref().unwrap();
+            let Some(b) = g2.nodes.get(j as usize).and_then(Option::as_ref) else {
                 return false;
             };
-            if node1.kind != node2.kind {
-                return false;
-            }
-            for slot in 1..=node1.kind.aux_count() {
-                let t1 = node1.ports.get(slot as usize).and_then(|p| p.as_ref());
-                let t2 = node2.ports.get(slot as usize).and_then(|p| p.as_ref());
-                match (t1, t2) {
-                    (None, None) => {}
-                    (Some(p1), Some(p2)) => {
-                        let r1 = g1.resolve_port(p1);
-                        let r2 = g2.resolve_port(p2);
-                        match (pos1.get(&r1.node), pos2.get(&r2.node)) {
-                            (Some(c1), Some(c2)) if c1 == c2 => {}
-                            _ => return false,
-                        }
-                    }
-                    _ => return false,
+            let same_label = match (&a.kind, &b.kind) {
+                (AgentKind::Lit(Literal::F64(x)), AgentKind::Lit(Literal::F64(y))) => {
+                    x.to_bits() == y.to_bits()
                 }
-            }
-        }
-        true
+                (x, y) => x == y,
+            };
+            !b.freed
+                && same_label
+                && a.ports.len() == b.ports.len()
+                && a.ports
+                    .iter()
+                    .zip(&b.ports)
+                    .all(|(p, q)| endpoints_agree(p.as_ref(), q.as_ref()))
+        })
     }
 }
 
-/// The canonical visit order of `net` as a plain node list.
-///
-/// Computed *through* [`isomorphism_witness`] on the net against itself, so
-/// the order used by certificate verification can never drift from the order
-/// the certificate producer used — they are the same call.
-fn canonical_walk(net: &Net) -> Result<Vec<NodeId>, String> {
-    Ok(isomorphism_witness(net, net)?
-        .expect("a net is always isomorphic to itself")
-        .pairs
-        .into_iter()
-        .map(|(n, _)| n)
-        .collect())
-}
-
-/// The conversion certificate for two reduced nets: `Some(witness)` when
-/// `g1` and `g2` have identical canonical serializations (hence are
-/// isomorphic as rooted port graphs), `None` when they do not.
-///
-/// Serialization errors (the depth guard) propagate instead of silently
-/// declining to certify.
+/// Compare complete rooted encodings, including incoming and target slots.
+/// Equal encodings give the node permutation directly in first-visit order.
 pub fn isomorphism_witness(g1: &Net, g2: &Net) -> Result<Option<IsomorphismWitness>, String> {
-    // Cheap necessary condition first — and the one that lines up with the
-    // content-addressed identity the rest of the pipeline already trusts.
-    if canonical_serialize(g1)? != canonical_serialize(g2)? {
-        return Ok(None);
-    }
-    let mut pairs = Vec::new();
-    let mut seen1: HashMap<usize, u32> = HashMap::new();
-    let mut seen2: HashMap<usize, u32> = HashMap::new();
-    let mut next_index: u32 = 0;
-    let ok = lockstep_port(
-        g1,
-        &g1.root,
-        g2,
-        &g2.root,
-        &mut pairs,
-        &mut seen1,
-        &mut seen2,
-        &mut next_index,
-        0,
-    )?;
-    // `ok == false` here would mean equal bytes but a diverging walk — a bug
-    // in this module, not a genuine non-isomorphism. Refuse to certify.
-    Ok(if ok {
-        Some(IsomorphismWitness { pairs })
-    } else {
-        None
-    })
-}
-
-/// Mirror of [`serialize_port`]: same resolution of freed forwarding stubs,
-/// same first-visit ordering, same aux-slot recursion, same depth guard —
-/// but instead of emitting bytes it records `(g1 node, g2 node)` per canonical
-/// position and refuses (returns `Ok(false)`) at the first structural
-/// disagreement.
-#[allow(clippy::too_many_arguments)] // its mirror `serialize_port`'s walk state, threaded through one hop per node
-fn lockstep_port(
-    g1: &Net,
-    p1: &Port,
-    g2: &Net,
-    p2: &Port,
-    out: &mut Vec<(NodeId, NodeId)>,
-    seen1: &mut HashMap<usize, u32>,
-    seen2: &mut HashMap<usize, u32>,
-    next_index: &mut u32,
-    depth: u32,
-) -> Result<bool, String> {
-    if depth > MAX_DEPTH {
-        return Err(format!(
-            "unf: net deeper than {MAX_DEPTH} nodes; refusing to certify it"
-        ));
-    }
-    let n1 = g1.nodes.get(p1.node as usize).and_then(|n| n.as_ref());
-    let n2 = g2.nodes.get(p2.node as usize).and_then(|n| n.as_ref());
-    // Absent on one side only: the serializations would differ (ABSENT vs a
-    // tag) — unreachable after the byte check, kept as defence in depth.
-    match (n1, n2) {
-        (None, None) => return Ok(true),
-        (None, Some(_)) | (Some(_), None) => return Ok(false),
-        _ => {}
-    }
-    let (node1, node2) = (n1.unwrap(), n2.unwrap());
-
-    // Freed nodes are forwarding stubs: follow, exactly like the serializer.
-    if node1.freed || node2.freed {
-        if node1.freed != node2.freed {
-            return Ok(false);
-        }
-        let t1 = node1.ports.get(p1.slot as usize).and_then(|p| p.as_ref());
-        let t2 = node2.ports.get(p2.slot as usize).and_then(|p| p.as_ref());
-        return match (t1, t2) {
-            (Some(q1), Some(q2)) => {
-                lockstep_port(g1, q1, g2, q2, out, seen1, seen2, next_index, depth + 1)
-            }
-            (None, None) => Ok(true),
-            _ => Ok(false),
-        };
-    }
-
-    // A revisit must be a revisit at the same canonical position on both sides.
-    match (
-        seen1.get(&(p1.node as usize)),
-        seen2.get(&(p2.node as usize)),
-    ) {
-        (Some(c1), Some(c2)) if c1 == c2 => return Ok(true),
-        (None, None) => {}
-        _ => return Ok(false),
-    }
-
-    // First visit: kinds must agree, then record and recurse.
-    if node1.kind != node2.kind {
-        return Ok(false);
-    }
-    let canonical = *next_index;
-    *next_index += 1;
-    seen1.insert(p1.node as usize, canonical);
-    seen2.insert(p2.node as usize, canonical);
-    out.push((p1.node, p2.node));
-
-    for slot in 1..=node1.kind.aux_count() {
-        let a1 = node1.ports.get(slot as usize).and_then(|p| p.as_ref());
-        let a2 = node2.ports.get(slot as usize).and_then(|p| p.as_ref());
-        match (a1, a2) {
-            (Some(q1), Some(q2)) => {
-                if !lockstep_port(g1, q1, g2, q2, out, seen1, seen2, next_index, depth + 1)? {
-                    return Ok(false);
-                }
-            }
-            // An unwired aux port is a real state (an open term's unknown);
-            // it must be unwired on the other side too.
-            (None, None) => {}
-            _ => return Ok(false),
-        }
-    }
-    Ok(true)
+    let (bytes1, order1) = canonical_form(g1)?;
+    let (bytes2, order2) = canonical_form(g2)?;
+    Ok((bytes1 == bytes2).then(|| IsomorphismWitness {
+        pairs: order1.into_iter().zip(order2).collect(),
+    }))
 }
 
 // Minimal hex encode (avoid adding dependency)
@@ -671,6 +544,20 @@ mod tests {
         assert!(w.verifies(&g1, &g2));
         // And it is a genuine non-identity permutation of node ids.
         assert!(w.pairs.iter().any(|(a, b)| a != b));
+    }
+
+    #[test]
+    fn changing_only_the_destination_slot_invalidates_a_witness() {
+        let mut a = Net::new();
+        let root = a.alloc_node(AgentKind::Con(1, 1));
+        let child = a.alloc_node(AgentKind::Abs);
+        a.wire(Port::new(root, 1), Port::new(child, 1));
+        a.root = Port::principal(root);
+        let mut b = a.clone();
+        b.nodes[root as usize].as_mut().unwrap().ports[1] = Some(Port::new(child, 2));
+        let w = isomorphism_witness(&a, &a).unwrap().unwrap();
+        assert!(!w.verifies(&a, &b));
+        assert!(isomorphism_witness(&a, &b).unwrap().is_none());
     }
 
     #[test]

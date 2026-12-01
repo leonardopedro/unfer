@@ -139,6 +139,9 @@ pub fn looks_like_statement_list(src: &str) -> bool {
     s.starts_with("let ") || s.starts_with("let\t") || s.contains(" return ")
 }
 
+/// Graph-level conversion only. Standalone function UNF reports project the
+/// body onto named unknowns. Use [`compare_austral_sources`] to check source
+/// declarations with their binders and signatures.
 /// The conversion check between two reduced translations: `Some(witness)`
 /// when their unique normal forms are isomorphic (equal canonical
 /// serialization — the same content-addressed identity the pipeline already
@@ -154,7 +157,76 @@ pub fn check_equivalence(
     if a.unf_hash != b.unf_hash {
         return Ok(None);
     }
-    deltanet::isomorphism_witness(&a.net, &b.net)
+    let witness = deltanet::isomorphism_witness(&a.net, &b.net)?;
+    if witness
+        .as_ref()
+        .is_some_and(|w| !w.verifies(&a.net, &b.net))
+    {
+        return Err("conversion witness failed port-by-port verification".into());
+    }
+    Ok(witness)
+}
+
+/// Compare source subjects. Standalone UNF reports display the body of a
+/// declaration with named unknowns. A conversion witness must instead cover
+/// its binders, under the same ordered input and output annotations.
+pub fn compare_austral_sources(a: &str, b: &str) -> Result<SourceComparison, String> {
+    let (a, signature_a) = conversion_subject(a)?;
+    let (b, signature_b) = conversion_subject(b)?;
+    let compatible = match (&signature_a, &signature_b) {
+        (Some(sig), None) => sig.returns_literal(b.value.as_ref()),
+        (None, Some(sig)) => sig.returns_literal(a.value.as_ref()),
+        _ => signature_a == signature_b,
+    };
+    if !compatible {
+        return Err("conversion subjects have incompatible parameter or result types".into());
+    }
+    let witness = check_equivalence(&a, &b)?;
+    Ok(SourceComparison { a, b, witness })
+}
+
+pub struct SourceComparison {
+    pub a: UnfTranslation,
+    pub b: UnfTranslation,
+    pub witness: Option<deltanet::IsomorphismWitness>,
+}
+
+pub(crate) fn conversion_subject(
+    src: &str,
+) -> Result<
+    (
+        UnfTranslation,
+        Option<crate::austral_codegen::parser::Signature>,
+    ),
+    String,
+> {
+    use crate::austral_codegen::parser::{parse_declaration, parse_module_declarations};
+    let src = src.trim_start();
+    if src.starts_with("function") {
+        let (name, term, signature) = parse_declaration(src)?;
+        validate_body(&[name.clone()].into(), &name, &term)?;
+        return Ok((translate_coreir(&term)?, Some(signature)));
+    }
+    if src.starts_with("module body") {
+        let (_, declarations) = parse_module_declarations(src)?;
+        let (funcs, mut signatures): (Vec<_>, Vec<_>) = declarations
+            .into_iter()
+            .map(|(name, term, signature)| ((name, term), signature))
+            .unzip();
+        validate_module(&funcs)?;
+        if funcs.is_empty() {
+            return Err("module has no entry function to compare".into());
+        }
+        let entry = funcs
+            .iter()
+            .position(|(name, _)| name == "main")
+            .unwrap_or(0);
+        return Ok((
+            translate_coreir(&link_functions(&funcs))?,
+            Some(signatures.swap_remove(entry)),
+        ));
+    }
+    Ok((translate_austral_any(src)?, None))
 }
 
 /// Translate an Austral source fragment (statement list: `let`s then
@@ -279,19 +351,28 @@ fn rename_free(term: &CoreIR, from: &str, to: &str) -> CoreIR {
                 Box::new(go(i, from, to)),
                 Box::new(go(l, from, to)),
             ),
-            CoreIR::Clone(id, a, b, body) => {
-                if id == from || a == from || b == from {
-                    t.clone()
+            CoreIR::Clone(id, a, b, body) => CoreIR::Clone(
+                if id == from {
+                    to.to_owned()
                 } else {
-                    CoreIR::Clone(
-                        id.clone(),
-                        a.clone(),
-                        b.clone(),
-                        Box::new(go(body, from, to)),
-                    )
-                }
-            }
-            CoreIR::Drop(id, body) => CoreIR::Drop(id.clone(), Box::new(go(body, from, to))),
+                    id.clone()
+                },
+                a.clone(),
+                b.clone(),
+                if a == from || b == from {
+                    body.clone()
+                } else {
+                    Box::new(go(body, from, to))
+                },
+            ),
+            CoreIR::Drop(id, body) => CoreIR::Drop(
+                if id == from {
+                    to.to_owned()
+                } else {
+                    id.clone()
+                },
+                Box::new(go(body, from, to)),
+            ),
         }
     }
     go(term, from, to)
@@ -314,53 +395,12 @@ fn uniquify_params(funcs: &[(String, CoreIR)]) -> Vec<(String, CoreIR)> {
             }
             let mut t = body;
             for (idx, param) in params.iter().enumerate().rev() {
-                let fresh = format!("{name}__p{idx}");
+                let fresh = format!("$param:{name}:{idx}");
                 t = CoreIR::Lam(fresh.clone(), Box::new(rename_free(&t, param, &fresh)));
             }
             (name.clone(), t)
         })
         .collect()
-}
-
-fn free_vars(term: &CoreIR, bound: &mut Vec<String>, out: &mut std::collections::HashSet<String>) {
-    match term {
-        CoreIR::Var(n) => {
-            if !bound.iter().any(|b| b == n) {
-                out.insert(n.clone());
-            }
-        }
-        CoreIR::Lit(_) => {}
-        CoreIR::Con(_, args) | CoreIR::Prim(_, args) => {
-            for a in args {
-                free_vars(a, bound, out);
-            }
-        }
-        CoreIR::App(f, a) => {
-            free_vars(f, bound, out);
-            free_vars(a, bound, out);
-        }
-        CoreIR::Lam(p, body) | CoreIR::Let(p, _, body) => {
-            if let CoreIR::Let(_, v, _) = term {
-                free_vars(v, bound, out);
-            }
-            bound.push(p.clone());
-            free_vars(body, bound, out);
-            bound.pop();
-        }
-        CoreIR::Match(s, arms) => {
-            free_vars(s, bound, out);
-            for (_, b) in arms {
-                free_vars(b, bound, out);
-            }
-        }
-        CoreIR::Fold(f, i, l) => {
-            free_vars(f, bound, out);
-            free_vars(i, bound, out);
-            free_vars(l, bound, out);
-        }
-        CoreIR::Clone(_, _, _, body) => free_vars(body, bound, out),
-        CoreIR::Drop(_, body) => free_vars(body, bound, out),
-    }
 }
 
 /// `term[name := arg]`, capture-avoiding.
@@ -393,9 +433,7 @@ fn subst(term: &CoreIR, name: &str, arg: &CoreIR, counter: &mut usize) -> CoreIR
             if p == name {
                 return term.clone();
             }
-            let mut afree = std::collections::HashSet::new();
-            free_vars(arg, &mut Vec::new(), &mut afree);
-            if afree.contains(p) {
+            if crate::core_ir::free_variables(arg).contains(p) {
                 *counter += 1;
                 let fresh = format!("{p}__b{counter}");
                 let renamed = rename_free(body, p, &fresh);
@@ -408,9 +446,7 @@ fn subst(term: &CoreIR, name: &str, arg: &CoreIR, counter: &mut usize) -> CoreIR
             if p == name {
                 return CoreIR::Let(p.clone(), Box::new(v2), body.clone());
             }
-            let mut afree = std::collections::HashSet::new();
-            free_vars(arg, &mut Vec::new(), &mut afree);
-            if afree.contains(p) {
+            if crate::core_ir::free_variables(arg).contains(p) {
                 *counter += 1;
                 let fresh = format!("{p}__b{counter}");
                 let renamed = rename_free(body, p, &fresh);
@@ -477,6 +513,19 @@ pub fn link_functions(funcs: &[(String, CoreIR)]) -> CoreIR {
     rewrite_calls(&main, &env)
 }
 
+/// Remove module definitions shadowed by local binders during inlining.
+fn rewrite_bound(body: &CoreIR, env: &HashMap<String, CoreIR>, names: &[&String]) -> CoreIR {
+    if names.iter().any(|name| env.contains_key(*name)) {
+        let mut local = env.clone();
+        for name in names {
+            local.remove(*name);
+        }
+        rewrite_calls(body, &local)
+    } else {
+        rewrite_calls(body, env)
+    }
+}
+
 fn rewrite_calls(term: &CoreIR, env: &HashMap<String, CoreIR>) -> CoreIR {
     match term {
         CoreIR::Var(name) => env
@@ -487,7 +536,7 @@ fn rewrite_calls(term: &CoreIR, env: &HashMap<String, CoreIR>) -> CoreIR {
         CoreIR::Con(tag, args) => {
             CoreIR::Con(*tag, args.iter().map(|a| rewrite_calls(a, env)).collect())
         }
-        CoreIR::Lam(id, body) => CoreIR::Lam(id.clone(), Box::new(rewrite_calls(body, env))),
+        CoreIR::Lam(id, body) => CoreIR::Lam(id.clone(), Box::new(rewrite_bound(body, env, &[id]))),
         CoreIR::App(f, a) => {
             let f2 = rewrite_calls(f, env);
             let a2 = rewrite_calls(a, env);
@@ -503,12 +552,18 @@ fn rewrite_calls(term: &CoreIR, env: &HashMap<String, CoreIR>) -> CoreIR {
         CoreIR::Let(id, value, body) => CoreIR::Let(
             id.clone(),
             Box::new(rewrite_calls(value, env)),
-            Box::new(rewrite_calls(body, env)),
+            Box::new(rewrite_bound(body, env, &[id])),
         ),
         CoreIR::Match(s, arms) => CoreIR::Match(
             Box::new(rewrite_calls(s, env)),
             arms.iter()
-                .map(|(p, b)| (p.clone(), rewrite_calls(b, env)))
+                .map(|(p, b)| {
+                    let crate::core_ir::Pattern::Tag(_, names) = p;
+                    (
+                        p.clone(),
+                        rewrite_bound(b, env, &names.iter().collect::<Vec<_>>()),
+                    )
+                })
                 .collect(),
         ),
         CoreIR::Fold(f, i, l) => CoreIR::Fold(
@@ -520,7 +575,7 @@ fn rewrite_calls(term: &CoreIR, env: &HashMap<String, CoreIR>) -> CoreIR {
             id.clone(),
             id1.clone(),
             id2.clone(),
-            Box::new(rewrite_calls(body, env)),
+            Box::new(rewrite_bound(body, env, &[id1, id2])),
         ),
         CoreIR::Drop(id, body) => CoreIR::Drop(id.clone(), Box::new(rewrite_calls(body, env))),
         CoreIR::Prim(op, args) => {

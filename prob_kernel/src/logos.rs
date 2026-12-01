@@ -136,16 +136,12 @@ pub fn austral_unf(source: &str) -> Result<AustralReport, KernelError> {
 pub fn austral_defeq(a: &str, b: &str) -> Result<AustralDefeqReport, KernelError> {
     use KernelError::AustralDefeqFailed;
 
-    let as_defeq = |e: KernelError| match e {
-        KernelError::AustralUnfFailed { reason } => AustralDefeqFailed { reason },
-        other => other,
-    };
-    let ta = translate_with(a).map_err(as_defeq)?;
-    let tb = translate_with(b).map_err(as_defeq)?;
-    let witness =
-        logos::translate::check_equivalence(&ta, &tb).map_err(|e| AustralDefeqFailed {
-            reason: format!("austral->deltanet conversion check failed: {e}"),
-        })?;
+    let logos::translate::SourceComparison {
+        a: ta,
+        b: tb,
+        witness,
+    } = logos::translate::compare_austral_sources(a, b)
+        .map_err(|reason| AustralDefeqFailed { reason })?;
     let equivalent = witness.is_some();
     let witness = witness.map(|w| w.pairs.into_iter().collect::<Vec<(u32, u32)>>());
 
@@ -313,6 +309,23 @@ mod tests {
         let to: std::collections::HashSet<u32> = w.iter().map(|(_, b)| *b).collect();
         assert_eq!(from.len(), w.len(), "g1 nodes repeat");
         assert_eq!(to.len(), w.len(), "g2 nodes repeat");
+    }
+
+    #[test]
+    fn defeq_compares_a_linked_bounded_fold_to_its_closed_value() {
+        let src = "module body Probe is
+            function step(h: Int64, a: Int64): Int64 is return (h - a); end;
+            function main(): Int64 is return fold(step, 3, Tag101(10, Tag101(4, Tag100))); end;
+            end module body.";
+        let r = austral_defeq(src, "9").unwrap();
+        assert_eq!(r.sym_expr_a, "9");
+        assert!(r.equivalent && r.witness.is_some());
+        // A recursive higher-order step is still a dependency of the caller.
+        let recursive = "function f(s: Int64): Int64 is return fold(f, s, Tag100); end;";
+        assert!(matches!(
+            austral_defeq(recursive, recursive),
+            Err(KernelError::AustralDefeqFailed { .. })
+        ));
     }
 
     #[test]

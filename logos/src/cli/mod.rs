@@ -44,7 +44,9 @@ fn readback_or_die(net: &deltanet::Net) -> String {
 pub fn run_cli(args: Vec<String>) {
     if args.len() < 2 {
         eprintln!("Usage: logos <subcommand> [args]");
-        eprintln!("Subcommands: parse, run, verify, hash, l1, unf, iso, formalize, mm0");
+        eprintln!(
+            "Subcommands: parse, run, verify, hash, l1, unf, iso, extract-word, formalize, mm0"
+        );
         process::exit(1);
     }
 
@@ -56,11 +58,14 @@ pub fn run_cli(args: Vec<String>) {
         "l1" => cmd_l1(&args[2..]),
         "unf" => cmd_unf(&args[2..]),
         "iso" => cmd_iso(&args[2..]),
+        "extract-word" => cmd_extract_word(&args[2..]),
         "formalize" => process::exit(formalize::run(&args[2..])),
         "mm0" => process::exit(crate::mm0::run(&args[2..])),
         _ => {
             eprintln!("Unknown subcommand: {}", args[1]);
-            eprintln!("Subcommands: parse, run, verify, hash, l1, unf, iso, formalize, mm0");
+            eprintln!(
+                "Subcommands: parse, run, verify, hash, l1, unf, iso, extract-word, formalize, mm0"
+            );
             process::exit(1);
         }
     }
@@ -369,9 +374,11 @@ fn find_lexicon() -> std::path::PathBuf {
 /// "did not run" without parsing prose.
 fn iso_report(src_a: &str, src_b: &str, json: bool) -> Result<(String, i32), (String, i32)> {
     let fail = |e: String| (format!("error: {e}"), 1);
-    let ta = crate::translate::translate_austral_any(src_a).map_err(fail)?;
-    let tb = crate::translate::translate_austral_any(src_b).map_err(fail)?;
-    let witness = crate::translate::check_equivalence(&ta, &tb).map_err(fail)?;
+    let crate::translate::SourceComparison {
+        a: ta,
+        b: tb,
+        witness,
+    } = crate::translate::compare_austral_sources(src_a, src_b).map_err(fail)?;
 
     let equivalent = witness.is_some();
     let pairs: Vec<(u32, u32)> = witness
@@ -418,6 +425,24 @@ fn iso_report(src_a: &str, src_b: &str, json: bool) -> Result<(String, i32), (St
     Ok((line, if equivalent { 0 } else { 2 }))
 }
 
+fn cmd_extract_word(args: &[String]) {
+    let (source, interface) = match args {
+        [source] => (source, false),
+        [flag, source] if flag == "--interface" => (source, true),
+        _ => {
+            eprintln!("Usage: logos extract-word [--interface] <Austral source>");
+            process::exit(1);
+        }
+    };
+    match crate::austral_codegen::extract_word(source) {
+        Ok((aui, aum)) => print!("{}", if interface { aui } else { aum }),
+        Err(reason) => {
+            eprintln!("word extraction failed: {reason}");
+            process::exit(1);
+        }
+    }
+}
+
 fn cmd_iso(args: &[String]) {
     let mut json = false;
     let mut positional: Vec<String> = Vec::new();
@@ -455,6 +480,82 @@ mod iso_tests {
 
     /// The plain line is tab-separated and the exit code is 0 for equivalent
     /// sources — a contract, like `unf_report`'s.
+    #[test]
+    fn application_witness_preserves_the_callee_and_its_arguments() {
+        for (lhs, rhs, code) in [
+            ("f(x)", "g(x)", 2),
+            ("f(g(x))", "f(h(x))", 2),
+            ("f(2 + 3)", "f(5)", 0),
+        ] {
+            assert_eq!(iso_report(lhs, rhs, true).unwrap().1, code, "{lhs} / {rhs}");
+        }
+    }
+
+    #[test]
+    fn declaration_witness_preserves_positional_arguments_and_signature() {
+        let f = "function f(x: Int64, y: Int64): Int64 is return (x - y); end;";
+        let renamed = "function g(a: Int64, b: Int64): Int64 is return (a - b); end;";
+        let swapped = "function g(y: Int64, x: Int64): Int64 is return (x - y); end;";
+        assert_eq!(iso_report(f, renamed, true).unwrap().1, 0);
+        assert_eq!(iso_report(f, swapped, true).unwrap().1, 2);
+        let id = "function id(x: Int64): Int64 is return x; end;";
+        assert!(iso_report(id, &id.replace("Int64", "Bool"), true).is_err());
+        assert!(iso_report(id, "x", true).is_err());
+    }
+
+    #[test]
+    fn bounded_right_fold_preserves_operand_order_and_open_seed() {
+        let module = |body: &str| {
+            format!(
+            "module body Probe is function step(h: Int64, a: Int64): Int64 is return (h - a); end;
+             function main(s: Int64): Int64 is return {body}; end; end module body."
+        )
+        };
+        let folded = module("fold(step, s, Tag101(10, Tag101(4, Tag100)))");
+        let expanded = module("(10 - (4 - s))");
+        assert_eq!(iso_report(&folded, &expanded, true).unwrap().1, 0);
+        for different in ["((s - 10) - 4)", "(4 - (10 - s))", "(11 - (4 - s))"] {
+            assert_eq!(iso_report(&folded, &module(different), true).unwrap().1, 2);
+        }
+        let reversed_step = folded.replace("(h - a)", "(a - h)");
+        assert_eq!(
+            iso_report(&reversed_step, &module("((s - 4) - 10)"), true)
+                .unwrap()
+                .1,
+            0
+        );
+        assert_eq!(
+            iso_report("fold(step, 3, Tag100())", "3", true).unwrap().1,
+            0
+        );
+        assert!(iso_report("fold(step, 3, Tag101(1))", "3", true).is_err());
+    }
+
+    #[test]
+    fn a_module_function_named_fold_shadows_the_intrinsic() {
+        let source = "module body Probe is
+            function main(): Int64 is return fold(10, 4, 3); end;
+            function fold(x: Int64, y: Int64, z: Int64): Int64 is return ((x - y) - z); end;
+            end module body.";
+        let expected = "function main(): Int64 is return 3; end;";
+        assert_eq!(iso_report(source, expected, true).unwrap().1, 0);
+    }
+
+    #[test]
+    fn non_strict_comparisons_include_equality_and_preserve_order() {
+        for (source, result) in [
+            ("3 <= 3", "true"),
+            ("3 >= 3", "true"),
+            ("2 >= 3", "false"),
+            ("3 <= 2", "false"),
+            ("9007199254740993 <= 9007199254740992", "false"),
+            ("1.5 >= 1.5", "true"),
+            ("(0.0 / 0.0) <= 1.0", "false"),
+        ] {
+            assert_eq!(iso_report(source, result, true).unwrap().1, 0, "{source}");
+        }
+    }
+
     #[test]
     fn equivalent_sources_yield_zero_and_a_witness() {
         let (line, code) = iso_report("(x + (2 + 3))", "(x + 5)", false).unwrap();

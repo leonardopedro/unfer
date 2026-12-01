@@ -26,16 +26,14 @@ use crate::core_ir::CoreIR;
 /// but a cycle — direct or mutual — is not). Returns the first violation.
 pub fn validate_module(funcs: &[(String, CoreIR)]) -> Result<(), String> {
     let names: HashSet<String> = funcs.iter().map(|(n, _)| n.clone()).collect();
+    if names.len() != funcs.len() {
+        return Err("duplicate function name in module".into());
+    }
     let mut all_calls: Vec<(String, String)> = Vec::new();
     for (fname, body) in funcs {
-        let mut v = Validator {
-            function_names: &names,
-            context: &format!("function `{fname}`"),
-            caller: fname.clone(),
-            calls: Vec::new(),
-        };
-        v.walk(body)?;
-        all_calls.extend(v.calls);
+        let context = format!("function `{fname}`");
+        Validator { context: &context }.walk(body)?;
+        all_calls.extend(dependencies(&names, fname, body));
     }
     check_cycles(&all_calls, "module")
 }
@@ -53,23 +51,22 @@ pub fn validate_body(
     body: &CoreIR,
 ) -> Result<(), String> {
     let context = format!("function `{caller}`");
-    let mut v = Validator {
-        function_names,
-        context: &context,
-        caller: caller.to_string(),
-        calls: Vec::new(),
-    };
-    v.walk(body)?;
-    check_cycles(&v.calls, &context)
+    Validator { context: &context }.walk(body)?;
+    check_cycles(&dependencies(function_names, caller, body), &context)
+}
+
+/// A function passed as a fold step or through a local alias has the same
+/// dependency as a direct call. Lexically bound names are local values.
+fn dependencies(names: &HashSet<String>, caller: &str, body: &CoreIR) -> Vec<(String, String)> {
+    crate::core_ir::free_variables(body)
+        .into_iter()
+        .filter(|n| names.contains(n))
+        .map(|name| (caller.to_owned(), name))
+        .collect()
 }
 
 struct Validator<'a> {
-    function_names: &'a HashSet<String>,
     context: &'a str,
-    /// The name of the function whose body is being validated (edge source).
-    caller: String,
-    /// (caller, callee) edges collected during the walk.
-    calls: Vec<(String, String)>,
 }
 
 impl Validator<'_> {
@@ -110,14 +107,6 @@ impl Validator<'_> {
                 self.walk(body)
             }
             CoreIR::App(f, a) => {
-                // A call to a defined function: record the call edge for
-                // cycle detection (a function calling itself, directly or
-                // through other functions, is recursion).
-                if let CoreIR::Var(name) = f.as_ref()
-                    && self.function_names.contains(name)
-                {
-                    self.calls.push((self.caller.clone(), name.clone()));
-                }
                 self.walk(f)?;
                 self.walk(a)
             }

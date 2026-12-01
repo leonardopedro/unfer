@@ -63,9 +63,9 @@ enum CoreIR {
     Let(String, Box<CoreIR>, Box<CoreIR>),
     Match(Box<CoreIR>, Vec<(Pattern, CoreIR)>),
     Fold(Box<CoreIR>, Box<CoreIR>, Box<CoreIR>),
-    Prim(PrimOp, Vec<CoreIR>), // Add64, Sub64, Mul64, Eq64, Gt64, Lt64,
+    Prim(PrimOp, Vec<CoreIR>), // Add64, Sub64, Mul64, Eq64, Gt64, Lt64, Ge64, Le64,
                                // AddF64, SubF64, MulF64, DivF64, EqF64,
-                               // GtF64, LtF64, And, Or, Not
+                               // GtF64, LtF64, GeF64, LeF64, And, Or, Not
     Clone(Box<CoreIR>),
     Drop(Box<CoreIR>),
 }
@@ -104,9 +104,8 @@ Reduction fires on active pairs (principal-to-principal connections):
 additionally scans for "ready" `Prim` nodes (both auxes are `Lit`), so a
 top-level primitive whose principal is the root — which never forms a
 principal-to-principal active pair — still reduces natively. This is the
-**numerical operations** path: `Int64` (`Add64`…`Lt64`) and `F64`
-(`AddF64`, `SubF64`, `MulF64`, `DivF64`, `EqF64`, `GtF64`, `LtF64`)
-arithmetic lowers to a literal normal form. `F64` and `Int64` are never
+numeric path. Int64 and F64 arithmetic and comparisons, including
+`<=` and `>=`, reduce to literal values for operands of the matching type. `F64` and `Int64` are never
 silently coerced; a type-mismatched fold yields no result and the term is
 left stuck rather than mis-evaluated.
 
@@ -115,7 +114,7 @@ Bounded at 1,000,000 iterations.
 ## UNF Hash
 
 Canonical serialization walks the net from root, emitting type-tagged bytes
-(0x01=Int64, 0x02=Bool, 0x03=Con, 0x04=Entity, 0x05=F64, 0xFF=other). SHA-256
+(0x01=Int64, 0x02=Bool, 0x03=Con, 0x04=Entity, 0x05=F64, 0xFF=absent). SHA-256
 of the byte sequence gives a deterministic, content-addressable fingerprint.
 `F64` serializes via its IEEE-754 bit pattern, so `F64(3.0)` hashes
 distinctly from `Int64(3)`.
@@ -177,8 +176,16 @@ adapted to the existing net engine). A parsed Austral source fragment
    (`x + x → 2*x`, `0*y → 0`), monomials order deterministically — and
    its SHA-256 is the content-addressable *algebraic* UNF hash, on top of
    the net-level `unf_hash`;
-6. **Verified** by the confluence self-check: a second independent
-   reduction reproduces the identical UNF.
+6. **Self-checked** by repeating the reduction and testing the resulting
+   graph for a fixed point. This measures the chosen reducer and schedule.
+
+In the source subset, `fold(step, seed, list)` is a right fold. A local
+binding or module function named `fold` takes precedence. `Tag100` denotes
+Nil and `Tag101(head, tail)` denotes Cons. For a finite constructor spine and
+a linked binary primitive step on its two parameters, lowering builds one
+primitive net node per cell. The accumulator may be symbolic. An open spine
+or a more general step can leave a residual Fold. Calls through fold steps
+participate in recursion checks.
 
 The deltanet reducer is the **hybrid evaluator** (Phase 5): when a `Prim`
 agent's ports are all reduced literals, the reduction engine evaluates it
@@ -274,11 +281,22 @@ under π). This is the conversion certificate of the lean4mm0 pipeline
 into proof traces is `../australVM/docs/cic.mm0`
 (`net_isomorphism_step`).
 
-Surfaces, all over the same seam (`logos::translate::translate_austral_any`
-→ `check_equivalence`):
+The CLI and kernel use `logos::translate::compare_austral_sources`. They
+compare declarations by ordered parameter and result annotations, retaining
+lambda binders in the graph. A nullary scalar entry also admits comparison
+with a closed expression of the same scalar type. Single-source UNF reports
+retain their human-readable body with named inputs. The annotations are
+surface names. Full Austral type elaboration and source-level MM0 replay are
+separate obligations.
+
+The canonical encoding records the callee on App.0, destination slot numbers,
+and non-tree connections. Old digests for affected graphs (including open
+applications) must be recomputed from source before reuse. Ordinary principal
+trees keep their encoding. A successful conversion rechecks the supplied
+permutation against root, labels and port endpoints.
 
 - **CLI** — `logos iso <a> <b> [--json]`: exit 0 = equivalent (witness
-  printed), 2 = compiled but not equivalent, 1 = a source failed. The plain
+  printed), 2 = different reduced graphs, 1 = translation or context error. The plain
   line is tab-separated (`equivalent`, `unf_hash_a`, `unf_hash_b`,
   witness as `a>b` comma pairs or `-`); `--json` adds symbolic readbacks
   and a `null`-when-absent witness.
@@ -291,15 +309,32 @@ Surfaces, all over the same seam (`logos::translate::translate_austral_any`
   EXPECTED_SYMBOLS.txt, generated C header, australVM `UNFER_SYMBOLS`,
   ProverRunner preset; `KernelEvent::AustralDefeq`; failures are UK-4805
   `AUSTRAL_DEFEQ_FAILED`). A completed check that answers "not equivalent"
-  is **success** (0 with `equivalent: false`) — only an untranslatable
-  side is an error. Failure leaves the result channel empty (S46).
+  is **success** (0 with `equivalent: false`) — translation failures and incompatible declaration contexts
+  return the diagnostic. Failure leaves the result channel empty (S46).
 - **Compiler gate** — australVM's `Deltanet_plugin` pass calls the symbol
   through the `austral_defeq_translate` bridge: every top-level constant's
   initializer and the compiler's own evaluated literal must reduce to the
-  same net, certificate included. This *subsumes* the legacy float-value
-  comparison (kept as fallback): equal nets ⇒ equal values, and the net
-  comparison is exact where the float path was lossy (Int64 > 2^53,
-  NaN).
+  same net, certificate included. Older bridges can fall back to a
+  value comparison. Integral Int64 reports compare exactly even above 2⁵³.
+
+## Exporting a reduced Int64 function to australVM
+
+`logos extract-word "<source>"` writes `Extracted.aum` content to stdout.
+Add `--interface` before the source to write the matching `Extracted.aui`
+content. The exported function is `Extracted.evaluate`. The admitted result
+is a closed word or a function of resolved Int64 arguments with a word
+normal form built from literals, parameters, addition, subtraction and
+multiplication. The output uses Austral's explicit modular operations.
+Free identifiers, unsupported result forms and incompatible entry
+annotations produce an error. This command exports the computed word graph.
+A proof relating it to the original typed Austral or to bounded U-SMK
+arithmetic requires further evidence.
+
+The cross-project smoke test generates both files for a two-cell fold with
+an open seed, checks the package with australVM, then compiles and executes
+three inputs including wraparound. From the australVM checkout, run
+`scripts/check-deltanet-word-export` with the rebuilt `logos` CLI
+(`UNFER_LOGOS_BIN` overrides the debug binary) and `cc` on PATH.
 
 ## Tests
 

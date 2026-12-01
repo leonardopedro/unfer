@@ -64,7 +64,7 @@ pub struct HwError {
 }
 
 impl HwError {
-    fn new(code: &'static str, what: impl Into<String>) -> HwError {
+    pub fn new(code: &'static str, what: impl Into<String>) -> HwError {
         HwError {
             code,
             what: what.into(),
@@ -104,6 +104,21 @@ impl MemSpace {
             MemSpace::NpuSram => "npu_sram",
         }
     }
+
+    /// The bit this space occupies in a declared-edge mask. `E6002` is a bit
+    /// test (`mask & (1 << index) != 0`), so the index is part of the
+    /// obligation's vocabulary and must stay stable: it is the value the
+    /// certificate is derived over.
+    pub fn index(self) -> u32 {
+        match self {
+            MemSpace::CpuDram => 0,
+            MemSpace::Hbm => 1,
+            MemSpace::L2 => 2,
+            MemSpace::Smem => 3,
+            MemSpace::Reg => 4,
+            MemSpace::NpuSram => 5,
+        }
+    }
 }
 
 /// Execution scopes, ordered from the narrowest to the widest device domain.
@@ -117,6 +132,20 @@ pub enum Scope {
     Sm,
     Device,
     Host,
+}
+
+impl Scope {
+    /// The bit this scope occupies in a space's `visible_from` mask. `E6003` is
+    /// a bit test, so the index is part of the obligation's vocabulary.
+    pub fn index(self) -> u32 {
+        match self {
+            Scope::Thread => 0,
+            Scope::Subgroup => 1,
+            Scope::Sm => 2,
+            Scope::Device => 3,
+            Scope::Host => 4,
+        }
+    }
 }
 
 /// Natively supported element types (`Topology.dtypes`).
@@ -190,6 +219,17 @@ pub struct MemSpaceDecl {
     /// `None` means the space is a root of the profile's hierarchy.
     pub within: Option<MemSpace>,
     pub provenance: Provenance,
+}
+
+impl MemSpaceDecl {
+    /// `E6003` as a word: bit `scope.index()` is set for every scope that may
+    /// address this space directly. The structural check reads the vector; this
+    /// is the same fact in the form the bit-blasted certificate consumes.
+    pub fn visibility_mask(&self) -> u64 {
+        self.visible_from
+            .iter()
+            .fold(0u64, |mask, scope| mask | (1u64 << scope.index()))
+    }
 }
 
 /// The hardware thread hierarchy (`blocks(max_lanes)`, `subgroups(lanes)`,
@@ -576,6 +616,16 @@ impl MachineProfile {
                     ),
                 )
             })
+    }
+
+    /// `E6002` as a word: bit `space.index()` is set for every declared
+    /// `from -> to` edge. A multi-hop route is not a bit — each hop must be its
+    /// own edge, so the mask only carries direct edges.
+    pub fn edge_mask(&self, from: MemSpace) -> u64 {
+        self.transfers
+            .iter()
+            .filter(|e| e.from == from)
+            .fold(0u64, |mask, edge| mask | (1u64 << edge.to.index()))
     }
 
     /// Whether a path of declared edges runs from `from` to `to`. Only used to

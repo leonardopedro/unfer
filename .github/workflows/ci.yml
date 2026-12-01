@@ -95,22 +95,40 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y why3 alt-ergo
+          # Printed because the gate's verdict depends on the prover version:
+          # a `Timeout` here is a refusal, and the log must say which engine
+          # refused. The kernel passes an explicit `why3 prove -t` timelimit.
+          why3 --version || true
+          alt-ergo --version || true
           # A fresh image has no prover configuration; without detection
           # `why3 prove -P alt-ergo` has no engine to run.
           why3 config detect
+          why3 config list-provers || true
       - name: build the MM0 toolchain (mm0-rs elaborator + mm0-c verifier)
         run: |
-          git clone --depth 1 https://github.com/digama0/mm0.git ../mm0
-          cargo build --release --manifest-path ../mm0/mm0-rs/Cargo.toml
+          # Pinned, not `master`: upstream's `mm0-rs` uses `u64::bit_width`
+          # (unstable, issue #142326), so master no longer builds on `stable`.
+          # a955aca is the last commit that does (2026-07-19). Move the pin only
+          # after building the new commit locally on stable.
+          MM0_COMMIT=a955aca5ad6652ff7c68eba0077f2bd2d4b34584
+          git init -q ../mm0
+          git -C ../mm0 remote add origin https://github.com/digama0/mm0.git
+          git -C ../mm0 fetch -q --depth 1 origin "$MM0_COMMIT"
+          git -C ../mm0 checkout -q FETCH_HEAD
+          # `mm0-rs` is its own crate (not a workspace member), so an explicit
+          # target dir keeps the binary at a known path.
+          cargo build --release --manifest-path ../mm0/mm0-rs/Cargo.toml --target-dir ../mm0-target
           mkdir -p "$HOME/.local/bin"
-          found=$(find ../mm0/mm0-rs -type f -name mm0-rs -perm -u+x | head -1)
-          test -n "$found"
-          cp "$found" "$HOME/.local/bin/mm0-rs"
+          cp ../mm0-target/release/mm0-rs "$HOME/.local/bin/mm0-rs"
+          # `mm0-c/main.c` includes `parser.c` from its own directory, so this
+          # one gcc line is the whole verifier.
           gcc ../mm0/mm0-c/main.c -O2 -Wall -o "$HOME/.local/bin/mm0-c"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: confirm the verifiers are on PATH
         run: |
           command -v mm0-rs mm0-c why3 alt-ergo
+          mm0-rs --version || true
+          mm0-c 2>&1 | head -2 || true
       - name: run scripts/check-ultrafinitist-usmk
         run: bash scripts/check-ultrafinitist-usmk
 

@@ -42,6 +42,10 @@ pub enum PrimOp {
     And,
     Or,
     Not,
+    Le64,
+    Ge64,
+    LeF64,
+    GeF64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

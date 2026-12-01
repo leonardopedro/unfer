@@ -15,6 +15,7 @@
 //! (see `deltanet::symbolic`).
 
 use crate::core_ir::{CoreIR, Literal, PrimOp};
+use std::collections::HashSet;
 
 /// Parse a single Austral expression (no trailing semicolon).
 pub fn parse_austral_expr(src: &str) -> Result<CoreIR, String> {
@@ -37,6 +38,17 @@ pub fn parse_austral_expr(src: &str) -> Result<CoreIR, String> {
 /// ending in the returned expression.
 pub fn parse_austral_statements(src: &str) -> Result<CoreIR, String> {
     let mut p = Parser::new(src);
+    let term = parse_body(&mut p)?;
+    if !p.at_end() {
+        return Err(format!(
+            "trailing statements after return at byte {}",
+            p.pos
+        ));
+    }
+    Ok(term)
+}
+
+fn parse_body(p: &mut Parser<'_>) -> Result<CoreIR, String> {
     // Statements in program order; folded into a chain from the inside out.
     let mut stmts: Vec<Stmt> = Vec::new();
     let mut result: Option<CoreIR> = None;
@@ -45,7 +57,7 @@ pub fn parse_austral_statements(src: &str) -> Result<CoreIR, String> {
         if p.at_end() {
             break;
         }
-        if p.starts_with("return") {
+        if p.keyword("return") {
             p.bump_word("return");
             p.skip_ws();
             let e = p.parse_expr()?;
@@ -55,7 +67,7 @@ pub fn parse_austral_statements(src: &str) -> Result<CoreIR, String> {
             result = Some(e);
             break;
         }
-        if p.starts_with("let") {
+        if p.keyword("let") {
             p.bump_word("let");
             p.skip_ws();
             let id = p.parse_ident()?;
@@ -71,12 +83,13 @@ pub fn parse_austral_statements(src: &str) -> Result<CoreIR, String> {
             let value = p.parse_expr()?;
             p.skip_ws();
             p.expect_char(';')?;
+            p.shadow(&id);
             stmts.push(Stmt::Let(id, value));
             continue;
         }
         // Explicit replicator: `clone x -> y, z;` — the linearity escape
         // hatch that makes two uses of a value legal.
-        if p.starts_with("clone") {
+        if p.keyword("clone") {
             p.bump_word("clone");
             p.skip_ws();
             let id = p.parse_ident()?;
@@ -92,12 +105,14 @@ pub fn parse_austral_statements(src: &str) -> Result<CoreIR, String> {
             let c2 = p.parse_ident()?;
             p.skip_ws();
             p.expect_char(';')?;
+            p.shadow(&c1);
+            p.shadow(&c2);
             stmts.push(Stmt::Clone(id, c1, c2));
             continue;
         }
         // Explicit eraser: `destroy x;` — consumes the variable without a
         // use, closing the linearity book.
-        if p.starts_with("destroy") {
+        if p.keyword("destroy") {
             p.bump_word("destroy");
             p.skip_ws();
             let id = p.parse_ident()?;
@@ -136,12 +151,51 @@ enum Stmt {
 
 /// Parse a `function NAME(P: T, ...): T is BODY end;` declaration into a
 /// CoreIR lambda over its parameters (curried), with `BODY` the statement
-/// list. Returns `(name, CoreIR)`. The trailing `end;` is tolerated (not
-/// consumed).
+/// list. A standalone fragment may omit the final `end;`.
 pub fn parse_austral_function(src: &str) -> Result<(String, CoreIR), String> {
+    let (name, term, _) = parse_declaration(src)?;
+    Ok((name, term))
+}
+
+/// Keep the declared input order and result annotation for conversion.
+/// These are surface type names. Type elaboration belongs to australVM.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Signature {
+    inputs: Vec<String>,
+    result: String,
+}
+
+impl Signature {
+    pub(crate) fn returns_literal(&self, value: Option<&Literal>) -> bool {
+        self.inputs.is_empty()
+            && matches!(
+                (self.result.as_str(), value),
+                ("Int64", Some(Literal::Int64(_)))
+                    | ("Float64", Some(Literal::F64(_)))
+                    | ("Bool", Some(Literal::Bool(_)))
+            )
+    }
+
+    pub(crate) fn word_arity(&self) -> Result<usize, String> {
+        if self.result == "Int64" && self.inputs.iter().all(|ty| ty == "Int64") {
+            Ok(self.inputs.len())
+        } else {
+            Err("word extraction requires Int64 parameters and an Int64 result".into())
+        }
+    }
+}
+
+pub(crate) fn parse_declaration(src: &str) -> Result<(String, CoreIR, Signature), String> {
+    parse_function_in_scope(src, &HashSet::new())
+}
+
+fn parse_function_in_scope(
+    src: &str,
+    module_intrinsics: &HashSet<String>,
+) -> Result<(String, CoreIR, Signature), String> {
     let mut p = Parser::new(src);
     p.skip_ws();
-    if !p.starts_with("function") {
+    if !p.keyword("function") {
         return Err(format!("expected `function`, got `{}`", p.rest_preview()));
     }
     p.bump_word("function");
@@ -150,15 +204,18 @@ pub fn parse_austral_function(src: &str) -> Result<(String, CoreIR), String> {
     p.skip_ws();
     p.expect_char('(')?;
     let mut params: Vec<String> = Vec::new();
+    let mut inputs = Vec::new();
     p.skip_ws();
     if p.peek() != ')' {
         loop {
             let id = p.parse_ident()?;
             p.skip_ws();
             p.expect_char(':')?;
+            let start = p.pos;
             while !p.at_end() && p.peek() != ',' && p.peek() != ')' {
                 p.bump();
             }
+            inputs.push(p.src[start..p.pos].trim().to_owned());
             params.push(id);
             p.skip_ws();
             if p.peek() == ',' {
@@ -172,24 +229,40 @@ pub fn parse_austral_function(src: &str) -> Result<(String, CoreIR), String> {
     p.expect_char(')')?;
     p.skip_ws();
     p.expect_char(':')?;
-    // Skip the return type until the `is` keyword.
+    let start = p.pos;
     loop {
         p.skip_ws();
         if p.at_end() {
             return Err("expected `is` after the return type".to_string());
         }
-        if p.starts_with("is") {
+        if p.keyword("is") {
             break;
         }
         p.bump();
     }
+    let result = p.src[start..p.pos].trim().to_owned();
+    if result.is_empty() || inputs.iter().any(String::is_empty) {
+        return Err("empty type annotation in declaration".into());
+    }
     p.bump_word("is");
-    let body = parse_austral_statements(&p.rest_owned())?;
+    p.shadowed.clone_from(module_intrinsics);
+    p.shadow(&name);
+    for id in &params {
+        p.shadow(id);
+    }
+    let body = parse_body(&mut p)?;
+    if p.starts_with("end;") {
+        p.bump_word("end;");
+        p.skip_ws();
+    }
+    if !p.at_end() {
+        return Err(format!("trailing tokens in declaration at byte {}", p.pos));
+    }
     let mut term = body;
     for param in params.into_iter().rev() {
         term = CoreIR::Lam(param, Box::new(term));
     }
-    Ok((name, term))
+    Ok((name, term, Signature { inputs, result }))
 }
 
 /// Parse an australVM module body — the real Austral software shape:
@@ -207,6 +280,16 @@ pub fn parse_austral_function(src: &str) -> Result<(String, CoreIR), String> {
 /// statement lists (no recursion, no nested definitions), so each function's
 /// terminating `end;` is unambiguous.
 pub fn parse_austral_module(src: &str) -> Result<(String, Vec<(String, CoreIR)>), String> {
+    let (name, functions) = parse_module_declarations(src)?;
+    Ok((
+        name,
+        functions.into_iter().map(|(n, t, _)| (n, t)).collect(),
+    ))
+}
+
+type Declarations = Vec<(String, CoreIR, Signature)>;
+
+pub(crate) fn parse_module_declarations(src: &str) -> Result<(String, Declarations), String> {
     let mut p = Parser::new(src);
     p.skip_ws();
     if !p.starts_with("module body") {
@@ -223,29 +306,36 @@ pub fn parse_austral_module(src: &str) -> Result<(String, Vec<(String, CoreIR)>)
         if p.at_end() {
             return Err("expected `is` after the module name".to_string());
         }
-        if p.starts_with("is") {
+        if p.keyword("is") {
             p.bump_word("is");
             break;
         }
         p.bump();
     }
-    let mut funcs: Vec<(String, CoreIR)> = Vec::new();
+    let mut declarations = Vec::new();
     loop {
         p.skip_ws();
         if p.at_end() {
             return Err("unterminated module (missing `end module body.`)".to_string());
         }
-        if p.starts_with("end module body") {
+        if p.starts_with("end module body.") {
+            p.bump_word("end module body.");
+            p.skip_ws();
+            if !p.at_end() {
+                return Err("trailing tokens after module".into());
+            }
             break;
         }
-        if p.starts_with("function") {
+        if p.keyword("function") {
             let start = p.pos;
             let rel = p.src[start..]
                 .find("end;")
                 .ok_or_else(|| "function declaration missing its terminating `end;`".to_string())?;
             let end = start + rel + 4;
-            let (fname, term) = parse_austral_function(&p.src[start..end])?;
-            funcs.push((fname, term));
+            p.bump_word("function");
+            let function_name = p.parse_ident()?;
+            p.shadow(&function_name);
+            declarations.push(&p.src[start..end]);
             p.pos = end;
             continue;
         }
@@ -255,6 +345,10 @@ pub fn parse_austral_module(src: &str) -> Result<(String, Vec<(String, CoreIR)>)
             p.rest_preview()
         ));
     }
+    let funcs = declarations
+        .into_iter()
+        .map(|src| parse_function_in_scope(src, &p.shadowed))
+        .collect::<Result<_, _>>()?;
     Ok((name, funcs))
 }
 
@@ -266,11 +360,22 @@ pub fn parse_austral_module(src: &str) -> Result<(String, Vec<(String, CoreIR)>)
 struct Parser<'a> {
     src: &'a str,
     pos: usize,
+    shadowed: HashSet<String>,
 }
 
 impl<'a> Parser<'a> {
     fn new(src: &'a str) -> Self {
-        Self { src, pos: 0 }
+        Self {
+            src,
+            pos: 0,
+            shadowed: HashSet::new(),
+        }
+    }
+
+    fn shadow(&mut self, name: &str) {
+        if name == "fold" || word_primitive(name).is_some() {
+            self.shadowed.insert(name.to_owned());
+        }
     }
 
     fn at_end(&self) -> bool {
@@ -299,6 +404,14 @@ impl<'a> Parser<'a> {
         self.src[self.pos..].starts_with(word)
     }
 
+    fn keyword(&self, word: &str) -> bool {
+        let ident = |c: char| c.is_alphanumeric() || c == '_';
+        self.src[self.pos..].strip_prefix(word).is_some_and(|rest| {
+            !self.src[..self.pos].chars().next_back().is_some_and(ident)
+                && !rest.chars().next().is_some_and(ident)
+        })
+    }
+
     fn bump_word(&mut self, word: &str) {
         for _ in word.chars() {
             self.bump();
@@ -317,10 +430,6 @@ impl<'a> Parser<'a> {
 
     fn rest_preview(&self) -> String {
         self.src[self.pos..].chars().take(24).collect()
-    }
-
-    fn rest_owned(&self) -> String {
-        self.src[self.pos..].to_string()
     }
 
     fn parse_ident(&mut self) -> Result<String, String> {
@@ -364,6 +473,16 @@ impl<'a> Parser<'a> {
             self.bump();
             let inner = self.parse_expr()?;
             self.skip_ws();
+            if self.peek() == ':' {
+                self.bump();
+                let ty = self.parse_ident()?;
+                if ty != "Int64" || !matches!(inner, CoreIR::Lit(Literal::Int64(_))) {
+                    return Err("only Int64 literal annotations are supported".into());
+                }
+                self.expect_char(')')?;
+                return Ok(inner);
+            }
+
             if self.peek() != ')' {
                 // `(f x)` — the inner parse stopped before an argument.
                 let arg = self.parse_expr()?;
@@ -374,7 +493,7 @@ impl<'a> Parser<'a> {
             self.bump();
             return Ok(inner);
         }
-        if self.starts_with("not") {
+        if self.keyword("not") {
             self.bump_word("not");
             let arg = self.parse_expr()?;
             return Ok(CoreIR::Prim(
@@ -443,6 +562,20 @@ impl<'a> Parser<'a> {
                 }
             }
             self.expect_char(')')?;
+            if id == "fold" && !self.shadowed.contains(&id) {
+                let [step, seed, list]: [CoreIR; 3] = args
+                    .try_into()
+                    .map_err(|_| "fold expects a step, a seed, and a list".to_owned())?;
+                return Ok(CoreIR::Fold(Box::new(step), Box::new(seed), Box::new(list)));
+            }
+            if !self.shadowed.contains(&id)
+                && let Some(op) = word_primitive(&id)
+            {
+                if args.len() != 2 {
+                    return Err(format!("{id} requires two Int64 operands"));
+                }
+                return Ok(CoreIR::Prim(op, args));
+            }
             let mut term = CoreIR::Var(id);
             for a in args {
                 term = CoreIR::App(Box::new(term), Box::new(a));
@@ -454,11 +587,11 @@ impl<'a> Parser<'a> {
 
     fn try_literal(&mut self) -> Option<Literal> {
         self.skip_ws();
-        if self.starts_with("true") {
+        if self.keyword("true") {
             self.bump_word("true");
             return Some(Literal::Bool(true));
         }
-        if self.starts_with("false") {
+        if self.keyword("false") {
             self.bump_word("false");
             return Some(Literal::Bool(false));
         }
@@ -514,8 +647,8 @@ impl<'a> Parser<'a> {
     fn try_binop(&mut self) -> Option<BinOpTok> {
         self.skip_ws();
         // Two-char operators first.
-        if self.pos + 2 <= self.src.len() {
-            match &self.src[self.pos..self.pos + 2] {
+        if let Some(pair) = self.src.get(self.pos..self.pos + 2) {
+            match pair {
                 "==" => {
                     self.bump();
                     self.bump();
@@ -524,12 +657,12 @@ impl<'a> Parser<'a> {
                 "<=" => {
                     self.bump();
                     self.bump();
-                    return Some(BinOpTok::Lt);
+                    return Some(BinOpTok::Le);
                 }
                 ">=" => {
                     self.bump();
                     self.bump();
-                    return Some(BinOpTok::Gt);
+                    return Some(BinOpTok::Ge);
                 }
                 _ => {}
             }
@@ -564,6 +697,16 @@ impl<'a> Parser<'a> {
     }
 }
 
+/// The explicit word operations emitted by the executable extractor.
+fn word_primitive(name: &str) -> Option<PrimOp> {
+    match name {
+        "modularAdd" => Some(PrimOp::Add64),
+        "modularSubtract" => Some(PrimOp::Sub64),
+        "modularMultiply" => Some(PrimOp::Mul64),
+        _ => None,
+    }
+}
+
 /// Operator token as lexed (before operand types are known).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BinOpTok {
@@ -574,6 +717,8 @@ enum BinOpTok {
     Eq,
     Gt,
     Lt,
+    Le,
+    Ge,
     And,
     Or,
 }
@@ -583,8 +728,17 @@ enum BinOpTok {
 /// prints `+` for both `Add64` and `AddF64`), otherwise the Int64 family.
 /// Unknowns default to the Int64 family (the emitter's default typing).
 fn resolve_op(tok: BinOpTok, a: &CoreIR, b: &CoreIR) -> PrimOp {
-    let float =
-        matches!(a, CoreIR::Lit(Literal::F64(_))) || matches!(b, CoreIR::Lit(Literal::F64(_)));
+    let is_float = |term: &CoreIR| {
+        matches!(
+            term,
+            CoreIR::Lit(Literal::F64(_))
+                | CoreIR::Prim(
+                    PrimOp::AddF64 | PrimOp::SubF64 | PrimOp::MulF64 | PrimOp::DivF64,
+                    _
+                )
+        )
+    };
+    let float = is_float(a) || is_float(b);
     match (tok, float) {
         (BinOpTok::Add, false) => PrimOp::Add64,
         (BinOpTok::Add, true) => PrimOp::AddF64,
@@ -600,6 +754,10 @@ fn resolve_op(tok: BinOpTok, a: &CoreIR, b: &CoreIR) -> PrimOp {
         (BinOpTok::Gt, true) => PrimOp::GtF64,
         (BinOpTok::Lt, false) => PrimOp::Lt64,
         (BinOpTok::Lt, true) => PrimOp::LtF64,
+        (BinOpTok::Le, false) => PrimOp::Le64,
+        (BinOpTok::Le, true) => PrimOp::LeF64,
+        (BinOpTok::Ge, false) => PrimOp::Ge64,
+        (BinOpTok::Ge, true) => PrimOp::GeF64,
         (BinOpTok::And, _) => PrimOp::And,
         (BinOpTok::Or, _) => PrimOp::Or,
     }

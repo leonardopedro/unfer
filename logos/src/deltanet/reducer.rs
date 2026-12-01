@@ -372,6 +372,8 @@ fn eval_prim(op: PrimOp, a: &Literal, b: &Literal) -> Option<Literal> {
         }
         (PrimOp::Eq64, Literal::Int64(x), Literal::Int64(y)) => Some(Literal::Bool(x == y)),
         (PrimOp::Gt64, Literal::Int64(x), Literal::Int64(y)) => Some(Literal::Bool(x > y)),
+        (PrimOp::Le64, Literal::Int64(x), Literal::Int64(y)) => Some(Literal::Bool(x <= y)),
+        (PrimOp::Ge64, Literal::Int64(x), Literal::Int64(y)) => Some(Literal::Bool(x >= y)),
         (PrimOp::Lt64, Literal::Int64(x), Literal::Int64(y)) => Some(Literal::Bool(x < y)),
         (PrimOp::And, Literal::Bool(x), Literal::Bool(y)) => Some(Literal::Bool(*x && *y)),
         (PrimOp::Or, Literal::Bool(x), Literal::Bool(y)) => Some(Literal::Bool(*x || *y)),
@@ -382,6 +384,8 @@ fn eval_prim(op: PrimOp, a: &Literal, b: &Literal) -> Option<Literal> {
         (PrimOp::DivF64, Literal::F64(x), Literal::F64(y)) => Some(Literal::F64(x / y)),
         (PrimOp::EqF64, Literal::F64(x), Literal::F64(y)) => Some(Literal::Bool(x == y)),
         (PrimOp::GtF64, Literal::F64(x), Literal::F64(y)) => Some(Literal::Bool(x > y)),
+        (PrimOp::LeF64, Literal::F64(x), Literal::F64(y)) => Some(Literal::Bool(x <= y)),
+        (PrimOp::GeF64, Literal::F64(x), Literal::F64(y)) => Some(Literal::Bool(x >= y)),
         (PrimOp::LtF64, Literal::F64(x), Literal::F64(y)) => Some(Literal::Bool(x < y)),
         _ => None,
     }
