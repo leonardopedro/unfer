@@ -1,0 +1,10 @@
+{
+  "name": "x86_64_host",
+  "compiler_arena": 2147483648,
+  "stack_max": 8388608,
+  "step_max": 1000000000,
+  "provenance": {
+    "kind": "measured",
+    "source": "unfer compiler pass arena on the x86_64 CI runner (2 GiB arena, 8 MiB stack)"
+  }
+}

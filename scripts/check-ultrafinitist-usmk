@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# UL0/UL2/UL4b gate — the ultrafinitist liquid compiler's implemented slice.
+#
+# Runs the checks that make the status document
+# (`docs/ULTRAFINITIST_LIQUID_COMPILER.md`) mean something:
+#
+#   1. the axiom audit: the U-SMK MM0 text must not contain a construct the
+#      profile forbids (Peano induction, `sorry`, `native_decide`, a real /
+#      Cauchy completion), and the bounded carrier must expose the checked sum
+#      rather than an unconditional range axiom;
+#   2. mm0-rs compiles the `.mm1` and mm0-c re-checks the `.mm0` against the
+#      resulting `.mmb` — plus a tampered proof that must be *rejected*;
+#   3. the Rust witness tests (`prob_kernel::usmk`);
+#   4. the UL2 Why3 leg: the `TRL-U` obligations are emitted as WhyML and
+#      `why3 prove -P alt-ergo` (a subprocess, LGPL isolation) must discharge
+#      every goal — including the two falsified witnesses, which must *not* be
+#      discharged;
+#   5. the UL4b hardware-bound corpus (`MachineProfile`/`HostProfile`,
+#      `E6002`/`E6003`/`E6009`/`E6010`/`E6029`/`E6033`) over the shipped
+#      `fleet_profiles/`, plus the same obligations emitted as ground 64-bit
+#      word goals (`bv.BV64`) that `why3`/alt-ergo re-checks.
+#
+# Tools are required: a missing `mm0-rs`/`mm0-c`/`why3`/`alt-ergo` fails the
+# gate rather than turning it into a silent pass. `MM0_RS`, `MM0_C`, `CARGO`
+# and `WORKSPACE_ROOT` override the binaries/repo root (the workspace runner);
+# why3 is located through `WHY3_CLI` (the kernel's own override) or PATH.
+set -euo pipefail
+
+cd "${WORKSPACE_ROOT:-$(dirname "$0")/..}" || exit 2
+
+MM0_RS=${MM0_RS:-mm0-rs}
+MM0_C=${MM0_C:-mm0-c}
+CARGO=${CARGO:-cargo}
+WHY3=${WHY3_CLI:-why3}
+MM0=logos/mm0/ultrafinitist_usmk.mm0
+MM1=logos/mm0/ultrafinitist_usmk.mm1
+
+echo "[check-ultrafinitist-usmk] UL0/UL2/UL4b — U-SMK theory, TRL-U obligations, hardware bounds"
+
+for tool in "$MM0_RS" "$MM0_C" "$WHY3" alt-ergo; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        echo "  error: \`$tool\` is not on PATH; this check cannot be skipped." >&2
+        echo "         Install mm0-rs/mm0-c and why3/alt-ergo, or set MM0_RS/MM0_C/WHY3_CLI." >&2
+        exit 1
+    fi
+done
+
+for file in "$MM0" "$MM1"; do
+    [ -f "$file" ] || {
+        echo "  error: $file is missing." >&2
+        exit 1
+    }
+done
+
+# ── 1. axiom audit ──────────────────────────────────────────────────────────
+# Strip `--` comments first: the prose is allowed (and expected) to name the
+# constructs the theory excludes.
+CODE=$(sed 's/--.*//' "$MM0" | tr '[:upper:]' '[:lower:]')
+for forbidden in sorry native_decide 'admit' 'induction' 'term al' 'term ex' 'real' 'cauchy' 'solovay' 'crouzeix'; do
+    if grep -q -- "$forbidden" <<<"$CODE"; then
+        echo "  error: forbidden construct \`$forbidden\` in $MM0 (U-SMK excludes it)." >&2
+        exit 1
+    fi
+done
+for required in baddchecked 'axiom badd_guard' 'axiom badd_value'; do
+    if ! grep -q -- "$required" <<<"$CODE"; then
+        echo "  error: $MM0 must contain \`$required\`." >&2
+        exit 1
+    fi
+done
+if grep -q 'bok (badd a b)' <<<"$CODE"; then
+    echo "  error: an unconditional \`bOk (badd a b)\` axiom would claim no overflow." >&2
+    exit 1
+fi
+echo "  ok: axiom audit (no induction / sorry / native_decide / real completion)"
+
+# ── 2. mm0-rs + mm0-c ───────────────────────────────────────────────────────
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+"$MM0_RS" compile "$MM1" "$TMP/usmk.mmb" >/dev/null
+"$MM0_C" "$TMP/usmk.mmb" <"$MM0" >/dev/null
+echo "  ok: mm0-rs compiled the .mm1 and mm0-c accepted the .mm0"
+
+# A forged proof must not compile: swap the first theorem's proof for an
+# irrelevant axiom and require a non-zero exit.
+if sed "s/'(enc_mem (qle_refl) (qle_refl))/'(qmul_comm)/" "$MM1" >"$TMP/tampered.mm1"; then
+    if cmp -s "$MM1" "$TMP/tampered.mm1"; then
+        echo "  error: the tamper target is gone from $MM1; update this gate." >&2
+        exit 1
+    fi
+    if "$MM0_RS" compile "$TMP/tampered.mm1" "$TMP/tampered.mmb" >/dev/null 2>&1; then
+        echo "  error: a forged proof compiled; the kernel check is not binding." >&2
+        exit 1
+    fi
+fi
+echo "  ok: a tampered proof is rejected"
+
+# ── 3. the Rust witness layer ───────────────────────────────────────────────
+"$CARGO" test -p prob_kernel --lib usmk
+echo "  ok: rational witness layer (Gram, enclosures, gap typing, provenance)"
+
+# ── 4. UL2 — the Why3 leg ───────────────────────────────────────────────────
+# The `whyml` unit tests emit the TRL-U obligations and run `why3 prove -P
+# alt-ergo` on them: the valid witnesses (rational, enclosure, simplex, Gram
+# certificate) must be discharged, an inverted enclosure and a 2^62 rational
+# must not be. The engine is required above, so these tests cannot self-skip.
+"$CARGO" test -p prob_kernel --lib whyml
+echo "  ok: TRL-U obligations emitted as WhyML and discharged by why3/alt-ergo"
+
+# ── 5. UL4b — the hardware-bound corpus ─────────────────────────────────────
+# The unit tests also emit the E6009/E6010/E6029 obligations as ground 64-bit
+# word goals (`bv.BV64`) and run `why3 prove -P alt-ergo` on them: the admitted
+# bounds must be discharged, a wrapping budget and a tampered seam claim must
+# not be.
+"$CARGO" test -p prob_kernel --lib hwprofile
+"$CARGO" test -p prob_kernel --lib 'whyml::tests::hw_'
+"$CARGO" test -p prob_kernel --test hardware_bounds_validation
+echo "  ok: MachineProfile/HostProfile schema + E6002/E6003/E6009/E6010/E6029/E6033 corpus"
+echo "  ok: E6009/E6010/E6029 obligations discharged as QF_BV word goals"
+
+echo "[check-ultrafinitist-usmk] all checks passed"

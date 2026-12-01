@@ -1,0 +1,1502 @@
+//! `U-SMK_{D,M,ρ,B}` — the ultrafinitist witness layer (UL0/UL2/UL3/UL4 of
+//! `PLAN_ULTRAFINITIST_LIQUID_COMPILER.md`).
+//!
+//! The compiler plan splits each proof obligation into a *generator* (Rust or
+//! OCaml) and a *polynomial-time checker* (Why3/MM0). This module is the
+//! Rust-side half for the rational witnesses:
+//!
+//! * [`Rat`] — a canonical rational `num/den` (`den > 0`) whose numerator and
+//!   denominator are strictly inside `(-2⁶², 2⁶²)`. Every operation is checked:
+//!   leaving the carrier is an error, never a silent wrap.
+//! * [`Enclosure`] — an ordered pair of [`Rat`] endpoints. An `f64` may enter
+//!   `TRL-U` only here, and widening by `n·u·‖·‖` (`u = 2⁻⁵³`) is an explicit
+//!   call, not an implicit conversion.
+//! * [`ln_enclosure`], [`ProbVec::kl`], [`ProbVec::entropy`] — transcendental
+//!   quantities bracketed by rational Taylor/Padé envelopes at fixed degree.
+//!   No float, no `f64::ln`, no SMT transcendental heuristic: a caller gets an
+//!   interval or an error that says the carrier was exceeded.
+//! * [`decide_gram`] — exact `O(m³)` LDLᵀ decidability of `G ⪰ 0 ∧ rank ≤ R`
+//!   over `ℚ` (the `decideGram` procedure of `ChapterGramPolyDecision`), with a
+//!   [`GramWitness`] that a second party can re-check.
+//! * [`LadderContract`] — the `Krawtchouk` / `SharpCeiling` / `Tent2M` ladder
+//!   obligations, including the N6 guard that forbids `a†a` on mirror modes.
+//! * [`ConditionalGap::certify`] — the non-forgeable promotion from a
+//!   conditional gap estimate to [`CertifiedGap`] (N4), and the provenance
+//!   guards ([`TransferPool`], [`swa_mean`], [`VectorDistillTarget`]) of N6.
+//!
+//! What this is **not**: a Why3/MM0 emitter, an LRAT/BV checker, or a
+//! compiler pass. Those are UL2's WhyML leg, UL4b, UL6 and UL7 in the plan and
+//! remain proposed. The MM0 side that *is* implemented is the theory in
+//! `logos/mm0/ultrafinitist_usmk.mm{0,1}`; `scripts/check-ultrafinitist-usmk`
+//! compiles it and runs this module's tests as one gate.
+
+use std::cmp::Ordering;
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+/// The carrier bound of A1: `|v| < 2⁶²` for every numerator and denominator.
+pub const CARRIER_BOUND: i64 = 1 << 62;
+
+/// IEEE-754 binary64 unit roundoff `u = 2⁻⁵³`, as the denominator of a [`Rat`].
+pub const ROUNDOFF_DENOMINATOR: i64 = 1 << 53;
+
+/// Default series degree for [`ln_enclosure`]. At `|z| ≤ 1/3` twelve terms leave
+/// a remainder below `2⁻³⁸`, far inside the `2⁻⁴⁸` grid, and the series keeps
+/// every magnitude on that grid so no denominator is ever renormalized into a
+/// growing common one. A larger degree is permitted (it just adds grid-sized
+/// terms); the carrier never becomes the limit of the series.
+pub const DEFAULT_LN_TERMS: usize = 12;
+
+/// Everything the witness layer refuses. Each variant names the check that
+/// failed, so a refusal is a structured diagnostic rather than a bool.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum UsmkError {
+    #[error("rational denominator is zero")]
+    ZeroDenominator,
+    #[error("rational numerator or denominator exceeds the U-SMK carrier (-2⁶², 2⁶²): {value}")]
+    CarrierOverflow { value: String },
+    #[error("division by a zero rational")]
+    ZeroDivisor,
+    #[error("enclosure endpoints are inverted: lo = {lo}, hi = {hi}")]
+    InvertedEnclosure { lo: Rat, hi: Rat },
+    #[error("not an IEEE-754 finite value: {value}")]
+    NonFiniteFloat { value: String },
+    #[error("series domain violated (|z| ≥ 1): the enclosure is not convergent")]
+    SeriesDomain,
+    #[error("series degree must be at least 1")]
+    SeriesTerms,
+    #[error("probability vector is empty")]
+    EmptyProbVec,
+    #[error("probability entry {index} is negative: {value}")]
+    NegativeProbability { index: usize, value: Rat },
+    #[error("probability vector does not sum to 1 (sum = {sum})")]
+    SimplexMismatch { sum: Rat },
+    #[error("KL divergence is infinite: p[{index}] > 0 but q[{index}] = 0")]
+    InfiniteKl { index: usize },
+    #[error("mixture lengths differ: {left} vs {right}")]
+    LengthMismatch { left: usize, right: usize },
+    #[error("Gram matrix is not square: {rows} rows, row {row} has {cols} entries")]
+    NotSquare {
+        rows: usize,
+        row: usize,
+        cols: usize,
+    },
+    #[error("Gram matrix is empty")]
+    EmptyMatrix,
+    #[error("Gram matrix is not symmetric at ({i}, {j})")]
+    NotSymmetric { i: usize, j: usize },
+    #[error("Gram matrix is not positive semidefinite: negative pivot at index {at}")]
+    NotPsd { at: usize },
+    #[error("Gram matrix rank {rank} exceeds the declared bound R = {bound}")]
+    RankExceeded { rank: usize, bound: usize },
+    #[error("Gram witness does not re-check against the matrix it claims")]
+    WitnessMismatch,
+    #[error("horizon is invalid: {reason}")]
+    HorizonInvalid { reason: String },
+    #[error("support clearance violated: L_occ + deg = {sum} exceeds M = {m}")]
+    ClearanceViolated { sum: u32, m: u32 },
+    #[error(
+        "N6: a†a is not a Hamiltonian on mirror mode {mode} of a 2M tent ladder (interior is 0..{m})"
+    )]
+    MirrorHamiltonian { mode: u32, m: u32 },
+    #[error("gap is not certifiable: {reason}")]
+    GapNotCertified { reason: String },
+    #[error("N6: transfer pool admits a TestSplit tag (evidence must stay disjoint)")]
+    TestSplitLeak,
+    #[error("N6: adaptation is not frozen, so the pool is not transferable")]
+    AdaptationUnfrozen,
+    #[error("N6: SWA checkpoints come from distinct basins ({left:?} vs {right:?})")]
+    MixedBasins { left: String, right: String },
+    #[error("N6: a mean-only vector target cannot certify spread/uncertainty")]
+    SpreadCollapsed,
+    #[error("content id is not 64 hex digits")]
+    BadContentId,
+    #[error("checkpoint parameter lengths differ: {left} vs {right}")]
+    ParameterMismatch { left: usize, right: usize },
+}
+
+// ── exact rationals ─────────────────────────────────────────────────────────
+
+fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
+    while b != 0 {
+        let t = a % b;
+        a = b;
+        b = t;
+    }
+    a
+}
+
+/// A canonical rational `num/den` inside the U-SMK carrier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Rat {
+    num: i64,
+    den: i64,
+}
+
+impl Rat {
+    pub const ZERO: Rat = Rat { num: 0, den: 1 };
+    pub const ONE: Rat = Rat { num: 1, den: 1 };
+    pub const HALF: Rat = Rat { num: 1, den: 2 };
+    pub const TWO: Rat = Rat { num: 2, den: 1 };
+
+    /// `num/den`, reduced, `den > 0`, both parts inside the carrier.
+    pub fn new(num: i64, den: i64) -> Result<Rat, UsmkError> {
+        if den == 0 {
+            return Err(UsmkError::ZeroDenominator);
+        }
+        let (mut num, mut den) = (num, den);
+        if den < 0 {
+            num = num
+                .checked_neg()
+                .ok_or_else(|| UsmkError::CarrierOverflow {
+                    value: format!("{num}/-{den}"),
+                })?;
+            den = -den;
+        }
+        if num <= -CARRIER_BOUND || num >= CARRIER_BOUND || den >= CARRIER_BOUND {
+            return Err(UsmkError::CarrierOverflow {
+                value: format!("{num}/{den}"),
+            });
+        }
+        let g = gcd_u128(num.unsigned_abs() as u128, den as u128) as i64;
+        Ok(Rat {
+            num: num / g,
+            den: den / g,
+        })
+    }
+
+    /// An exact integer.
+    pub fn from_i64(v: i64) -> Result<Rat, UsmkError> {
+        Rat::new(v, 1)
+    }
+
+    fn from_i128(num: i128, den: i128) -> Result<Rat, UsmkError> {
+        if den == 0 {
+            return Err(UsmkError::ZeroDenominator);
+        }
+        let (mut num, mut den) = (num, den);
+        if den < 0 {
+            num = -num;
+            den = -den;
+        }
+        let g = gcd_u128(num.unsigned_abs(), den as u128) as i128;
+        let (num, den) = (num / g, den / g);
+        if num <= -(CARRIER_BOUND as i128)
+            || num >= CARRIER_BOUND as i128
+            || den >= CARRIER_BOUND as i128
+        {
+            return Err(UsmkError::CarrierOverflow {
+                value: format!("{num}/{den}"),
+            });
+        }
+        Ok(Rat {
+            num: num as i64,
+            den: den as i64,
+        })
+    }
+
+    pub fn num(&self) -> i64 {
+        self.num
+    }
+
+    pub fn den(&self) -> i64 {
+        self.den
+    }
+
+    pub fn is_zero(&self) -> bool {
+        self.num == 0
+    }
+
+    pub fn is_positive(&self) -> bool {
+        self.num > 0
+    }
+
+    pub fn is_negative(&self) -> bool {
+        self.num < 0
+    }
+
+    pub fn abs(&self) -> Rat {
+        Rat {
+            num: self.num.unsigned_abs() as i64,
+            den: self.den,
+        }
+    }
+
+    pub fn add(self, other: Rat) -> Result<Rat, UsmkError> {
+        // Reduce first so the cross products stay far inside i128.
+        let g = gcd_u128(self.den as u128, other.den as u128) as i128;
+        let a = self.den as i128 / g;
+        let b = other.den as i128 / g;
+        let num = self.num as i128 * b + other.num as i128 * a;
+        Rat::from_i128(num, a * other.den as i128)
+    }
+
+    pub fn sub(self, other: Rat) -> Result<Rat, UsmkError> {
+        self.add(other.neg()?)
+    }
+
+    pub fn neg(self) -> Result<Rat, UsmkError> {
+        Rat::from_i128(-(self.num as i128), self.den as i128)
+    }
+
+    pub fn mul(self, other: Rat) -> Result<Rat, UsmkError> {
+        Rat::from_i128(
+            self.num as i128 * other.num as i128,
+            self.den as i128 * other.den as i128,
+        )
+    }
+
+    /// `self^{-1}`; a zero rational is refused, never a totalized `1/0`.
+    pub fn recip(self) -> Result<Rat, UsmkError> {
+        if self.is_zero() {
+            return Err(UsmkError::ZeroDivisor);
+        }
+        Rat::new(self.den, self.num)
+    }
+
+    pub fn div(self, other: Rat) -> Result<Rat, UsmkError> {
+        self.mul(other.recip()?)
+    }
+
+    pub fn pow(self, mut exp: u32) -> Result<Rat, UsmkError> {
+        let mut acc = Rat::ONE;
+        let mut base = self;
+        while exp > 0 {
+            if exp & 1 == 1 {
+                acc = acc.mul(base)?;
+            }
+            exp >>= 1;
+            if exp > 0 {
+                base = base.mul(base)?;
+            }
+        }
+        Ok(acc)
+    }
+
+    /// The exact rational value of a finite `f64`. This is a *point* value: it
+    /// carries no analysis error because nothing was rounded, only decoded.
+    pub fn from_f64_exact(x: f64) -> Result<Rat, UsmkError> {
+        if !x.is_finite() {
+            return Err(UsmkError::NonFiniteFloat {
+                value: format!("{x}"),
+            });
+        }
+        let bits = x.to_bits();
+        let negative = (bits >> 63) != 0;
+        let exponent = ((bits >> 52) & 0x7ff) as i32;
+        let fraction = bits & ((1u64 << 52) - 1);
+        let (mantissa, exp) = if exponent == 0 {
+            (fraction, -1074)
+        } else {
+            (fraction | (1u64 << 52), exponent - 1075)
+        };
+        let sign = if negative { -1i128 } else { 1i128 };
+        let mantissa = mantissa as i128;
+        let (num, den) = if exp >= 0 {
+            (sign * mantissa * (1i128 << exp as u32), 1)
+        } else {
+            (sign * mantissa, 1i128 << (-exp) as u32)
+        };
+        Rat::from_i128(num, den)
+    }
+
+    pub fn to_f64(&self) -> f64 {
+        self.num as f64 / self.den as f64
+    }
+}
+
+impl Ord for Rat {
+    fn cmp(&self, other: &Rat) -> Ordering {
+        (self.num as i128 * other.den as i128).cmp(&(other.num as i128 * self.den as i128))
+    }
+}
+
+impl PartialOrd for Rat {
+    fn partial_cmp(&self, other: &Rat) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl fmt::Display for Rat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.den == 1 {
+            write!(f, "{}", self.num)
+        } else {
+            write!(f, "{}/{}", self.num, self.den)
+        }
+    }
+}
+
+/// The dyadic grid interval endpoints are rounded outward to: `2⁻⁴⁸`.
+///
+/// Without it, interval arithmetic on independent rational series grows the
+/// common denominator by multiplying two unrelated denominators per operation,
+/// and an `ln`-based KL sum leaves the carrier in a handful of steps. Rounding
+/// every arithmetic result *outward* onto a fixed grid keeps every endpoint
+/// representable and the enclosure still a superset — soundness never depends
+/// on the grid being fine, only on the rounding direction. The grid is finer
+/// than `u = 2⁻⁵³` by five bits and leaves the grid's representable range at
+/// `±2¹⁴` (a `2⁻⁶⁰` grid could only hold `±4`, which `ln` leaves at once).
+const GRID_DENOMINATOR: i64 = 1 << 48;
+
+fn floor_div(n: i128, d: i128) -> i128 {
+    let q = n / d;
+    if n % d != 0 && n < 0 { q - 1 } else { q }
+}
+
+/// Round `r` outward (`down` = toward −∞, otherwise toward +∞) to the grid.
+fn quantize(r: Rat, down: bool) -> Result<Rat, UsmkError> {
+    let n = r.num as i128 * GRID_DENOMINATOR as i128;
+    let d = r.den as i128;
+    let q = if down {
+        floor_div(n, d)
+    } else {
+        -floor_div(-n, d)
+    };
+    if q <= -(CARRIER_BOUND as i128) || q >= CARRIER_BOUND as i128 {
+        return Err(UsmkError::CarrierOverflow {
+            value: format!("{q}/{GRID_DENOMINATOR}"),
+        });
+    }
+    Rat::new(q as i64, GRID_DENOMINATOR)
+}
+
+fn max_rat(a: Rat, b: Rat) -> Rat {
+    if a >= b { a } else { b }
+}
+
+fn min_rat(a: Rat, b: Rat) -> Rat {
+    if a <= b { a } else { b }
+}
+
+// ── rational enclosures ─────────────────────────────────────────────────────
+
+/// An ordered pair `lo ≤ hi` of rational endpoints. The *only* way an `f64`
+/// may enter `TRL-U` (N3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Enclosure {
+    lo: Rat,
+    hi: Rat,
+}
+
+impl Enclosure {
+    pub fn new(lo: Rat, hi: Rat) -> Result<Enclosure, UsmkError> {
+        if lo > hi {
+            return Err(UsmkError::InvertedEnclosure { lo, hi });
+        }
+        Ok(Enclosure { lo, hi })
+    }
+
+    pub fn exact(x: Rat) -> Enclosure {
+        Enclosure { lo: x, hi: x }
+    }
+
+    /// The point enclosure of the value an `f64` actually stores. It is an
+    /// exact statement about that value, not about the real number it
+    /// approximates; widen it with [`Enclosure::roundoff`] before comparing
+    /// against any computed quantity.
+    pub fn from_f64(x: f64) -> Result<Enclosure, UsmkError> {
+        Ok(Enclosure::exact(Rat::from_f64_exact(x)?))
+    }
+
+    pub fn lo(&self) -> Rat {
+        self.lo
+    }
+
+    pub fn hi(&self) -> Rat {
+        self.hi
+    }
+
+    pub fn width(&self) -> Result<Rat, UsmkError> {
+        self.hi.sub(self.lo)
+    }
+
+    pub fn contains(&self, x: Rat) -> bool {
+        self.lo <= x && x <= self.hi
+    }
+
+    pub fn widened_by(self, margin: Rat) -> Result<Enclosure, UsmkError> {
+        if margin.is_negative() {
+            return Err(UsmkError::InvertedEnclosure {
+                lo: margin,
+                hi: Rat::ZERO,
+            });
+        }
+        Enclosure::new(self.lo.sub(margin)?, self.hi.add(margin)?)
+    }
+
+    /// Widen by `times` on both sides.
+    pub fn widen(self, times: Rat) -> Result<Enclosure, UsmkError> {
+        self.widened_by(times)
+    }
+
+    /// Widen by `n·u·max(|lo|, |hi|)` with `u = 2⁻⁵³`: the `c(n)·u·‖Ĝ‖`
+    /// roundoff term of A5, with `n` in the position of the conditioning
+    /// constant.
+    pub fn roundoff(self, n: u64) -> Result<Enclosure, UsmkError> {
+        if n >= CARRIER_BOUND as u64 {
+            return Err(UsmkError::CarrierOverflow {
+                value: format!("{n}·u"),
+            });
+        }
+        let scale = max_rat(self.lo.abs(), self.hi.abs());
+        // Round the margin *up* onto the grid: `4·u·‖x‖` is typically a tiny
+        // rational whose exact denominator (2⁵³ times the value's own) is
+        // outside the carrier, while the grid step is always representable and
+        // the widened interval is still a superset.
+        let unit = Grid::from_rat_up(Rat::new(n as i64, ROUNDOFF_DENOMINATOR)?)?;
+        let margin = unit.mul_up(Grid::from_rat_up(scale)?)?.to_rat()?;
+        self.widened_by(margin)
+    }
+
+    /// Add the backward-error term `c·u·‖G‖` (A5).
+    pub fn with_backward_error(self, c: Rat, norm: Rat) -> Result<Enclosure, UsmkError> {
+        if c.is_negative() || norm.is_negative() {
+            return Err(UsmkError::SeriesDomain);
+        }
+        let scaled_c = Grid::from_rat_up(c.mul(Rat::new(1, ROUNDOFF_DENOMINATOR)?)?)?;
+        let margin = scaled_c.mul_up(Grid::from_rat_up(norm)?)?.to_rat()?;
+        self.widened_by(margin)
+    }
+
+    pub fn add(self, other: Enclosure) -> Result<Enclosure, UsmkError> {
+        Enclosure::new(
+            quantize(self.lo.add(other.lo)?, true)?,
+            quantize(self.hi.add(other.hi)?, false)?,
+        )
+    }
+
+    pub fn sub(self, other: Enclosure) -> Result<Enclosure, UsmkError> {
+        Enclosure::new(
+            quantize(self.lo.sub(other.hi)?, true)?,
+            quantize(self.hi.sub(other.lo)?, false)?,
+        )
+    }
+
+    pub fn neg(self) -> Result<Enclosure, UsmkError> {
+        Enclosure::new(self.hi.neg()?, self.lo.neg()?)
+    }
+
+    pub fn mul(self, other: Enclosure) -> Result<Enclosure, UsmkError> {
+        let candidates = [
+            self.lo.mul(other.lo)?,
+            self.lo.mul(other.hi)?,
+            self.hi.mul(other.lo)?,
+            self.hi.mul(other.hi)?,
+        ];
+        let mut lo = candidates[0];
+        let mut hi = candidates[0];
+        for c in &candidates[1..] {
+            lo = min_rat(lo, *c);
+            hi = max_rat(hi, *c);
+        }
+        Enclosure::new(quantize(lo, true)?, quantize(hi, false)?)
+    }
+}
+
+impl fmt::Display for Enclosure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "[{}, {}]", self.lo, self.hi)
+    }
+}
+
+// ── transcendental elimination (A5) ─────────────────────────────────────────
+
+/// `ln x` for `x ∈ [1/2, 2]`, bracketed by a rational series.
+///
+/// `ln x = 2·atanh z`, `z = (x-1)/(x+1)`, so `|z| ≤ 1/3`; truncating after
+/// `terms` odd powers leaves
+///
+/// ```text
+/// |R| ≤ 2·|z|^(2·terms+1) / ((2·terms+1)·(1-|z|²))
+/// ```
+///
+/// The powers are maintained as magnitudes rounded **up** on the `2⁻⁴⁸` grid
+/// (never renormalized into a growing common denominator), so the partial sum
+/// `T_up` dominates the true sum `T_true` and `T_true ≥ T_up − E` with
+/// `E = 2·(terms+2)·2⁻⁴⁸` — each rounding moves one term by at most one grid
+/// step, and the power chain contributes only absolute (not relative) error.
+/// The returned enclosure is sound, and bounded because every step stays on the
+/// grid.
+fn ln_small(x: Rat, terms: usize) -> Result<Enclosure, UsmkError> {
+    if terms == 0 {
+        return Err(UsmkError::SeriesTerms);
+    }
+    let z = x.sub(Rat::ONE)?.div(x.add(Rat::ONE)?)?;
+    if z.abs() >= Rat::ONE {
+        return Err(UsmkError::SeriesDomain);
+    }
+    let az = Grid::from_rat_up(z.abs())?;
+    let z2 = az.mul_up(az)?;
+    let mut sum_up = Grid(0);
+    let mut pow_up = az;
+    for j in 0..terms {
+        let term = pow_up.div_int_up(2 * j as i64 + 1)?;
+        sum_up = sum_up.add_up(term)?;
+        pow_up = pow_up.mul_up(z2)?;
+    }
+    // |R| ≤ 2|z|^(2N+1)/((2N+1)(1-z²)) ≤ 3|z|^(2N+1) on |z| ≤ 1/3, evaluated on
+    // the inflated power, so the bound stays valid.
+    let remainder = Grid::from_int(3)?.mul_up(pow_up.mul_up(az)?)?;
+    // Each rounding moves one term by at most one grid step.
+    let error = Grid(2 * (terms as i64 + 2));
+
+    let sum_lo = sum_up.sub_up(error)?;
+    let (partial_lo, partial_hi) = if z.is_negative() {
+        (
+            Grid::from_int(2)?.mul_up(sum_up)?.neg(),
+            Grid::from_int(2)?.mul_up(sum_lo)?.neg(),
+        )
+    } else {
+        (
+            Grid::from_int(2)?.mul_up(sum_lo)?,
+            Grid::from_int(2)?.mul_up(sum_up)?,
+        )
+    };
+    Enclosure::new(
+        partial_lo.sub_up(remainder)?.to_rat()?,
+        partial_hi.add_up(remainder)?.to_rat()?,
+    )
+}
+
+/// A value `n / 2⁻⁴⁸` held on the grid without ever being reduced into a
+/// `Rat`. Reducing a grid value (`2⁻⁴⁸/2⁻⁴⁸ → 1`) would silently change the
+/// scale of every later product, so the series keeps its own representation.
+#[derive(Debug, Clone, Copy)]
+struct Grid(i64);
+
+impl Grid {
+    fn from_int(k: i64) -> Result<Grid, UsmkError> {
+        let n = k as i128 * GRID_DENOMINATOR as i128;
+        if n <= -(CARRIER_BOUND as i128) || n >= CARRIER_BOUND as i128 {
+            return Err(UsmkError::CarrierOverflow {
+                value: format!("{k}·2⁶⁰"),
+            });
+        }
+        Ok(Grid(n as i64))
+    }
+
+    /// `ceil(r·2⁶⁰)`.
+    fn from_rat_up(r: Rat) -> Result<Grid, UsmkError> {
+        let n = r.num as i128 * GRID_DENOMINATOR as i128;
+        let q = -floor_div(-n, r.den as i128);
+        if q <= -(CARRIER_BOUND as i128) || q >= CARRIER_BOUND as i128 {
+            return Err(UsmkError::CarrierOverflow {
+                value: format!("{q}/{GRID_DENOMINATOR}"),
+            });
+        }
+        Ok(Grid(q as i64))
+    }
+
+    fn to_rat(self) -> Result<Rat, UsmkError> {
+        Rat::new(self.0, GRID_DENOMINATOR)
+    }
+
+    fn mul_up(self, other: Grid) -> Result<Grid, UsmkError> {
+        let n = self.0 as i128 * other.0 as i128; // over G²
+        let q = -floor_div(-n, GRID_DENOMINATOR as i128);
+        if q <= -(CARRIER_BOUND as i128) || q >= CARRIER_BOUND as i128 {
+            return Err(UsmkError::CarrierOverflow {
+                value: format!("{q}/{GRID_DENOMINATOR}"),
+            });
+        }
+        Ok(Grid(q as i64))
+    }
+
+    fn div_int_up(self, k: i64) -> Result<Grid, UsmkError> {
+        let q = -floor_div(-(self.0 as i128), k as i128);
+        if q <= -(CARRIER_BOUND as i128) || q >= CARRIER_BOUND as i128 {
+            return Err(UsmkError::CarrierOverflow {
+                value: format!("{q}/{GRID_DENOMINATOR}"),
+            });
+        }
+        Ok(Grid(q as i64))
+    }
+
+    fn add_up(self, other: Grid) -> Result<Grid, UsmkError> {
+        let q = self.0 as i128 + other.0 as i128;
+        if q >= CARRIER_BOUND as i128 {
+            return Err(UsmkError::CarrierOverflow {
+                value: format!("{q}/{GRID_DENOMINATOR}"),
+            });
+        }
+        Ok(Grid(q as i64))
+    }
+
+    fn sub_up(self, other: Grid) -> Result<Grid, UsmkError> {
+        let q = self.0 as i128 - other.0 as i128;
+        if q <= -(CARRIER_BOUND as i128) || q >= CARRIER_BOUND as i128 {
+            return Err(UsmkError::CarrierOverflow {
+                value: format!("{q}/{GRID_DENOMINATOR}"),
+            });
+        }
+        Ok(Grid(q as i64))
+    }
+
+    fn neg(self) -> Grid {
+        Grid(-self.0)
+    }
+}
+
+/// `ln 2` as a rational enclosure.
+pub fn ln2_enclosure(terms: usize) -> Result<Enclosure, UsmkError> {
+    ln_small(Rat::TWO, terms)
+}
+
+/// A rational enclosure of `ln x` for any positive `x` in the carrier.
+///
+/// The argument is scaled by powers of two into `[1/2, 1]` and
+/// `ln x = k·ln 2 + ln m` is evaluated with exact interval arithmetic. An
+/// `x` whose intermediate rationals leave the carrier is refused
+/// ([`UsmkError::CarrierOverflow`]) rather than rounded.
+pub fn ln_enclosure(x: Rat, terms: usize) -> Result<Enclosure, UsmkError> {
+    if !x.is_positive() {
+        return Err(UsmkError::SeriesDomain);
+    }
+    let mut m = x;
+    let mut k: i64 = 0;
+    // Scale into [1/2, 2) — the series domain — so a moderate argument needs no
+    // `k·ln 2` shift at all and the two rational denominators never multiply.
+    while m >= Rat::TWO {
+        m = m.div(Rat::TWO)?;
+        k += 1;
+    }
+    while m < Rat::HALF {
+        m = m.mul(Rat::TWO)?;
+        k -= 1;
+    }
+    let scaled = ln_small(m, terms)?;
+    if k == 0 {
+        return Ok(scaled);
+    }
+    let shift = ln2_enclosure(terms)?.mul(Enclosure::exact(Rat::from_i64(k)?))?;
+    scaled.add(shift)
+}
+
+// ── probability vectors ─────────────────────────────────────────────────────
+
+/// A length-`K` vector of nonnegative rationals summing to exactly `1`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProbVec {
+    p: Vec<Rat>,
+}
+
+impl ProbVec {
+    pub fn new(p: Vec<Rat>) -> Result<ProbVec, UsmkError> {
+        if p.is_empty() {
+            return Err(UsmkError::EmptyProbVec);
+        }
+        let mut sum = Rat::ZERO;
+        for (index, value) in p.iter().enumerate() {
+            if value.is_negative() {
+                return Err(UsmkError::NegativeProbability {
+                    index,
+                    value: *value,
+                });
+            }
+            sum = sum.add(*value)?;
+        }
+        if sum != Rat::ONE {
+            return Err(UsmkError::SimplexMismatch { sum });
+        }
+        Ok(ProbVec { p })
+    }
+
+    pub fn as_slice(&self) -> &[Rat] {
+        &self.p
+    }
+
+    pub fn len(&self) -> usize {
+        self.p.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.p.is_empty()
+    }
+
+    /// Total-variation distance `½·Σ|p - q|`, computed exactly.
+    pub fn tv_distance(&self, q: &ProbVec) -> Result<Rat, UsmkError> {
+        if self.len() != q.len() {
+            return Err(UsmkError::LengthMismatch {
+                left: self.len(),
+                right: q.len(),
+            });
+        }
+        let mut total = Rat::ZERO;
+        for (a, b) in self.p.iter().zip(&q.p) {
+            total = total.add(a.sub(*b)?.abs())?;
+        }
+        total.mul(Rat::HALF)
+    }
+
+    /// `KL(p ‖ q) = Σ p_i (ln p_i − ln q_i)` as a rational enclosure.
+    ///
+    /// Terms with `p_i = 0` contribute nothing (`0·ln 0 = 0` by convention);
+    /// `p_i > 0` with `q_i = 0` is `+∞` and is refused
+    /// ([`UsmkError::InfiniteKl`]), never reported as a finite number.
+    pub fn kl(&self, q: &ProbVec, terms: usize) -> Result<Enclosure, UsmkError> {
+        if self.len() != q.len() {
+            return Err(UsmkError::LengthMismatch {
+                left: self.len(),
+                right: q.len(),
+            });
+        }
+        let mut total = Enclosure::exact(Rat::ZERO);
+        for (index, (a, b)) in self.p.iter().zip(&q.p).enumerate() {
+            if a.is_zero() {
+                continue;
+            }
+            if b.is_zero() {
+                return Err(UsmkError::InfiniteKl { index });
+            }
+            let diff = ln_enclosure(*a, terms)?.sub(ln_enclosure(*b, terms)?)?;
+            let term = Enclosure::exact(*a).mul(diff)?;
+            total = total.add(term)?;
+        }
+        Ok(total)
+    }
+
+    /// `H(p) = −Σ p_i ln p_i` as a rational enclosure.
+    pub fn entropy(&self, terms: usize) -> Result<Enclosure, UsmkError> {
+        let mut total = Enclosure::exact(Rat::ZERO);
+        for a in &self.p {
+            if a.is_zero() {
+                continue;
+            }
+            let term = Enclosure::exact(*a).mul(ln_enclosure(*a, terms)?)?;
+            total = total.sub(term)?;
+        }
+        Ok(total)
+    }
+
+    /// Weighted mixture `Σ w_m p_m`; the weights are themselves a [`ProbVec`].
+    pub fn mixture(ensemble: &[ProbVec], weights: &ProbVec) -> Result<ProbVec, UsmkError> {
+        if ensemble.len() != weights.len() {
+            return Err(UsmkError::LengthMismatch {
+                left: ensemble.len(),
+                right: weights.len(),
+            });
+        }
+        let width = ensemble[0].len();
+        let mut acc = vec![Rat::ZERO; width];
+        for (dist, weight) in ensemble.iter().zip(weights.as_slice()) {
+            if dist.len() != width {
+                return Err(UsmkError::LengthMismatch {
+                    left: width,
+                    right: dist.len(),
+                });
+            }
+            for (slot, p) in acc.iter_mut().zip(dist.as_slice()) {
+                *slot = slot.add(weight.mul(*p)?)?;
+            }
+        }
+        ProbVec::new(acc)
+    }
+
+    /// The rational Pinsker inequality `2·TV(p,q)² ≤ KL(p‖q)`, decided with
+    /// `TV` exact and `KL` taken at its *lower* endpoint: a `true` verdict is a
+    /// proof, a `false` verdict means the enclosure was not tight enough (or
+    /// the inequality genuinely fails), which is a completed decision.
+    pub fn pinsker_holds(&self, q: &ProbVec, terms: usize) -> Result<bool, UsmkError> {
+        let tv = self.tv_distance(q)?;
+        let lhs = Rat::from_i64(2)?.mul(tv.mul(tv)?)?;
+        // `TV` is a metric on finite probability vectors, so `TV = 0` decides
+        // `p = q` (and `KL = 0`) outright — without this case the grid-rounded
+        // lower endpoint is `−2⁻⁴⁸` rather than `0` and the identity fails to
+        // certify itself.
+        if lhs.is_zero() {
+            return Ok(true);
+        }
+        Ok(lhs <= self.kl(q, terms)?.lo())
+    }
+}
+
+// ── Gram decidability (A3) ──────────────────────────────────────────────────
+
+/// A re-checkable witness that `G ⪰ 0` and `rank(G) ≤ R` over `ℚ`.
+///
+/// `pivots` are the diagonal entries of the `D` factor in `G = L·D·Lᵀ`; the
+/// number of positive pivots is the rank, and no pivot may be negative.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GramWitness {
+    pub dim: usize,
+    pub rank: usize,
+    pub pivots: Vec<Rat>,
+}
+
+/// `decideGram G R` — exact `O(m³)` LDLᵀ decision of positive
+/// semidefiniteness and rank, without any real-closed-field procedure and
+/// without taking a square root.
+///
+/// A semidefinite (not definite) `G` legitimately produces zero pivots; the
+/// algorithm then requires the rest of that column to vanish, and reports
+/// [`UsmkError::NotPsd`] the moment it does not.
+pub fn decide_gram(g: &[Vec<Rat>], rank_bound: usize) -> Result<GramWitness, UsmkError> {
+    let dim = g.len();
+    if dim == 0 {
+        return Err(UsmkError::EmptyMatrix);
+    }
+    for (row, entries) in g.iter().enumerate() {
+        if entries.len() != dim {
+            return Err(UsmkError::NotSquare {
+                rows: dim,
+                row,
+                cols: entries.len(),
+            });
+        }
+    }
+    for i in 0..dim {
+        for j in 0..i {
+            if g[i][j] != g[j][i] {
+                return Err(UsmkError::NotSymmetric { i, j });
+            }
+        }
+    }
+
+    let mut l = vec![vec![Rat::ZERO; dim]; dim];
+    let mut pivots: Vec<Rat> = Vec::with_capacity(dim);
+    for i in 0..dim {
+        for k in 0..i {
+            let mut s = g[i][k];
+            for j in 0..k {
+                if pivots[j].is_zero() {
+                    continue;
+                }
+                let t = l[i][j].mul(l[k][j])?.mul(pivots[j])?;
+                s = s.sub(t)?;
+            }
+            l[i][k] = if pivots[k].is_zero() {
+                if !s.is_zero() {
+                    return Err(UsmkError::NotPsd { at: i });
+                }
+                Rat::ZERO
+            } else {
+                s.div(pivots[k])?
+            };
+        }
+        let mut d = g[i][i];
+        for k in 0..i {
+            if pivots[k].is_zero() {
+                continue;
+            }
+            d = d.sub(l[i][k].mul(l[i][k])?.mul(pivots[k])?)?;
+        }
+        if d.is_negative() {
+            return Err(UsmkError::NotPsd { at: i });
+        }
+        pivots.push(d);
+    }
+
+    let rank = pivots.iter().filter(|p| p.is_positive()).count();
+    if rank > rank_bound {
+        return Err(UsmkError::RankExceeded {
+            rank,
+            bound: rank_bound,
+        });
+    }
+    Ok(GramWitness { dim, rank, pivots })
+}
+
+impl GramWitness {
+    /// Re-run the decision and compare against this witness — the check a
+    /// second party (or an MM0/WhyML predicate) performs on a synthesized
+    /// factorization. A witness produced by [`decide_gram`] always passes; one
+    /// edited in transit does not.
+    pub fn recheck(&self, g: &[Vec<Rat>]) -> Result<(), UsmkError> {
+        let again = decide_gram(g, self.rank)?;
+        if again.dim == self.dim && again.rank == self.rank && again.pivots == self.pivots {
+            Ok(())
+        } else {
+            Err(UsmkError::WitnessMismatch)
+        }
+    }
+}
+
+/// The Gram matrix `VᵀV` of a whitened/orthonormalized Krylov basis.
+pub fn gram_matrix(v: &[Vec<Rat>]) -> Result<Vec<Vec<Rat>>, UsmkError> {
+    let cols = v.first().map_or(0, |row| row.len());
+    for row in v {
+        if row.len() != cols {
+            return Err(UsmkError::NotSquare {
+                rows: v.len(),
+                row: 0,
+                cols: row.len(),
+            });
+        }
+    }
+    let mut g = vec![vec![Rat::ZERO; cols]; cols];
+    for i in 0..cols {
+        for j in 0..cols {
+            let mut s = Rat::ZERO;
+            for row in v {
+                s = s.add(row[i].mul(row[j])?)?;
+            }
+            g[i][j] = s;
+        }
+    }
+    Ok(g)
+}
+
+/// The largest entry of `VᵀV − I` in absolute value: the isometry defect that
+/// `uSirk_isometry_decideGram` bounds.
+pub fn isometry_defect(v: &[Vec<Rat>]) -> Result<Rat, UsmkError> {
+    let g = gram_matrix(v)?;
+    let mut defect = Rat::ZERO;
+    for (i, row) in g.iter().enumerate() {
+        for (j, entry) in row.iter().enumerate() {
+            let target = if i == j { Rat::ONE } else { Rat::ZERO };
+            defect = max_rat(defect, entry.sub(target)?.abs());
+        }
+    }
+    Ok(defect)
+}
+
+// ── horizons and ladders (A2) ───────────────────────────────────────────────
+
+/// `Horizon[D, M, R, B]`: the finite carrier parameters of `U-SMK`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Horizon {
+    pub d: u32,
+    pub m: u32,
+    pub r: u32,
+    /// `B` as a power of two: coefficients are bounded by `2^b`.
+    pub b: u32,
+}
+
+impl Horizon {
+    pub fn new(d: u32, m: u32, r: u32, b: u32) -> Result<Horizon, UsmkError> {
+        if d == 0 {
+            return Err(UsmkError::HorizonInvalid {
+                reason: "D must be positive".into(),
+            });
+        }
+        if m == 0 {
+            return Err(UsmkError::HorizonInvalid {
+                reason: "M must be positive".into(),
+            });
+        }
+        if r > m {
+            return Err(UsmkError::HorizonInvalid {
+                reason: format!("R = {r} exceeds M = {m}"),
+            });
+        }
+        if b == 0 || b >= 62 {
+            return Err(UsmkError::HorizonInvalid {
+                reason: format!("B = 2^{b} is outside (0, 2⁶²)"),
+            });
+        }
+        Ok(Horizon { d, m, r, b })
+    }
+}
+
+/// The three compatible zero-trace finite-horizon ladders of A2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LadderKind {
+    /// `(M+1)`-dim Krawtchouk / `BitCube M`.
+    Krawtchouk,
+    /// `(M+1)`-dim sharp-ceiling Gegenbauer→Hermite.
+    SharpCeiling,
+    /// `2M`-dim mirrored-tent Gegenbauer→Hermite.
+    Tent2M,
+}
+
+/// A ladder together with the horizon it is declared at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LadderContract {
+    pub kind: LadderKind,
+    pub horizon: Horizon,
+}
+
+impl LadderContract {
+    pub fn new(kind: LadderKind, horizon: Horizon) -> LadderContract {
+        LadderContract { kind, horizon }
+    }
+
+    /// `L_occ + deg(H) ≤ M` — static support clearance. On `Tent2M` this is
+    /// the *interior* clearance; mirror modes are governed by
+    /// [`Self::hamiltonian_operator`].
+    pub fn occupation_clearance(&self, occupied: u32, degree: u32) -> Result<(), UsmkError> {
+        let sum = occupied.saturating_add(degree);
+        if sum > self.horizon.m {
+            return Err(UsmkError::ClearanceViolated {
+                sum,
+                m: self.horizon.m,
+            });
+        }
+        Ok(())
+    }
+
+    /// May the ladder's `a†a` serve as a Hamiltonian on `mode`?
+    ///
+    /// On a `2M` tent ladder `tentCreOp_tentAnnOp_mirror` folds `a†a` back onto
+    /// `2M − k`, so using it on a mirror mode (`k ≥ M`) is refused (N6). The
+    /// monotone `tentNumOp` is the operator that remains available there; this
+    /// type has no way to spell that substitution, so it refuses instead.
+    pub fn hamiltonian_operator(&self, mode: u32) -> Result<(), UsmkError> {
+        if self.kind == LadderKind::Tent2M && mode >= self.horizon.m {
+            return Err(UsmkError::MirrorHamiltonian {
+                mode,
+                m: self.horizon.m,
+            });
+        }
+        if mode >= self.horizon.m {
+            return Err(UsmkError::ClearanceViolated {
+                sum: mode,
+                m: self.horizon.m,
+            });
+        }
+        Ok(())
+    }
+
+    /// The `(1 + Mβ)⁻¹` Mehler ceiling `(1-β)^M ≤ 1/(1+Mβ)` for a suppression
+    /// factor `β ∈ (0, 1)`: an algebraic, square-root-free predicate.
+    pub fn mehler_ceiling_holds(&self, beta: Rat, terms: usize) -> Result<bool, UsmkError> {
+        if !beta.is_positive() || beta >= Rat::ONE {
+            return Err(UsmkError::SeriesDomain);
+        }
+        let _ = terms;
+        // (1 - β)^M ≤ 1/(1 + Mβ)  ⇔  (1 - β)^M (1 + Mβ) ≤ 1  (both sides > 0)
+        let lhs = Rat::ONE
+            .sub(beta)?
+            .pow(self.horizon.m)?
+            .mul(Rat::ONE.add(Rat::from_i64(self.horizon.m as i64)?.mul(beta)?)?)?;
+        Ok(lhs <= Rat::ONE)
+    }
+}
+
+// ── gap promotion (N4) ──────────────────────────────────────────────────────
+
+/// A certificate record for one sector ground state: `θ` inside
+/// `[θ−δ, θ+δ]` with `δ = residual + roundoff + enclosure`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SectorGroundWitness {
+    theta: Rat,
+    delta: Rat,
+    lo: Rat,
+    hi: Rat,
+}
+
+impl SectorGroundWitness {
+    /// Re-validate the *record* (δ is the sum of its three components, the
+    /// interval is ordered, `θ` lies inside it). This does not re-solve the
+    /// sector; the residual itself is the numerical solver's output and is
+    /// trusted exactly as `fock_sirk::Certificate` is.
+    pub fn from_record(
+        theta: Rat,
+        residual: Rat,
+        roundoff: Rat,
+        enclosure: Rat,
+    ) -> Result<SectorGroundWitness, UsmkError> {
+        for part in [residual, roundoff, enclosure] {
+            if part.is_negative() {
+                return Err(UsmkError::GapNotCertified {
+                    reason: "delta component is negative".into(),
+                });
+            }
+        }
+        let delta = residual.add(roundoff)?.add(enclosure)?;
+        let lo = theta.sub(delta)?;
+        let hi = theta.add(delta)?;
+        if !(lo <= theta && theta <= hi) {
+            return Err(UsmkError::GapNotCertified {
+                reason: "theta is outside its own enclosure".into(),
+            });
+        }
+        Ok(SectorGroundWitness {
+            theta,
+            delta,
+            lo,
+            hi,
+        })
+    }
+
+    pub fn delta(&self) -> Rat {
+        self.delta
+    }
+}
+
+/// A gap estimate assembled from two sector solves. It is **not** a proof of a
+/// gap: `fock_sirk::certified_mass_gap` also returns only this shape.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConditionalGap {
+    lo: Rat,
+    hi: Rat,
+}
+
+impl ConditionalGap {
+    pub fn new(lo: Rat, hi: Rat) -> Result<ConditionalGap, UsmkError> {
+        if lo > hi {
+            return Err(UsmkError::InvertedEnclosure { lo, hi });
+        }
+        Ok(ConditionalGap { lo, hi })
+    }
+
+    pub fn lo(&self) -> Rat {
+        self.lo
+    }
+
+    pub fn hi(&self) -> Rat {
+        self.hi
+    }
+
+    /// The three non-forgable preconditions of N4, then the promotion.
+    pub fn certify(&self, pre: &GapPreconditions) -> Result<CertifiedGap, UsmkError> {
+        // 1. the odd-sector ground must be witnessed (θᵒ₀ within δᵒ).
+        if pre.odd_ground.delta().is_negative() {
+            return Err(UsmkError::GapNotCertified {
+                reason: "odd-sector delta is negative".into(),
+            });
+        }
+        // 2. full-space block decomposition: δ_B + 2δ_QP + δ_QQ ≤ E_tail.
+        let block = pre
+            .delta_b
+            .add(pre.delta_qp.mul(Rat::TWO)?)?
+            .add(pre.delta_qq)?;
+        if block > pre.e_tail {
+            return Err(UsmkError::GapNotCertified {
+                reason: format!("block bound {block} exceeds E_tail {}", pre.e_tail),
+            });
+        }
+        // 3. square-root-free Schur coercivity b² < a_head · d_tail.
+        if !pre.schur_a_head.is_positive() || !pre.schur_d_tail.is_positive() {
+            return Err(UsmkError::GapNotCertified {
+                reason: "Schur pivot is not positive".into(),
+            });
+        }
+        let rhs = pre.schur_a_head.mul(pre.schur_d_tail)?;
+        if pre.schur_b.mul(pre.schur_b)? >= rhs {
+            return Err(UsmkError::GapNotCertified {
+                reason: "Schur margin b² < a_head·d_tail fails".into(),
+            });
+        }
+        if pre.e_tail >= pre.delta_cert {
+            return Err(UsmkError::GapNotCertified {
+                reason: "E_tail is not below Δ_cert".into(),
+            });
+        }
+        CertifiedGap::new(self.lo, self.hi)
+    }
+}
+
+/// A certified gap. No public constructor: it exists only as the output of
+/// [`ConditionalGap::certify`], so no caller can fabricate one (N4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CertifiedGap {
+    lo: Rat,
+    hi: Rat,
+}
+
+impl CertifiedGap {
+    fn new(lo: Rat, hi: Rat) -> Result<CertifiedGap, UsmkError> {
+        if lo > hi {
+            return Err(UsmkError::InvertedEnclosure { lo, hi });
+        }
+        Ok(CertifiedGap { lo, hi })
+    }
+
+    pub fn lo(&self) -> Rat {
+        self.lo
+    }
+
+    pub fn hi(&self) -> Rat {
+        self.hi
+    }
+
+    pub fn is_positive(&self) -> bool {
+        self.lo.is_positive()
+    }
+}
+
+/// The preconditions of [`ConditionalGap::certify`], as a record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GapPreconditions {
+    pub odd_ground: SectorGroundWitness,
+    pub delta_b: Rat,
+    pub delta_qp: Rat,
+    pub delta_qq: Rat,
+    pub e_tail: Rat,
+    pub schur_b: Rat,
+    pub schur_a_head: Rat,
+    pub schur_d_tail: Rat,
+    pub delta_cert: Rat,
+}
+
+// ── provenance and basin guards (N6) ────────────────────────────────────────
+
+/// Where a batch of observations came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SupportTag {
+    Train,
+    UnlabeledPool,
+    Ood,
+    TestSplit,
+}
+
+/// A pool that may feed a transfer/evidence stream. Construction refuses a
+/// `TestSplit` tag and unfrozen adaptation (N6 / D0).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransferPool {
+    tags: Vec<SupportTag>,
+    adaptation_frozen: bool,
+}
+
+impl TransferPool {
+    pub fn admit(
+        tags: Vec<SupportTag>,
+        adaptation_frozen: bool,
+    ) -> Result<TransferPool, UsmkError> {
+        if !adaptation_frozen {
+            return Err(UsmkError::AdaptationUnfrozen);
+        }
+        if tags.contains(&SupportTag::TestSplit) {
+            return Err(UsmkError::TestSplitLeak);
+        }
+        Ok(TransferPool {
+            tags,
+            adaptation_frozen,
+        })
+    }
+
+    pub fn tags(&self) -> &[SupportTag] {
+        &self.tags
+    }
+}
+
+/// A 32-byte content-addressed identity (the `pcnl/src/certificate.rs` hash).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ContentId([u8; 32]);
+
+impl ContentId {
+    pub fn from_hex(s: &str) -> Result<ContentId, UsmkError> {
+        if s.len() != 64 || !s.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(UsmkError::BadContentId);
+        }
+        let mut out = [0u8; 32];
+        for (i, slot) in out.iter_mut().enumerate() {
+            *slot = u8::from_str_radix(&s[2 * i..2 * i + 2], 16)
+                .map_err(|_| UsmkError::BadContentId)?;
+        }
+        Ok(ContentId(out))
+    }
+
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
+    pub fn to_hex(&self) -> String {
+        self.0.iter().map(|b| format!("{b:02x}")).collect()
+    }
+}
+
+macro_rules! nominal_id {
+    ($name:ident, $doc:literal) => {
+        #[doc = $doc]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        pub struct $name(ContentId);
+
+        impl $name {
+            pub fn from_hex(s: &str) -> Result<$name, UsmkError> {
+                Ok($name(ContentId::from_hex(s)?))
+            }
+
+            pub fn id(&self) -> ContentId {
+                self.0
+            }
+        }
+    };
+}
+
+nominal_id!(TargetId, "The satisficing target's content hash (D0).");
+nominal_id!(KernelId, "The Markov proposal kernel's content hash (D0).");
+nominal_id!(BasinId, "A parameter basin's content hash (S2/S4).");
+
+/// An SWA checkpoint, tagged with the basin it was optimized in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SwaCheckpoint {
+    pub basin: BasinId,
+    pub params: Vec<Rat>,
+}
+
+/// The basin-gated SWA average `θ_swa = K⁻¹ Σ θ_k`.
+///
+/// Averaging across distinct basins is refused (N6): `relu_swap_midpoint_error`
+/// is a statement about endpoints of one basin's convex floor, and mixing two
+/// basins samples a midpoint nobody optimized.
+pub fn swa_mean(checkpoints: &[SwaCheckpoint]) -> Result<Vec<Rat>, UsmkError> {
+    let first = checkpoints
+        .first()
+        .ok_or_else(|| UsmkError::GapNotCertified {
+            reason: "no SWA checkpoints".into(),
+        })?;
+    let width = first.params.len();
+    let k = Rat::from_i64(checkpoints.len() as i64)?;
+    let mut acc = vec![Rat::ZERO; width];
+    for checkpoint in checkpoints {
+        if checkpoint.basin != first.basin {
+            return Err(UsmkError::MixedBasins {
+                left: first.basin.id().to_hex(),
+                right: checkpoint.basin.id().to_hex(),
+            });
+        }
+        if checkpoint.params.len() != width {
+            return Err(UsmkError::ParameterMismatch {
+                left: width,
+                right: checkpoint.params.len(),
+            });
+        }
+        for (slot, p) in acc.iter_mut().zip(&checkpoint.params) {
+            *slot = slot.add(*p)?;
+        }
+    }
+    acc.into_iter().map(|v| v.div(k)).collect()
+}
+
+/// A vector distillation target. Only the dual-head form may certify
+/// uncertainty/coverage; `MeanOnly` is tagged `SpreadCollapsed` (N6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VectorDistillTarget {
+    MeanOnly { mean: Vec<Rat> },
+    Dual { mean: Vec<Rat>, spread: Vec<Rat> },
+}
+
+impl VectorDistillTarget {
+    /// `mean_plus_minus`: does this target carry a spread head?
+    pub fn certify_uncertainty(&self) -> Result<(), UsmkError> {
+        match self {
+            VectorDistillTarget::Dual { mean, spread } => {
+                if mean.len() != spread.len() {
+                    return Err(UsmkError::LengthMismatch {
+                        left: mean.len(),
+                        right: spread.len(),
+                    });
+                }
+                Ok(())
+            }
+            VectorDistillTarget::MeanOnly { .. } => Err(UsmkError::SpreadCollapsed),
+        }
+    }
+
+    pub fn is_spread_collapsed(&self) -> bool {
+        matches!(self, VectorDistillTarget::MeanOnly { .. })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn r(n: i64, d: i64) -> Rat {
+        Rat::new(n, d).expect("rational")
+    }
+
+    #[test]
+    fn rationals_stay_inside_the_carrier() {
+        assert_eq!(r(2, 4), r(1, 2));
+        assert_eq!(r(1, -2), r(-1, 2));
+        assert!(Rat::new(1, 0).is_err());
+        assert!(Rat::new(CARRIER_BOUND, 1).is_err());
+        assert_eq!(r(1, 3).add(r(1, 6)).unwrap(), r(1, 2));
+    }
+
+    #[test]
+    fn float_entry_is_exact_and_widening_is_explicit() {
+        let half = Enclosure::from_f64(0.5).unwrap();
+        assert_eq!(half.lo(), r(1, 2));
+        assert_eq!(half.hi(), r(1, 2));
+        let widened = half.roundoff(1).unwrap();
+        assert!(widened.contains(r(1, 2)));
+        assert!(widened.width().unwrap() > Rat::ZERO);
+        assert!(Enclosure::from_f64(f64::NAN).is_err());
+    }
+
+    #[test]
+    fn log_is_bracketed_not_approximated() {
+        // ln 1 = 0 exactly at the centre of the bracket.
+        let one = ln_enclosure(Rat::ONE, DEFAULT_LN_TERMS).unwrap();
+        assert!(one.contains(Rat::ZERO));
+        // ln 2 ≈ 0.6931…; the bracket must straddle it.
+        let two = ln2_enclosure(DEFAULT_LN_TERMS).unwrap();
+        assert!(two.contains(r(69_314_718_056, 100_000_000_000)));
+        assert!(two.width().unwrap() < r(1, 1_000_000));
+        // A higher degree stays on the grid instead of overflowing: the
+        // enclosure remains a bracket of the same value.
+        let more = ln_enclosure(Rat::TWO, 40).unwrap();
+        assert!(more.contains(r(69_314_718_056, 100_000_000_000)));
+    }
+
+    #[test]
+    fn gram_decides_psd_and_rank_without_sqrt() {
+        let g = vec![vec![r(2, 1), r(1, 1)], vec![r(1, 1), r(2, 1)]];
+        let witness = decide_gram(&g, 2).unwrap();
+        assert_eq!(witness.rank, 2);
+        witness.recheck(&g).unwrap();
+
+        // rank-1 Gram matrix (two copies of the same column).
+        let rank_one = vec![vec![r(1, 1), r(1, 1)], vec![r(1, 1), r(1, 1)]];
+        let witness = decide_gram(&rank_one, 1).unwrap();
+        assert_eq!(witness.rank, 1);
+        assert!(matches!(
+            decide_gram(&rank_one, 0),
+            Err(UsmkError::RankExceeded { .. })
+        ));
+    }
+
+    #[test]
+    fn indefinite_and_asymmetric_grams_are_refused() {
+        let indefinite = vec![vec![r(1, 1), r(2, 1)], vec![r(2, 1), r(1, 1)]];
+        assert!(matches!(
+            decide_gram(&indefinite, 2),
+            Err(UsmkError::NotPsd { .. })
+        ));
+        let asymmetric = vec![vec![r(1, 1), r(0, 1)], vec![r(1, 1), r(1, 1)]];
+        assert!(matches!(
+            decide_gram(&asymmetric, 2),
+            Err(UsmkError::NotSymmetric { .. })
+        ));
+    }
+
+    #[test]
+    fn kl_and_pinsker() {
+        let p = ProbVec::new(vec![r(1, 2), r(1, 2)]).unwrap();
+        let q = ProbVec::new(vec![r(1, 4), r(3, 4)]).unwrap();
+        let kl = p.kl(&q, DEFAULT_LN_TERMS).unwrap();
+        assert!(kl.lo() >= Rat::ZERO, "KL must be nonnegative, got {kl}");
+        assert!(p.pinsker_holds(&q, DEFAULT_LN_TERMS).unwrap());
+        assert!(p.pinsker_holds(&p, DEFAULT_LN_TERMS).unwrap());
+        // A distribution with a zero on a positive p entry has infinite KL.
+        let hostile = ProbVec::new(vec![Rat::ZERO, Rat::ONE]).unwrap();
+        assert!(matches!(
+            p.kl(&hostile, DEFAULT_LN_TERMS),
+            Err(UsmkError::InfiniteKl { .. })
+        ));
+    }
+
+    #[test]
+    fn mixed_basins_and_test_split_are_refused() {
+        let a = BasinId::from_hex(&"aa".repeat(32)).unwrap();
+        let b = BasinId::from_hex(&"bb".repeat(32)).unwrap();
+        let one = SwaCheckpoint {
+            basin: a,
+            params: vec![Rat::ONE],
+        };
+        let two = SwaCheckpoint {
+            basin: b,
+            params: vec![Rat::TWO],
+        };
+        assert!(swa_mean(&[one.clone()]).is_ok());
+        assert!(matches!(
+            swa_mean(&[one, two]),
+            Err(UsmkError::MixedBasins { .. })
+        ));
+        assert!(TransferPool::admit(vec![SupportTag::Train], true).is_ok());
+        assert!(matches!(
+            TransferPool::admit(vec![SupportTag::Train, SupportTag::TestSplit], true),
+            Err(UsmkError::TestSplitLeak)
+        ));
+        assert!(matches!(
+            TransferPool::admit(vec![SupportTag::Train], false),
+            Err(UsmkError::AdaptationUnfrozen)
+        ));
+    }
+}

@@ -232,6 +232,26 @@ check "H11: per-file coverage gate green" \
 check "H11: real-entry-path smokes green" \
     bash "$repo_root/scripts/smoke_gate"
 
+# --- UL2/UL4b: ultrafinitist liquid compiler (PLAN_ULTRAFINITIST_LIQUID_COMPILER) ---
+# The gate re-checks the U-SMK MM0 theory with mm0-c, discharges the TRL-U
+# obligations with why3/alt-ergo as a subprocess, and runs the hardware-bound
+# corpus. All four binaries are outside the base runner image: the dedicated
+# `ultrafinitist-usmk` CI job installs them and runs the script directly, so
+# here the item is a real pass when the toolchain is present and an explained
+# gap when it is not. It is never a silent pass — the gate itself fails on a
+# missing tool, and the probe below is only about whether this machine can run
+# it at all.
+ul_tools=1
+for tool in mm0-rs mm0-c why3 alt-ergo; do
+    command -v "$tool" >/dev/null 2>&1 || ul_tools=0
+done
+if [ "$ul_tools" -eq 1 ]; then
+    check "UL2/UL4b: ultrafinitist liquid compiler gate (MM0 + Why3 + UL4b corpus)" \
+        bash "$repo_root/scripts/check-ultrafinitist-usmk"
+else
+    gap "UL2/UL4b: ultrafinitist liquid compiler gate (toolchain absent: mm0-rs/mm0-c/why3/alt-ergo; enforced by the ultrafinitist-usmk CI job)"
+fi
+
 # --- H12: agent notes + doc-sync wiring ---
 # The notes directory exists with the four implemented categories; a
 # non-trivial change ships one note (frozen after review — dsh notes policy).

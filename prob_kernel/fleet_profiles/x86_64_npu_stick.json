@@ -1,0 +1,51 @@
+{
+  "name": "x86_64_npu_stick",
+  "topology": {
+    "levels": [
+      { "kind": "blocks", "max": 8 },
+      { "kind": "subgroups", "max": 4 },
+      { "kind": "lanes", "max": 128 }
+    ],
+    "dtypes": ["f16", "bf16", "i8", "i4", "fp4"]
+  },
+  "spaces": [
+    {
+      "space": "cpu_dram",
+      "capacity": 68719476736,
+      "alignment": 64,
+      "granule": 4096,
+      "replicas": 1,
+      "scope": "host",
+      "visible_from": ["host"],
+      "within": null,
+      "provenance": { "kind": "spec", "source": "edge host: 64 GiB DDR4" }
+    },
+    {
+      "space": "npu_sram",
+      "capacity": 16777216,
+      "alignment": 256,
+      "granule": 256,
+      "replicas": 1,
+      "scope": "device",
+      "visible_from": ["device"],
+      "within": null,
+      "provenance": { "kind": "spec", "source": "NPU stick 16 MiB on-package SRAM" }
+    }
+  ],
+  "transfers": [
+    {
+      "from": "cpu_dram",
+      "to": "npu_sram",
+      "ps_per_byte": 1000,
+      "uma": false,
+      "provenance": { "kind": "measured", "source": "1 GB/s USB3 DMA staging" }
+    },
+    {
+      "from": "npu_sram",
+      "to": "cpu_dram",
+      "ps_per_byte": 1000,
+      "uma": false,
+      "provenance": { "kind": "measured", "source": "1 GB/s USB3 DMA staging" }
+    }
+  ]
+}

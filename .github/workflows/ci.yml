@@ -66,6 +66,55 @@ jobs:
         run: bash scripts/verify-invariants
 
   # ---------------------------------------------------------------------------
+  # UL2/UL4b (PLAN_ULTRAFINITIST_LIQUID_COMPILER): the ultrafinitist liquid
+  # compiler's implemented slice, gated rather than advisory.
+  #
+  # Three independent checks, none of which can self-skip:
+  #   * mm0-c (the ~2k-line reference verifier) re-checks the U-SMK theory
+  #     against the .mmb mm0-rs elaborated, and a tampered proof must fail;
+  #   * `why3 prove -P alt-ergo` discharges the emitted TRL-U obligations as a
+  #     subprocess (LGPL isolation — why3 is never linked into the Apache-2.0
+  #     binary), and the two falsified witnesses must NOT be discharged;
+  #   * the MachineProfile/HostProfile corpus
+  #     (E6002/E6003/E6009/E6010/E6029/E6033) runs against the shipped
+  #     fleet_profiles/.
+  #
+  # The toolchain is required, exactly like llvm-tools in the H1 job: a missing
+  # binary fails the gate instead of silently skipping it. ubuntu-24.04 is
+  # pinned because the runner image moved to 26.04, where the `alt-ergo` apt
+  # package name is not guaranteed; the H1 job's probe reports [gap] when these
+  # tools are absent, and this job is where the gap is closed.
+  # ---------------------------------------------------------------------------
+  ultrafinitist-usmk:
+    name: ultrafinitist liquid compiler (UL0/UL2/UL4b)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
+      - name: install Why3 + Alt-Ergo (subprocess-only, LGPL)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y why3 alt-ergo
+          # A fresh image has no prover configuration; without detection
+          # `why3 prove -P alt-ergo` has no engine to run.
+          why3 config detect
+      - name: build the MM0 toolchain (mm0-rs elaborator + mm0-c verifier)
+        run: |
+          git clone --depth 1 https://github.com/digama0/mm0.git ../mm0
+          cargo build --release --manifest-path ../mm0/mm0-rs/Cargo.toml
+          mkdir -p "$HOME/.local/bin"
+          found=$(find ../mm0/mm0-rs -type f -name mm0-rs -perm -u+x | head -1)
+          test -n "$found"
+          cp "$found" "$HOME/.local/bin/mm0-rs"
+          gcc ../mm0/mm0-c/main.c -O2 -Wall -o "$HOME/.local/bin/mm0-c"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: confirm the verifiers are on PATH
+        run: |
+          command -v mm0-rs mm0-c why3 alt-ergo
+      - name: run scripts/check-ultrafinitist-usmk
+        run: bash scripts/check-ultrafinitist-usmk
+
+  # ---------------------------------------------------------------------------
   # X1/X5 hygiene gates. Cheap, and they catch the class of drift that is
   # invisible in review: a generated file committed before its ignore rule
   # existed, and the shared LaTeX corpus diverging between the two repos that

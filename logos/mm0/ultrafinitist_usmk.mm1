@@ -1,0 +1,106 @@
+-- ultrafinitist_usmk.mm1 — the proof-carrying companion of
+-- `ultrafinitist_usmk.mm0`.
+--
+-- Same declarations, plus a proof for each theorem. Verify with
+--
+--     mm0-rs compile logos/mm0/ultrafinitist_usmk.mm1 out.mmb
+--     mm0-c out.mmb < logos/mm0/ultrafinitist_usmk.mm0
+--
+-- `scripts/check-ultrafinitist-usmk` runs exactly those two commands, and
+-- `prob_kernel/tests/usmk_validation.rs` also replays them through
+-- `logos::mm0::emit::verify_mm0`, so the `.mm0`/`.mm1` pair cannot drift from
+-- what the gate checks. Every proof below is a direct application of an axiom
+-- of the `.mm0`: no tactic script, no `sorry`, no `native_decide` (MM0 has no
+-- such construct, and the audit rejects the strings anywhere in the text).
+
+delimiter $ ( ) , $;
+
+provable sort Prop;
+
+sort Q;
+sort B;
+sort E;
+
+term q0: Q;
+term q1: Q;
+term qadd (a b: Q): Q;
+term qneg (a: Q): Q;
+term qmul (a b: Q): Q;
+term qeq (a b: Q): Prop;
+term qle (a b: Q): Prop;
+
+term bzero: B;
+term badd (a b: B): B;
+term bmul (a b: B): B;
+term beq (a b: B): Prop;
+term bOk (a: B): Prop;
+term bAddChecked (a b c: B): Prop;
+
+term enc (l h: Q): E;
+term elo (e: E): Q;
+term ehi (e: E): Q;
+term eMem (x: Q) (e: E): Prop;
+
+axiom qeq_refl (a: Q): $ qeq a a $;
+axiom qeq_sym (a b: Q): $ qeq a b $ > $ qeq b a $;
+axiom qeq_trans (a b c: Q): $ qeq a b $ > $ qeq b c $ > $ qeq a c $;
+
+axiom qadd_comm (a b: Q): $ qeq (qadd a b) (qadd b a) $;
+axiom qadd_assoc (a b c: Q): $ qeq (qadd (qadd a b) c) (qadd a (qadd b c)) $;
+axiom qadd_zero (a: Q): $ qeq (qadd a q0) a $;
+axiom qadd_neg (a: Q): $ qeq (qadd a (qneg a)) q0 $;
+
+axiom qmul_comm (a b: Q): $ qeq (qmul a b) (qmul b a) $;
+axiom qmul_assoc (a b c: Q): $ qeq (qmul (qmul a b) c) (qmul a (qmul b c)) $;
+axiom qmul_one (a: Q): $ qeq (qmul a q1) a $;
+axiom qmul_zero (a: Q): $ qeq (qmul a q0) q0 $;
+axiom qmul_add (a b c: Q):
+  $ qeq (qmul a (qadd b c)) (qadd (qmul a b) (qmul a c)) $;
+
+axiom qle_refl (a: Q): $ qle a a $;
+axiom qle_trans (a b c: Q): $ qle a b $ > $ qle b c $ > $ qle a c $;
+axiom qle_antisym (a b: Q): $ qle a b $ > $ qle b a $ > $ qeq a b $;
+axiom qle_congr (a b c d: Q):
+  $ qeq a b $ > $ qeq c d $ > $ qle a c $ > $ qle b d $;
+axiom qle_add_mono (a b c: Q): $ qle a b $ > $ qle (qadd c a) (qadd c b) $;
+
+axiom enc_lo (l h: Q): $ qeq (elo (enc l h)) l $;
+axiom enc_hi (l h: Q): $ qeq (ehi (enc l h)) h $;
+axiom enc_mem (l h x: Q):
+  $ qle l x $ > $ qle x h $ > $ eMem x (enc l h) $;
+axiom eMem_lo (x l h: Q): $ eMem x (enc l h) $ > $ qle l x $;
+axiom eMem_hi (x l h: Q): $ eMem x (enc l h) $ > $ qle x h $;
+axiom enc_wf (l h: Q): $ qle l h $ > $ qle (elo (enc l h)) (ehi (enc l h)) $;
+
+axiom bOk_zero: $ bOk bzero $;
+axiom beq_refl (a: B): $ beq a a $;
+axiom badd_comm (a b: B): $ beq (badd a b) (badd b a) $;
+axiom bmul_comm (a b: B): $ beq (bmul a b) (bmul b a) $;
+
+axiom badd_guard (a b c: B): $ bAddChecked a b c $ > $ bOk c $;
+axiom badd_value (a b c: B): $ bAddChecked a b c $ > $ beq c (badd a b) $;
+
+-- ── proofs ──────────────────────────────────────────────────────────────────
+-- `pub` is load-bearing (found the hard way, see `logos/src/mm0/emit.rs`): a
+-- private theorem's proof reaches the `.mmb` but its declaration does not, and
+-- `mm0-c` then reports `expecting a theorem`.
+
+pub theorem usmk_enc_self (x: Q): $ eMem x (enc x x) $ =
+  '(enc_mem (qle_refl) (qle_refl));
+
+pub theorem usmk_enc_self_wf (x: Q):
+  $ qle (elo (enc x x)) (ehi (enc x x)) $ =
+  '(enc_wf (qle_refl));
+
+pub theorem usmk_zero_enclosed: $ eMem q0 (enc q0 q0) $ =
+  '(enc_mem (qle_refl) (qle_refl));
+
+pub theorem usmk_add_zero (a: Q): $ qeq (qadd a q0) a $ = '(qadd_zero);
+
+pub theorem usmk_le_self (a: Q): $ qle a a $ = '(qle_refl);
+
+pub theorem usmk_checked_sum_in_range (a b c: B) (h: $ bAddChecked a b c $):
+  $ bOk c $ = '(badd_guard h);
+
+pub theorem usmk_checked_sum_value (a b c: B) (h: $ bAddChecked a b c $):
+  $ beq c (badd a b) $ = '(badd_value h);

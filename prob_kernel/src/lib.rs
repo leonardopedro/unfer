@@ -12,9 +12,11 @@
 pub mod build;
 pub mod error;
 pub mod event;
+pub mod hwprofile;
 pub mod logos;
 pub mod session;
 pub mod symbolic;
+pub mod usmk;
 pub mod verify;
 pub mod whyml;
 

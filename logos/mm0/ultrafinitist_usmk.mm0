@@ -1,0 +1,156 @@
+-- ultrafinitist_usmk.mm0 — the U-SMK theory (UL0 of
+-- PLAN_ULTRAFINITIST_LIQUID_COMPILER.md).
+--
+-- What this is: the minimal MM0 theory the ultrafinitist compiler proofs are
+-- stated in. It has the three carriers the `TRL-U` refinement types mention —
+-- canonical rationals `Q`, bounded machine integers `B`, and rational
+-- enclosures `E` — and *no* rule that reaches outside a finite carrier. In
+-- particular it contains:
+--
+--   · no Peano induction principle (no `A.`/`E.` over an unbounded sort),
+--   · no `sorry`/`admit`-style escape and no `native_decide` (MM0 has neither;
+--     the audit in `prob_kernel/tests/usmk_validation.rs` also rejects them in
+--     any *imported* text, so an overlay cannot smuggle one in),
+--   · no Cauchy/real completion axiom and no IEEE-754 real-number axiom: `Q`
+--     is a ring of canonical pairs, and an `f64` enters only as an `E` whose
+--     two endpoints are `Q` values (the Rust side widens by `n·u·‖·‖`,
+--     `u = 2⁻⁵³`, before the value is allowed to cross into `TRL-U`).
+--
+-- Style: exactly `logos/mm0/logos_math.mm0` — premises are hypothesis binders
+-- (`>`), never an `->` inside one formula, because MM0 has no internal modus
+-- ponens. Every axiom below is true in the standard model:
+--
+--   Q = ℚ (canonical `num/den`, `den > 0`), `qeq` = equality, `qle` = order;
+--   B = ℤ (addition/multiplication), `bOk` = `|v| < 2⁶²`,
+--       `bAddChecked a b c` = "c is the checked sum of a and b";
+--   E = pairs `(lo, hi)` of rationals, `eMem x (enc l h)` = `l ≤ x ≤ h`.
+--
+-- `bAddChecked` is the whole point of the bounded-integer carrier: a sum is
+-- only ever available together with the check that produced it. There is no
+-- axiom `bOk (badd a b)` — that would be the false claim that any two bounded
+-- integers add without overflow. The checked constructor is the only
+-- introduction rule, and `badd_guard`/`badd_value` are its two eliminations.
+
+delimiter $ ( ) , $;
+
+-- The judgment sort. `provable` is what makes `$ … $` a theorem statement.
+provable sort Prop;
+
+-- ── carriers ────────────────────────────────────────────────────────────────
+
+-- Canonical rationals: `num / den` with `den > 0`, reduced, both endpoints
+-- strictly inside `(-2⁶², 2⁶²)`. A2/A3/A5 depend on this being exact.
+sort Q;
+-- Machine integers in the `[-2⁶², 2⁶²)` range discipline of LIQUID.md §1.4.
+sort B;
+-- Ordered rational enclosures `[lo, hi]`; the only door an `f64` may use.
+sort E;
+
+-- ── rational language ───────────────────────────────────────────────────────
+
+term q0: Q;
+term q1: Q;
+term qadd (a b: Q): Q;
+term qneg (a: Q): Q;
+term qmul (a b: Q): Q;
+term qeq (a b: Q): Prop;
+term qle (a b: Q): Prop;
+
+-- ── bounded-integer language ────────────────────────────────────────────────
+
+term bzero: B;
+term badd (a b: B): B;
+term bmul (a b: B): B;
+term beq (a b: B): Prop;
+-- `bOk a` — `a` is representable in the carrier.
+term bOk (a: B): Prop;
+-- `bAddChecked a b c` — `c` was produced by the *checked* addition of `a` and
+-- `b`. It carries both the value equation and the range witness; a bare
+-- `badd` carries neither.
+term bAddChecked (a b c: B): Prop;
+
+-- ── enclosure language ──────────────────────────────────────────────────────
+
+term enc (l h: Q): E;
+term elo (e: E): Q;
+term ehi (e: E): Q;
+term eMem (x: Q) (e: E): Prop;
+
+-- ── 1. The rational ring ────────────────────────────────────────────────────
+-- Field/ring laws, all true in ℚ. `qinv` is deliberately absent: `TRL-U`
+-- division is a *guarded* operation (denominator nonzero at the call site),
+-- so the Rust witness layer refuses rather than totalizes `1/0`.
+
+axiom qeq_refl (a: Q): $ qeq a a $;
+axiom qeq_sym (a b: Q): $ qeq a b $ > $ qeq b a $;
+axiom qeq_trans (a b c: Q): $ qeq a b $ > $ qeq b c $ > $ qeq a c $;
+
+axiom qadd_comm (a b: Q): $ qeq (qadd a b) (qadd b a) $;
+axiom qadd_assoc (a b c: Q): $ qeq (qadd (qadd a b) c) (qadd a (qadd b c)) $;
+axiom qadd_zero (a: Q): $ qeq (qadd a q0) a $;
+axiom qadd_neg (a: Q): $ qeq (qadd a (qneg a)) q0 $;
+
+axiom qmul_comm (a b: Q): $ qeq (qmul a b) (qmul b a) $;
+axiom qmul_assoc (a b c: Q): $ qeq (qmul (qmul a b) c) (qmul a (qmul b c)) $;
+axiom qmul_one (a: Q): $ qeq (qmul a q1) a $;
+axiom qmul_zero (a: Q): $ qeq (qmul a q0) q0 $;
+axiom qmul_add (a b c: Q):
+  $ qeq (qmul a (qadd b c)) (qadd (qmul a b) (qmul a c)) $;
+
+-- ── 2. The rational order ──────────────────────────────────────────────────
+-- A partial order with congruence. Totality would need a propositional
+-- connective this fragment does not carry; `TRL-U` never needs `a ≤ b ∨ b ≤ a`
+-- because every obligation is a *checked* comparison, not a case split.
+
+axiom qle_refl (a: Q): $ qle a a $;
+axiom qle_trans (a b c: Q): $ qle a b $ > $ qle b c $ > $ qle a c $;
+axiom qle_antisym (a b: Q): $ qle a b $ > $ qle b a $ > $ qeq a b $;
+axiom qle_congr (a b c d: Q):
+  $ qeq a b $ > $ qeq c d $ > $ qle a c $ > $ qle b d $;
+axiom qle_add_mono (a b c: Q): $ qle a b $ > $ qle (qadd c a) (qadd c b) $;
+
+-- ── 3. Enclosures ──────────────────────────────────────────────────────────
+-- `enc l h` is a pair; the two projections and membership are its only rules.
+-- These are definitional in the standard model, so they add no strength.
+
+axiom enc_lo (l h: Q): $ qeq (elo (enc l h)) l $;
+axiom enc_hi (l h: Q): $ qeq (ehi (enc l h)) h $;
+axiom enc_mem (l h x: Q):
+  $ qle l x $ > $ qle x h $ > $ eMem x (enc l h) $;
+axiom eMem_lo (x l h: Q): $ eMem x (enc l h) $ > $ qle l x $;
+axiom eMem_hi (x l h: Q): $ eMem x (enc l h) $ > $ qle x h $;
+
+-- An enclosure is only a witness when its endpoints are ordered. Refined
+-- `Enclosure[lo, hi]` values in `TRL-U` carry exactly this premise.
+axiom enc_wf (l h: Q): $ qle l h $ > $ qle (elo (enc l h)) (ehi (enc l h)) $;
+
+-- ── 4. Bounded integers ────────────────────────────────────────────────────
+-- `bOk` is a carrier predicate, not an arithmetic fact; the checked
+-- constructor below is the only way to obtain a sum.
+
+axiom bOk_zero: $ bOk bzero $;
+axiom beq_refl (a: B): $ beq a a $;
+axiom badd_comm (a b: B): $ beq (badd a b) (badd b a) $;
+axiom bmul_comm (a b: B): $ beq (bmul a b) (bmul b a) $;
+
+-- Elimination of the checked constructor: a checked sum is in range …
+axiom badd_guard (a b c: B): $ bAddChecked a b c $ > $ bOk c $;
+-- … and it is the carrier addition.
+axiom badd_value (a b c: B): $ bAddChecked a b c $ > $ beq c (badd a b) $;
+
+-- ── 5. Theorems the witness layer relies on ────────────────────────────────
+-- Declared here, proved in the `.mm1` beside this file. They are the shapes
+-- `prob_kernel::usmk` checks its own outputs against: reflexivity of the
+-- carriers (every exact rational is enclosed by itself), enclosure
+-- well-formedness, and the two eliminations of a checked sum composed.
+
+theorem usmk_enc_self (x: Q): $ eMem x (enc x x) $;
+theorem usmk_enc_self_wf (x: Q):
+  $ qle (elo (enc x x)) (ehi (enc x x)) $;
+theorem usmk_zero_enclosed: $ eMem q0 (enc q0 q0) $;
+theorem usmk_add_zero (a: Q): $ qeq (qadd a q0) a $;
+theorem usmk_le_self (a: Q): $ qle a a $;
+theorem usmk_checked_sum_in_range (a b c: B) (h: $ bAddChecked a b c $):
+  $ bOk c $;
+theorem usmk_checked_sum_value (a b c: B) (h: $ bAddChecked a b c $):
+  $ beq c (badd a b) $;

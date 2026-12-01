@@ -35,6 +35,8 @@ use sha2::{Digest, Sha256};
 use unfer_protocol::{WhymlOp, WhymlReport, WhymlSpec};
 
 use crate::error::KernelError;
+use crate::hwprofile::{Footprint, MemSpace};
+use crate::usmk::{Enclosure, GramWitness, ProbVec, Rat};
 
 /// Env var overriding the Why3 binary location.
 pub const WHY3_CLI_ENV: &str = "WHY3_CLI";
@@ -152,7 +154,8 @@ pub fn whyml_emit(spec: &WhymlSpec) -> Result<WhymlReport, KernelError> {
             let cli = why3_cli_path().ok_or_else(|| KernelError::WhymlUnavailable {
                 reason: format!("why3 not found (set {WHY3_CLI_ENV} or install the why3 package)"),
             })?;
-            let (verified, err, engine_ms) = prove_with_cli(&cli, &whyml, spec.timeout_ms)?;
+            let (verified, err, engine_ms) =
+                prove_with_cli(&cli, &whyml, obligations, spec.timeout_ms)?;
             Ok(WhymlReport {
                 whyml,
                 sha256,
@@ -175,6 +178,7 @@ pub fn whyml_emit(spec: &WhymlSpec) -> Result<WhymlReport, KernelError> {
 fn prove_with_cli(
     cli: &PathBuf,
     whyml: &str,
+    expected_goals: usize,
     timeout_ms: u64,
 ) -> Result<(bool, Option<String>, u64), KernelError> {
     let started = SystemTime::now()
@@ -182,10 +186,17 @@ fn prove_with_cli(
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
 
+    // `(pid, ms)` alone collides when two proofs start in the same
+    // millisecond (they did: three ul2 tests proving in parallel wrote and read
+    // one file, and why3 reported a syntax error from a half-written program).
+    // The sequence number makes each invocation's file its own.
+    static TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let path = std::env::temp_dir().join(format!(
-        "unfer_whyml_{}_{}.mlw",
+        "unfer_whyml_{}_{}_{}.mlw",
         std::process::id(),
-        started
+        started,
+        seq
     ));
     let mut file = std::fs::File::create(&path).map_err(|e| KernelError::WhymlInvalid {
         reason: format!("failed to create temp .mlw: {e}"),
@@ -241,12 +252,12 @@ fn prove_with_cli(
         });
     }
 
-    let verified = !failed && valid >= PROOF_OBLIGATIONS;
+    let verified = !failed && valid >= expected_goals;
     let err = if verified {
         None
     } else {
         Some(format!(
-            "why3 prove: {valid}/{PROOF_OBLIGATIONS} goals Valid{}",
+            "why3 prove: {valid}/{expected_goals} goals Valid{}",
             if failed { " (a goal was rejected)" } else { "" }
         ))
     };
@@ -423,6 +434,704 @@ fn build_npu_dma_gate_mlw(spec: &WhymlSpec) -> String {
          \x20 = if offset + bytes <= MAX_NPU_SRAM then 0 else 1\n\
          end\n"
     )
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// UL2 — the `TRL-U` obligation leg
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// The obligation leg of the ultrafinitist liquid compiler
+// ([PLAN_ULTRAFINITIST_LIQUID_COMPILER](PLAN_ULTRAFINITIST_LIQUID_COMPILER.md)
+// UL2): the Rust witness layer (`crate::usmk`) *synthesizes* a certificate —
+// a rational in the A1 carrier, an ordered `Enclosure`, a `ProbVec` on the
+// simplex, an LDLᵀ pivot list from `decideGram` — and Why3 *re-checks* it
+// against a `TRL-U` predicate in integer arithmetic. The Rust values are never
+// trusted on their own: the emitted goal is a closed integer formula that
+// alt-ergo must make `Valid`, and a wrong rational, an inverted enclosure, a
+// vector that does not sum to its denominator, or a negative pivot leaves the
+// goal unprovable (see the falsification tests).
+//
+// Deliberately integer-only: every predicate is over `int`, so the discharge
+// never needs a real-closed-field procedure, a `real` carrier, Zarith, or a
+// transcendental SMT heuristic (`TRL-U` §3.1's elimination discipline). A
+// rational is a `(num, den)` pair with `den > 0`, exactly as in `usmk`.
+
+/// Fixed theory goals every emitted `TRL-U` module declares: the interval
+/// rules an `Enclosure` operation relies on. Proved once per module instead of
+/// being restated per instance.
+pub const TRL_U_THEORY_GOALS: usize = 4;
+
+/// The U-SMK carrier bound `2⁶²` (A1) as a Why3 integer literal.
+const CARRIER_BOUND_LITERAL: i64 = 1 << 62;
+
+/// The `2⁻⁴⁸` dyadic grid the enclosure arithmetic rounds out to.
+const GRID_DENOMINATOR_LITERAL: i64 = 1 << 48;
+
+/// A `TRL-U` value the kernel asks Why3 to re-check.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrlUDeclaration {
+    /// Human-readable origin (a witness name); sanitized into the goal id.
+    pub name: String,
+    pub kind: TrlUKind,
+}
+
+/// The `TRL-U` sorts this leg emits obligations for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrlUKind {
+    /// A rational inside the A1 carrier: `den > 0`, `|num/den| < 2⁶²`.
+    Rat { num: i64, den: i64 },
+    /// An ordered rational pair `lo <= hi` (the only `f64` entry point, N3).
+    Enclosure { lo: (i64, i64), hi: (i64, i64) },
+    /// Nonnegative numerators over a shared denominator, summing to it.
+    ProbVec { den: i64, nums: Vec<i64> },
+    /// A `decideGram` certificate: nonnegative pivots plus the rank claim.
+    Gram {
+        pivots: Vec<(i64, i64)>,
+        rank: usize,
+        rank_bound: usize,
+    },
+}
+
+impl TrlUDeclaration {
+    /// A `Rat` witness.
+    pub fn rat(name: impl Into<String>, r: Rat) -> TrlUDeclaration {
+        TrlUDeclaration {
+            name: name.into(),
+            kind: TrlUKind::Rat {
+                num: r.num(),
+                den: r.den(),
+            },
+        }
+    }
+
+    /// An `Enclosure` witness, both endpoints as `num/den`.
+    pub fn enclosure(name: impl Into<String>, e: &Enclosure) -> TrlUDeclaration {
+        let lo = e.lo();
+        let hi = e.hi();
+        TrlUDeclaration {
+            name: name.into(),
+            kind: TrlUKind::Enclosure {
+                lo: (lo.num(), lo.den()),
+                hi: (hi.num(), hi.den()),
+            },
+        }
+    }
+
+    /// A `ProbVec` witness (exact rationals, so one denominator suffices).
+    pub fn prob_vec(name: impl Into<String>, p: &ProbVec) -> TrlUDeclaration {
+        let entries = p.as_slice();
+        // The witness layer already guarantees the common denominator; recover
+        // it as the lcm of the entry denominators so the emitted goal is a
+        // single integer equation rather than one per entry.
+        let den = entries.iter().fold(1i64, |acc, r| lcm(acc, r.den()));
+        let nums = entries
+            .iter()
+            .map(|r| r.num().saturating_mul(den / r.den()))
+            .collect();
+        TrlUDeclaration {
+            name: name.into(),
+            kind: TrlUKind::ProbVec { den, nums },
+        }
+    }
+
+    /// A `GramWitness` from [`crate::usmk::decide_gram`].
+    pub fn gram(name: impl Into<String>, w: &GramWitness, rank_bound: usize) -> TrlUDeclaration {
+        TrlUDeclaration {
+            name: name.into(),
+            kind: TrlUKind::Gram {
+                pivots: w.pivots.iter().map(|p| (p.num(), p.den())).collect(),
+                rank: w.rank,
+                rank_bound,
+            },
+        }
+    }
+
+    /// How many `goal`s this declaration contributes.
+    fn goal_count(&self) -> usize {
+        match &self.kind {
+            TrlUKind::ProbVec { nums, .. } if nums.is_empty() => 0,
+            TrlUKind::Gram { .. } => 2,
+            _ => 1,
+        }
+    }
+}
+
+fn gcd(a: i64, b: i64) -> i64 {
+    let (mut a, mut b) = (a.abs(), b.abs());
+    while b != 0 {
+        let t = a % b;
+        a = b;
+        b = t;
+    }
+    a.max(1)
+}
+
+fn lcm(a: i64, b: i64) -> i64 {
+    a.checked_div(gcd(a, b))
+        .and_then(|q| q.checked_mul(b))
+        .unwrap_or_else(|| a.saturating_mul(b))
+}
+
+/// The outcome of a `TRL-U` emission (and, for [`WhymlOp::Prove`], of the
+/// why3 run that follows it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrlUReport {
+    pub whyml: String,
+    pub sha256: String,
+    /// Goals the module declares: [`TRL_U_THEORY_GOALS`] plus one per
+    /// declaration (two for a Gram certificate).
+    pub goals: usize,
+    /// `None` for [`WhymlOp::Emit`]; otherwise whether every goal was `Valid`.
+    pub verified: Option<bool>,
+    pub error: Option<String>,
+    pub engine_ms: u64,
+}
+
+/// Emit (and optionally prove) the `TRL-U` obligations for `decls`.
+pub fn trl_u_emit(
+    module_name: &str,
+    decls: &[TrlUDeclaration],
+    op: WhymlOp,
+    timeout_ms: u64,
+) -> Result<TrlUReport, KernelError> {
+    if !valid_identifier(module_name) {
+        return Err(KernelError::WhymlInvalid {
+            reason: format!("module_name `{module_name}` is not a valid WhyML identifier"),
+        });
+    }
+    let whyml = build_trl_u_mlw(module_name, decls);
+    let goals = TRL_U_THEORY_GOALS + decls.iter().map(TrlUDeclaration::goal_count).sum::<usize>();
+    let sha256 = hex::encode(Sha256::digest(whyml.as_bytes()));
+    match op {
+        WhymlOp::Emit => Ok(TrlUReport {
+            whyml,
+            sha256,
+            goals,
+            verified: None,
+            error: None,
+            engine_ms: 0,
+        }),
+        WhymlOp::Prove => {
+            let cli = why3_cli_path().ok_or_else(|| KernelError::WhymlUnavailable {
+                reason: format!("why3 not found (set {WHY3_CLI_ENV} or install the why3 package)"),
+            })?;
+            let (verified, err, engine_ms) = prove_with_cli(&cli, &whyml, goals, timeout_ms)?;
+            Ok(TrlUReport {
+                whyml,
+                sha256,
+                goals,
+                verified: Some(verified),
+                error: err,
+                engine_ms,
+            })
+        }
+    }
+}
+
+/// A WhyML identifier derived from a witness name (`[A-Za-z0-9_]{1,}`), made
+/// unique by the caller's index prefix.
+fn oblig_slug(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() || c == '_' {
+            out.push(c);
+        } else if !out.ends_with('_') {
+            out.push('_');
+        }
+    }
+    let trimmed = out.trim_matches('_').to_string();
+    if trimmed.is_empty() {
+        "value".to_string()
+    } else if trimmed.starts_with(|c: char| c.is_ascii_digit()) {
+        format!("v_{trimmed}")
+    } else {
+        trimmed.to_lowercase()
+    }
+}
+
+/// Render an integer literal so a leading minus cannot be read as subtraction.
+fn lit(v: i64) -> String {
+    if v < 0 {
+        format!("(0 - {})", v.unsigned_abs())
+    } else {
+        v.to_string()
+    }
+}
+
+fn build_trl_u_mlw(module_name: &str, decls: &[TrlUDeclaration]) -> String {
+    let mut goals = String::new();
+    for (i, decl) in decls.iter().enumerate() {
+        let id = format!("d{i}_{}", oblig_slug(&decl.name));
+        match &decl.kind {
+            TrlUKind::Rat { num, den } => goals.push_str(&format!(
+                "  (* {name}: a rational inside the A1 carrier. *)\n  goal {id}_carrier: carrier_ok {num} {den}\n\n",
+                name = decl.name,
+                num = lit(*num),
+                den = lit(*den),
+            )),
+            TrlUKind::Enclosure { lo, hi } => goals.push_str(&format!(
+                "  (* {name}: an ordered enclosure (lo <= hi). *)\n  goal {id}_ordered: enclosure_ok {a} {b} {c} {d}\n\n",
+                name = decl.name,
+                a = lit(lo.0),
+                b = lit(lo.1),
+                c = lit(hi.0),
+                d = lit(hi.1),
+            )),
+            TrlUKind::ProbVec { den, nums } if !nums.is_empty() => {
+                let nonneg = nums
+                    .iter()
+                    .map(|n| format!("0 <= {}", lit(*n)))
+                    .collect::<Vec<_>>()
+                    .join(" /\\ ");
+                let sum = nums
+                    .iter()
+                    .map(|n| lit(*n))
+                    .collect::<Vec<_>>()
+                    .join(" + ");
+                goals.push_str(&format!(
+                    "  (* {name}: a probability vector on the simplex. *)\n  goal {id}_simplex: {nonneg} /\\ {sum} = {den}\n\n",
+                    name = decl.name,
+                    den = lit(*den),
+                ))
+            }
+            TrlUKind::ProbVec { .. } => {}
+            TrlUKind::Gram {
+                pivots,
+                rank,
+                rank_bound,
+            } => {
+                let nonneg = if pivots.is_empty() {
+                    "True".to_string()
+                } else {
+                    pivots
+                        .iter()
+                        .map(|(n, d)| format!("(0 < {} /\\ 0 <= {})", lit(*d), lit(*n)))
+                        .collect::<Vec<_>>()
+                        .join(" /\\ ")
+                };
+                goals.push_str(&format!(
+                    "  (* {name}: a decideGram pivot list (PSD). *)\n  goal {id}_psd: {nonneg}\n\n  (* {name}: the decided rank stays inside its declared bound. *)\n  goal {id}_rank: {rank} <= {bound}\n\n",
+                    name = decl.name,
+                    bound = rank_bound,
+                ))
+            }
+        }
+    }
+
+    format!(
+        "(*\n\
+         \x20  Generated by the unfer probability kernel — UL2 `TRL-U` obligations.\n\
+         \x20  module:   {module_name}\n\
+         \x20  carrier:  U-SMK_(D,M,rho,B) — |num/den| < 2^62, den > 0 (A1)\n\
+         \x20  grid:     2^-48 (TRL-U enclosure rounding)\n\
+         \x20  goals:    {goals_total} ({TRL_U_THEORY_GOALS} theory lemmas + {n} instances)\n\
+         \x20\n\
+         \x20  Integers only: no real carrier, no Zarith, no transcendental SMT\n\
+         \x20  heuristic. Discharge with the Why3 toolchain as a subprocess\n\
+         \x20  (LGPL isolation — why3 is never linked):\n\
+         \x20    why3 prove -P alt-ergo {module_name}.mlw\n\
+         \x20  A goal that does not come back Valid falsifies the witness.\n\
+         *)\n\
+         \n\
+         module {module_name}\n\
+         \x20 use int.Int\n\
+         \n\
+         \x20 constant carrier_bound : int = {carrier_bound}\n\
+         \x20 constant grid_denominator : int = {grid}\n\
+         \n\
+         \x20 (* The TRL-U `Rat` sort: a canonical num/den pair, den > 0, inside\n\
+         \x20    the A1 carrier. *)\n\
+         \x20 predicate carrier_ok (num den: int) =\n\
+         \x20   0 < den /\\ - carrier_bound * den < num /\\ num < carrier_bound * den\n\
+         \n\
+         \x20 (* The TRL-U `Enclosure` sort: an ordered pair of rationals. *)\n\
+         \x20 predicate enclosure_ok (lo_n lo_d hi_n hi_d: int) =\n\
+         \x20   0 < lo_d /\\ 0 < hi_d /\\ lo_n * hi_d <= hi_n * lo_d\n\
+         \n\
+         \x20 (* The interval rules every Enclosure operation relies on. Proved\n\
+         \x20    once here rather than restated per instance. *)\n\
+         \x20 lemma interval_add_sound:\n\
+         \x20   forall a b c d: int. a <= b -> c <= d -> a + c <= b + d\n\
+         \x20 lemma interval_neg_sound: forall a b: int. a <= b -> - b <= - a\n\
+         \x20 lemma enclosure_contains:\n\
+         \x20   forall lo hi x: int. lo <= x -> x <= hi -> lo <= hi\n\
+         \x20 lemma grid_scale_monotone:\n\
+         \x20   forall a b: int. a <= b -> a * grid_denominator <= b * grid_denominator\n\
+         \n\
+         {goals}\
+\
+         end\n",
+        goals_total =
+            TRL_U_THEORY_GOALS + decls.iter().map(TrlUDeclaration::goal_count).sum::<usize>(),
+        n = decls.iter().map(TrlUDeclaration::goal_count).sum::<usize>(),
+        carrier_bound = CARRIER_BOUND_LITERAL,
+        grid = GRID_DENOMINATOR_LITERAL,
+        goals = goals,
+    )
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// The hardware-bound leg (UL4b, `E6009`/`E6010`/`E6029`). The Rust checker in
+// [`crate::hwprofile`] decides each rule structurally; this leg re-checks the
+// same numbers in the **target's own word width**, which is the part a
+// structural check cannot see: a byte budget that only fits because a 64-bit
+// accumulation wrapped.
+//
+// The emitted module uses Why3's `bv.BV64`, and its goals are the ground
+// fragment alt-ergo actually decides (measured: ground `add`/`ule`/`ult` close
+// in ~0.01 s, while the pointwise `bw_and`/`bw_not` axioms blow up). Each goal
+// is therefore an `ule`/`ult` comparison over ground 64-bit words:
+//
+//   * no-wrap:    `ule a (add a b)` — unsigned add wraps iff the sum drops
+//                 below `a`, so this is exactly the width check;
+//   * admission:  `ule total cap`;
+//   * seam:       every hop's footprint word `ule` the seam's claimed
+//                 footprint, and that claim `ule` the consumer's demand
+//                 (`Bot = 0`, `Const = 1`, `Top = 2`, so `Bot` satisfies any
+//                 demand and `Top` satisfies only `Top`).
+//
+// A tampered claim or a wrapped budget leaves a goal unproved, so this leg can
+// reject a bound that the structural checker believed.
+
+/// Fixed-theory `goal`s every emitted hardware-bound module declares: the
+/// `ule` order the seam rule folds over.
+pub const HW_THEORY_GOALS: usize = 3;
+
+/// A hardware-bound obligation, mirroring one check in [`crate::hwprofile`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HwObligation {
+    /// `E6009` — one allocation: its granule-rounded size must not wrap and
+    /// must fit the space.
+    Capacity {
+        name: String,
+        space: String,
+        bytes: u64,
+        granule: u64,
+        capacity: u64,
+    },
+    /// `E6010` — the peak live set: the sizes live at the peak, summed in
+    /// 64-bit words.
+    Peak {
+        name: String,
+        space: String,
+        sizes: Vec<u64>,
+        capacity: u64,
+    },
+    /// `E6029` — a seam: each hop's footprint word, the claim about the seam's
+    /// footprint, and the consumer's demand.
+    Seam {
+        name: String,
+        hops: Vec<Footprint>,
+        claimed: Footprint,
+        required: Footprint,
+    },
+}
+
+impl HwObligation {
+    /// `E6009` for one allocation of `bytes` on `space`.
+    pub fn capacity(
+        name: impl Into<String>,
+        space: MemSpace,
+        bytes: u64,
+        granule: u64,
+        capacity: u64,
+    ) -> HwObligation {
+        HwObligation::Capacity {
+            name: name.into(),
+            space: space.as_str().to_string(),
+            bytes,
+            granule,
+            capacity,
+        }
+    }
+
+    /// `E6010` for the overlapping sizes at the peak live instant.
+    pub fn peak(
+        name: impl Into<String>,
+        space: MemSpace,
+        sizes: &[u64],
+        capacity: u64,
+    ) -> HwObligation {
+        HwObligation::Peak {
+            name: name.into(),
+            space: space.as_str().to_string(),
+            sizes: sizes.to_vec(),
+            capacity,
+        }
+    }
+
+    /// `E6029` for a seam whose claimed footprint is the weakest hop (the
+    /// honest value; the struct is public so a tampered claim is expressible,
+    /// which is what the falsification test does).
+    pub fn seam(name: impl Into<String>, hops: &[Footprint], required: Footprint) -> HwObligation {
+        HwObligation::Seam {
+            name: name.into(),
+            hops: hops.to_vec(),
+            claimed: hops.iter().copied().max().unwrap_or(Footprint::Bot),
+            required,
+        }
+    }
+
+    /// How many `goal`s this obligation contributes.
+    fn goal_count(&self) -> usize {
+        match self {
+            // no-wrap rounding + admission
+            HwObligation::Capacity { .. } => 2,
+            // one no-wrap step per added size, plus the admission
+            HwObligation::Peak { sizes, .. } => sizes.len().max(1),
+            // one goal per hop, plus the demand
+            HwObligation::Seam { hops, .. } => hops.len() + 1,
+        }
+    }
+}
+
+/// The outcome of a hardware-bound emission (and, for [`WhymlOp::Prove`], of
+/// the why3 run that follows it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HwReport {
+    pub whyml: String,
+    pub sha256: String,
+    /// Goals the module declares: [`HW_THEORY_GOALS`] plus every obligation's
+    /// own goals.
+    pub goals: usize,
+    /// `None` for [`WhymlOp::Emit`]; otherwise whether every goal was `Valid`.
+    pub verified: Option<bool>,
+    pub error: Option<String>,
+    pub engine_ms: u64,
+}
+
+/// Emit (and optionally prove) the hardware-bound `QF_BV` obligations.
+pub fn hw_emit(
+    module_name: &str,
+    obligations: &[HwObligation],
+    op: WhymlOp,
+    timeout_ms: u64,
+) -> Result<HwReport, KernelError> {
+    if !valid_identifier(module_name) {
+        return Err(KernelError::WhymlInvalid {
+            reason: format!("module_name `{module_name}` is not a valid WhyML identifier"),
+        });
+    }
+    for obligation in obligations {
+        match obligation {
+            HwObligation::Capacity {
+                name,
+                bytes,
+                granule,
+                ..
+            } => {
+                if *granule == 0 {
+                    return Err(KernelError::WhymlInvalid {
+                        reason: format!(
+                            "`{name}`: a zero granule has no aligned size, so there is no width obligation to emit"
+                        ),
+                    });
+                }
+            }
+            HwObligation::Peak { name, sizes, .. } => {
+                if sizes.is_empty() {
+                    return Err(KernelError::WhymlInvalid {
+                        reason: format!(
+                            "`{name}`: a peak with no live allocation has nothing to admit"
+                        ),
+                    });
+                }
+            }
+            HwObligation::Seam { name, hops, .. } => {
+                if hops.is_empty() {
+                    return Err(KernelError::WhymlInvalid {
+                        reason: format!("`{name}`: a seam with no hop has no footprint to check"),
+                    });
+                }
+            }
+        }
+    }
+    let whyml = build_hw_mlw(module_name, obligations);
+    let goals = HW_THEORY_GOALS
+        + obligations
+            .iter()
+            .map(HwObligation::goal_count)
+            .sum::<usize>();
+    let sha256 = hex::encode(Sha256::digest(whyml.as_bytes()));
+    match op {
+        WhymlOp::Emit => Ok(HwReport {
+            whyml,
+            sha256,
+            goals,
+            verified: None,
+            error: None,
+            engine_ms: 0,
+        }),
+        WhymlOp::Prove => {
+            let cli = why3_cli_path().ok_or_else(|| KernelError::WhymlUnavailable {
+                reason: format!("why3 not found (set {WHY3_CLI_ENV} or install the why3 package)"),
+            })?;
+            let (verified, err, engine_ms) = prove_with_cli(&cli, &whyml, goals, timeout_ms)?;
+            Ok(HwReport {
+                whyml,
+                sha256,
+                goals,
+                verified: Some(verified),
+                error: err,
+                engine_ms,
+            })
+        }
+    }
+}
+
+/// A 64-bit word literal, grouped for readability and annotated so Why3 reads
+/// it as a word rather than an `int` (`(0x0000_0000_0000_1000 : BV64.t)`).
+fn bv(v: u64) -> String {
+    let hex = format!("{v:016X}");
+    let mut out = String::from("(0x");
+    for (i, chunk) in hex.as_bytes().chunks(4).enumerate() {
+        if i > 0 {
+            out.push('_');
+        }
+        out.push_str(std::str::from_utf8(chunk).expect("hex digits are ASCII"));
+    }
+    out.push_str(" : BV64.t)");
+    out
+}
+
+/// The footprint word the seam rule compares: `Bot = 0`, `Const = 1`,
+/// `Top = 2` — the information order is also the unsigned order.
+fn footprint_word(f: Footprint) -> u64 {
+    match f {
+        Footprint::Bot => 0,
+        Footprint::Const => 1,
+        Footprint::Top => 2,
+    }
+}
+
+fn build_hw_mlw(module_name: &str, obligations: &[HwObligation]) -> String {
+    let mut goals = String::new();
+    for (i, obligation) in obligations.iter().enumerate() {
+        match obligation {
+            HwObligation::Capacity {
+                name,
+                space,
+                bytes,
+                granule,
+                capacity,
+            } => {
+                let id = format!("h{i}_{}", oblig_slug(name));
+                let aligned = align_up_u64(*bytes, *granule);
+                goals.push_str(&format!(
+                    "  (* {name} ({space}): the granule rounding must not wrap a 64-bit word. *)\n  goal {id}_round: BV64.ule {b} (BV64.add {b} (BV64.sub {g} {one}))\n\n  (* {name} ({space}): the aligned size must fit the declared capacity. *)\n  goal {id}_fits: BV64.ule {a} {c}\n\n",
+                    b = bv(*bytes),
+                    g = bv(*granule),
+                    one = bv(1),
+                    a = bv(aligned),
+                    c = bv(*capacity),
+                ))
+            }
+            HwObligation::Peak {
+                name,
+                space,
+                sizes,
+                capacity,
+            } => {
+                let id = format!("h{i}_{}", oblig_slug(name));
+                let mut total = bv(sizes[0]);
+                let mut acc = String::from(&total);
+                for (step, size) in sizes.iter().enumerate().skip(1) {
+                    total = format!("BV64.add {} {}", paren_if_call(&total), bv(*size));
+                    goals.push_str(&format!(
+                        "  (* {name} ({space}): adding chunk {step} must not wrap. *)\n  goal {id}_narrow{step}: BV64.ule {a} ({total})\n\n",
+                        a = paren_if_call(&acc),
+                    ));
+                    acc = total.clone();
+                }
+                goals.push_str(&format!(
+                    "  (* {name} ({space}): the peak live set must fit the declared capacity. *)\n  goal {id}_fits: BV64.ule ({total}) {c}\n\n",
+                    c = bv(*capacity),
+                ))
+            }
+            HwObligation::Seam {
+                name,
+                hops,
+                claimed,
+                required,
+            } => {
+                let id = format!("h{i}_{}", oblig_slug(name));
+                for (hop, arrival) in hops.iter().enumerate() {
+                    goals.push_str(&format!(
+                        "  (* {name}: hop {hop} arrives at most as weak as the seam's claim. *)\n  goal {id}_hop{hop}: BV64.ule {a} {claim}\n\n",
+                        a = bv(footprint_word(*arrival)),
+                        claim = bv(footprint_word(*claimed)),
+                    ));
+                }
+                goals.push_str(&format!(
+                    "  (* {name}: the seam's claim meets the consumer's demand. *)\n  goal {id}_demand: BV64.ule {claim} {req}\n\n",
+                    claim = bv(footprint_word(*claimed)),
+                    req = bv(footprint_word(*required)),
+                ))
+            }
+        }
+    }
+
+    format!(
+        "(*\n\
+         \x20  Generated by the unfer probability kernel — UL4b hardware-bound\n\
+         \x20  obligations (E6009 capacity, E6010 peak live set, E6029 per-hop seam).\n\
+         \x20  module:   {module_name}\n\
+         \x20  width:    64-bit words (bv.BV64) — the target's own width\n\
+         \x20  goals:    {goals_total} ({HW_THEORY_GOALS} order lemmas + {n} instances)\n\
+         \x20\n\
+         \x20  Ground `ule`/`ult` over 64-bit words only: no bitwise op (the\n\
+         \x20  pointwise `bw_*` axioms do not close at 64 bits), no float, no\n\
+         \x20  modelled heap. A wrapped budget or a tampered seam claim leaves a\n\
+         \x20  goal unproved. Discharge as a subprocess (LGPL isolation):\n\
+         \x20    why3 prove -P alt-ergo {module_name}.mlw\n\
+         *)\n\
+         \n\
+         module {module_name}\n\
+         \x20 use bv.BV64\n\
+         \n\
+         \x20 (* The order the seam rule folds over: the footprint words are\n\
+         \x20    Bot = 0, Const = 1, Top = 2. *)\n\
+         \x20 lemma word_ule_refl: forall a: BV64.t. BV64.ule a a\n\
+         \x20 lemma word_ule_trans:\n\
+         \x20   forall a b c: BV64.t. BV64.ule a b -> BV64.ule b c -> BV64.ule a c\n\
+         \x20 lemma word_ult_ule: forall a b: BV64.t. BV64.ult a b -> BV64.ule a b\n\
+         \n\
+         {goals}\
+\
+         end\n",
+        goals_total = HW_THEORY_GOALS
+            + obligations
+                .iter()
+                .map(HwObligation::goal_count)
+                .sum::<usize>(),
+        n = obligations
+            .iter()
+            .map(HwObligation::goal_count)
+            .sum::<usize>(),
+        goals = goals,
+    )
+}
+
+/// Parenthesize a rendered term only when it is an application (`BV64.add … `);
+/// a bare annotated literal is already parenthesized.
+fn paren_if_call(term: &str) -> String {
+    if term.starts_with("BV64.") {
+        format!("({term})")
+    } else {
+        term.to_string()
+    }
+}
+
+/// The granule-rounded footprint, computed in `u128` so the value is exact; a
+/// rounding that does not fit a 64-bit word saturates here, which makes the
+/// emitted `_round` goal (and usually `_fits`) unprovable — the solver, not the
+/// emitter, is what refuses it.
+fn align_up_u64(bytes: u64, granule: u64) -> u64 {
+    let b = u128::from(bytes);
+    let g = u128::from(granule);
+    let rounded = b.div_ceil(g) * g;
+    u64::try_from(rounded).unwrap_or(u64::MAX)
 }
 
 fn wait_with_timeout(child: std::process::Child, timeout_ms: u64) -> Option<std::process::Output> {
@@ -672,5 +1381,369 @@ mod tests {
         let b = whyml_emit(&sample_spec()).unwrap();
         assert_eq!(a.whyml, b.whyml, "the same spec must emit the same program");
         assert_eq!(a.sha256, b.sha256);
+    }
+
+    // ── UL2: TRL-U obligations ──────────────────────────────────────────────
+
+    fn trl_u_decls() -> Vec<TrlUDeclaration> {
+        let half = Rat::new(1, 2).unwrap();
+        let three_quarters = Rat::new(3, 4).unwrap();
+        let prob =
+            ProbVec::new(vec![half, Rat::new(1, 4).unwrap(), Rat::new(1, 4).unwrap()]).unwrap();
+        vec![
+            TrlUDeclaration::rat("ln2 / 2", three_quarters),
+            TrlUDeclaration::enclosure(
+                "kl lower bound",
+                &Enclosure::new(half, three_quarters).unwrap(),
+            ),
+            TrlUDeclaration::prob_vec("pcnl mixture", &prob),
+        ]
+    }
+
+    #[test]
+    fn trl_u_emits_the_fixed_theory_and_counts_goals() {
+        let decls = trl_u_decls();
+        let report = trl_u_emit("TrlU", &decls, WhymlOp::Emit, 30_000).unwrap();
+        assert!(report.verified.is_none(), "Emit must not run the prover");
+        for lemma in [
+            "lemma interval_add_sound",
+            "lemma interval_neg_sound",
+            "lemma enclosure_contains",
+            "lemma grid_scale_monotone",
+        ] {
+            assert!(report.whyml.contains(lemma), "{lemma} missing");
+        }
+        assert!(report.whyml.contains("module TrlU"));
+        assert!(
+            report
+                .whyml
+                .contains("constant carrier_bound : int = 4611686018427387904")
+        );
+        assert!(
+            report
+                .whyml
+                .contains("constant grid_denominator : int = 281474976710656")
+        );
+        assert_eq!(
+            report.goals,
+            TRL_U_THEORY_GOALS + decls.len(),
+            "one goal per declaration plus the fixed theory"
+        );
+        assert_eq!(report.sha256.len(), 64);
+    }
+
+    #[test]
+    fn trl_u_emits_one_goal_per_sort() {
+        let report = trl_u_emit("TrlU", &trl_u_decls(), WhymlOp::Emit, 30_000).unwrap();
+        assert!(
+            report
+                .whyml
+                .contains("goal d0_ln2_2_carrier: carrier_ok 3 4"),
+            "{}",
+            report.whyml
+        );
+        assert!(
+            report
+                .whyml
+                .contains("goal d1_kl_lower_bound_ordered: enclosure_ok 1 2 3 4"),
+            "{}",
+            report.whyml
+        );
+        assert!(
+            report.whyml.contains(
+                "goal d2_pcnl_mixture_simplex: 0 <= 2 /\\ 0 <= 1 /\\ 0 <= 1 /\\ 2 + 1 + 1 = 4"
+            ),
+            "the simplex goal must use one shared denominator: {}",
+            report.whyml
+        );
+    }
+
+    #[test]
+    fn trl_u_gram_certificate_emits_psd_and_rank_goals() {
+        let g = vec![
+            vec![Rat::from_i64(2).unwrap(), Rat::ZERO],
+            vec![Rat::ZERO, Rat::from_i64(3).unwrap()],
+        ];
+        let witness = crate::usmk::decide_gram(&g, 2).unwrap();
+        let decl = TrlUDeclaration::gram("sirk gram", &witness, 2);
+        let report = trl_u_emit("TrlU", &[decl], WhymlOp::Emit, 30_000).unwrap();
+        assert!(
+            report.whyml.contains("goal d0_sirk_gram_psd:"),
+            "{}",
+            report.whyml
+        );
+        assert!(
+            report.whyml.contains("goal d0_sirk_gram_rank: 2 <= 2"),
+            "{}",
+            report.whyml
+        );
+        assert_eq!(report.goals, TRL_U_THEORY_GOALS + 2);
+    }
+
+    #[test]
+    fn trl_u_emission_is_deterministic() {
+        let decls = trl_u_decls();
+        let a = trl_u_emit("TrlU", &decls, WhymlOp::Emit, 30_000).unwrap();
+        let b = trl_u_emit("TrlU", &decls, WhymlOp::Emit, 30_000).unwrap();
+        assert_eq!(a.whyml, b.whyml);
+        assert_eq!(a.sha256, b.sha256);
+    }
+
+    #[test]
+    fn trl_u_refuses_an_invalid_module_name() {
+        let err = trl_u_emit("9TrlU", &[], WhymlOp::Emit, 30_000).unwrap_err();
+        assert!(matches!(err, KernelError::WhymlInvalid { .. }), "{err:?}");
+    }
+
+    #[test]
+    fn trl_u_prove_discharges_the_valid_obligations() {
+        if !why3_available() {
+            eprintln!("SKIP: why3 not on PATH (the UL2 leg needs it; the gate requires it)");
+            return;
+        }
+        let report = trl_u_emit("TrlU", &trl_u_decls(), WhymlOp::Prove, 60_000).unwrap();
+        assert_eq!(
+            report.verified,
+            Some(true),
+            "every emitted goal must be Valid: {:?}",
+            report.error
+        );
+        assert!(report.error.is_none());
+    }
+
+    #[test]
+    fn trl_u_prove_rejects_a_falsified_enclosure() {
+        if !why3_available() {
+            eprintln!("SKIP: why3 not on PATH (the UL2 leg needs it; the gate requires it)");
+            return;
+        }
+        // An inverted enclosure is exactly what a buggy `Enclosure::new`
+        // (or a mis-rounded grid endpoint) would produce; Why3 must not
+        // discharge it, so the solver can reject a wrong witness but never
+        // accept one.
+        let bad = TrlUDeclaration {
+            name: "inverted".into(),
+            kind: TrlUKind::Enclosure {
+                lo: (1, 2),
+                hi: (1, 4),
+            },
+        };
+        let report = trl_u_emit("TrlUBad", &[bad], WhymlOp::Prove, 60_000).unwrap();
+        assert_eq!(
+            report.verified,
+            Some(false),
+            "an inverted enclosure must fail"
+        );
+        assert!(report.error.is_some());
+    }
+
+    // ── UL4b: hardware-bound QF_BV obligations ──────────────────────────────
+
+    fn hw_obligations() -> Vec<HwObligation> {
+        vec![
+            // A 256 KiB NPU checkpoint on a 16 MiB SRAM with a 256-byte granule.
+            HwObligation::capacity(
+                "pcnl checkpoint",
+                MemSpace::NpuSram,
+                262_144,
+                256,
+                16_777_216,
+            ),
+            // Three concurrent 512 KiB checkpoints at the peak.
+            HwObligation::peak(
+                "pcnl peak",
+                MemSpace::NpuSram,
+                &[524_288, 524_288, 524_288],
+                16_777_216,
+            ),
+            // L2 -> SMEM after a release-acquire, consumed as `Const`.
+            HwObligation::seam(
+                "sirk tile stage",
+                &[Footprint::Const, Footprint::Const],
+                Footprint::Const,
+            ),
+        ]
+    }
+
+    #[test]
+    fn hw_emits_the_order_lemmas_and_counts_goals() {
+        let obligations = hw_obligations();
+        let report = hw_emit("HwBounds", &obligations, WhymlOp::Emit, 30_000).unwrap();
+        assert!(report.verified.is_none(), "Emit must not run the prover");
+        assert!(report.whyml.contains("module HwBounds"));
+        assert!(report.whyml.contains("use bv.BV64"));
+        for lemma in [
+            "lemma word_ule_refl",
+            "lemma word_ule_trans",
+            "lemma word_ult_ule",
+        ] {
+            assert!(report.whyml.contains(lemma), "{lemma} missing");
+        }
+        // 2 (capacity) + 3 (peak: 2 narrow steps + fits) + 3 (seam: 2 hops + demand)
+        assert_eq!(report.goals, HW_THEORY_GOALS + 2 + 3 + 3);
+        assert_eq!(report.sha256.len(), 64);
+    }
+
+    #[test]
+    fn hw_capacity_goal_is_a_ground_word_comparison() {
+        let report = hw_emit("HwBounds", &hw_obligations(), WhymlOp::Emit, 30_000).unwrap();
+        assert!(
+            report.whyml.contains(
+                "goal h0_pcnl_checkpoint_round: BV64.ule (0x0000_0000_0004_0000 : BV64.t) (BV64.add"
+            ),
+            "{}",
+            report.whyml
+        );
+        assert!(
+            report.whyml.contains(
+                "goal h0_pcnl_checkpoint_fits: BV64.ule (0x0000_0000_0004_0000 : BV64.t) (0x0000_0000_0100_0000 : BV64.t)"
+            ),
+            "{}",
+            report.whyml
+        );
+        assert!(
+            report.whyml.contains(
+                "goal h1_pcnl_peak_narrow1: BV64.ule (0x0000_0000_0008_0000 : BV64.t) (BV64.add (0x0000_0000_0008_0000 : BV64.t) (0x0000_0000_0008_0000 : BV64.t))"
+            ),
+            "{}",
+            report.whyml
+        );
+    }
+
+    #[test]
+    fn hw_seam_goals_encode_the_footprint_order() {
+        let report = hw_emit(
+            "HwSeam",
+            &[HwObligation::seam(
+                "npu return",
+                &[Footprint::Const, Footprint::Top],
+                Footprint::Const,
+            )],
+            WhymlOp::Emit,
+            30_000,
+        )
+        .unwrap();
+        // The claim is the weakest hop (Top = 2), and a Const demand is 1.
+        assert!(
+            report.whyml.contains(
+                "goal h0_npu_return_hop1: BV64.ule (0x0000_0000_0000_0002 : BV64.t) (0x0000_0000_0000_0002 : BV64.t)"
+            ),
+            "{}",
+            report.whyml
+        );
+        assert!(
+            report.whyml.contains(
+                "goal h0_npu_return_demand: BV64.ule (0x0000_0000_0000_0002 : BV64.t) (0x0000_0000_0000_0001 : BV64.t)"
+            ),
+            "{}",
+            report.whyml
+        );
+    }
+
+    #[test]
+    fn hw_refuses_an_unemittable_obligation() {
+        let zero_granule = HwObligation::capacity("bad", MemSpace::Hbm, 8, 0, 1024);
+        let err = hw_emit("HwBad", &[zero_granule], WhymlOp::Emit, 30_000).unwrap_err();
+        assert!(matches!(err, KernelError::WhymlInvalid { .. }), "{err:?}");
+
+        let empty_peak = HwObligation::peak("empty", MemSpace::Hbm, &[], 1024);
+        let err = hw_emit("HwBad", &[empty_peak], WhymlOp::Emit, 30_000).unwrap_err();
+        assert!(matches!(err, KernelError::WhymlInvalid { .. }), "{err:?}");
+
+        let empty_seam = HwObligation::seam("no hop", &[], Footprint::Const);
+        let err = hw_emit("HwBad", &[empty_seam], WhymlOp::Emit, 30_000).unwrap_err();
+        assert!(matches!(err, KernelError::WhymlInvalid { .. }), "{err:?}");
+    }
+
+    #[test]
+    fn hw_emission_is_deterministic() {
+        let a = hw_emit("HwBounds", &hw_obligations(), WhymlOp::Emit, 30_000).unwrap();
+        let b = hw_emit("HwBounds", &hw_obligations(), WhymlOp::Emit, 30_000).unwrap();
+        assert_eq!(a.whyml, b.whyml);
+        assert_eq!(a.sha256, b.sha256);
+    }
+
+    #[test]
+    fn hw_prove_discharges_the_admitted_bounds() {
+        if !why3_available() {
+            eprintln!("SKIP: why3 not on PATH (the UL4b BV leg needs it; the gate requires it)");
+            return;
+        }
+        let report = hw_emit("HwBounds", &hw_obligations(), WhymlOp::Prove, 60_000).unwrap();
+        assert_eq!(
+            report.verified,
+            Some(true),
+            "every emitted word goal must be Valid: {:?}",
+            report.error
+        );
+        assert!(report.error.is_none());
+    }
+
+    #[test]
+    fn hw_prove_rejects_a_wrapped_budget() {
+        if !why3_available() {
+            eprintln!("SKIP: why3 not on PATH (the UL4b BV leg needs it; the gate requires it)");
+            return;
+        }
+        // A granule rounding that overflows 64 bits: the structural checker
+        // would refuse it too, but the point here is that the *solver* refuses
+        // it — a budget admitted only by wraparound stays unproved.
+        let wrapped = HwObligation::Capacity {
+            name: "wraps".into(),
+            space: "hbm".into(),
+            bytes: u64::MAX - 8,
+            granule: 4096,
+            capacity: u64::MAX,
+        };
+        let report = hw_emit("HwWrap", &[wrapped], WhymlOp::Prove, 60_000).unwrap();
+        assert_eq!(
+            report.verified,
+            Some(false),
+            "a wrapping budget must not be discharged"
+        );
+    }
+
+    #[test]
+    fn hw_prove_rejects_a_tampered_seam_claim() {
+        if !why3_available() {
+            eprintln!("SKIP: why3 not on PATH (the UL4b BV leg needs it; the gate requires it)");
+            return;
+        }
+        // Claiming `Const` for a seam whose second hop arrived `Top` is the
+        // bug this leg exists to catch: `check_seam` computes the max, but a
+        // caller can construct the claim, and the solver must refute it.
+        let tampered = HwObligation::Seam {
+            name: "optimistic".into(),
+            hops: vec![Footprint::Const, Footprint::Top],
+            claimed: Footprint::Const,
+            required: Footprint::Const,
+        };
+        let report = hw_emit("HwSeamBad", &[tampered], WhymlOp::Prove, 60_000).unwrap();
+        assert_eq!(
+            report.verified,
+            Some(false),
+            "a Top hop under a Const claim must fail"
+        );
+    }
+
+    #[test]
+    fn trl_u_prove_rejects_a_carrier_overflow() {
+        if !why3_available() {
+            eprintln!("SKIP: why3 not on PATH (the UL2 leg needs it; the gate requires it)");
+            return;
+        }
+        let over = TrlUDeclaration {
+            name: "over".into(),
+            kind: TrlUKind::Rat {
+                num: 1 << 62,
+                den: 1,
+            },
+        };
+        let report = trl_u_emit("TrlUOver", &[over], WhymlOp::Prove, 60_000).unwrap();
+        assert_eq!(
+            report.verified,
+            Some(false),
+            "|v| = 2^62 is outside the carrier"
+        );
     }
 }

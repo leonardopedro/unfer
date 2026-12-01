@@ -1,0 +1,119 @@
+{
+  "name": "x86_64_h100_sxm",
+  "topology": {
+    "levels": [
+      { "kind": "blocks", "max": 2147483647 },
+      { "kind": "subgroups", "max": 32 },
+      { "kind": "lanes", "max": 1024 }
+    ],
+    "dtypes": ["f16", "bf16", "f32", "f64", "i8"]
+  },
+  "spaces": [
+    {
+      "space": "cpu_dram",
+      "capacity": 137438953472,
+      "alignment": 64,
+      "granule": 4096,
+      "replicas": 1,
+      "scope": "host",
+      "visible_from": ["host"],
+      "within": null,
+      "provenance": { "kind": "spec", "source": "H100 SXM host: 4 x 32 GiB DDR5 DIMMs" }
+    },
+    {
+      "space": "hbm",
+      "capacity": 85899345920,
+      "alignment": 128,
+      "granule": 1024,
+      "replicas": 1,
+      "scope": "device",
+      "visible_from": ["thread", "subgroup", "sm", "device"],
+      "within": null,
+      "provenance": { "kind": "spec", "source": "H100 SXM5 80 GB HBM3 datasheet" }
+    },
+    {
+      "space": "l2",
+      "capacity": 52428800,
+      "alignment": 128,
+      "granule": 128,
+      "replicas": 1,
+      "scope": "device",
+      "visible_from": ["thread", "subgroup", "sm", "device"],
+      "within": null,
+      "provenance": { "kind": "spec", "source": "H100 50 MB L2 cache datasheet" }
+    },
+    {
+      "space": "smem",
+      "capacity": 233472,
+      "alignment": 128,
+      "granule": 128,
+      "replicas": 132,
+      "scope": "sm",
+      "visible_from": ["thread", "subgroup", "sm", "device"],
+      "within": null,
+      "provenance": { "kind": "spec", "source": "H100 228 KiB configurable shared memory per SM" }
+    },
+    {
+      "space": "reg",
+      "capacity": 262144,
+      "alignment": 4,
+      "granule": 4,
+      "replicas": 132,
+      "scope": "thread",
+      "visible_from": ["thread"],
+      "within": null,
+      "provenance": { "kind": "spec", "source": "H100 64K 32-bit registers per SM" }
+    }
+  ],
+  "transfers": [
+    {
+      "from": "cpu_dram",
+      "to": "hbm",
+      "ps_per_byte": 16,
+      "uma": false,
+      "provenance": { "kind": "spec", "source": "PCIe Gen5 x16 host-to-device bandwidth" }
+    },
+    {
+      "from": "hbm",
+      "to": "cpu_dram",
+      "ps_per_byte": 16,
+      "uma": false,
+      "provenance": { "kind": "spec", "source": "PCIe Gen5 x16 device-to-host bandwidth" }
+    },
+    {
+      "from": "hbm",
+      "to": "l2",
+      "ps_per_byte": null,
+      "uma": false,
+      "provenance": { "kind": "spec", "source": "HBM3 to L2 fill path" }
+    },
+    {
+      "from": "l2",
+      "to": "hbm",
+      "ps_per_byte": null,
+      "uma": false,
+      "provenance": { "kind": "spec", "source": "L2 write-back path" }
+    },
+    {
+      "from": "l2",
+      "to": "smem",
+      "ps_per_byte": null,
+      "uma": false,
+      "provenance": { "kind": "spec", "source": "global-to-shared load path" }
+    },
+    {
+      "from": "smem",
+      "to": "l2",
+      "ps_per_byte": null,
+      "uma": false,
+      "provenance": { "kind": "spec", "source": "shared-to-global store path" }
+    },
+    {
+      "from": "smem",
+      "to": "reg",
+      "ps_per_byte": null,
+      "uma": false,
+      "provenance": { "kind": "spec", "source": "shared-memory to register file load" }
+    }
+  ]
+}
