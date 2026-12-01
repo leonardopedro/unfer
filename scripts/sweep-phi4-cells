@@ -26,6 +26,14 @@
 #   PHI4_BURST_MAX   load1 at which the cell is abandoned (default 6.0)
 #   PHI4_IDLE_SAMPLES consecutive idle samples required (default 10, 30 s apart)
 #
+# A missing example binary is built with `cargo build --release`, which on a cold
+# `target/release` takes **505 s (8 min 24 s)** and about `430 MB` of disk (measured
+# 2026-12-01 on the 12-core dev host, release profile from an empty tree). That
+# build runs once, before the first cell; every later invocation finds `$BIN`
+# executable and skips it. Budget the first run accordingly — a slow start is the
+# cold build, not a slowdown in the cells, and the recorded cell timings exclude
+# it entirely.
+#
 # Exit codes: 0 all cells measured, 75 a cell was abandoned to a load burst
 # (re-run to resume), anything else a real failure.
 set -uo pipefail
