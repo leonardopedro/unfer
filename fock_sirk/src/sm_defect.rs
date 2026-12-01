@@ -1042,10 +1042,10 @@ pub fn amplitude_interval_terms(
         // `e^{(t-s)G} = e^{(t-s_{i+1})G} e^{(h-delta)G}`, so expand
         // `(h-delta)^k = sum_m C(k,m) h^{k-m} (-1)^m delta^m`.
         let mut u_poly = vec![vec![ComplexInterval::point(C::new(0.0, 0.0)); labels.len()]; degree];
-        for m in 0..degree {
+        for (m, poly_row) in u_poly.iter_mut().enumerate() {
             let mut binomial = 1.0_f64;
             let sign = if m % 2 == 0 { 1.0 } else { -1.0 };
-            for k in m..degree {
+            for (k, term) in u_terms.iter().enumerate().skip(m) {
                 if k > m {
                     binomial *= k as f64 / (k - m) as f64;
                 }
@@ -1053,7 +1053,7 @@ pub fn amplitude_interval_terms(
                 // normalised local time `x = delta / h`), so `(h - delta)^k`
                 // contributes `binom(k, m) (-1)^m` with no extra power of `h`.
                 let weight = sign * binomial;
-                for (target, source) in u_poly[m].iter_mut().zip(u_terms[k].iter()) {
+                for (target, source) in poly_row.iter_mut().zip(term.iter()) {
                     *target = target.add(source.mul(ComplexInterval {
                         re: Interval::point(weight),
                         im: Interval::point(0.0),

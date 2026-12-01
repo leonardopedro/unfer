@@ -546,8 +546,8 @@ pub fn action_distribution_diversity(policies: &[Vec<Vec<f64>>]) -> Option<(f64,
     let mut pairs = 0usize;
     for i in 0..policies.len() {
         for j in i + 1..policies.len() {
-            for s in 0..states {
-                tv_sum += tv_distance(&policies[i][s], &policies[j][s])?;
+            for (pi, pj) in policies[i].iter().zip(policies[j].iter()) {
+                tv_sum += tv_distance(pi, pj)?;
             }
             pairs += 1;
         }
@@ -564,8 +564,8 @@ pub fn action_distribution_diversity(policies: &[Vec<Vec<f64>>]) -> Option<(f64,
             if i == j {
                 continue;
             }
-            for s in 0..states {
-                kl_sum += kl_divergence(&policies[i][s], &policies[j][s])?;
+            for (pi, pj) in policies[i].iter().zip(policies[j].iter()) {
+                kl_sum += kl_divergence(pi, pj)?;
                 kl_n += 1;
             }
         }
@@ -627,7 +627,7 @@ pub fn linear_policy_probs(
     features: &[f64],
     classes: usize,
 ) -> Result<Vec<f64>, String> {
-    if classes == 0 || theta.len() % classes != 0 {
+    if classes == 0 || !theta.len().is_multiple_of(classes) {
         return Err("rl: policy parameter dimension mismatch".into());
     }
     let f = theta.len() / classes;

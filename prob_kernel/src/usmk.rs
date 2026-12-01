@@ -134,6 +134,11 @@ pub struct Rat {
     den: i64,
 }
 
+// `add`/`sub`/`mul`/`div`/`neg` are fallible here (`Result<_, UsmkError>`: a
+// zero divisor and carrier overflow are refused, never totalized), so they
+// cannot be the `std::ops` traits; `should_implement_trait` cannot express that
+// and the names are the DSL the module documents.
+#[allow(clippy::should_implement_trait)]
 impl Rat {
     pub const ZERO: Rat = Rat { num: 0, den: 1 };
     pub const ONE: Rat = Rat { num: 1, den: 1 };
@@ -380,6 +385,9 @@ pub struct Enclosure {
     hi: Rat,
 }
 
+// Same reason as `impl Rat`: the enclosure arithmetic is fallible (rounding
+// refusal, overflow) and these are the names the A5 dictionary uses.
+#[allow(clippy::should_implement_trait)]
 impl Enclosure {
     pub fn new(lo: Rat, hi: Rat) -> Result<Enclosure, UsmkError> {
         if lo > hi {
@@ -846,9 +854,9 @@ pub fn decide_gram(g: &[Vec<Rat>], rank_bound: usize) -> Result<GramWitness, Usm
             });
         }
     }
-    for i in 0..dim {
-        for j in 0..i {
-            if g[i][j] != g[j][i] {
+    for (i, row) in g.iter().enumerate() {
+        for (j, &entry) in row.iter().enumerate().take(i) {
+            if entry != g[j][i] {
                 return Err(UsmkError::NotSymmetric { i, j });
             }
         }
@@ -1484,7 +1492,7 @@ mod tests {
             basin: b,
             params: vec![Rat::TWO],
         };
-        assert!(swa_mean(&[one.clone()]).is_ok());
+        assert!(swa_mean(std::slice::from_ref(&one)).is_ok());
         assert!(matches!(
             swa_mean(&[one, two]),
             Err(UsmkError::MixedBasins { .. })

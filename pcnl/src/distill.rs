@@ -127,8 +127,8 @@ impl SoftmaxStudent {
                 continue;
             }
             self.bias[c] -= lr * g;
-            for f in 0..self.features {
-                self.weights[c * self.features + f] -= lr * g * x[f];
+            for (f, &xf) in x.iter().enumerate() {
+                self.weights[c * self.features + f] -= lr * g * xf;
             }
         }
         Ok(kl)

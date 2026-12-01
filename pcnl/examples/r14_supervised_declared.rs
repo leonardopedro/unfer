@@ -230,17 +230,28 @@ const ARM_NAMES: [&str; 10] = [
     "prior-only",
 ];
 
-fn run_campaign(
-    campaign: &Campaign,
-    p: &Protocol,
-    rmse: &mut Table,
-    cov: &mut Table,
-    inreg: &mut Table,
-    rank: &mut Table,
-    disagree: &mut Table,
-    paired: &mut Table,
-    fidelity: &mut Table,
-) {
+/// The seven per-campaign result tables, borrowed together so one call fills
+/// them and `run_campaign` stays within the argument budget.
+struct Tables<'a> {
+    rmse: &'a mut Table,
+    cov: &'a mut Table,
+    inreg: &'a mut Table,
+    rank: &'a mut Table,
+    disagree: &'a mut Table,
+    paired: &'a mut Table,
+    fidelity: &'a mut Table,
+}
+
+fn run_campaign(campaign: &Campaign, p: &Protocol, tables: &mut Tables<'_>) {
+    let Tables {
+        rmse,
+        cov,
+        inreg,
+        rank,
+        disagree,
+        paired,
+        fidelity,
+    } = tables;
     let n_fit = campaign.fit.rows;
     let train = VectorRegression::new(
         p.shapes,
@@ -464,14 +475,8 @@ fn run_campaign(
         let mut preds: BTreeMap<&str, Vec<(String, Vec<f64>)>> = BTreeMap::new();
         for (name, members) in &arms {
             for split in &campaign.evals {
-                let (metrics, pred) = score(
-                    &p.shapes,
-                    &train,
-                    split,
-                    members,
-                    p.strict.tau,
-                    p.noise,
-                );
+                let (metrics, pred) =
+                    score(&p.shapes, &train, split, members, p.strict.tau, p.noise);
                 rmse.entry((campaign.name.into(), (*name).into(), split.name.into()))
                     .or_default()
                     .push(metrics.rmse);
@@ -513,8 +518,14 @@ fn run_campaign(
             ("distilled-student", "label-control"),
         ] {
             for split in &campaign.evals {
-                let pa = preds[a].iter().find(|(s, _)| s == split.name).map(|(_, p)| p);
-                let pb = preds[b].iter().find(|(s, _)| s == split.name).map(|(_, p)| p);
+                let pa = preds[a]
+                    .iter()
+                    .find(|(s, _)| s == split.name)
+                    .map(|(_, p)| p);
+                let pb = preds[b]
+                    .iter()
+                    .find(|(s, _)| s == split.name)
+                    .map(|(_, p)| p);
                 if let (Some(pa), Some(pb)) = (pa, pb) {
                     let delta = paired_abs_delta(pa, pb, &split.y);
                     paired
@@ -533,7 +544,11 @@ fn run_campaign(
         let student_fit = member_prediction(&p.shapes, &student, &fit_split);
         let teacher_rmse = rmse_of(&student_fit, &teacher_mean).expect("teacher rmse");
         fidelity
-            .entry((campaign.name.into(), "distilled-student".into(), "fit".into()))
+            .entry((
+                campaign.name.into(),
+                "distilled-student".into(),
+                "fit".into(),
+            ))
             .or_default()
             .push(teacher_rmse);
 
@@ -560,6 +575,9 @@ fn run_campaign(
     }
 }
 
+/// One fixture row: embedding, teacher targets, class, split name, row index.
+type LabeledRow = (Vec<f32>, Vec<f64>, u32, &'static str, usize);
+
 fn main() {
     let fixture = std::path::Path::new("docs/fixtures/ultrabert_20ng4_embeddings.safetensors");
     let table = EmbeddingTable::load(fixture).expect("20ng fixture");
@@ -569,7 +587,7 @@ fn main() {
     let noise = 0.05;
 
     // Every fixture row, with its class label, target vector and row identity.
-    let mut rows: Vec<(Vec<f32>, Vec<f64>, u32, &'static str, usize)> = Vec::new();
+    let mut rows: Vec<LabeledRow> = Vec::new();
     for (split, name) in [(Split::Train, "train"), (Split::Test, "test")] {
         let x = table.x(split);
         let y = table.y(split);
@@ -577,7 +595,11 @@ fn main() {
         for i in 0..n {
             let embedding = x[i * input..(i + 1) * input].to_vec();
             let targets: Vec<f64> = teacher
-                .targets(&embedding, noise, 9000 + i as u64 + 10_000 * (name == "test") as u64)
+                .targets(
+                    &embedding,
+                    noise,
+                    9000 + i as u64 + 10_000 * (name == "test") as u64,
+                )
                 .into_iter()
                 .map(f64::from)
                 .collect();
@@ -703,13 +725,15 @@ fn main() {
         run_campaign(
             campaign,
             &protocol,
-            &mut rmse,
-            &mut cov,
-            &mut inreg,
-            &mut rank,
-            &mut disagree,
-            &mut paired,
-            &mut fidelity,
+            &mut Tables {
+                rmse: &mut rmse,
+                cov: &mut cov,
+                inreg: &mut inreg,
+                rank: &mut rank,
+                disagree: &mut disagree,
+                paired: &mut paired,
+                fidelity: &mut fidelity,
+            },
         );
     }
 

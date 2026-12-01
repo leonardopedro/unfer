@@ -488,6 +488,12 @@ impl HardwareBoundsGate {
 
     /// Gate, then emit. `Err` means the build is refused and there is no
     /// source: an out-of-bounds module cannot be emitted, only reported.
+    ///
+    /// The error is the full `BuildVerdict` (the refusal is the report, and its
+    /// `requirements` are what the caller quotes), so boxing it would hide the
+    /// value the API exists to hand back; `result_large_err` gets the size
+    /// right and the contract wrong.
+    #[allow(clippy::result_large_err)]
     pub fn emit(&self, term: &CoreIR) -> Result<GatedEmission, BuildVerdict> {
         let requirements = footprint(AUSTRAL_MODULE, term);
         let verdict = self.check(&requirements);

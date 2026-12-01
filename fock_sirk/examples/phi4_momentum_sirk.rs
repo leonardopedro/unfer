@@ -113,8 +113,7 @@ fn momentum_support_tolerance_sweep() -> Value {
                 .map(|tolerance| {
                     let (radius, fraction) =
                         nested_fock_algebra::phi4_momentum::vacuum_momentum_support_radius(
-                            width_k,
-                            tolerance,
+                            width_k, tolerance,
                         );
                     json!({
                         "tolerance": tolerance,
@@ -453,12 +452,11 @@ impl CellPlan {
     }
 
     fn wanted(&self, id: &str) -> bool {
-        if !sweep_extension_enabled() {
-            if let Some(cutoff) = cutoff_of_cell_id(id) {
-                if cutoff > SWEEP_CUTOFF_CEILING {
-                    return false;
-                }
-            }
+        if !sweep_extension_enabled()
+            && let Some(cutoff) = cutoff_of_cell_id(id)
+            && cutoff > SWEEP_CUTOFF_CEILING
+        {
+            return false;
         }
         self.only
             .as_ref()

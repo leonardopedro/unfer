@@ -60,7 +60,7 @@ fn train(widths: &[usize], x: &[f32], y: &[f32], family: u64) -> Vec<Trained> {
     for (k, &width) in widths.iter().enumerate() {
         let s = shapes(width);
         let data = VectorRegression::new(s, x.to_vec(), y.to_vec(), 0.05, 1.0).expect("data");
-        let start = init_flat_prior(&data.shapes(), 0.05, family + 11 * k as u64);
+        let start = init_flat_prior(data.shapes(), 0.05, family + 11 * k as u64);
         let (theta_t, _) = adam_fit(&data, start, STEPS, LR);
         let theta = theta_t.to_vec1::<f32>().expect("flat");
         let cfg = SatisficingConfig {
@@ -151,7 +151,7 @@ fn student_fit(teacher: &[f32], x: &[f32], n_train: usize, seed: u64) -> Vec<f32
     let s = shapes(16);
     let data = VectorRegression::new(s, x[..n_train * 768].to_vec(), teacher.to_vec(), 0.05, 1.0)
         .expect("student data");
-    let start = init_flat_prior(&data.shapes(), 0.05, seed);
+    let start = init_flat_prior(data.shapes(), 0.05, seed);
     let (theta, _) = adam_fit(&data, start, STEPS, LR);
     theta.to_vec1::<f32>().expect("flat")
 }

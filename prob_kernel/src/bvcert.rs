@@ -4,7 +4,7 @@
 //! reduces its answer to a boolean — a verdict, not a proof. This module builds
 //! the other half of the plan's N9 clause: the same obligations are bit-blasted
 //! into a CNF, a RUP derivation of the empty clause is written out as LRAT, and
-//! [`lrat::verify_text`] (or any external LRAT checker) re-derives it. A build
+//! [`crate::lrat::verify_text`] (or any external LRAT checker) re-derives it. A build
 //! that depends on one of these bounds consumes the certificate, not the
 //! solver's word.
 //!

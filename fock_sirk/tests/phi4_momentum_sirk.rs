@@ -1110,9 +1110,7 @@ fn recorded_cells_carry_the_effective_momentum_support_radius() {
             "momentum-support radius",
         );
         assert_close(
-            support["ball_weight_fraction"]
-                .as_f64()
-                .expect("ball mass"),
+            support["ball_weight_fraction"].as_f64().expect("ball mass"),
             fraction,
             1e-9,
             "momentum-support ball mass",
@@ -1320,8 +1318,14 @@ fn recorded_tolerance_sweep_table_reproduces_the_shrinking_floor_constant() {
             );
 
             if let Some((prev_tolerance, prev_radius, prev_fraction, prev_floor)) = previous {
-                assert!(tolerance < prev_tolerance, "the table tightens its tolerance");
-                assert!(radius < prev_radius, "width {width_k}: radius does not shrink");
+                assert!(
+                    tolerance < prev_tolerance,
+                    "the table tightens its tolerance"
+                );
+                assert!(
+                    radius < prev_radius,
+                    "width {width_k}: radius does not shrink"
+                );
                 assert!(
                     fraction < prev_fraction,
                     "width {width_k}: ball mass does not shrink"
@@ -1750,9 +1754,9 @@ fn localized_scalar_wall_resolves_two_distinct_momenta() {
     // The integrals separate. Complete the square in each continuous coordinate.
     for (sign, key) in [(-1.0, "pair_peak"), (1.0, "reversed_transfer")] {
         let mut integral = 1.0;
-        for j in 0..3 {
-            let q = centres[0][j] + centres[1][j];
-            let displacement = q + sign * centres[0][j] - centres[1][j];
+        for (a, b) in centres[0].iter().zip(centres[1].iter()) {
+            let q = a + b;
+            let displacement = q + sign * a - b;
             integral *= (-PI * displacement.powi(2) / 2.0).exp() / 2.0_f64.sqrt();
         }
         assert_close(integral, record[key].as_f64().unwrap(), 1e-14, key);

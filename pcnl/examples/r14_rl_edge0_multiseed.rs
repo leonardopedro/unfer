@@ -160,8 +160,8 @@ fn mean_tv(member_probs: &[Vec<Vec<f64>>]) -> f64 {
     let mut count = 0usize;
     for i in 0..m {
         for j in (i + 1)..m {
-            for k in 0..q {
-                out += tv_distance(&member_probs[i][k], &member_probs[j][k]).unwrap_or(0.0);
+            for (pi, pj) in member_probs[i].iter().zip(member_probs[j].iter()).take(q) {
+                out += tv_distance(pi, pj).unwrap_or(0.0);
                 count += 1;
             }
         }
@@ -363,8 +363,8 @@ fn main() {
         let mut pcnl_accept = (0usize, 0usize);
         let mut hit_accept = (0usize, 0usize);
         let mut hit_in = (0usize, 0usize);
-        for k in 0..members {
-            let start = flat(&rlcd[k]);
+        for (k, warm) in rlcd.iter().enumerate().take(members) {
+            let start = flat(warm);
             let chain = run_chain_with_covariances(
                 &sat,
                 &prior_c,
@@ -384,7 +384,7 @@ fn main() {
                 &sat_strict,
                 &prior_c,
                 hit_cfg.clone(),
-                flat(&rlcd[k]),
+                flat(warm),
                 family * 7919 + 100 + k as u64,
             )
             .expect("hitrun");
@@ -458,7 +458,6 @@ fn main() {
             ("constrained-return", &constrained_return),
         ];
         let mut test_world: BTreeMap<&str, BTreeMap<u32, f64>> = BTreeMap::new();
-        let mut mean_marginals: Vec<Vec<Vec<f64>>> = Vec::new();
 
         for (name, ts) in &arms {
             let losses: Vec<f64> = ts
@@ -508,9 +507,6 @@ fn main() {
             arm_div.entry(name).or_default().push(div);
             arm_ret.entry(name).or_default().push(ret);
             test_world.insert(name, wm_test);
-            if *name == "rlcd-ensemble" {
-                mean_marginals = per_test_all;
-            }
         }
 
         // Distill the RLCD ensemble into a linear softmax student on no-ul

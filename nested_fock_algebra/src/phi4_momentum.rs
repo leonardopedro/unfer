@@ -612,8 +612,7 @@ pub fn vacuum_momentum_ball_mass(radius_over_width: f64) -> f64 {
     assert!(radius_over_width >= 0.0, "radius is nonnegative");
     let panels = 8192usize;
     let h = radius_over_width / panels as f64;
-    let density =
-        |t: f64| (2.0 / std::f64::consts::PI).sqrt() * t * t * (-0.5 * t * t).exp();
+    let density = |t: f64| (2.0 / std::f64::consts::PI).sqrt() * t * t * (-0.5 * t * t).exp();
     let mut total = density(0.0) + density(radius_over_width);
     for i in 1..panels {
         let weight = if i % 2 == 1 { 4.0 } else { 2.0 };
@@ -664,7 +663,10 @@ mod tests {
         }
         let (radius, fraction) = vacuum_momentum_support_radius(1.0, 1e-3);
         assert!((radius - 0.155_876).abs() < 1e-9, "unit radius {radius}");
-        assert!(fraction <= 1e-3, "fraction {fraction} exceeds the tolerance");
+        assert!(
+            fraction <= 1e-3,
+            "fraction {fraction} exceeds the tolerance"
+        );
         // The literal is the value the Simpson-bisection path produces on this
         // source; the `1e-9` tolerance keeps a rebuild's last-digit move green.
         assert!((fraction - 9.999_841_228_128_614e-4).abs() < 1e-9);

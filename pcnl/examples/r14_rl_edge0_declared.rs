@@ -183,8 +183,8 @@ fn mean_tv(member_probs: &[Vec<Vec<f64>>]) -> f64 {
     let mut count = 0usize;
     for i in 0..m {
         for j in (i + 1)..m {
-            for k in 0..q {
-                out += tv_distance(&member_probs[i][k], &member_probs[j][k]).unwrap_or(0.0);
+            for (pi, pj) in member_probs[i].iter().zip(member_probs[j].iter()).take(q) {
+                out += tv_distance(pi, pj).unwrap_or(0.0);
                 count += 1;
             }
         }
@@ -425,13 +425,13 @@ fn main() {
         let mut pcnl_accept = (0usize, 0usize);
         let mut hit_accept = (0usize, 0usize);
         let mut hit_in = (0usize, 0usize);
-        for k in 0..members {
+        for (k, warm) in rlcd.iter().enumerate().take(members) {
             let chain = run_chain_with_covariances(
                 &sat,
                 &prior_c,
                 &prior_c,
                 chain_cfg,
-                flat(&rlcd[k]),
+                flat(warm),
                 family * 7919 + k as u64,
             )
             .expect("pcnl");
@@ -447,7 +447,7 @@ fn main() {
                 &sat_strict,
                 &prior_c,
                 hit_cfg.clone(),
-                flat(&rlcd[k]),
+                flat(warm),
                 family * 7919 + 100 + k as u64,
             )
             .expect("hitrun");

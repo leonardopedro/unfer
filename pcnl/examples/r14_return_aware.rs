@@ -417,6 +417,6 @@ fn main() {
     );
 }
 
-fn sat_plain<'a>(loss: &'a RlLoss, config: SatisficingConfig) -> Satisficing<&'a RlLoss> {
+fn sat_plain(loss: &RlLoss, config: SatisficingConfig) -> Satisficing<&RlLoss> {
     Satisficing::new(loss, config, "rl-weight-nll", "mean").expect("plain sat")
 }

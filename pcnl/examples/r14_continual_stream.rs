@@ -183,7 +183,10 @@ fn main() {
             .map(f64::from)
             .collect();
         let label = table.y(Split::Train)[i] as usize;
-        assert!(label < CLASSES, "fixture label {label} exceeds {CLASSES} classes");
+        assert!(
+            label < CLASSES,
+            "fixture label {label} exceeds {CLASSES} classes"
+        );
         train_by_class[label].push((embedding, targets));
     }
     let mut test_slices: Vec<Slice> = Vec::new();
@@ -308,8 +311,8 @@ fn main() {
                 inner: &train,
                 n: train.rows() as f64,
             };
-            let sat = Satisficing::new(per_row, config, "vector-regression", "mean")
-                .expect("config");
+            let sat =
+                Satisficing::new(per_row, config, "vector-regression", "mean").expect("config");
             let strict_sat =
                 Satisficing::new(per_row, strict, "vector-regression", "mean").expect("config");
             println!("target_identity={} round={round}", sat.identity(&prior_c));
@@ -451,10 +454,7 @@ fn main() {
                     let ra = per_arm_rmse[a][idx];
                     let rb = per_arm_rmse[b][idx];
                     agg.paired
-                        .entry((
-                            format!("{a}_vs_{b}"),
-                            format!("round{round}_slice{idx}"),
-                        ))
+                        .entry((format!("{a}_vs_{b}"), format!("round{round}_slice{idx}")))
                         .or_default()
                         .push(ra - rb);
                 }
@@ -485,7 +485,11 @@ fn main() {
     for (arm, round, slice) in keys {
         let values = &agg.rmse[&(arm.clone(), round, slice)];
         let (mean, se) = mean_se(values);
-        let kind = if slice == round { "current" } else { "retained" };
+        let kind = if slice == round {
+            "current"
+        } else {
+            "retained"
+        };
         println!(
             "arm={arm} round={round} test_slice={slice} kind={kind} rmse_mean={mean:.6} rmse_se={se:.6} seeds={}",
             values.len()
@@ -516,9 +520,7 @@ fn main() {
     for (contrast, at) in paired_keys {
         let values = &agg.paired[&(contrast.clone(), at.clone())];
         let (mean, se) = mean_se(values);
-        println!(
-            "paired {contrast} at={at} delta_mean={mean:+.6} se_across_seeds={se:.6}"
-        );
+        println!("paired {contrast} at={at} delta_mean={mean:+.6} se_across_seeds={se:.6}");
     }
     let mut stop_keys: Vec<(String, &'static str)> = warm_stops.keys().cloned().collect();
     stop_keys.sort();

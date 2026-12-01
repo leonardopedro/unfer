@@ -29,6 +29,13 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use rand_distr::StandardNormal;
 
+/// One scored arm: its name, its member parameters and its policy closure.
+type ScoredArm = (
+    &'static str,
+    Vec<Vec<f32>>,
+    Box<dyn Fn([f32; 2]) -> Vec<f64>>,
+);
+
 fn features(x: [f32; 2]) -> Vec<f64> {
     vec![f64::from(x[0]), f64::from(x[1]), 1.0]
 }
@@ -258,7 +265,7 @@ fn main() {
         .collect();
 
     let return_of = |policy: &dyn Fn([f32; 2]) -> Vec<f64>, e: &MdpEnv| {
-        rollout_return(e, |x| policy(x), 200, 909).expect("rollout")
+        rollout_return(e, policy, 200, 909).expect("rollout")
     };
     let member_policy = |w: Vec<f32>| {
         let loss = loss.clone();
@@ -277,7 +284,7 @@ fn main() {
         move |x: [f32; 2]| s.probs(&features(x)).expect("control probs")
     };
 
-    let arms: Vec<(&str, Vec<Vec<f32>>, Box<dyn Fn([f32; 2]) -> Vec<f64>>)> = vec![
+    let arms: Vec<ScoredArm> = vec![
         (
             "radical-single",
             vec![radical_single.clone()],

@@ -174,10 +174,10 @@ fn main() {
             let mut x_train = Vec::new();
             let mut x_test = Vec::new();
             for i in 0..96 * dim {
-                x_train.push(((i as f32 * 0.731).sin() * 0.5) as f32);
+                x_train.push((i as f32 * 0.731).sin() * 0.5);
             }
             for i in 0..48 * dim {
-                x_test.push(((i as f32 * 0.317 + 0.7).cos() * 0.5) as f32);
+                x_test.push((i as f32 * 0.317 + 0.7).cos() * 0.5);
             }
             (dim, x_train, x_test)
         }
@@ -629,7 +629,7 @@ fn main() {
         knee_losses
     );
     let (knee_rmse, _, _, _, knee_pred) = report("knee-stopped", &knee_members);
-    let (_, _, _, _, swa_pred) = report("sgd-swa-single", &[swa_center.clone()]);
+    let (_, _, _, _, swa_pred) = report("sgd-swa-single", std::slice::from_ref(&swa_center));
     let (_, _, _, _, last_pred) = report("last-iterate", &[swa_snapshots.last().unwrap().clone()]);
     let (swa_vs_last, _) = paired_rmse_delta(&swa_pred, &last_pred, &y_te);
     let output_mean = mean_prediction(&ensemble_flat(&test, &swa_snapshots));
@@ -654,8 +654,8 @@ fn main() {
     let (sat_rmse, sat_frac, sat_rank, sat_dis, sat_pred) =
         report("satisficing-pcnl", &sat_members);
     report("prior-only", &prior_members);
-    report("distilled-student", &[student.clone()]);
-    let (lab_rmse, _, _, _, _) = report("label-student-control", &[control.clone()]);
+    report("distilled-student", std::slice::from_ref(&student));
+    let (lab_rmse, _, _, _, _) = report("label-student-control", std::slice::from_ref(&control));
     let (student_delta, student_se) = paired_rmse_delta(
         &flatten(&student_test),
         &flatten(&predict_rows(&test, &control)),

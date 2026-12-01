@@ -168,7 +168,7 @@ fn main() {
             teacher.targets(&x_test[row * 768..(row + 1) * 768], 0.05, 1900 + row as u64)
         })
         .collect();
-    let data = VectorRegression::new(shapes.clone(), x.clone(), y, 0.05, 1.0).expect("p4 data");
+    let data = VectorRegression::new(shapes, x.clone(), y, 0.05, 1.0).expect("p4 data");
     let config = SatisficingConfig {
         tau: 0.75,
         kappa: 20.0,
@@ -257,9 +257,8 @@ fn main() {
         })
         .collect();
     let student_y: Vec<f32> = teacher_train.iter().flatten().copied().collect();
-    let student_data =
-        VectorRegression::new(shapes.clone(), x.clone(), student_y.clone(), 0.05, 1.0)
-            .expect("student data");
+    let student_data = VectorRegression::new(shapes, x.clone(), student_y.clone(), 0.05, 1.0)
+        .expect("student data");
     let start = init_flat_prior(&shapes, 0.05, 777)
         .to_vec1::<f32>()
         .expect("flat");

@@ -189,7 +189,7 @@ fn potential_adapter_uses_the_same_phi_and_gradient() {
         fn mean_grad_with(&self, theta: &Tensor, _norm: NormGrad) -> Option<Tensor> {
             let v = theta.to_vec1::<f32>().unwrap();
             let g: Vec<f32> = v.iter().map(|x| x / 2.0).collect();
-            Some(Tensor::from_vec(g, v.len(), &Device::Cpu).ok()?)
+            Tensor::from_vec(g, v.len(), &Device::Cpu).ok()
         }
         fn label(&self) -> &'static str {
             "quad"
@@ -404,7 +404,7 @@ fn squared_error_ambiguity_identity_and_js_nonnegativity() {
 #[test]
 fn pac_bayes_bound_is_a_probability_and_includes_the_point_risk() {
     let bound = pac_bayes_mixture_bound(0.1, 1.0, 100, 0.05).unwrap();
-    assert!(bound >= 0.1 && bound <= 1.0);
+    assert!((0.1..=1.0).contains(&bound));
     // A tiny sample with a large KL budget is vacuous.
     let vacuous = pac_bayes_mixture_bound(0.1, 1e6, 2, 0.05).unwrap();
     assert_eq!(vacuous, 1.0);
@@ -538,7 +538,10 @@ fn rl_diversity_is_zero_for_one_policy_and_positive_across_members() {
     assert!((bound - 15.0).abs() < 1e-12);
 }
 
-fn return_aware_parts() -> (RlLoss, Vec<Vec<f64>>, Vec<Vec<f64>>, Vec<f32>) {
+/// `(loss, states, rewards, theta)` for the return-aware fixtures.
+type ReturnAwareParts = (RlLoss, Vec<Vec<f64>>, Vec<Vec<f64>>, Vec<f32>);
+
+fn return_aware_parts() -> ReturnAwareParts {
     let env = MdpEnv {
         horizon: 5,
         ..MdpEnv::default()
@@ -703,56 +706,48 @@ fn multistep_return_matches_independent_path_enumeration() {
     let target = multistep_target(loss.clone(), states.clone(), rewards, horizon, gamma);
     let got = target.return_surrogate(&theta).unwrap();
 
-    fn walk(
-        loss: &RlLoss,
-        env: &MdpEnv,
-        theta: &[f32],
-        x: [f32; 2],
-        depth: usize,
+    /// The loop-invariant half of the walk, so the recursive call stays within
+    /// the argument budget without a long positional list.
+    struct Walk<'a> {
+        loss: &'a RlLoss,
+        env: &'a MdpEnv,
+        theta: &'a [f32],
         horizon: usize,
         gamma: f64,
-        prob: f64,
-        ret: f64,
-    ) -> f64 {
-        if depth == horizon {
+    }
+
+    fn walk(w: &Walk<'_>, x: [f32; 2], depth: usize, prob: f64, ret: f64) -> f64 {
+        if depth == w.horizon {
             return prob * ret;
         }
         let phi = [f64::from(x[0]), f64::from(x[1]), 1.0];
-        let p = loss.probs(theta, &phi).unwrap();
+        let p = w.loss.probs(w.theta, &phi).unwrap();
         let mut out = 0.0;
         for (a, pa) in p.iter().enumerate() {
-            let child = env.step(x, a, [0.0, 0.0]);
-            let r = f64::from(env.reward(x, a));
+            let child = w.env.step(x, a, [0.0, 0.0]);
+            let r = f64::from(w.env.reward(x, a));
             out += walk(
-                loss,
-                env,
-                theta,
+                w,
                 child,
                 depth + 1,
-                horizon,
-                gamma,
                 prob * pa,
-                ret + gamma.powi(depth as i32) * r,
+                ret + w.gamma.powi(depth as i32) * r,
             );
         }
         out
     }
 
+    let w = Walk {
+        loss: &loss,
+        env: &env,
+        theta: &theta,
+        horizon,
+        gamma,
+    };
+
     let want: f64 = states
         .iter()
-        .map(|s| {
-            walk(
-                &loss,
-                &env,
-                &theta,
-                [s[0] as f32, s[1] as f32],
-                0,
-                horizon,
-                gamma,
-                1.0,
-                0.0,
-            )
-        })
+        .map(|s| walk(&w, [s[0] as f32, s[1] as f32], 0, 1.0, 0.0))
         .sum::<f64>()
         / states.len() as f64;
     assert!(

@@ -48,6 +48,9 @@ use std::time::Instant;
 
 const ACTIONS: usize = 5;
 
+/// One decoded policy arm: a state-to-distribution closure over the readout.
+type PolicyArm = Box<dyn Fn(&Context) -> Vec<f64>>;
+
 fn dev() -> Device {
     Device::Cpu
 }
@@ -264,7 +267,7 @@ impl EnergyTarget for TransformerReturnTarget {
 
 /// Plain Adam over a flat parameter vector with a tensor-gradient closure.
 fn adam(
-    theta: &mut Vec<f32>,
+    theta: &mut [f32],
     steps: usize,
     lr: f64,
     mut grad_at: impl FnMut(&[f32]) -> Option<Vec<f32>>,
@@ -785,12 +788,12 @@ fn main() {
         members.push(warm[fi].clone());
         let mut hit_members = Vec::new();
         let mut hit_accept = (0usize, 0usize);
-        for k in 0..m {
+        for (k, warm_member) in warm[fi].iter().enumerate().take(m) {
             let out = run_hit_and_run(
                 &target_strict,
                 &prior_c,
                 hit.clone(),
-                warm[fi][k].clone(),
+                warm_member.clone(),
                 family + 800 + k as u64,
             )
             .expect("hitrun");
@@ -805,13 +808,13 @@ fn main() {
         members.push(hit_members);
         let mut pcnl_members = Vec::new();
         let mut accept = (0usize, 0usize);
-        for k in 0..m {
+        for (k, warm_member) in warm[fi].iter().enumerate().take(m) {
             let out = run_chain_with_covariances(
                 &target,
                 &prior_c,
                 &prior_c,
                 chain,
-                warm[fi][k].clone(),
+                warm_member.clone(),
                 family + 900 + k as u64,
             )
             .expect("pcnl");
@@ -856,9 +859,7 @@ fn main() {
             }
             let l = target.scalars(&th).expect("scalars").0;
             if l > tau {
-                panic!(
-                    "constrained: repaired start still infeasible (L={l:.6} > tau={tau:.6})"
-                );
+                panic!("constrained: repaired start still infeasible (L={l:.6} > tau={tau:.6})");
             }
             println!(
                 "family={family} constrained_start_repaired member={k} nll={l:.6} steps=supervised_descent"
@@ -910,14 +911,12 @@ fn main() {
             let start =
                 jittered_feasible_start(&ct, start.clone(), tau, family * 7919 + 700 + k as u64);
             let jitter_nll = ct.loss(&start).expect("jittered start loss");
-            let out = run_feasible_return_sampler(
-                &ct,
-                start,
-                &constrained_cfg,
-                family + 1000 + k as u64,
-            )
-            .expect("constrained");
-            let (best_nll, best_ret) = unconstrained.scalars(&out.best.theta).expect("constrained scalars");
+            let out =
+                run_feasible_return_sampler(&ct, start, &constrained_cfg, family + 1000 + k as u64)
+                    .expect("constrained");
+            let (best_nll, best_ret) = unconstrained
+                .scalars(&out.best.theta)
+                .expect("constrained scalars");
             let (_, member_ret) = member_target
                 .scalars(&out.best.theta)
                 .expect("member scalars");
@@ -1137,7 +1136,7 @@ fn main() {
             dist_kv.push((label.clone(), kl_u, tv_u, kl_v, tv_v));
         }
         let r_span = return_span(&env);
-        let mut arms_d: Vec<Box<dyn Fn(&Context) -> Vec<f64>>> = Vec::new();
+        let mut arms_d: Vec<PolicyArm> = Vec::new();
         {
             let ms = members[1].clone();
             let sh = shapes;
