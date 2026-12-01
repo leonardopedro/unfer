@@ -164,6 +164,10 @@ outer shift $d\Gamma(h+cI) = d\Gamma(h)+cN_{\rm out}$ on occupations $0, 1, 2$.
    | `dispersion_floor_composed_of_support_mono` | support above radius `k₁` gives the floor at every `k₀ ≤ k₁` (the instantiation rule for a cell record) |
    | `dispersion_floor_composed_of_support_zero` | the vacuous `k₀ = 0` instantiation — what a record with no stated radius encodes |
    | `momentum_floor_of_fourier_support` | the momentum half: `‖ξ‖ < k₀ ⇒ 𝓕 f ξ = 0` gives `k₀² ∫ ‖f‖² ≤ ∑_m ∫ ‖∂_{b_m} f‖²` |
+   | `grad_floor_of_support` | the field half alone: `‖k‖ < k₀ ⇒ ψ = 0` gives `k₀²‖φψ‖² ≤ ⟨ψ, \|k\|²φ²ψ⟩` (factored out of the composed floor) |
+   | `multiplier_floor_of_ball_mass` | the leakage form: a ball carrying at most the fraction `δ` of the weight gives `k₀²(1−δ)∫A ≤ ∫mA` |
+   | `dispersion_floor_composed_of_support_leakage` | the floor at a recorded radius and ball mass: `(k₀√(1−δ)/2)‖ψ‖² ≤ ½(‖p_φψ‖² + ⟨ψ, \|k\|²φ²ψ⟩)` |
+   | `dispersion_floor_of_momentum_and_field_support` | both halves at one floor: `k₀²(‖ψ‖² + ‖φψ‖²) ≤ ‖p_φψ‖² + ⟨ψ, \|k\|²φ²ψ⟩` |
    | `localizedWall_energy_nonneg` | `0 ≤ (λ/4) ∫ (χ (φ² − v²))²` for `λ ≥ 0`, `φ ∈ 𝒮(V, ℝ)`, `χ = wallProfile = e^{−π‖x‖²}` |
    | `localizedWall_mixed_coefficient_nonneg` | `0 ≤ ∫ (3/2) χ² f₀² f₁²`, the wall's `a²b²` coefficient |
 
@@ -185,11 +189,25 @@ outer shift $d\Gamma(h+cI) = d\Gamma(h)+cN_{\rm out}$ on occupations $0, 1, 2$.
    `momentum_floor_of_fourier_support` takes the support condition on the Fourier
    side and returns `k₀² ∫ ‖f‖² ≤ ∑_m ∫ ‖∂_{b_m} f‖²`, through Plancherel, the
    symbol identity `fourier_grad_sq_identity` and the basis sum recovering `‖ξ‖²`.
-   The sweep record has no `k₀` to instantiate: it stores `hermite_cutoff`, the
-   Krylov ranks and `window_labels` as a label *count*, so its only consistent
-   reading is the vacuous `k₀ = 0` (`dispersion_floor_composed_of_support_zero`);
+   The two halves are composed in one theorem:
+   `dispersion_floor_of_momentum_and_field_support` takes the momentum-half
+   bound `k₀²‖ψ‖² ≤ ‖p_φψ‖²` together with the field-half support condition and
+   concludes `k₀²(‖ψ‖² + ‖φψ‖²) ≤ ‖p_φψ‖² + ⟨ψ, |k|²φ²ψ⟩`. The sharp `k₀/2`
+   constant remains the uncertainty-based composed floor, which does not need
+   the momentum-half hypothesis.
+
+   The sweep record now carries a per-cell `momentum_support` pair: the largest
+   ball radius (on a `1e-6` grid of the Mehler width) whose momentum-space weight
+   is at most `1e-3`, with that fraction `δ`. The seeds are `He_0` in every
+   momentum mode, so the density is Gaussian and **no** positive radius has an
+exactly vanishing ball: the radius is effective, not a support gap, and the
+   record says so. Its Lean consumer is
+   `dispersion_floor_composed_of_support_leakage`, which gives the floor at
+   `k₀√(1−δ)/2` (and reduces to the exact-support floor at `δ = 0`); the vacuous
+   `k₀ = 0` reading is `dispersion_floor_composed_of_support_zero`, and
    `dispersion_floor_composed_of_support_mono` is the rule a record with a
-   declared momentum-support radius would use.
+   genuine gap would use. `nested_fock_algebra::phi4_momentum::vacuum_momentum_support_radius`
+   computes the pair, and the fixture test recomputes it for every sweep cell.
 
    Replay: `cd ../timepiece && lake build BookProof.Phi4.ChapterScalarFourierIntegral && lake build Work.Phi4Audit`.
 

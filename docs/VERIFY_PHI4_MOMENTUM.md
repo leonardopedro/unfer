@@ -1912,7 +1912,19 @@ the suite's ten tests pass unchanged.
   against `qemu-aarch64` `11.1.2` (`60.2 s`, ten tests, using the host's own
   kernel under emulation — plumbing, not the missing coverage); the Ubuntu cross
   toolchain CI installs for that leg (`gcc-aarch64-linux-gnu`, sysroot
-  `/usr/aarch64-linux-gnu`) cannot be reproduced here and is unverified. The first four
+  `/usr/aarch64-linux-gnu`) is not installed on this host. From this `x86_64`
+  host the leg is now reproducible anyway: the script's nix fallback resolves
+  the cross `gcc-wrapper-16.2.0` and `qemu-aarch64` `11.1.2` on its own, and
+  the `aarch64` build ran `12/12` in `1554.47 s` — a cross build executing the
+  `NEON` kernel under emulation, which is the coverage the `aarch64`-host run
+  above could not supply. That path needed one fix: rustc `1.99` links
+  `*-linux-gnu` with lld, and a nix cross `gcc-wrapper` never tells the host
+  `gcc-ld` shim which machine it is linking for, so the link stopped at
+  `--fix-cortex-a53-843419 is only supported on AArch64` after the whole suite
+  had compiled. The script now hands a nix-resolved compiler on a non-host
+  target back its own linker (`-fuse-ld=bfd`, appended by a wrapper); this is
+  not an `RUSTFLAGS` override, which would replace `.cargo/config.toml`'s
+  `target_arch = "aarch64"` fp16 flags and break the `gemm` build. The first four
   GitHub Actions runs that carried the leg (runs `448`, `449`, `450` at
   `a53714f`, `6aae00f`, `be874e5`, then `451` at `c402761`) did not exercise it.
   The first three skipped it because the earlier
@@ -2229,10 +2241,14 @@ about 35 s on a quiet host and `58 s` on a shared one (2026-11-28 measurement).
 | `dispersion_floor_composed_of_support_zero` | the `k₀ = 0` instantiation: with no radius stated the floor is only the nonnegativity of the quadratic form |
 | `integrable_norm_sq_schwartz` | `‖h‖²` is integrable for a Schwartz `h` (via `MemLp`) |
 | `momentum_floor_of_fourier_support` | the **momentum half**: `𝓕 f` supported above `k₀` gives `k₀² ∫ ‖f‖² ≤ ∑_m ∫ ‖∂_{b_m} f‖²` |
+| `grad_floor_of_support` | the **field half** alone: `‖k‖ < k₀ ⇒ ψ = 0` gives `k₀²‖φψ‖² ≤ ⟨ψ, \|k\|²φ²ψ⟩` (factored out of the composed floor) |
+| `multiplier_floor_of_ball_mass` | the leakage form: a ball `{m < k₀²}` carrying at most the fraction `δ` of the weight gives `k₀²(1−δ)∫A ≤ ∫mA` |
+| `dispersion_floor_composed_of_support_leakage` | the floor at a recorded radius and ball mass: `(k₀√(1−δ)/2)‖ψ‖² ≤ ½(‖p_φψ‖² + ⟨ψ, \|k\|²φ²ψ⟩)` |
+| `dispersion_floor_of_momentum_and_field_support` | **both halves at one floor**: `k₀²(‖ψ‖² + ‖φψ‖²) ≤ ‖p_φψ‖² + ⟨ψ, \|k\|²φ²ψ⟩` |
 | `localizedWall_energy_nonneg` | `0 ≤ (λ/4) ∫ (χ (φ² − v²))²` on `𝒮(V, ℝ)`, `λ ≥ 0` |
 | `localizedWall_mixed_coefficient_nonneg` | `0 ≤ ∫ (3/2) χ² f₀² f₁²` |
 
-with `wallProfile x = e^{−π‖x‖²}`. `Work/Phi4Audit.lean` audits all 33 rows for this
+with `wallProfile x = e^{−π‖x‖²}`. `Work/Phi4Audit.lean` audits all 37 rows for this
 chapter; the only axioms are `propext`, `Classical.choice`, `Quot.sound`. Replay:
 
 ```bash
@@ -2273,29 +2289,41 @@ support. Position and momentum enter symmetrically: the field half weights by
 `φ²`, the momentum half by `1`, and neither assumes a lattice, a window or a
 Krylov rank.
 
-The sweep record now carries an **effective** momentum-support radius, and still
-no `k₀` to instantiate. `phi4_momentum_sirk_sweep.json` records per cell
-`hermite_cutoff` (an integer `C`), requested/attained Krylov rank, `window_labels`
-as a **count** of occupation labels (not momenta), the physics and timing
-scalars, and — since 2026-11-30 — a `momentum_support` block: the largest ball
-radius, on a `1e-6` grid of the Mehler width, whose momentum-space weight is at
-most `fraction_tolerance = 1e-3`, and that weight fraction. The seed occupies
-`He_0` in every momentum mode and the basis functions are `g_n(q) = He_n(q)
-e^{-q²/4}` (`PHI4_ANALYTIC_PLAN.md`), so `|g_0(q)|² = e^{-|q|²/2}` is a
-unit-variance Gaussian in `q = k/width_k` and the radial density is
-`√(2/π) t² e^{-t²/2}`: the block reads `radius = 0.155876 × width_k` with mass
-`9.99984e-4`. A Gaussian has weight at **every** positive radius, so this is an
-effective support radius and not a support condition: the record's `k₀` stays the
-vacuous `0` (`dispersion_floor_composed_of_support_zero`, which holds for every
-state), and `dispersion_floor_composed_of_support_leakage` is still not
-instantiated, because it consumes an exactly vanishing ball. The instantiation
-rule the record would use remains `dispersion_floor_composed_of_support_mono` — a
-state supported above a window radius `k₁` satisfies the floor at every declared
-`k₀ ≤ k₁` — and the fixture still does not exercise that inequality, because an
-effective radius is not the support hypothesis it needs; the floor is a property
-of the continuum operator the sweep discretizes, not a per-cell measurement. The
-wall results are the nonnegativity of a square — the fixture's *value*
-`(1+e^{−2π/3})(1+e^{−8π/3})/√6` is a numerical identity, not formalized.
+**The sweep record now carries a per-cell momentum-support pair.** Every
+measured cell has a `momentum_support` object: the largest ball radius, on a
+`1e-6` grid of the Mehler width, whose momentum-space weight is at most
+`fraction_tolerance = 1e-3`, and that weight fraction. The seed occupies `He_0`
+in every momentum mode and the basis functions are `g_n(q) = He_n(q) e^{-q²/4}`
+(`PHI4_ANALYTIC_PLAN.md`), so `|g_0(q)|² = e^{-|q|²/2}` is a unit-variance
+Gaussian in `q = k/width_k` and the radial density is `√(2/π) t² e^{-t²/2}`: the
+block reads `radius = 0.155876 × width_k` with mass `9.99984e-4`.
+`nested_fock_algebra::phi4_momentum::vacuum_momentum_support_radius` is the one
+implementation; the example writes the pair into every measured cell (including
+cells reused from a merged record), and
+`recorded_cells_carry_the_effective_momentum_support_radius` in
+`fock_sirk/tests/phi4_momentum_sirk.rs` recomputes it for all 42 sweep and
+response cells. The `spread` response (`width_k = 1.5`) carries
+`radius = 0.233814` at the same fraction, because the radius is in physical
+momentum units.
+
+The radius is **effective, not an exact support gap**, and the record says so. A
+Gaussian has weight at **every** positive radius, so recording `k₀ = 0` would be
+vacuous and recording a positive radius as an exact gap would be false. What the
+record instantiates is the leakage form: `dispersion_floor_composed_of_support_leakage`
+takes the ball mass fraction `δ` and gives the floor at `k₀√(1−δ)/2` instead of
+`k₀/2`, reducing to `dispersion_floor_composed_of_support` at `δ = 0`. On the
+unit-width cells that is a floor at `0.155876·√(1−1e-3)/2 ≈ 0.0779`, not the
+vacuous `0`. `dispersion_floor_composed_of_support_mono` still states the
+exact-support weakening a record *would* use if its state had a genuine gap.
+
+The two derived halves are composed in one theorem,
+`dispersion_floor_of_momentum_and_field_support`: the momentum half supplies
+`k₀²‖ψ‖² ≤ ‖p_φψ‖²` and the field half (via `grad_floor_of_support`) supplies
+`k₀²‖φψ‖² ≤ ⟨ψ, |k|²φ²ψ⟩`, so `p_φ² + |k|²φ²` dominates `k₀²` on both weights in
+a single bound. The sharp `k₀/2` constant remains the uncertainty-based
+`dispersion_floor_composed_of_support`, which does not need the momentum-half
+hypothesis. The wall results are the nonnegativity of a square — the fixture's
+*value* `(1+e^{−2π/3})(1+e^{−8π/3})/√6` is a numerical identity, not formalized.
 
 **Still open.** The interval
 tier remains conditional on the declared `f64` matrices and on the reduced
