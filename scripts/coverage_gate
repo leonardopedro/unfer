@@ -133,13 +133,27 @@ llvm-cov report --instr-profile="$work/coverage.profdata" "${objects[@]}" \
     >"$work/report.txt" 2>"$work/report.err"
 
 # 3. Parse the report for the two source trees, enforcing the threshold.
-#    llvm-cov aligns columns; use awk to pull the line-coverage % per file.
+# llvm-cov aligns columns; use awk to pull the line-coverage % per file.
+#
+# The filename column is `llvm-cov`'s own rendering, and it is not a bare
+# repo-relative path: it prints the path it resolved relative to `/`, e.g.
+# `media/leo/<fs>/unfer/prob_kernel/src/event.rs`. The filter therefore strips
+# this checkout's root (leading `/` removed, plus the slash separator) and then
+# matches the two trees by name. A hard-coded prefix would silently match no
+# rows on any other checkout and leave the gate green with nothing measured.
 awk -v root="$repo_root" -v threshold="$THRESHOLD" '
-    $1 ~ /^Projects\/unfer\/(prob_kernel\/src|unfer_ffi\/src)\// {
+    {
         # Column layout: filename regions region% funcs func% lines line% ...
         # Line coverage % is the 6th %-field; parse defensively.
         file = $1
-        sub(/^Projects\/unfer\//, "", file)
+        sub(/^\//, "", file)
+        r = root
+        sub(/^\//, "", r)
+        sub(/\/$/, "", r)
+        if (index(file, r "/") == 1) {
+            file = substr(file, length(r) + 2)
+        }
+        if (file !~ /^(prob_kernel|unfer_ffi)\/src\//) next
         n = split($0, a, " ")
         # Find the "lines covered / total  %" triple.
         line_pct = ""

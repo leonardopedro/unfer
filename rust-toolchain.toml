@@ -6,4 +6,4 @@
 # suites, lint) use exactly this compiler. Bump deliberately with a commit.
 [toolchain]
 channel = "1.99.0"
-components = ["clippy", "rustfmt"]
+components = ["clippy", "rustfmt", "llvm-tools-preview"]
