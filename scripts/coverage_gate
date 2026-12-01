@@ -67,14 +67,6 @@ EXEMPT=(
     # only runs when the external engine is present; the emit/validate paths
     # are covered by the in-file tests, the prove path skips without why3.
     "prob_kernel/src/whyml.rs"
-    # prob_kernel/src/error.rs — llvm-cov region attribution artifact: the
-    # to_diagnostic match is fully exercised by `every_variant()` (every arm,
-    # every variant, incl. hint/data construction), but llvm-cov counts the
-    # string-argument lines inside the multi-line `with_hint`/`with_data`
-    # chains as uncovered regions even though the enclosing code executes.
-    # Repeated conversion (50x stress test) moves the line % by <1, capping
-    # the measurable coverage below the 40% threshold by construction.
-    "prob_kernel/src/error.rs"
 )
 
 has_tool() { command -v "$1" >/dev/null 2>&1 || [ -x "$TOOLBIN/$1" ]; }
