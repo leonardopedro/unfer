@@ -54,13 +54,17 @@ The operator keeps the full nonnegative square including `λv⁴/4`, forms the
 | `docs/fixtures/phi4_localized_wall.json` | `9ede665e2a613d220afdad9495d83082e0a024d0bce27ec1157bf795aeb57d16` |
 | `docs/fixtures/phi4_momentum_mehler.json` | `9b1e9c15ccbb53c876a4818f8d2898d8faec5f26c54d0664406cbcc9912d15bb` |
 | `docs/fixtures/phi4_momentum_convolution.json` | `1ea379a33c2a3757e60888107f2a69338774f131cefc275d5ba71f3c85548987` |
-| `docs/fixtures/phi4_momentum_sirk_sweep.json` | `60c0f2c3c40aa92e102b13587952c263e32789f3ac522591c703d2970ebc870e` |
+| `docs/fixtures/phi4_momentum_sirk_sweep.json` | `ce4ca4b7544daa3c9b87c79120fb76705e6b7b6778f4ef5a70c8625901479853` |
 
 The measured cells come from that one run: `source_revision.git_head` is the
 run's own. The digest above is of the file at this tree, so it moves whenever the
-file does. The `momentum_support` blocks are the one exception to "measured":
-the driver derives each from `vacuum_momentum_support_radius(width_k, 1e-3)`,
-and `fock_sirk/tests/phi4_momentum_sirk.rs` recomputes all forty-three of them
+file does — `scripts/check-phi4-doc-timings.py` hashes every row of this table
+and fails when one stops matching the tree, which is how the sweep fixture's row
+was caught after the tolerance-sweep block was added without a doc refresh. The
+`momentum_support` blocks are the one exception to "measured": the driver derives
+each from `vacuum_momentum_support_radius(width_k, 1e-3)` (and the
+`momentum_support_tolerance_sweep` table from the same function — §8.5), and
+`fock_sirk/tests/phi4_momentum_sirk.rs` recomputes all forty-three of them
 to `1e-9` (the `spread` cell's radius at `width_k = 1.5` is
 `0.23381399999999997`, the last bit of the `0.155876 × width_k` product, not the
 printed `0.233814`).
@@ -2302,10 +2306,14 @@ block reads `radius = 0.155876 × width_k` with mass `9.99984e-4`.
 implementation; the example writes the pair into every measured cell (including
 cells reused from a merged record), and
 `recorded_cells_carry_the_effective_momentum_support_radius` in
-`fock_sirk/tests/phi4_momentum_sirk.rs` recomputes it for all 42 sweep and
-response cells. The `spread` response (`width_k = 1.5`) carries
+`fock_sirk/tests/phi4_momentum_sirk.rs` recomputes it for all 43 measured
+cells. The `spread` response (`width_k = 1.5`) carries
 `radius = 0.233814` at the same fraction, because the radius is in physical
 momentum units.
+
+That single `1e-3` radius is also swept over six decades, `1e-3` to `1e-9`
+(seven tolerances, `momentum_support_tolerance_sweep`, §8.5), so the fixture shows
+how the floor constant moves when the recording tolerance is tightened.
 
 The radius is **effective, not an exact support gap**, and the record says so. A
 Gaussian has weight at **every** positive radius, so recording `k₀ = 0` would be
@@ -2331,3 +2339,142 @@ tier remains conditional on the declared `f64` matrices and on the reduced
 generator `G` returned by the shifted solve; it is not a continuum claim and it
 does not certify the compressed-flow-vs-window discrepancy, which is measured
 separately as the sharp tier.
+
+### 8.5 The momentum-support tolerance sweep (`momentum_support_tolerance_sweep`)
+
+#### 8.5.1 Why the table exists
+
+`fraction_tolerance = 1e-3` is a *recording* choice, not a measured property:
+the per-cell `momentum_support` block states the radius at which the ball holds
+at most that fraction of the momentum weight, and the Lean row
+`dispersion_floor_composed_of_support_leakage` consumes that pair as
+`radius · √(1 − δ) / 2`. A single radius therefore says nothing about how much
+the floor it feeds depends on the tolerance that produced it. The sweep records
+that dependence, so the shrinking (or not) of the floor constant is auditable
+from the fixture alone, without re-deriving `vacuum_momentum_support_radius`.
+
+The table is emitted by
+`fock_sirk/examples/phi4_momentum_sirk.rs` (`momentum_support_tolerance_sweep`,
+`MOMENTUM_SUPPORT_TOLERANCE_DECADES = 0..=6`) at the root key
+`momentum_support_tolerance_sweep` of
+`docs/fixtures/phi4_momentum_sirk_sweep.json`, beside the cells it describes.
+
+#### 8.5.2 Shape of the record
+
+| field | meaning |
+|---|---|
+| `status` | `derived (closed-form seed density)` — no solve is run for these rows |
+| `base_tolerance` | `1e-3`, the `fraction_tolerance` every cell records |
+| `decades` | `[0, 1, 2, 3, 4, 5, 6]` — row `d` sits at `1e-3 · 10^-d` |
+| `quadrature` | the same `vacuum_momentum_ball_mass` / `vacuum_momentum_support_radius` the cells use |
+| `leakage_floor_constant` | the formula `radius · √(1 − ball_weight_fraction) / 2` |
+| `trend` | the constant is monotonically decreasing in the tolerance |
+| `widths` | two arms, `width_k = 1.0` (all 42 other cells: 34 cutoff, 3 rank, the rank-two cell and the four responses other than `spread`) and `width_k = 1.5` (the `spread` response) |
+
+Each row carries `tolerance`, `radius`, `ball_weight_fraction` and
+`leakage_floor_constant`. Row `d = 0` of each arm is exactly the
+`momentum_support` block its cells record.
+
+#### 8.5.3 The recorded rows
+
+`width_k = 1.0` (42 cells):
+
+| tolerance | radius | ball fraction δ | floor constant |
+|---|---|---|---|
+| `1e-3` | 0.155876 | 9.99984e-4 | 0.077899 |
+| `1e-4` | 0.072213 | 9.99967e-5 | 0.036105 |
+| `1e-5` | 0.033504 | 9.99914e-6 | 0.016752 |
+| `1e-6` | 0.015550 | 9.99950e-7 | 0.007775 |
+| `1e-7` | 0.007217 | 9.99729e-8 | 0.003608 |
+| `1e-8` | 0.003350 | 9.99889e-9 | 0.001675 |
+| `1e-9` | 0.001554 | 9.98094e-10 | 0.000777 |
+
+`width_k = 1.5` (the `spread` response). Scaling the unit radius by `1.5` puts
+some rows on a half-step of the `1e-6` radius grid, so those radii are quoted to
+seven places rather than six:
+
+| tolerance | radius | ball fraction δ | floor constant |
+|---|---|---|---|
+| `1e-3` | 0.233814 | 9.99984e-4 | 0.116849 |
+| `1e-4` | 0.1083195 | 9.99967e-5 | 0.054157 |
+| `1e-5` | 0.050256 | 9.99914e-6 | 0.025128 |
+| `1e-6` | 0.023325 | 9.99950e-7 | 0.011662 |
+| `1e-7` | 0.0108255 | 9.99729e-8 | 0.005413 |
+| `1e-8` | 0.005025 | 9.99889e-9 | 0.002512 |
+| `1e-9` | 0.002331 | 9.98094e-10 | 0.001165 |
+
+#### 8.5.4 How to read it
+
+- **One decade of tolerance costs about a factor 0.464 in the floor constant**,
+  both arms and every row (`0.4635`–`0.4642`; e.g. `0.077899 → 0.036105 →`
+  `0.016752 → … → 0.000777` at `1e-9`). The radius carries that factor almost
+  alone (`0.155876 → 0.072213`, ratio `0.4633`), because `δ ≤ 1e-3` makes
+  `√(1 − δ) ≥ 0.9995` — the constant is the radius halved to within `0.05 %`.
+  What the table prices is the *radius* the tail demands at each tolerance, not
+  the leakage correction.
+- **The mass fraction is width-independent; the radius is not.** Both arms share
+  every `ball_weight_fraction` row for row, and the `spread` radius is the unit
+  radius scaled by `width_k = 1.5` (`0.155876 × 1.5 = 0.233814`), as are the
+  floor constants (`0.077899 × 1.5 = 0.116849`). The radius is in physical
+  momentum units, so a wider seed needs a proportionally wider ball for the same
+  mass, and the floor it certifies is proportionally higher.
+- **The trend is a statement about a recording parameter, not about
+  convergence.** Tightening the tolerance shrinks the floor monotonically, but
+  each row is a *different* premise: the sharpest row is a tighter floor at a
+  smaller radius, not a better measurement of the same one. Nothing in this
+  table lowers the measured discrepancy of any cell.
+- **The rows are closed form.** The seed occupies `He_0` in every momentum mode,
+  so the weight is an analytic Gaussian tail (the `momentum_support` discussion
+  above), and these rows need no solve. The numbers still come from the same
+  `vacuum_momentum_ball_mass` / `vacuum_momentum_support_radius` quadrature
+  (`8192`-panel Simpson, 80-step bisection floored to a `1e-6` radius grid) that
+  every cell record uses — `quadrature` in the block says exactly that. The
+  table adds no Krylov rank and no certificate.
+
+#### 8.5.5 What binds the table
+
+`recorded_tolerance_sweep_table_reproduces_the_shrinking_floor_constant` in
+`fock_sirk/tests/phi4_momentum_sirk.rs` reads the fixture and, for each arm:
+
+1. checks `status`, `base_tolerance`, `decades == 0..=6`, two arms and
+   `rows.len() == decades.len()`, and that each row's tolerance is
+   `1e-3 · 10^-d`;
+2. recomputes `radius`, `ball_weight_fraction` and `leakage_floor_constant`
+   from the live `vacuum_momentum_support_radius(width_k, tolerance)` and
+   requires exact equality with the record;
+3. requires the tolerance, radius, ball mass and floor constant to be *strictly*
+   decreasing row to row — the `trend` string, made checkable;
+4. requires row 0 to equal the cells' recorded `momentum_support`
+   (`base` for `width_k = 1.0`, `spread` for `1.5`), including
+   `fraction_tolerance = 1e-3`.
+
+`tighter_recording_tolerance_shrinks_the_leakage_floor_constant` keeps the
+same monotonicity check on the live functions alone; the suite is 14 tests when
+both pass. Replay:
+
+```bash
+cargo test -p fock_sirk --release --test phi4_momentum_sirk
+```
+
+#### 8.5.6 Regenerating it
+
+```bash
+cargo run -p fock_sirk --example phi4_momentum_sirk
+```
+
+writes `docs/fixtures/phi4_momentum_sirk_sweep.json`; the table is part of that
+record, so a regeneration refreshes it with the cells rather than leaving it to
+be edited by hand. The checked-in block was verified byte-identical to the
+runner's output when it was inserted (same field order, same `f64` digits), so
+the example reproduces it exactly; re-running it is the way to change the
+table. Never round-trip the fixture through a formatter, which rewrites every
+float's text and, with it, the digest in §2.
+
+Because the binding test above reads the fixture rather than this section, a
+stale transcription here would survive it. `scripts/check-phi4-doc-timings.py`
+closes that gap: it parses both tables, attributes each to the arm named in the
+paragraph above it, and re-checks every `radius`, `ball_weight_fraction` and
+`leakage_floor_constant` against the row's own digits (a shortened quote is
+allowed only if it is that number rounded to the digits shown). Regenerate the
+record, then refresh these tables from it; the gate runs in
+`scripts/verify-invariants`.

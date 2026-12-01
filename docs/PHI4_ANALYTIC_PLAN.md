@@ -209,6 +209,19 @@ exactly vanishing ball: the radius is effective, not a support gap, and the
    genuine gap would use. `nested_fock_algebra::phi4_momentum::vacuum_momentum_support_radius`
    computes the pair, and the fixture test recomputes it for every sweep cell.
 
+   Because `1e-3` is a recording choice, the record also carries
+   `momentum_support_tolerance_sweep`: the same pair at `1e-3 · 10^-d`,
+   `d = 0..=6`, for the unit-width seeds and the `width_k = 1.5` one. The floor
+   constant `radius·√(1−δ)/2` falls by a factor ≈`0.464` per decade — at unit
+   width `0.077899 → 0.036105 → … → 0.000777` across `1e-3` … `1e-9`, with the
+   radius going `0.155876 → 0.072213` in the first decade alone — so tightening
+   the tolerance buys a smaller floor at a measured, monotone rate. That is a
+   statement about the recording parameter, not convergence: each row is its own
+   premise. Every row comes from the same `vacuum_momentum_support_radius`, and
+   the fixture test pins the table to it.
+   Table, readings and binding test:
+   [`VERIFY_PHI4_MOMENTUM.md` §8.5](VERIFY_PHI4_MOMENTUM.md#85-the-momentum-support-tolerance-sweep-momentum_support_tolerance_sweep).
+
    Replay: `cd ../timepiece && lake build BookProof.Phi4.ChapterScalarFourierIntegral && lake build Work.Phi4Audit`.
 
 [`Replay and checks`](VERIFY_PHI4_MOMENTUM.md) · [`Master work order`](../../timepiece/PHI4_IMPROVEMENT_PLAN.md) · [`Numerical plan`](PHI4_NUMERICAL_PLAN.md)
