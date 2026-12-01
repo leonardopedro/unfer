@@ -133,39 +133,63 @@ jobs:
       # Three steps, not one: a failure here is reported against the stage that
       # failed (engine, compile, or a specific bound) instead of against a
       # 45-second script whose output is 200 lines of test names.
+      - name: probe the pinned prover binaries
+        run: |
+          # `::error::` lines become check-run annotations, so a red job explains
+          # itself even to someone without log access.
+          command -v nix || { echo "::error::nix is not on PATH in this step"; exit 1; }
+          if ! out=$(nix shell --impure \
+              "github:NixOS/nixpkgs/34ab99075ac4f7e40cf037eef32cb1c360bb85e9#why3" \
+              "github:NixOS/nixpkgs/34ab99075ac4f7e40cf037eef32cb1c360bb85e9#alt-ergo" \
+              -c bash -c '
+                for t in why3 alt-ergo grep; do
+                  if command -v "$t" >/dev/null; then
+                    echo "  ok: $t -- $(command -v "$t")"
+                  else
+                    echo "::error::the nix shell has no $t on PATH"
+                  fi
+                done
+                why3 --version || echo "::error::why3 --version failed"
+                alt-ergo --version || echo "::error::alt-ergo --version failed"
+              ' 2>&1); then
+            echo "::error::nix shell failed: $(echo "$out" | tail -6 | tr '\n' '|' | cut -c1-600)"
+            exit 1
+          fi
+          echo "$out"
+        env:
+          NIXPKGS_ALLOW_UNFREE: "1"
       - name: prove a goal with the pinned why3 + alt-ergo
         run: |
-          nix shell --impure \
-            "github:NixOS/nixpkgs/34ab99075ac4f7e40cf037eef32cb1c360bb85e9#why3" \
-            "github:NixOS/nixpkgs/34ab99075ac4f7e40cf037eef32cb1c360bb85e9#alt-ergo" \
-            -c bash -c '
-              set -eu
-              # Printed because the gate's verdict depends on the prover
-              # version: a `Timeout` is a refusal, so the log must say which
-              # engine refused. The kernel passes `why3 prove -t` explicitly.
-              why3 --version
-              alt-ergo --version
-              # A fresh image has no prover configuration; without detection
-              # `why3 prove -P alt-ergo` has no engine to run. Detection's own
-              # exit code is not the check — the registered provers are.
-              why3 config detect || echo "::warning::why3 config detect found no prover"
-              why3 config list-provers
-              why3 config list-provers | grep -qi alt-ergo || {
-                echo "::error::why3 has no alt-ergo prover registered"
-                exit 1
-              }
-              # One trivial 64-bit word goal: the engine must actually run, not
-              # merely be registered (the kernel emits goals of exactly this
-              # shape, `bv.BV64` ground `ule`).
-              # `why3 prove` exits 0 even for an undischarged goal, so the
-              # assertion is on the result line, not the exit code.
-              printf "module Smoke\n  use bv.BV64\n  goal fits: BV64.ule (0x10 : BV64.t) (0x20 : BV64.t)\nend\n" > /tmp/smoke.mlw
-              out=$(why3 prove -P alt-ergo -t 5 /tmp/smoke.mlw)
-              echo "$out"
-              echo "$out" | grep -q "Prover result is: Valid" || {
-                echo "::error::alt-ergo did not discharge a ground bv goal"
-                exit 1
-              }'
+          if ! out=$(nix shell --impure \
+              "github:NixOS/nixpkgs/34ab99075ac4f7e40cf037eef32cb1c360bb85e9#why3" \
+              "github:NixOS/nixpkgs/34ab99075ac4f7e40cf037eef32cb1c360bb85e9#alt-ergo" \
+              -c bash -c '
+                set -u
+                # A fresh image has no prover configuration; without detection
+                # `why3 prove -P alt-ergo` has no engine to run. Detection's own
+                # exit code is not the check — the registered provers are.
+                why3 config detect >/dev/null 2>&1 \
+                  || echo "::warning::why3 config detect found no prover"
+                why3 config list-provers
+                if ! why3 config list-provers | grep -qi alt-ergo; then
+                  echo "::error::why3 has no alt-ergo prover registered"
+                  exit 1
+                fi
+                # One trivial 64-bit word goal: the engine must actually run,
+                # not merely be registered (the kernel emits goals of exactly
+                # this shape, `bv.BV64` ground `ule`).
+                # `why3 prove` exits 0 even for an undischarged goal, so the
+                # assertion is on the result line, not the exit code.
+                printf "module Smoke\n  use bv.BV64\n  goal fits: BV64.ule (0x10 : BV64.t) (0x20 : BV64.t)\nend\n" > /tmp/smoke.mlw
+                res=$(why3 prove -P alt-ergo -t 5 /tmp/smoke.mlw)
+                printf "%s\n" "$res"
+                printf "%s\n" "$res" | grep -q "Prover result is: Valid" \
+                  || { echo "::error::alt-ergo did not discharge a ground bv goal"; exit 1; }
+              ' 2>&1); then
+            echo "::error::prover step failed: $(echo "$out" | tail -6 | tr '\n' '|' | cut -c1-600)"
+            exit 1
+          fi
+          echo "$out"
         env:
           NIXPKGS_ALLOW_UNFREE: "1"
       - name: compile the prob_kernel test targets
