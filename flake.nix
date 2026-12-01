@@ -404,6 +404,80 @@
           # (Turing) is safe because nvcc 12.6 supports sm_75..sm_120.
           export CUDA_COMPUTE_CAP="75"
           export PATH="${cudaToolkit}/bin:$PATH"
+
+          # ── H11 subprocess tool roots (docs/LOGOS_MM0.md) ──────────────────
+          # mm0, Why3 and Cadabra2 are subprocess-only, so nothing in the built
+          # binaries references their store paths and `nix store gc` can delete
+          # them out from under the gates. scripts/nix-tool-roots pins them as
+          # indirect roots under .nix-roots/; put those first on PATH so the
+          # shell runs exactly the pinned tools (the same store paths this
+          # closure carries until a collection, the rooted ones after). The
+          # lookup is by git toplevel, so it still works from a subdirectory.
+          unfer_repo=$(git rev-parse --show-toplevel 2>/dev/null || echo "$PWD")
+          unfer_roots="$unfer_repo/.nix-roots"
+          if [ -d "$unfer_roots/mm0/bin" ] || [ -d "$unfer_roots/why3/bin" ] \
+              || [ -d "$unfer_roots/cadabra/bin" ]; then
+            for unfer_tool in mm0 why3 cadabra; do
+              if [ -d "$unfer_roots/$unfer_tool/bin" ]; then
+                PATH="$unfer_roots/$unfer_tool/bin:$PATH"
+              fi
+            done
+            export PATH
+            if [ -x "$unfer_roots/cadabra/bin/cadabra2-cli" ]; then
+              export CADABRA_CLI="$unfer_roots/cadabra/bin/cadabra2-cli"
+            fi
+            echo "[unfer-cuda-shell] H11 tool roots on PATH (mm0, why3, cadabra2) from $unfer_roots"
+          else
+            echo "[unfer-cuda-shell] no $unfer_roots — run ./scripts/nix-tool-roots so nix store gc cannot delete mm0/why3/cadabra2"
+          fi
+
+          # Why3 reads its prover table from $WHY3CONFIG. A user-level
+          # ~/.why3.conf names the prover paths of whatever generation was
+          # current when it was detected, so a collection leaves `why3 prove`
+          # answering `No prover in ~/.why3.conf corresponds to "alt-ergo"` and
+          # the whyml tests failing for a reason unrelated to the change under
+          # test. Keep the table project-local, and regenerate it whenever a
+          # prover binary it names has gone away or was detected from some other
+          # PATH than the rooted toolchain.
+          # An explicit WHY3CONFIG from the caller wins; only an unset one is
+          # pointed at the project-local table.
+          if [ -n "$WHY3CONFIG" ]; then
+            unfer_why3_managed=0
+            echo "[unfer-cuda-shell] WHY3CONFIG=$WHY3CONFIG (kept as given)"
+          else
+            unfer_why3_managed=1
+            export WHY3CONFIG="$unfer_repo/target/tmp/why3.conf"
+            mkdir -p "$unfer_repo/target/tmp"
+          fi
+          if [ "$unfer_why3_managed" = 1 ] && command -v why3 >/dev/null 2>&1; then
+            unfer_provers=$(sed -n 's|^path = "\(.*\)"$|\1|p' "$WHY3CONFIG" 2>/dev/null)
+            unfer_why3_stale=0
+            if [ -z "$unfer_provers" ]; then
+              unfer_why3_stale=1
+            else
+              while IFS= read -r unfer_prover; do
+                if [ ! -x "$unfer_prover" ]; then
+                  # The generation it was detected in is gone (or moved).
+                  unfer_why3_stale=1
+                elif [ -d "$unfer_roots/why3/bin" ]; then
+                  # Detected from some other PATH (a stray `result-why3`
+                  # out-link, ~/.why3.conf-era paths): rebuild it from the
+                  # rooted toolchain, whose prover paths are the durable ones.
+                  case "$unfer_prover" in
+                    "$unfer_roots/why3/bin/"*) ;;
+                    *) unfer_why3_stale=1 ;;
+                  esac
+                fi
+              done < <(printf '%s\n' "$unfer_provers")
+            fi
+            if [ "$unfer_why3_stale" = 1 ]; then
+              if why3 config detect >/dev/null 2>&1; then
+                echo "[unfer-cuda-shell] regenerated $WHY3CONFIG (why3 prover table)"
+              else
+                echo "[unfer-cuda-shell] why3 config detect failed; $WHY3CONFIG may be stale" >&2
+              fi
+            fi
+          fi
           echo "[unfer-cuda-shell] CUDA ${cudaToolkit.version or "12.6"} on LD_LIBRARY_PATH"
           echo "[unfer-cuda-shell] CUDA_ROOT/CUDA_PATH set for cudarc/candle-core build-time detection"
           echo "[unfer-cuda-shell] Haskell environment with Egison loaded"

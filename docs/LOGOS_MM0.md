@@ -575,7 +575,34 @@ they are only as durable as the checkout: re-run the script after
 `git clean -xdf`, a fresh clone, or deleting that directory.
 
 Why3 needs one more piece the pin cannot supply: a prover config whose paths
-match the current store. If `why3 prove` answers `No prover in ~/.why3.conf
-corresponds to "alt-ergo"`, the config is stale — regenerate a project-local one
-with `why3 -C target/tmp/why3.conf config detect` and export
-`WHY3CONFIG=target/tmp/why3.conf`, which leaves `~/.why3.conf` untouched.
+match the current store. Its default `~/.why3.conf` names whatever generation it
+was detected in, so after a collection `why3 prove` answers `No prover in
+~/.why3.conf corresponds to "alt-ergo"` and six `whyml::` tests fail for a reason
+unrelated to the change under test.
+
+The default devShell closes that gap itself, so a fresh `nix develop` needs no
+exports by hand:
+
+* `.nix-roots/{mm0,why3,cadabra}/bin` go **first** on `PATH`, and
+  `CADABRA_CLI` points at the rooted `cadabra2-cli`. The shell then runs the
+  pinned tools whether or not the shell closure itself is still rooted — and
+  when `.nix-roots/` is missing it says so instead of quietly using an
+  unprotected copy.
+* `WHY3CONFIG` is set to `target/tmp/why3.conf`, a project-local table that
+  leaves `~/.why3.conf` untouched. The hook regenerates it (`why3 config
+  detect`) when the file is absent, when a prover path it names no longer
+  exists, or when it was detected from some other `PATH` — the awkward case is
+  a stale `result-why3` out-link in the repo root, which works until it is
+  deleted. An explicit `WHY3CONFIG` from the caller is kept, not overwritten.
+
+One consequence of the table being detected *inside* the shell: only Alt-Ergo
+lands in it. `z3` and `cvc5` are in the pinned `why3-toolchain`, but the shell's
+`LD_LIBRARY_PATH` prepends the unstable channel's GCC-16 libstdc++ (needed by
+Cadabra2), and that needs `GLIBC_2.38` while the 23.05 `z3`/`cvc5` build links
+`GLIBC_2.37` — so `z3 --version` fails to start and Why3 does not detect it.
+The WhyML gate asks only for `alt-ergo` (`why3 prove -P alt-ergo`), so the
+checks are unaffected; a `-P z3`/`-P cvc5` run has to come from outside this
+shell until that library skew is fixed.
+
+Outside the shell, the same table can be built by hand with
+`why3 -C target/tmp/why3.conf config detect` and `WHY3CONFIG=target/tmp/why3.conf`.
