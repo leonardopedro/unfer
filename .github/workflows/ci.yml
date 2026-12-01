@@ -129,7 +129,11 @@ jobs:
       # runner's profile, and the gate runs inside the one environment whose
       # provers are pinned. PATH is inherited, so mm0-rs/mm0-c (step above) and
       # cargo stay visible.
-      - name: run scripts/check-ultrafinitist-usmk
+      #
+      # Three steps, not one: a failure here is reported against the stage that
+      # failed (engine, compile, or a specific bound) instead of against a
+      # 45-second script whose output is 200 lines of test names.
+      - name: prove a goal with the pinned why3 + alt-ergo
         run: |
           nix shell --impure \
             "github:NixOS/nixpkgs/34ab99075ac4f7e40cf037eef32cb1c360bb85e9#why3" \
@@ -143,14 +147,35 @@ jobs:
               alt-ergo --version
               # A fresh image has no prover configuration; without detection
               # `why3 prove -P alt-ergo` has no engine to run. Detection's own
-              # exit code is not the check — the provers it registered are.
+              # exit code is not the check — the registered provers are.
               why3 config detect || echo "::warning::why3 config detect found no prover"
               why3 config list-provers
               why3 config list-provers | grep -qi alt-ergo || {
                 echo "::error::why3 has no alt-ergo prover registered"
                 exit 1
               }
-              bash scripts/check-ultrafinitist-usmk'
+              # One trivial 64-bit word goal: the engine must actually run, not
+              # merely be registered (the kernel emits goals of exactly this
+              # shape, `bv.BV64` ground `ule`).
+              # `why3 prove` exits 0 even for an undischarged goal, so the
+              # assertion is on the result line, not the exit code.
+              printf "module Smoke\n  use bv.BV64\n  goal fits: BV64.ule (0x10 : BV64.t) (0x20 : BV64.t)\nend\n" > /tmp/smoke.mlw
+              out=$(why3 prove -P alt-ergo -t 5 /tmp/smoke.mlw)
+              echo "$out"
+              echo "$out" | grep -q "Prover result is: Valid" || {
+                echo "::error::alt-ergo did not discharge a ground bv goal"
+                exit 1
+              }'
+        env:
+          NIXPKGS_ALLOW_UNFREE: "1"
+      - name: compile the prob_kernel test targets
+        run: cargo build --locked -p prob_kernel --tests
+      - name: run scripts/check-ultrafinitist-usmk
+        run: |
+          nix shell --impure \
+            "github:NixOS/nixpkgs/34ab99075ac4f7e40cf037eef32cb1c360bb85e9#why3" \
+            "github:NixOS/nixpkgs/34ab99075ac4f7e40cf037eef32cb1c360bb85e9#alt-ergo" \
+            -c bash scripts/check-ultrafinitist-usmk
         env:
           NIXPKGS_ALLOW_UNFREE: "1"
 
