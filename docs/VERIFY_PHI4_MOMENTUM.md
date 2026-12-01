@@ -2342,8 +2342,7 @@ separately as the sharp tier.
 
 ### 8.5 The momentum-support tolerance sweep (`momentum_support_tolerance_sweep`)
 
-#### 8.5.1 Why the table exists
-
+**8.5.1 Why the table exists.**
 `fraction_tolerance = 1e-3` is a *recording* choice, not a measured property:
 the per-cell `momentum_support` block states the radius at which the ball holds
 at most that fraction of the momentum weight, and the Lean row
@@ -2359,7 +2358,7 @@ The table is emitted by
 `momentum_support_tolerance_sweep` of
 `docs/fixtures/phi4_momentum_sirk_sweep.json`, beside the cells it describes.
 
-#### 8.5.2 Shape of the record
+**8.5.2 Shape of the record.**
 
 | field | meaning |
 |---|---|
@@ -2375,9 +2374,7 @@ Each row carries `tolerance`, `radius`, `ball_weight_fraction` and
 `leakage_floor_constant`. Row `d = 0` of each arm is exactly the
 `momentum_support` block its cells record.
 
-#### 8.5.3 The recorded rows
-
-`width_k = 1.0` (42 cells):
+**8.5.3 The recorded rows.** `width_k = 1.0` (42 cells):
 
 | tolerance | radius | ball fraction δ | floor constant |
 |---|---|---|---|
@@ -2403,7 +2400,7 @@ seven places rather than six:
 | `1e-8` | 0.005025 | 9.99889e-9 | 0.002512 |
 | `1e-9` | 0.002331 | 9.98094e-10 | 0.001165 |
 
-#### 8.5.4 How to read it
+**8.5.4 How to read it.**
 
 - **One decade of tolerance costs about a factor 0.464 in the floor constant**,
   both arms and every row (`0.4635`–`0.4642`; e.g. `0.077899 → 0.036105 →`
@@ -2431,8 +2428,7 @@ seven places rather than six:
   every cell record uses — `quadrature` in the block says exactly that. The
   table adds no Krylov rank and no certificate.
 
-#### 8.5.5 What binds the table
-
+**8.5.5 What binds the table.**
 `recorded_tolerance_sweep_table_reproduces_the_shrinking_floor_constant` in
 `fock_sirk/tests/phi4_momentum_sirk.rs` reads the fixture and, for each arm:
 
@@ -2456,7 +2452,7 @@ both pass. Replay:
 cargo test -p fock_sirk --release --test phi4_momentum_sirk
 ```
 
-#### 8.5.6 Regenerating it
+**8.5.6 Regenerating it.**
 
 ```bash
 cargo run -p fock_sirk --example phi4_momentum_sirk
