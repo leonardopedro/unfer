@@ -196,7 +196,7 @@ pub fn run_feasible_return_sampler<P: FeasibleReturn>(
     let mut accepted = 0usize;
     let mut rejected = 0usize;
     // The step is a persistent trust radius: it carries over between moves and
-    // is adapted from what the last move did to `L`, instead of restarting at
+    // continues from what the last move did to `L`, instead of restarting at
     // `cfg.step` and doubling until the constraint surface.  Restarting pinned
     // every member to the same `L = τ` point (the R15.4 collapse: `40/40`
     // accepted, member action TV `0.002`).

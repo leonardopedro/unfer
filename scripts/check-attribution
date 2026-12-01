@@ -151,6 +151,12 @@ ALLOW=(
   '^PROJECT_REVIEW_AND_IMPROVEMENT_PLAN\.md$ :: this tree .*adapted from :: * :: quotes policy #4 itself (the rule, not a claim)'
   '^unfer/docs/IMPLEMENTATION_PLAN\.md$ :: ported from .mathed :: * :: internal port of velysterm own glyph index (the module is mathed::glyphs), not an external source'
   '^unfer/docs/PLAN_REFI_EXCHANGE\.md$ :: Adapted from the 6-phase :: * :: the owner confirmed 2026-10-07 this is their own earlier plan; in-house, not a third-party source'
+  # `zk.md` is a verbatim transcript of Ilango, "Gödel in Cryptography" at this
+  # repo's root; nothing is taken from it into the tree (no code, no design).
+  # The two tier-1 hits are the paper's own sentences narrating its influences
+  # ("especially inspired by [BPR15]", "inspired by Pudlák's work [Pud86]"), so
+  # the phrase is a quotation of the source, not an adaptation claim by unfer.
+  '^unfer/zk\.md$ :: inspired by :: * :: verbatim transcript of the Ilango paper: the phrase is that paper narrating its own influences, not an adaptation claim here'
   # Generator boilerplate: the skeleton-subtraction pass stamps every emitted
   # bundle with this exact sentence, which names no source, so the window rule
   # can never see the ledger row. Tier 1, but the entry excuses that one
