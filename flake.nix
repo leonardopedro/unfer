@@ -226,6 +226,43 @@
         };
       };
 
+      # S31: the frozen MM0 toolchain (`mm0-rs` elaborator + `mm0-c` verifier).
+      #
+      # `logos`' mm0 cross-checks are subprocess checks — `emit::verify_mm0`
+      # shells out to `mm0-rs` to compile and `mm0-c` to verify — so they are
+      # only as runnable as those two binaries, and `scripts/smoke_gate` reports
+      # their absence as a `[gap]` rather than a pass. Provisioning them from
+      # the host profile made the gap describe the machine instead of this
+      # checkout, which is the wrong signal.
+      #
+      # Deliberately the SAME pin (repo, rev, both hashes) as ../australVM's
+      # `packages.mm0`, which also sources `nixpkgs` at nixos-unstable rev
+      # 2786a2a7 — this repo's `nixpkgs-unstable`. Identical inputs mean one
+      # build and one store path shared by both repos, so the two checkouts run
+      # the same elaborator and cannot disagree about what a certificate proves.
+      # Change the rev here and change it there.
+      packages.x86_64-linux.mm0 = pkgsUnstable.rustPlatform.buildRustPackage {
+        pname = "mm0";
+        version = "0.1.0-unstable-2026-09-30";
+        src = pkgsUnstable.fetchFromGitHub {
+          owner = "digama0";
+          repo = "mm0";
+          rev = "0d414c0bfdaaeb7fea571895127abc1fa5a3d956";
+          hash = "sha256-EIzcXTX6bqhq/IRCDRvHcuXDuKashy+a1p7taUsunBw=";
+        };
+        # Cargo.toml/Cargo.lock live in mm0-rs/ (a workspace root); the build
+        # and the vendored deps both root there.
+        cargoRoot = "mm0-rs";
+        buildAndTestSubdir = "mm0-rs";
+        cargoHash = "sha256-LgqCWvQHPbV/sa5F37kbi3F4DRDewN0ifdAyoBL7ig8=";
+        postBuild = ''
+          gcc mm0-c/main.c -O2 -o mm0-c-verifier
+        '';
+        postInstall = ''
+          install -Dm755 mm0-c-verifier $out/bin/mm0-c
+        '';
+      };
+
       # Voice dialogue shell: parakeet ASR + piper TTS + the `voice/`
       # harness. Deliberately separate from the CUDA default shell — the
       # dialogue loop needs none of that, and `nix develop .#voice` should
@@ -307,6 +344,13 @@
 
           # S30: Cadabra2 symbolic CAS (external subprocess engine).
           pkgsUnstable.cadabra2
+
+          # S31: `mm0-rs` + `mm0-c` for the logos mm0 cross-checks. Same pin as
+          # ../australVM (see packages.mm0 above), so both checkouts replay
+          # certificates through the same elaborator. Without this the checks
+          # self-skip and scripts/smoke_gate reports a `[gap]`; MM0_RS/MM0_C
+          # still override the lookup for a host install.
+          self.packages.x86_64-linux.mm0
 
           # WhyML cycle (S36): Why3 proof engine + recommended provers.
           # The probability kernel emits WhyML (uk_whyml_emit) and calls `why3

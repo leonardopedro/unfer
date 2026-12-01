@@ -525,3 +525,29 @@ the gate (a corpus that cannot say "I do not know" passes vacuously):
 gaps (rather than fails) when the mm0 toolchain or cargo is absent, and fails
 when the emitter, the corpus, the exit-code contract, or the tamper anchor
 breaks.
+
+## Getting the toolchain
+
+The mm0 checks are subprocess checks: `emit::verify_mm0` shells out to
+`mm0-rs` to compile and `mm0-c` to verify, so they are only as runnable as
+those two binaries. `tools()` in `logos/tests/kopperman.rs` (and `tests/mm0.rs`)
+prints `skipping: `mm0-rs` is not on PATH` and skips rather than passing, and
+`scripts/smoke_gate` reports the absence as a `[gap]`.
+
+They are **not** in nixpkgs. This repo's flake carries them as
+`packages.x86_64-linux.mm0` — a pinned `buildRustPackage` of digama0/mm0 at
+`0d414c0b` with `mm0-c/main.c` compiled by `gcc` — and the default devShell
+includes it, so `nix develop` puts `mm0-rs` and `mm0-c` on `PATH`:
+
+```
+nix develop -c cargo test -p logos --test mm0 --test kopperman
+```
+
+The pin (repo, rev, both hashes) is deliberately identical to
+`../australVM`'s `packages.mm0`, and both flakes source nixpkgs at
+nixos-unstable rev `2786a2a7`, so the two checkouts share one build and one
+store path rather than elaborating certificates with two engines. Change the
+rev in one and change it in the other.
+
+For a host install, `MM0_RS` and `MM0_C` name the two binaries explicitly and
+take precedence over the `PATH` lookup.

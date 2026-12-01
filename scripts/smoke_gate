@@ -96,7 +96,10 @@ fi
 #
 # `mm0-rs` is a separate toolchain, so its absence is reported as a [gap] here
 # — the same discipline as a missing `cargo` — instead of leaving the run green
-# while the kernel-backed checks never happened. The probe mirrors
+# while the kernel-backed checks never happened. It is provisioned by this
+# repo's devShell (`packages.x86_64-linux.mm0`, pinned identically to
+# ../australVM's), so inside `nix develop` the gap should never appear; one here
+# means the checks are running outside the shell. The probe mirrors
 # `emit::have_elaborator`: `MM0_RS` if set and non-empty, else `mm0-rs` on PATH.
 mm0_tool="${MM0_RS:-mm0-rs}"
 if command -v "$mm0_tool" >/dev/null 2>&1; then
