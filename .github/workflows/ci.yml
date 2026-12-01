@@ -91,6 +91,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
+      # The same two siblings the H1 job clones, and for the same reason: cargo
+      # loads the manifest of *every* workspace member before it builds anything,
+      # and two members reach outside this checkout -- `fock_sirk` path-deps
+      # `../../australVM/safestos/gpu` (avm-gpu) and `unfer_consensus` path-deps
+      # `../../dynamic-arctic` (arctic). Without them the `cargo build -p
+      # prob_kernel --tests` step below dies at "failed to load manifest for
+      # workspace member" (exit 101) before compiling a single test -- which is
+      # how this job went red while the MM0 and Why3 steps above it were green.
+      # `master`, not `main`: australVM has no `main` branch on the remote.
+      - name: checkout australVM + dynamic-arctic as siblings (workspace manifests)
+        run: |
+          git clone --depth 1 --branch master https://github.com/leonardopedro/australVM.git ../australVM
+          git clone --depth 1 --branch main https://github.com/leonardopedro/dynamic-arctic.git ../dynamic-arctic
       # Why3 and Alt-Ergo come from the flake's pin, not `apt`: the versions are
       # part of the verdict (they are what `flake.nix` pins so this repo and
       # ../australVM prove with one engine), alt-ergo is unfree in nixpkgs, and
