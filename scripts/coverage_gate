@@ -53,26 +53,21 @@ floor_for() {
 # `unfer_ffi/src` directly.
 # Re-validated 2026-12-01 against fresh measurements (both figures below from
 # this checkout, 16 files measured):
+#
+# prob_kernel/src/build.rs was exempted on the claim that QFM/CUDA model
+# compilation "needs a GPU". Both halves were wrong: this machine has a GTX
+# 1060 and the figure did not move, and the uncovered mass is reached from
+# `session.rs`, not from a device. Instrumenting `--test session` measures it at
+# 63.1% (from 24.7%), so it clears the ordinary bar and the exemption is gone.
+# prob_kernel/src/whyml.rs was dropped at the same re-validation: 69.4% with
+# why3 absent, i.e. its exemption never fired.
 EXEMPT=(
-    # prob_kernel/src/build.rs — 24.7%. Not a GPU requirement, whatever the
-    # earlier note said: this machine has a GTX 1060 under CUDA 580.119.02 and
-    # the number does not move. The uncovered mass is the model-compilation
-    # surface (`compile_qfm_pipeline`, `build_prior`, `build_device`), which is
-    # reached from `session.rs` and therefore exercised by the QFM integration
-    # suite in `prob_kernel/tests/session.rs` — invisible to this gate's
-    # `--lib` instrumentation — plus `build_device`'s CUDA arm, which needs
-    # `--features cuda` that the gate does not build.
-    "prob_kernel/src/build.rs"
     # prob_kernel/src/symbolic.rs — Cadabra2 subprocess coupling (S30), and
     # genuinely engine-dependent: 35.4% with no `cadabra2-cli` on PATH (the
     # skip case this exemption exists for, and the case CI runs), 87.8% with
     # CADABRA_CLI pointed at cadabra2-cli 2.5.15. The exemption covers the
     # engine-absent run only; with the engine present the file clears the bar.
     "prob_kernel/src/symbolic.rs"
-    # prob_kernel/src/whyml.rs — REMOVED at re-validation: it measured 69.4%
-    # with `why3` absent, i.e. the exemption never fired and only served to
-    # mask a real drop from 69.4% to the 40% bar. Why3 coupling is unchanged
-    # (S36); the file is simply above the threshold on its own.
 )
 
 has_tool() { command -v "$1" >/dev/null 2>&1 || [ -x "$TOOLBIN/$1" ]; }
@@ -91,14 +86,22 @@ trap 'rm -rf "$work"' EXIT
 
 cd "$repo_root"
 
-# 1. Build + run the existing unit-test harness under coverage. The profraw
-#    files land in $work (merged across all test binaries in one run).
+# 1. Build + run the test harnesses under coverage. The profraw files land in
+#    $work (merged across all test binaries in one run).
 #    `--test-threads=1` avoids the pre-existing shared-store parallel flake
 #    (kernel-global action queue / audit trail) so the coverage gate is a
 #    deterministic CI signal, not a race.
+#
+#    `--test session` is included because `prob_kernel/src/build.rs`'s
+#    model-compilation surface (`compile_qfm_pipeline`, `build_prior`,
+#    `build_device`) is reachable only from `session.rs`, so the QFM suite in
+#    `prob_kernel/tests/session.rs` is the harness that exercises it. With the
+#    lib harness alone that file measured 24.7% and needed an exemption; 47
+#    tests in 0.09s is a cheap price for measuring it instead.
 RUSTFLAGS="-C instrument-coverage" \
 LLVM_PROFILE_FILE="$work/coverage-%p-%m.profraw" \
-    cargo test -p prob_kernel -p unfer_ffi --lib -- --test-threads=1 >"$work/test.log" 2>&1
+    cargo test -p prob_kernel -p unfer_ffi --lib --test session -- \
+    --test-threads=1 >"$work/test.log" 2>&1
 test_status=$?
 if [ "$test_status" -ne 0 ]; then
     echo "[FAIL] H11 coverage gate: unit tests failed under instrumentation"
