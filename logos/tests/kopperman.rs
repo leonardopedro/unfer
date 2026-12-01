@@ -179,9 +179,18 @@ fn open_claims_close_by_rewriting() {
 }
 
 // ── the bounded obvious layer and calculational composition ─────────────────
+//
+// The bounded layer's every candidate is *one elaboration*: `kop::certify`
+// hands each chain to `mm0-rs` and keeps the one the kernel accepts. So these
+// tests need the tool the same way the artifact-replay tests do, and a missing
+// `mm0-rs` must skip them out loud rather than panic from inside `certify` —
+// the file's own contract, which only the guarded tests kept.
 
 #[test]
 fn obvious_laws_close_what_the_recursion_cannot() {
+    if !tools() {
+        return;
+    }
     // `inpr_sym` at the root: the normal forms differ, the catalogue joins
     // them in one step, and mm0-rs replays the chain.
     let c =
@@ -211,6 +220,9 @@ fn obvious_laws_close_what_the_recursion_cannot() {
 
 #[test]
 fn calculational_chains_compose_laws() {
+    if !tools() {
+        return;
+    }
     // Two steps and a re-normalisation between them: `mul_comm` turns
     // `2 * X` into `X * 2`, re-normalising peels it into `X + X`, and the
     // sides meet. One obvious step is not enough; the bounded search is.
@@ -432,6 +444,9 @@ fn a_tampered_certificate_is_rejected() {
 /// determination is not induction.
 #[test]
 fn mehler_determines_the_random_tail() {
+    if !tools() {
+        return;
+    }
     let split = "for all u: the inner product of the vector of 2, 3 and u equals two times the coordinate 0 of u plus three times the coordinate 1 of u";
     assert!(
         matches!(certify(split).verdict, Verdict::Unproved(_)),

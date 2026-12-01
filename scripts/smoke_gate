@@ -93,8 +93,20 @@ fi
 # `mm0-rs` to judge; each absence makes that one test skip *itself* with a
 # printed reason (the `tools()` discipline), never silently pass, and the rest
 # of the feature-gated suite still gates either way.
+#
+# `mm0-rs` is a separate toolchain, so its absence is reported as a [gap] here
+# — the same discipline as a missing `cargo` — instead of leaving the run green
+# while the kernel-backed checks never happened. The probe mirrors
+# `emit::have_elaborator`: `MM0_RS` if set and non-empty, else `mm0-rs` on PATH.
+mm0_tool="${MM0_RS:-mm0-rs}"
+if command -v "$mm0_tool" >/dev/null 2>&1; then
+    mm0_note="mm0 checks run"
+else
+    mm0_note=""
+    echo "[gap] logos mm0 checks skipped: \`$mm0_tool\` not runnable (set MM0_RS); the feature-gated suite still gates"
+fi
 if (cd "$repo_root" && cargo test -p logos --features llm-http >/tmp/unfer_smoke_llm_http.log 2>&1); then
-    echo "  [pass] logos --features llm-http test run ($(grep -c '^test result: ok' /tmp/unfer_smoke_llm_http.log) suites green)"
+    echo "  [pass] logos --features llm-http test run ($(grep -c '^test result: ok' /tmp/unfer_smoke_llm_http.log) suites green${mm0_note:+; $mm0_note})"
 else
     echo "[FAIL] logos --features llm-http test run"
     tail -30 /tmp/unfer_smoke_llm_http.log
