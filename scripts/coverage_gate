@@ -31,16 +31,11 @@ THRESHOLD=40
 # *measurement* carve-out, not a test exemption: the file must still meet the
 # floor, and the reason must be re-validated when the file changes.
 #
-# prob_kernel/src/session.rs (35) — the H3 event-sourcing surface (fork,
-# compaction, restore/replay, durable fail-closed) is covered by the
-# integration suite (prob_kernel/tests/session.rs), which the --lib-only
-# instrumentation of this gate does not see; the residual zero-regions are
-# llvm-cov string-literal attribution artifacts inside covered match arms.
-# The in-file unit tests (added with the lifecycle pin) hold the lib-harness
-# coverage at 39.9%.
-FLOORS=(
-    "prob_kernel/src/session.rs:35"
-)
+# Re-validated 2026-12-01: empty. `prob_kernel/src/session.rs` carried a 35%
+# floor whose stated reason was that the lib-only harness held it at 39.9%;
+# the fresh measurement is 77.3%, comfortably over the global threshold, so the
+# floor no longer binds and is gone. `session.rs` now clears the ordinary bar.
+FLOORS=()
 
 floor_for() {
     local file="$1"
@@ -51,22 +46,33 @@ floor_for() {
     echo "$THRESHOLD"
 }
 
-# Self-skip exemptions (backend-dependent files). A file added here must be
-# justified: cadabra2/CUDA/GHC/external-service coupling, not merely low
-# coverage. Lines reference `prob_kernel/src` and `unfer_ffi/src` directly.
+# Self-skip exemptions. A file added here must be justified: engine coupling
+# (cadabra2/CUDA/GHC/external service) that self-skips when the backend is
+# absent, or code reachable only through a suite this gate cannot instrument —
+# never merely low coverage. Lines reference `prob_kernel/src` and
+# `unfer_ffi/src` directly.
+# Re-validated 2026-12-01 against fresh measurements (both figures below from
+# this checkout, 16 files measured):
 EXEMPT=(
-    # prob_kernel/src/build.rs — CUDA/device-dependent model compilation; the
-    # QFM/CUDA path needs a GPU to be meaningfully exercised.
+    # prob_kernel/src/build.rs — 24.7%. Not a GPU requirement, whatever the
+    # earlier note said: this machine has a GTX 1060 under CUDA 580.119.02 and
+    # the number does not move. The uncovered mass is the model-compilation
+    # surface (`compile_qfm_pipeline`, `build_prior`, `build_device`), which is
+    # reached from `session.rs` and therefore exercised by the QFM integration
+    # suite in `prob_kernel/tests/session.rs` — invisible to this gate's
+    # `--lib` instrumentation — plus `build_device`'s CUDA arm, which needs
+    # `--features cuda` that the gate does not build.
     "prob_kernel/src/build.rs"
-    # prob_kernel/src/symbolic.rs — Cadabra2 subprocess coupling (S30): the
-    # engine-dependent paths self-skip when `cadabra2-cli` is absent (the same
-    # backend exemption the test suite itself applies); the pure CAS/dialect
-    # paths are covered by the in-file tests.
+    # prob_kernel/src/symbolic.rs — Cadabra2 subprocess coupling (S30), and
+    # genuinely engine-dependent: 35.4% with no `cadabra2-cli` on PATH (the
+    # skip case this exemption exists for, and the case CI runs), 87.8% with
+    # CADABRA_CLI pointed at cadabra2-cli 2.5.15. The exemption covers the
+    # engine-absent run only; with the engine present the file clears the bar.
     "prob_kernel/src/symbolic.rs"
-    # prob_kernel/src/whyml.rs — Why3 subprocess coupling (S36): `why3 prove`
-    # only runs when the external engine is present; the emit/validate paths
-    # are covered by the in-file tests, the prove path skips without why3.
-    "prob_kernel/src/whyml.rs"
+    # prob_kernel/src/whyml.rs — REMOVED at re-validation: it measured 69.4%
+    # with `why3` absent, i.e. the exemption never fired and only served to
+    # mask a real drop from 69.4% to the 40% bar. Why3 coupling is unchanged
+    # (S36); the file is simply above the threshold on its own.
 )
 
 has_tool() { command -v "$1" >/dev/null 2>&1 || [ -x "$TOOLBIN/$1" ]; }
