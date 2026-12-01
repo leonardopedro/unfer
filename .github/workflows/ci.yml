@@ -91,41 +91,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
-      - name: install Why3 + Alt-Ergo (subprocess-only, LGPL)
-        run: |
-          # A shared runner intermittently loses a mirror mid-`update` or finds
-          # the dpkg lock held; three attempts, and only then the real error is
-          # reported (it is worth more than a bare `apt` exit code).
-          for attempt in 1 2 3; do
-            if sudo apt-get update -o Acquire::Retries=3 \
-               && sudo apt-get install -y -o Acquire::Retries=3 why3 alt-ergo; then
-              installed=1
-              break
-            fi
-            echo "::warning::apt attempt $attempt failed; retrying"
-            sleep 10
-          done
-          if [ "${installed:-0}" != 1 ]; then
-            echo "::error::apt could not install why3/alt-ergo on this image"
-            apt-cache policy why3 alt-ergo || true
-            exit 1
-          fi
-          apt-cache policy why3 alt-ergo || true
-          # Printed because the gate's verdict depends on the prover version:
-          # a `Timeout` here is a refusal, and the log must say which engine
-          # refused. The kernel passes an explicit `why3 prove -t` timelimit.
-          why3 --version || true
-          alt-ergo --version || true
-          # A fresh image has no prover configuration; without detection
-          # `why3 prove -P alt-ergo` has no engine to run. Detection's own exit
-          # code is not the check — the provers it actually registered are.
-          why3 config detect || echo "::warning::why3 config detect found no prover"
-          why3 config list-provers || true
-          if ! why3 config list-provers 2>&1 | grep -qi 'alt-ergo'; then
-            echo "::error::why3 has no alt-ergo prover registered; the E6009/E6010/E6029 goals cannot be discharged"
-            why3 config detect || true
-            exit 1
-          fi
+      # Why3 and Alt-Ergo come from the flake's pin, not `apt`: the versions are
+      # part of the verdict (they are what `flake.nix` pins so this repo and
+      # ../australVM prove with one engine), alt-ergo is unfree in nixpkgs, and
+      # the distro package is an unpinned different version. `allowUnfree` is
+      # set for the same reason; the prover stays a subprocess, never linked.
+      - uses: nixbuild/nix-quick-install-action@5bb6a3b3abe66fd09bbf250dce8ada94f856a703  # nixbuild/nix-quick-install-action@v30
+        with:
+          nix_conf: experimental-features = nix-command flakes
+
       - name: build the MM0 toolchain (mm0-rs elaborator + mm0-c verifier)
         run: |
           # Pinned, not `master`: upstream's `mm0-rs` uses `u64::bit_width`
@@ -146,13 +120,39 @@ jobs:
           # one gcc line is the whole verifier.
           gcc ../mm0/mm0-c/main.c -O2 -Wall -o "$HOME/.local/bin/mm0-c"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: confirm the verifiers are on PATH
+      - name: confirm the MM0 verifiers are on PATH
         run: |
-          command -v mm0-rs mm0-c why3 alt-ergo
+          command -v mm0-rs mm0-c
           mm0-rs --version || true
           mm0-c 2>&1 | head -2 || true
+      # `nix shell` rather than a profile install: nothing is written to the
+      # runner's profile, and the gate runs inside the one environment whose
+      # provers are pinned. PATH is inherited, so mm0-rs/mm0-c (step above) and
+      # cargo stay visible.
       - name: run scripts/check-ultrafinitist-usmk
-        run: bash scripts/check-ultrafinitist-usmk
+        run: |
+          nix shell --impure \
+            "github:NixOS/nixpkgs/34ab99075ac4f7e40cf037eef32cb1c360bb85e9#why3" \
+            "github:NixOS/nixpkgs/34ab99075ac4f7e40cf037eef32cb1c360bb85e9#alt-ergo" \
+            -c bash -c '
+              set -eu
+              # Printed because the gate's verdict depends on the prover
+              # version: a `Timeout` is a refusal, so the log must say which
+              # engine refused. The kernel passes `why3 prove -t` explicitly.
+              why3 --version
+              alt-ergo --version
+              # A fresh image has no prover configuration; without detection
+              # `why3 prove -P alt-ergo` has no engine to run. Detection's own
+              # exit code is not the check — the provers it registered are.
+              why3 config detect || echo "::warning::why3 config detect found no prover"
+              why3 config list-provers
+              why3 config list-provers | grep -qi alt-ergo || {
+                echo "::error::why3 has no alt-ergo prover registered"
+                exit 1
+              }
+              bash scripts/check-ultrafinitist-usmk'
+        env:
+          NIXPKGS_ALLOW_UNFREE: "1"
 
   # ---------------------------------------------------------------------------
   # X1/X5 hygiene gates. Cheap, and they catch the class of drift that is
