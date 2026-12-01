@@ -1915,9 +1915,10 @@ the suite's ten tests pass unchanged.
   `/usr/aarch64-linux-gnu`) is not installed on this host. From this `x86_64`
   host the leg is now reproducible anyway: the script's nix fallback resolves
   the cross `gcc-wrapper-16.2.0` and `qemu-aarch64` `11.1.2` on its own, and
-  the `aarch64` build ran `12/12` in `1554.47 s` — a cross build executing the
-  `NEON` kernel under emulation, which is the coverage the `aarch64`-host run
-  above could not supply. That path needed one fix: rustc `1.99` links
+  the `aarch64` build ran `12/12` (`2477.98 s`; the same path had finished in
+  `1554.47 s` on the same host under lighter load) — a cross build executing
+  the `NEON` kernel under emulation, which is the coverage the `aarch64`-host
+  run above could not supply. That path needed one fix: rustc `1.99` links
   `*-linux-gnu` with lld, and a nix cross `gcc-wrapper` never tells the host
   `gcc-ld` shim which machine it is linking for, so the link stopped at
   `--fix-cortex-a53-843419 is only supported on AArch64` after the whole suite

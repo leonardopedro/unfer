@@ -71,13 +71,17 @@ resolve_cross_cc() {
     printf '%s' "$dir/$target-cc"
 }
 
+cc_from_nix=0
 if [ -z "${PHI4_CROSS_CC:-}" ] || [ -z "${PHI4_CROSS_QEMU:-}" ] || [ -z "${PHI4_CROSS_SYSROOT:-}" ]; then
     if ! command -v nix >/dev/null 2>&1; then
         echo "nix required to provide the $target cross linker, sysroot and qemu;" >&2
         echo "set PHI4_CROSS_CC, PHI4_CROSS_QEMU and PHI4_CROSS_SYSROOT to supply them." >&2
         exit 69
     fi
-    PHI4_CROSS_CC="${PHI4_CROSS_CC:-$(resolve_cross_cc)}"
+    if [ -z "${PHI4_CROSS_CC:-}" ]; then
+        cc_from_nix=1
+        PHI4_CROSS_CC="$(resolve_cross_cc)"
+    fi
     PHI4_CROSS_QEMU="${PHI4_CROSS_QEMU:-$(resolve_nix qemu)/bin/${qemu_name}}"
     PHI4_CROSS_SYSROOT="${PHI4_CROSS_SYSROOT:-$(resolve_nix "$cross_attr.glibc")}"
 fi
@@ -117,11 +121,6 @@ if command -v rustup >/dev/null 2>&1 &&
     exit 69
 fi
 
-# env::var style names cargo reads for a cross linker, e.g.
-# CC_AARCH64_UNKNOWN_LINUX_GNU / CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER.
-export "CC_$(printf '%s' "$target" | tr '-' '_')"="$PHI4_CROSS_CC"
-export "CARGO_TARGET_${target_upper}_LINKER"="$PHI4_CROSS_CC"
-
 # The host triple picks the same kernel the plain `cargo test` already ran, so
 # such a run only varies the toolchain and link path. That is still a real check
 # (CI's x86_64 leg exists for exactly that) but it is not what this script is
@@ -131,6 +130,41 @@ if [ "$target" = "$host" ]; then
     echo "note: $target is the host triple, so this run repeats the host's kernel" >&2
     echo "      through a second toolchain; it does not cover the other implementation." >&2
 fi
+
+# rustc 1.99 links `*-linux-gnu` targets with lld by default and drives it
+# through the *host* rustlib's `gcc-ld` shim. A distro cross gcc tells that shim
+# which machine it is linking for, and CI's Ubuntu leg is green on exactly this
+# toolchain pair (run `453`). A nix cross `gcc-wrapper` is a spec-wrapping
+# script instead of a driver, and under it the same link stops at
+# "rust-lld: error: --fix-cortex-a53-843419 is only supported on AArch64" --
+# the aarch64 suite could be compiled and never linked that way. So for a
+# nix-resolved compiler on a non-host target the cross gcc's own linker is
+# restored: a wrapper appends `-fuse-ld=bfd` after rustc's arguments (the last
+# `-fuse-ld` wins). This is deliberately not an RUSTFLAGS override -- that would
+# replace .cargo/config.toml's `target_arch = "aarch64"` fp16 flags, which the
+# `gemm` build needs, and break the cross build for an unrelated reason.
+cross_cc_real="$PHI4_CROSS_CC"
+linker_shim_dir=""
+cleanup_shim() {
+    if [ -n "$linker_shim_dir" ]; then
+        rm -rf "$linker_shim_dir"
+    fi
+}
+trap cleanup_shim EXIT
+if [ "$target" != "$host" ] && [ "$cc_from_nix" = 1 ]; then
+    linker_shim_dir="$(mktemp -d)"
+    cat > "$linker_shim_dir/cc" <<SHIM
+#!/bin/sh
+exec "$cross_cc_real" "\$@" -fuse-ld=bfd
+SHIM
+    chmod +x "$linker_shim_dir/cc"
+    PHI4_CROSS_CC="$linker_shim_dir/cc"
+fi
+
+# env::var style names cargo reads for a cross linker, e.g.
+# CC_AARCH64_UNKNOWN_LINUX_GNU / CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER.
+export "CC_$(printf '%s' "$target" | tr '-' '_')"="$PHI4_CROSS_CC"
+export "CARGO_TARGET_${target_upper}_LINKER"="$PHI4_CROSS_CC"
 
 echo "== building tests/phi4_momentum_sirk for $target" >&2
 # Ask for the artifact stream: cargo prints `Executable ...` only when it actually
@@ -153,7 +187,7 @@ fi
 
 # qemu needs the target's loader and libc under -L; libgcc_s is a private dependency
 # of the cross gcc, so take it from the compiler itself rather than guessing.
-libgcc_dir="$(dirname "$("$PHI4_CROSS_CC" -print-file-name=libgcc_s.so.1)")"
+libgcc_dir="$(dirname "$("$cross_cc_real" -print-file-name=libgcc_s.so.1)")"
 
 echo "== running $(basename "$binary") under $PHI4_CROSS_QEMU" >&2
 LD_LIBRARY_PATH="$libgcc_dir" "$PHI4_CROSS_QEMU" -L "$PHI4_CROSS_SYSROOT" \
