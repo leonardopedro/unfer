@@ -25,6 +25,12 @@ unambiguous:
     transcribed by hand from the record while the cells they describe are
     emitted, so a truncated radius is invisible without this check.
 
+It also holds the doc's heading depth: `##` for a numbered part and `###` for a
+section are the only levels this file uses, and parts inside a section are bold
+run-in labels. A `####` is not a wrong number, but it nests §8 one level deeper
+than every sibling section the moment someone adds it, which is how §8.5 acquired
+six of them.
+
 Prose timings elsewhere in the doc are deliberately **not** parsed: they mix
 generations on purpose (the doc labels the `aarch64` campaign, the map-walk era
 of §§5.6/5.9, and the quiet-window substitutions as separate measurements), and
@@ -76,6 +82,10 @@ class Failure(Exception):
     pass
 
 
+# Any heading at `####` or deeper.
+DEEP_HEADING = re.compile(r"^#{4,} ", re.M)
+
+
 def to_seconds(value, unit):
     """Return (seconds, half_ulp_seconds) for a printed `value unit`."""
     decimals = len(value.split(".")[1]) if "." in value else 0
@@ -117,6 +127,18 @@ def require(pattern, text, name):
             "cannot see the quote it guards"
         )
     return match
+
+
+def check_heading_depth(doc):
+    """`##` and `###` only: a deeper heading leaves the doc's own outline."""
+    for match in DEEP_HEADING.finditer(doc):
+        line = doc.count("\n", 0, match.start()) + 1
+        heading = doc[match.start() : doc.find("\n", match.start())]
+        raise Failure(
+            f"line {line}: `{heading.strip()}` is deeper than `###` — this doc "
+            "nests parts as bold run-in labels, not as headings; demote it or "
+            "promote the parent"
+        )
 
 
 def check_digest_table(doc, problems):
@@ -384,6 +406,7 @@ def main():
         check_rank2_table(doc, record, problems)
         check_single_pass_paragraph(doc, record, problems)
         check_tolerance_sweep_tables(doc, record, problems)
+        check_heading_depth(doc)
     except Failure as failure:
         print(f"FAIL phi4-doc-timings: {failure}", file=sys.stderr)
         return 1
@@ -401,7 +424,7 @@ def main():
     print(
         "ok phi4-doc-timings: §2 digests (5), §3 cutoff lists (17 + 17), §5.2 "
         "runtime column (17), §8.5 sweep tables (7 + 7), the two clocks and the "
-        "peak RSS all match the record"
+        "peak RSS all match the record, and no heading is deeper than `###`"
     )
     return 0
 
