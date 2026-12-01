@@ -3296,6 +3296,120 @@
     "responses.null_control",
     "responses.spread"
   ],
+  "momentum_support_tolerance_sweep": {
+    "base_tolerance": 0.001,
+    "decades": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "leakage_floor_constant": "radius * sqrt(1 - ball_weight_fraction) / 2, the constant dispersion_floor_composed_of_support_leakage consumes",
+    "quadrature": "same vacuum_momentum_ball_mass / vacuum_momentum_support_radius as every momentum_support record",
+    "status": "derived (closed-form seed density)",
+    "trend": "the constant is monotonically decreasing in the tolerance; the radius shrinks more slowly than sqrt(1 - leakage) grows",
+    "widths": [
+      {
+        "cells": "unit (base, null_control, coupled, change_of_basis)",
+        "rows": [
+          {
+            "ball_weight_fraction": 0.0009999841228128614,
+            "leakage_floor_constant": 0.0778990218719035,
+            "radius": 0.155876,
+            "tolerance": 0.001
+          },
+          {
+            "ball_weight_fraction": 0.00009999669674322955,
+            "leakage_floor_constant": 0.03610469468950212,
+            "radius": 0.072213,
+            "tolerance": 0.0001
+          },
+          {
+            "ball_weight_fraction": 9.999137498908945e-6,
+            "leakage_floor_constant": 0.016751916247014945,
+            "radius": 0.033504,
+            "tolerance": 0.00001
+          },
+          {
+            "ball_weight_fraction": 9.999504565592355e-7,
+            "leakage_floor_constant": 0.007774996112691629,
+            "radius": 0.01555,
+            "tolerance": 1e-6
+          },
+          {
+            "ball_weight_fraction": 9.997286462891139e-8,
+            "leakage_floor_constant": 0.003608499819623955,
+            "radius": 0.007217,
+            "tolerance": 1.0000000000000001e-7
+          },
+          {
+            "ball_weight_fraction": 9.998889426224481e-9,
+            "leakage_floor_constant": 0.0016749999916259302,
+            "radius": 0.00335,
+            "tolerance": 1e-8
+          },
+          {
+            "ball_weight_fraction": 9.98094208380236e-10,
+            "leakage_floor_constant": 0.0007769999996122404,
+            "radius": 0.001554,
+            "tolerance": 1e-9
+          }
+        ],
+        "width_k": 1.0
+      },
+      {
+        "cells": "spread",
+        "rows": [
+          {
+            "ball_weight_fraction": 0.0009999841228128614,
+            "leakage_floor_constant": 0.11684853280785526,
+            "radius": 0.23381399999999997,
+            "tolerance": 0.001
+          },
+          {
+            "ball_weight_fraction": 0.00009999669674322955,
+            "leakage_floor_constant": 0.05415704203425318,
+            "radius": 0.1083195,
+            "tolerance": 0.0001
+          },
+          {
+            "ball_weight_fraction": 9.999137498908945e-6,
+            "leakage_floor_constant": 0.025127874370522416,
+            "radius": 0.050255999999999995,
+            "tolerance": 0.00001
+          },
+          {
+            "ball_weight_fraction": 9.999504565592355e-7,
+            "leakage_floor_constant": 0.011662494169037443,
+            "radius": 0.023325,
+            "tolerance": 1e-6
+          },
+          {
+            "ball_weight_fraction": 9.997286462891139e-8,
+            "leakage_floor_constant": 0.0054127497294359315,
+            "radius": 0.0108255,
+            "tolerance": 1.0000000000000001e-7
+          },
+          {
+            "ball_weight_fraction": 9.998889426224481e-9,
+            "leakage_floor_constant": 0.002512499987438895,
+            "radius": 0.005025,
+            "tolerance": 1e-8
+          },
+          {
+            "ball_weight_fraction": 9.98094208380236e-10,
+            "leakage_floor_constant": 0.0011654999994183607,
+            "radius": 0.002331,
+            "tolerance": 1e-9
+          }
+        ],
+        "width_k": 1.5
+      }
+    ]
+  },
   "parity_and_comparisons": {
     "continuous": {
       "he2_k2_coupling": 0.5000000000000001,

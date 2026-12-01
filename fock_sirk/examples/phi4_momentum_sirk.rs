@@ -88,6 +88,56 @@ fn momentum_support_json(width_k: f64) -> Value {
     })
 }
 
+/// Tolerances swept by [`momentum_support_tolerance_sweep`]: the recording
+/// tolerance of every cell, then one decade tighter at a time.
+const MOMENTUM_SUPPORT_TOLERANCE_DECADES: std::ops::RangeInclusive<i32> = 0..=6;
+
+/// The tolerance sweep, recorded beside the cells.
+///
+/// Tightening the recording tolerance shrinks the effective radius, but it
+/// shrinks the tolerated leakage faster, so the constant the floor
+/// `dispersion_floor_composed_of_support_leakage` is fed,
+/// `radius * sqrt(1 - ball_weight_fraction) / 2`, is monotonically decreasing
+/// in the tolerance. Recording the whole sweep makes that trend auditable from
+/// the fixture alone, without re-deriving the radius function.
+fn momentum_support_tolerance_sweep() -> Value {
+    let arms = [
+        ("unit (base, null_control, coupled, change_of_basis)", 1.0),
+        ("spread", 1.5),
+    ];
+    let widths: Vec<Value> = arms
+        .iter()
+        .map(|&(label, width_k)| {
+            let rows: Vec<Value> = MOMENTUM_SUPPORT_TOLERANCE_DECADES
+                .map(|decade| MOMENTUM_SUPPORT_TOLERANCE * 10f64.powi(-decade))
+                .map(|tolerance| {
+                    let (radius, fraction) =
+                        nested_fock_algebra::phi4_momentum::vacuum_momentum_support_radius(
+                            width_k,
+                            tolerance,
+                        );
+                    json!({
+                        "tolerance": tolerance,
+                        "radius": radius,
+                        "ball_weight_fraction": fraction,
+                        "leakage_floor_constant": radius * (1.0 - fraction).sqrt() / 2.0,
+                    })
+                })
+                .collect();
+            json!({ "width_k": width_k, "cells": label, "rows": rows })
+        })
+        .collect();
+    json!({
+        "status": "derived (closed-form seed density)",
+        "base_tolerance": MOMENTUM_SUPPORT_TOLERANCE,
+        "decades": MOMENTUM_SUPPORT_TOLERANCE_DECADES.collect::<Vec<_>>(),
+        "leakage_floor_constant": "radius * sqrt(1 - ball_weight_fraction) / 2, the constant dispersion_floor_composed_of_support_leakage consumes",
+        "trend": "the constant is monotonically decreasing in the tolerance; the radius shrinks more slowly than sqrt(1 - leakage) grows",
+        "quadrature": "same vacuum_momentum_ball_mass / vacuum_momentum_support_radius as every momentum_support record",
+        "widths": widths,
+    })
+}
+
 /// Attach the momentum-support record to a cell, including one reused from a
 /// merged record written before the field existed.
 fn with_momentum_support(mut cell: Value, width_k: f64) -> Value {
@@ -1247,6 +1297,10 @@ fn main() {
     root.insert("rank_sweep".into(), ranks);
     root.insert("responses".into(), responses);
     root.insert("parity_and_comparisons".into(), parity);
+    root.insert(
+        "momentum_support_tolerance_sweep".into(),
+        momentum_support_tolerance_sweep(),
+    );
     root.insert(
         "limitations".into(),
         json!([

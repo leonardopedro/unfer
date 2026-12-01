@@ -1135,6 +1135,218 @@ fn recorded_cells_carry_the_effective_momentum_support_radius() {
     }
 }
 
+/// Tightening the recorded ball tolerance shrinks the effective radius and the
+/// leakage-floor constant it feeds.
+///
+/// `dispersion_floor_composed_of_support_leakage` states the floor at
+/// `(k₀ · √(1 − δ)) / 2`, where `k₀` is the recorded ball radius and `δ` the
+/// ball's mass fraction. A Gaussian seed has weight everywhere, so the radius
+/// and `δ` are both chosen by the tolerance: a tighter tolerance admits a
+/// smaller ball (smaller `k₀`) carrying less leaked weight (smaller `δ`). Both
+/// moves lower the constant, so the floor a cell can claim weakens monotonically
+/// as its tolerance tightens. This test starts from the tolerance each cell
+/// actually records and re-derives the pair at successively tighter tolerances.
+#[test]
+fn tighter_recording_tolerance_shrinks_the_leakage_floor_constant() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../docs/fixtures/phi4_momentum_sirk_sweep.json"
+    );
+    let text = std::fs::read_to_string(path).expect("record is checked in");
+    let record: serde_json::Value = serde_json::from_str(&text).expect("record JSON");
+
+    let mut recorded = Vec::new();
+    for key in ["tail_sweep_fixed_rank_2", "method_contrast_fixed_rank_4"] {
+        recorded.extend(
+            record["cutoff_sweep"][key]
+                .as_array()
+                .expect("cutoff sweep arm")
+                .iter()
+                .cloned(),
+        );
+    }
+    recorded.extend(
+        record["rank_sweep"]["cells"]
+            .as_array()
+            .expect("rank sweep")
+            .iter()
+            .cloned(),
+    );
+    recorded.push(record["rank_two_cell"].clone());
+    for name in ["base", "null_control", "coupled", "spread"] {
+        recorded.push(record["responses"]["cells"][name].clone());
+    }
+    recorded.push(record["responses"]["change_of_basis_control"].clone());
+
+    // The record's distinct (width, tolerance) pairs; the test sweeps below each
+    // one rather than inventing a tolerance no cell states.
+    let mut pairs: Vec<(f64, f64)> = recorded
+        .iter()
+        .map(|cell| {
+            let support = &cell["momentum_support"];
+            (
+                support["width_k"].as_f64().expect("recorded width_k"),
+                support["fraction_tolerance"]
+                    .as_f64()
+                    .expect("recorded fraction tolerance"),
+            )
+        })
+        .collect();
+    pairs.sort_by(|a, b| a.partial_cmp(b).expect("finite support parameters"));
+    pairs.dedup_by(|a, b| a == b);
+    assert_eq!(
+        pairs.len(),
+        2,
+        "the record states the unit and the wider (`spread`) seed: {pairs:?}"
+    );
+
+    for (width_k, recorded_tolerance) in pairs {
+        assert!(width_k > 0.0, "positive Mehler width {width_k}");
+        assert!(
+            recorded_tolerance > 0.0 && recorded_tolerance < 1.0,
+            "recorded tolerance {recorded_tolerance} is a mass fraction in (0, 1)"
+        );
+
+        let mut previous: Option<(f64, f64, f64, f64)> = None;
+        for decade in 0..=6 {
+            let tolerance = recorded_tolerance * 10f64.powi(-decade);
+            let (radius, fraction) = vacuum_momentum_support_radius(width_k, tolerance);
+            // The leakage-floor constant of the pair the cell can actually use.
+            let floor = radius * (1.0 - fraction).sqrt() / 2.0;
+
+            assert!(
+                fraction <= tolerance,
+                "width {width_k}: ball mass {fraction} exceeds tolerance {tolerance}"
+            );
+            assert!(
+                radius > 0.0,
+                "width {width_k}: a tighter tolerance must keep a positive radius"
+            );
+            assert!(
+                fraction < 1.0,
+                "width {width_k}: the ball must leave weight outside at tolerance {tolerance}"
+            );
+
+            if let Some((prev_tolerance, prev_radius, prev_fraction, prev_floor)) = previous {
+                assert!(
+                    tolerance < prev_tolerance,
+                    "the sweep tightens its tolerance"
+                );
+                assert!(
+                    radius < prev_radius,
+                    "width {width_k}: radius {radius} at tolerance {tolerance} does not shrink \
+                     from {prev_radius} at {prev_tolerance}"
+                );
+                assert!(
+                    fraction < prev_fraction,
+                    "width {width_k}: leakage {fraction} at tolerance {tolerance} does not shrink \
+                     from {prev_fraction} at {prev_tolerance}"
+                );
+                assert!(
+                    floor < prev_floor,
+                    "width {width_k}: leakage-floor constant {floor} at tolerance {tolerance} does \
+                     not shrink from {prev_floor} at {prev_tolerance}"
+                );
+            }
+            previous = Some((tolerance, radius, fraction, floor));
+        }
+    }
+}
+
+/// The tolerance sweep is recorded in the fixture, so the shrinking floor
+/// constant is auditable without running the test above.
+///
+/// The table re-derives `vacuum_momentum_support_radius` and the constant
+/// `radius · √(1 − δ) / 2` at the recording tolerance and six decades tighter,
+/// for both seed widths the record uses. This test binds that table to the live
+/// function and to the per-cell `momentum_support` records it starts from.
+#[test]
+fn recorded_tolerance_sweep_table_reproduces_the_shrinking_floor_constant() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../docs/fixtures/phi4_momentum_sirk_sweep.json"
+    );
+    let text = std::fs::read_to_string(path).expect("record is checked in");
+    let record: serde_json::Value = serde_json::from_str(&text).expect("record JSON");
+    let sweep = &record["momentum_support_tolerance_sweep"];
+
+    assert_eq!(sweep["status"], "derived (closed-form seed density)");
+    let base_tolerance = sweep["base_tolerance"].as_f64().expect("base tolerance");
+    let decades: Vec<i32> = sweep["decades"]
+        .as_array()
+        .expect("recorded decades")
+        .iter()
+        .map(|d| d.as_i64().expect("decade") as i32)
+        .collect();
+    assert_eq!(decades, (0..=6).collect::<Vec<_>>());
+
+    let widths = sweep["widths"].as_array().expect("recorded widths");
+    assert_eq!(widths.len(), 2, "the unit and the wider (`spread`) seed");
+
+    for arm in widths {
+        let width_k = arm["width_k"].as_f64().expect("recorded width_k");
+        let rows = arm["rows"].as_array().expect("recorded rows");
+        assert_eq!(rows.len(), decades.len());
+
+        let mut previous: Option<(f64, f64, f64, f64)> = None;
+        for row in rows {
+            let decade = row["tolerance"]
+                .as_f64()
+                .map(|t| (base_tolerance / t).log10().round() as i32)
+                .expect("recorded tolerance");
+            let tolerance = base_tolerance * 10f64.powi(-decade);
+            assert_eq!(
+                row["tolerance"].as_f64(),
+                Some(tolerance),
+                "width {width_k}: row tolerance is {base_tolerance} x 10^-{decade}"
+            );
+
+            let (radius, fraction) = vacuum_momentum_support_radius(width_k, tolerance);
+            let floor = radius * (1.0 - fraction).sqrt() / 2.0;
+            assert_eq!(
+                row["radius"].as_f64(),
+                Some(radius),
+                "width {width_k}: recorded radius at {tolerance}"
+            );
+            assert_eq!(
+                row["ball_weight_fraction"].as_f64(),
+                Some(fraction),
+                "width {width_k}: recorded ball mass at {tolerance}"
+            );
+            assert_eq!(
+                row["leakage_floor_constant"].as_f64(),
+                Some(floor),
+                "width {width_k}: recorded leakage-floor constant at {tolerance}"
+            );
+
+            if let Some((prev_tolerance, prev_radius, prev_fraction, prev_floor)) = previous {
+                assert!(tolerance < prev_tolerance, "the table tightens its tolerance");
+                assert!(radius < prev_radius, "width {width_k}: radius does not shrink");
+                assert!(
+                    fraction < prev_fraction,
+                    "width {width_k}: ball mass does not shrink"
+                );
+                assert!(
+                    floor < prev_floor,
+                    "width {width_k}: leakage-floor constant does not shrink"
+                );
+            }
+            previous = Some((tolerance, radius, fraction, floor));
+        }
+
+        // The loosest row is exactly what the cells of this width record.
+        let arm_name = if width_k == 1.0 { "base" } else { "spread" };
+        let cell = &record["responses"]["cells"][arm_name]["momentum_support"];
+        assert_eq!(cell["width_k"].as_f64(), Some(width_k));
+        assert_eq!(cell["radius"].as_f64(), rows[0]["radius"].as_f64());
+        assert_eq!(
+            cell["ball_weight_fraction"].as_f64(),
+            rows[0]["ball_weight_fraction"].as_f64()
+        );
+        assert_eq!(cell["fraction_tolerance"].as_f64(), Some(base_tolerance));
+    }
+}
+
 #[test]
 fn parity_gap_and_comparison_contrast() {
     let t = 0.05;
