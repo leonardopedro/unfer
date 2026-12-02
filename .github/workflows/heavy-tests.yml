@@ -40,15 +40,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
 
-      # Same X7 discipline as ci.yml: named ref, resolved SHA echoed.
+      # Same X7 discipline as ci.yml: the pin from .github/sibling-pins, resolved
+      # commit echoed. A ~3 h job is the worst place for a moving branch tip.
       - name: checkout dynamic-arctic sibling (unfer_consensus path dep)
-        env:
-          DYNAMIC_ARCTIC_REF: main
-        run: |
-          set -euo pipefail
-          git clone --depth 1 --branch "$DYNAMIC_ARCTIC_REF" \
-            https://github.com/leonardopedro/dynamic-arctic.git ../dynamic-arctic
-          echo "  ../dynamic-arctic @ $(git -C ../dynamic-arctic rev-parse HEAD)"
+        run: bash scripts/checkout-sibling dynamic-arctic ../dynamic-arctic
 
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2

@@ -24,6 +24,11 @@ jobs:
       # push with the same rows, which is a gate that had stopped carrying
       # information. Each entry is the public upstream of the sibling the row
       # points at; the link only needs the directory to exist.
+      #
+      # Deliberately NOT pinned from .github/sibling-pins, unlike every build
+      # job: this gate's subject *is* the live sibling trees (a link that broke
+      # on a sibling's main today is the finding), and nothing here compiles
+      # their code, so a moving tip cannot make it red for an unrelated reason.
       - name: workspace layout (root ATTRIBUTION + sibling repos)
         run: |
           curl -fsSL https://raw.githubusercontent.com/leonardopedro/emthin/main/workspace-backup/ATTRIBUTION.md -o ../ATTRIBUTION.md

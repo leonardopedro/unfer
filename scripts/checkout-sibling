@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Check out a sibling repository at the commit pinned in .github/sibling-pins.
+#
+#   bash scripts/checkout-sibling <name> <dest>
+#
+# A pin is a commit, not a branch: the tree under test must not change because a
+# sibling pushed while the job sat in the queue. The resolved commit is echoed on
+# stdout, so a red run always names the sibling state it was built against, and
+# it is asserted against the pin so a typo in the table fails here rather than as
+# an unrelated compile error.
+#
+# `git clone --branch` cannot take a commit, so a pinned checkout is init +
+# fetch --depth 1 <sha> + detached checkout.
+set -euo pipefail
+
+usage() {
+  echo "usage: checkout-sibling <name> <dest>" >&2
+  exit 2
+}
+
+[ $# -eq 2 ] || usage
+name=$1
+dest=$2
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+pins="$root/.github/sibling-pins"
+
+line=$(awk -v n="$name" '$1 == n { printf "%s %s %s", $2, $3, $4; exit }' "$pins")
+[ -n "$line" ] || {
+  echo "checkout-sibling: no pin for '$name' in $pins" >&2
+  exit 2
+}
+read -r url ref sha <<<"$line"
+
+# Never clobber a checkout someone is working in: a local ../dynamic-arctic is a
+# sibling writer's tree, not ours to delete. A caller that means to replace one
+# removes it first, visibly.
+if [ -e "$dest" ]; then
+  echo "checkout-sibling: $dest already exists; remove it first to re-check out" >&2
+  exit 1
+fi
+
+if [ "$sha" = "-" ]; then
+  git clone --depth 1 --branch "$ref" "$url" "$dest"
+else
+  git init -q "$dest"
+  git -C "$dest" remote add origin "$url"
+  git -C "$dest" fetch -q --depth 1 origin "$sha"
+  git -C "$dest" checkout -q --detach FETCH_HEAD
+fi
+
+head=$(git -C "$dest" rev-parse HEAD)
+if [ "$sha" != "-" ] && [ "$head" != "$sha" ]; then
+  echo "checkout-sibling: $dest resolved to $head, pinned $sha" >&2
+  exit 1
+fi
+echo "  $dest @ $head"

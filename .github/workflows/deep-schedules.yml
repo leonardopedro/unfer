@@ -62,7 +62,7 @@ jobs:
       # unfer_consensus path-deps ../../dynamic-arctic; the default checkout puts
       # the repo at $GITHUB_WORKSPACE, so the sibling must sit one level up.
       - name: checkout dynamic-arctic as sibling (unfer_consensus path dep)
-        run: git clone --depth 1 --branch main https://github.com/leonardopedro/dynamic-arctic.git ../dynamic-arctic
+        run: bash scripts/checkout-sibling dynamic-arctic ../dynamic-arctic
 
       - name: cache cargo registry and target
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684  # actions/cache@v4

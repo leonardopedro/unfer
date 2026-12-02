@@ -31,7 +31,10 @@ jobs:
       # unfer_consensus path-deps ../../dynamic-arctic; default checkout puts
       # the repo at $GITHUB_WORKSPACE, so the sibling must sit one level up.
       - name: checkout dynamic-arctic as sibling (unfer_consensus path dep)
-        run: git clone --depth 1 --branch main https://github.com/leonardopedro/dynamic-arctic.git ../dynamic-arctic
+        run: bash scripts/checkout-sibling dynamic-arctic ../dynamic-arctic
+      # All siblings come from .github/sibling-pins (via scripts/checkout-sibling),
+      # so no job here can go red because a sibling pushed while it was queued.
+      #
       # A6: smoke_gate's smokes 2-3 exercise binaries that live in *sibling*
       # repos (`unfer_agent` in velysterm, `modhost` in australVM). Without the
       # siblings they print [gap] ("tooling absent") and the job stayed green
@@ -41,11 +44,11 @@ jobs:
       # steps is a hard [FAIL] inside smoke_gate itself.
       - name: checkout velysterm + australVM as siblings (smoke_gate smokes 2-3)
         run: |
-          git clone --depth 1 --branch main https://github.com/leonardopedro/velysterm.git ../velysterm
+          bash scripts/checkout-sibling velysterm ../velysterm
           # master, not main: australVM's only remote branch is `master`
           # (`git ls-remote --heads` shows refs/heads/master alone), so
           # `--branch main` made this step the exact point H1 went red.
-          git clone --depth 1 --branch master https://github.com/leonardopedro/australVM.git ../australVM
+          bash scripts/checkout-sibling australVM ../australVM
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
       - name: install LLVM coverage tools (H11 per-file coverage gate)
         run: rustup component add llvm-tools-preview
@@ -102,8 +105,8 @@ jobs:
       # `master`, not `main`: australVM has no `main` branch on the remote.
       - name: checkout australVM + dynamic-arctic as siblings (workspace manifests)
         run: |
-          git clone --depth 1 --branch master https://github.com/leonardopedro/australVM.git ../australVM
-          git clone --depth 1 --branch main https://github.com/leonardopedro/dynamic-arctic.git ../dynamic-arctic
+          bash scripts/checkout-sibling australVM ../australVM
+          bash scripts/checkout-sibling dynamic-arctic ../dynamic-arctic
       # Why3 and Alt-Ergo come from the flake's pin, not `apt`: the versions are
       # part of the verdict (they are what `flake.nix` pins so this repo and
       # ../australVM prove with one engine), alt-ergo is unfree in nixpkgs, and
@@ -232,7 +235,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
       - name: checkout timepiece as sibling (shared LaTeX source of record)
-        run: git clone --depth 1 --branch main https://github.com/leonardopedro/timepiece.git ../timepiece
+        run: bash scripts/checkout-sibling timepiece ../timepiece
       - name: no tracked build artifacts (X5)
         run: bash scripts/tree-size
       - name: book.tex / ODE.tex in sync (X1)
@@ -245,18 +248,18 @@ jobs:
       # checkout, its own ledger -- the workspace root here holds siblings,
       # not the root ledger, so resolution must succeed from unfer's own rows.
       #
-      # Push-race guard: ../timepiece is cloned at job start, so a ledger row
-      # pushed to timepiece while this run is starting loses the race and
-      # surfaces as unresolved hits that are in fact resolved upstream (run
-      # #246 died exactly here, its rows landing 74 s too late). A failure
-      # therefore re-clones the sibling from current main and retries once; a
-      # real regression fails both attempts and stays red.
+      # ../timepiece is pinned (.github/sibling-pins), so the push race this
+      # guard was written for — run #246 died on ledger rows that landed 74 s too
+      # late — cannot decide this verdict any more: two runs of the same commit
+      # see the same timepiece. The retry is kept for the other way the clone
+      # can be wrong, a truncated or interrupted checkout, and it re-checks out
+      # the same pinned commit rather than chasing the tip.
       - name: attribution ledger (X9)
         run: |
           if bash scripts/check-attribution; then exit 0; fi
-          echo "X9: re-cloning ../timepiece from current main and retrying once (push-race guard)" >&2
+          echo "X9: re-checking out pinned ../timepiece and retrying once" >&2
           rm -rf ../timepiece
-          git clone --depth 1 --branch main https://github.com/leonardopedro/timepiece.git ../timepiece
+          bash scripts/checkout-sibling timepiece ../timepiece
           bash scripts/check-attribution
       # M9: the truncated-vs-continuum and gauge-fixed-vs-lattice boundaries are
       # prose, so nothing checks them by default and a future edit can upgrade a
@@ -325,9 +328,9 @@ jobs:
       # first run of this job failed.
       - name: checkout the two sibling path deps
         run: |
-          git clone --depth 1 --branch main https://github.com/leonardopedro/dynamic-arctic.git ../dynamic-arctic
+          bash scripts/checkout-sibling dynamic-arctic ../dynamic-arctic
           # master, not main: australVM's only remote branch is `master`
-          git clone --depth 1 --branch master https://github.com/leonardopedro/australVM.git ../australVM
+          bash scripts/checkout-sibling australVM ../australVM
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
       - name: build the examples the quick rows run
@@ -415,37 +418,19 @@ jobs:
       # ---------------------------------------------------------------------
       # Sibling pins (X7).
       #
-      # Every sibling is checked out at an explicitly named ref rather than at
-      # whatever the remote's default branch happens to be. Branch names are
-      # legal values here; a 40-character commit SHA is the stronger choice and
-      # is what makes a red run reproducible months later.
-      #
-      # These are `main` (australVM: `master` — it has no `main` branch on
-      # the remote) because that is what has been observed to exist on the
-      # remotes. They are NOT invented SHAs: pinning to a commit that was never
-      # pushed would break every run of this job, which is a worse outcome than
-      # tracking a branch. To pin, replace the value with a real SHA from
-      # `git ls-remote <url> refs/heads/main` and commit that; the resolved SHA
-      # is echoed by the report step below either way, so a failure always names
-      # the exact commit it saw.
+      # Every sibling is checked out at the commit recorded in
+      # .github/sibling-pins, through scripts/checkout-sibling. A branch name in
+      # that table would be legal but weak: a tip that moves under a queued job
+      # turns it red for a reason that has nothing to do with the tree under
+      # test. The resolved commit is echoed by the helper, so a failure always
+      # names the sibling state it saw.
       # ---------------------------------------------------------------------
-      - name: checkout siblings at pinned refs
-        env:
-          DYNAMIC_ARCTIC_REF: main
-          VELYSTERM_REF: main
-          # master: australVM has no `main` branch on the remote.
-          AUSTRALVM_REF: master
-          EMTHIN_REF: main
+      - name: checkout siblings at pinned commits
         run: |
           set -euo pipefail
-          clone() {
-            local url="$1" ref="$2" dest="$3"
-            git clone --depth 1 --branch "$ref" "$url" "$dest"
-            echo "  $dest @ $(git -C "$dest" rev-parse HEAD)"
-          }
-          clone https://github.com/leonardopedro/dynamic-arctic.git "$DYNAMIC_ARCTIC_REF" ../dynamic-arctic
-          clone https://github.com/leonardopedro/velysterm.git       "$VELYSTERM_REF"       ../velysterm
-          clone https://github.com/leonardopedro/australVM.git        "$AUSTRALVM_REF"       ../australVM
+          bash scripts/checkout-sibling dynamic-arctic ../dynamic-arctic
+          bash scripts/checkout-sibling velysterm       ../velysterm
+          bash scripts/checkout-sibling australVM       ../australVM
 
       # emthin is cloned separately and best-effort. Two reasons, both honest:
       #   * its remote URL was inferred from the sibling naming convention and
@@ -456,13 +441,9 @@ jobs:
       # good. It is reported as its own verdict — SKIP, meaning "not covered",
       # never PASS — because a gate that silently stops covering something is
       # how a gap becomes invisible.
-      - name: checkout emthin at pinned ref (best effort)
-        env:
-          EMTHIN_REF: main
+      - name: checkout emthin at pinned commit (best effort)
         run: |
-          git clone --depth 1 --branch "$EMTHIN_REF" \
-            https://github.com/leonardopedro/emthin.git ../emthin \
-            && echo "  ../emthin @ $(git -C ../emthin rev-parse HEAD)" \
+          bash scripts/checkout-sibling emthin ../emthin \
             || echo "  NOTE: emthin checkout failed; the emthin step will report SKIP"
 
       # velysterm's document crates are Bevy-free but not dependency-free:
@@ -731,32 +712,20 @@ jobs:
       # also makes a red run reproducible months later against the sibling state
       # it actually saw.
       #
-      # `git clone --branch` cannot take a commit, so the pin is fetched
-      # directly; the resolved SHA is echoed on every run, so a failure always
-      # names the sibling commit it was built against.
+      # The pins live in .github/sibling-pins, one row per sibling, read by
+      # scripts/checkout-sibling — one place to bump, and the same commit for
+      # every job. (`git clone --branch` cannot take a commit, so a pinned
+      # checkout is init + fetch --depth 1 <sha> + detached checkout; the helper
+      # also asserts the resolved HEAD against the pin.)
       #
       # Bump deliberately, never automatically:
       #   git ls-remote <url> refs/heads/<branch>
-      # then update the env value here and in the commit that bumps it.
+      # then edit the table in the commit that says why.
       - name: checkout siblings at pinned commits
-        env:
-          # dynamic-arctic `main` @ 2026-10-29 (ced862d6), unchanged since.
-          DYNAMIC_ARCTIC_SHA: ced862d689940f7abca9bb2bf38f3f32cb398793
-          # australVM `master` @ 2026-12-02 (e996c83d). master, not main:
-          # australVM has no `main` branch on the remote.
-          AUSTRALVM_SHA: e996c83d48bf63cdadcd8b135841d5ac79d78cd6
         run: |
           set -euo pipefail
-          pin() {
-            local url="$1" sha="$2" dest="$3"
-            git init -q "$dest"
-            git -C "$dest" remote add origin "$url"
-            git -C "$dest" fetch -q --depth 1 origin "$sha"
-            git -C "$dest" checkout -q --detach FETCH_HEAD
-            echo "  $dest @ $(git -C "$dest" rev-parse HEAD)"
-          }
-          pin https://github.com/leonardopedro/dynamic-arctic.git "$DYNAMIC_ARCTIC_SHA" ../dynamic-arctic
-          pin https://github.com/leonardopedro/australVM.git "$AUSTRALVM_SHA" ../australVM
+          bash scripts/checkout-sibling dynamic-arctic ../dynamic-arctic
+          bash scripts/checkout-sibling australVM       ../australVM
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
       - name: cargo build
@@ -930,7 +899,7 @@ jobs:
       # unfer_consensus path-deps ../../dynamic-arctic; default checkout puts
       # the repo at $GITHUB_WORKSPACE, so the sibling must sit one level up.
       - name: checkout dynamic-arctic as sibling (unfer_consensus path dep)
-        run: git clone --depth 1 --branch main https://github.com/leonardopedro/dynamic-arctic.git ../dynamic-arctic
+        run: bash scripts/checkout-sibling dynamic-arctic ../dynamic-arctic
       # Every cargo invocation here starts with `cargo metadata`, which must
       # load the manifest of *each* workspace member: fock_sirk path-deps
       # ../australVM/safestos/gpu (avm-gpu), so without this clone fmt, clippy,
@@ -939,7 +908,7 @@ jobs:
       - name: checkout australVM as sibling (fock_sirk path dep)
         run: |
           # master, not main: australVM's only remote branch is `master`.
-          git clone --depth 1 --branch master https://github.com/leonardopedro/australVM.git ../australVM
+          bash scripts/checkout-sibling australVM ../australVM
       # Explicit 1.99.0: rust-toolchain.toml overrides the toolchain the action
       # installs, so without the explicit pin the rustfmt/clippy components land
       # on the action's own (newer) stable and the pinned toolchain lacks them.
@@ -993,9 +962,9 @@ jobs:
       # workspace load with exit 101 before compiling anything.
       - name: checkout the two sibling path deps
         run: |
-          git clone --depth 1 --branch main https://github.com/leonardopedro/dynamic-arctic.git ../dynamic-arctic
+          bash scripts/checkout-sibling dynamic-arctic ../dynamic-arctic
           # master, not main: australVM's only remote branch is `master`
-          git clone --depth 1 --branch master https://github.com/leonardopedro/australVM.git ../australVM
+          bash scripts/checkout-sibling australVM ../australVM
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
       # This step has been red since at least 2026-11-24 and passes on the dev
@@ -1062,9 +1031,9 @@ jobs:
       # missing-manifest error (exit 101) before any crate builds.
       - name: checkout the two sibling path deps
         run: |
-          git clone --depth 1 --branch main https://github.com/leonardopedro/dynamic-arctic.git ../dynamic-arctic
+          bash scripts/checkout-sibling dynamic-arctic ../dynamic-arctic
           # master, not main: australVM's only remote branch is `master`
-          git clone --depth 1 --branch master https://github.com/leonardopedro/australVM.git ../australVM
+          bash scripts/checkout-sibling australVM ../australVM
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
       - run: cargo build --locked --release -p unfer_ffi
