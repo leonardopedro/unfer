@@ -603,6 +603,14 @@ jobs:
       # and `emthin/flake.nix`, not from a run — the machine this was authored on
       # has no pkg-config and cannot build emthin at all. Treat the first run as
       # a hypothesis about the dependency list, not as a passing gate.
+      #
+      # The first three runs of this step failed with 101 and nothing readable:
+      # job logs need admin, and the run's annotations carried only "Process
+      # completed with exit code 101". So the tail is mirrored into an
+      # annotation exactly as the australVM OCaml step above does — the failing
+      # cargo error (missing `.pc` file, path-dep drift, lock mismatch) is the
+      # one thing a reader needs, and it must not be trapped behind log access.
+      # The verdict is unchanged: same exit code, no retry, no narrowing.
       - name: "emthin (compositor: velysterm mathed_core/mathed_mini path deps)"
         id: emthin
         run: |
@@ -610,7 +618,21 @@ jobs:
             echo "::warning::emthin was not checked out; this job says nothing about whether it still builds against velysterm"
             exit 0
           fi
-          cargo check --locked --manifest-path ../emthin/Cargo.toml -p emthin
+          rc=0
+          cargo check --locked --manifest-path ../emthin/Cargo.toml -p emthin \
+            > /tmp/emthin.log 2>&1 || rc=$?
+          tail -40 /tmp/emthin.log
+          if [ $rc -ne 0 ]; then
+            body=$(grep -E '^(error|warning: build failed|  *[A-Za-z0-9_-]+ v[0-9])' \
+              /tmp/emthin.log | head -12 \
+              | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n')
+            if [ -z "$body" ]; then
+              body=$(tail -25 /tmp/emthin.log \
+                | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n')
+            fi
+            echo "::error::emthin rc=$rc | $body"
+            exit $rc
+          fi
 
       # `if: always()`: one broken repo must not hide the state of the others.
       - name: report which repo broke which
