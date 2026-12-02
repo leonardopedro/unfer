@@ -714,18 +714,49 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-      # unfer_consensus path-deps ../../dynamic-arctic; default checkout puts
-      # the repo at $GITHUB_WORKSPACE, so the sibling must sit one level up.
-      - name: checkout dynamic-arctic as sibling (unfer_consensus path dep)
-        run: git clone --depth 1 --branch main https://github.com/leonardopedro/dynamic-arctic.git ../dynamic-arctic
-      # Both siblings are needed, not just the one cargo *compiles* against:
-      # fock_sirk path-deps ../australVM/safestos/gpu (optional `avm-gpu`), and
-      # a missing path-dep manifest fails `cargo build` at workspace load with
-      # exit 101 before any crate is compiled. That was this job's only failure.
-      - name: checkout australVM as sibling (fock_sirk path dep)
+      # Siblings, pinned to commits rather than to branch tips.
+      #
+      # Both are needed, not just the one cargo *compiles* against:
+      # unfer_consensus path-deps ../../dynamic-arctic, and fock_sirk path-deps
+      # ../australVM/safestos/gpu (optional `avm-gpu`) — a missing path-dep
+      # manifest fails `cargo build` at workspace load, before any crate is
+      # compiled. Default checkout puts the repo at $GITHUB_WORKSPACE, so the
+      # siblings must sit one level up.
+      #
+      # Why a commit and not `--branch`: this job runs the ~60-minute release
+      # suite, and an unpinned tip moving underneath it turns the job red for a
+      # reason that has nothing to do with the tree under test. australVM's
+      # `master` gained commits *during* the 2026-12-02 run (13:58Z and 14:39Z,
+      # against a 12:13Z checkout) — exactly the shape this pin removes. A pin
+      # also makes a red run reproducible months later against the sibling state
+      # it actually saw.
+      #
+      # `git clone --branch` cannot take a commit, so the pin is fetched
+      # directly; the resolved SHA is echoed on every run, so a failure always
+      # names the sibling commit it was built against.
+      #
+      # Bump deliberately, never automatically:
+      #   git ls-remote <url> refs/heads/<branch>
+      # then update the env value here and in the commit that bumps it.
+      - name: checkout siblings at pinned commits
+        env:
+          # dynamic-arctic `main` @ 2026-10-29 (ced862d6), unchanged since.
+          DYNAMIC_ARCTIC_SHA: ced862d689940f7abca9bb2bf38f3f32cb398793
+          # australVM `master` @ 2026-12-02 (e996c83d). master, not main:
+          # australVM has no `main` branch on the remote.
+          AUSTRALVM_SHA: e996c83d48bf63cdadcd8b135841d5ac79d78cd6
         run: |
-          # master, not main: australVM's only remote branch is `master`.
-          git clone --depth 1 --branch master https://github.com/leonardopedro/australVM.git ../australVM
+          set -euo pipefail
+          pin() {
+            local url="$1" sha="$2" dest="$3"
+            git init -q "$dest"
+            git -C "$dest" remote add origin "$url"
+            git -C "$dest" fetch -q --depth 1 origin "$sha"
+            git -C "$dest" checkout -q --detach FETCH_HEAD
+            echo "  $dest @ $(git -C "$dest" rev-parse HEAD)"
+          }
+          pin https://github.com/leonardopedro/dynamic-arctic.git "$DYNAMIC_ARCTIC_SHA" ../dynamic-arctic
+          pin https://github.com/leonardopedro/australVM.git "$AUSTRALVM_SHA" ../australVM
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
       - name: cargo build
@@ -796,15 +827,46 @@ jobs:
       # block at all). The recount is evidence about `unfer`'s own suite, so
       # the gate is pointed at `unfer` — the same single-checkout shape the
       # script documents for CI.
+      #
+      # A red step must name what broke. `cargo test` exits 1 for a failing
+      # test, and `check-status --recount` exits 1 for a count that disagrees
+      # with the status block — the annotation on the run said only
+      # "Process completed with exit code 1" for both, which is the same red
+      # whether the physics moved or the count drifted. The two are separated
+      # below so each gets its own annotation, and the failing tests are named
+      # from the tee'd log (`scripts/ci-report-test-failures`) instead of
+      # costing a log download to discover.
+      #
+      # The suite still runs first and still stops before the recount: a broken
+      # run cannot evidence a count.
       - name: cargo test (release, workspace excluding fock_sirk)
         env:
           WORKSPACE_ROOT: ${{ github.workspace }}
         run: |
           set -o pipefail
-          cargo test --locked --workspace --release --exclude fock_sirk --verbose 2>&1 | tee /tmp/unfer_tests.log
-          bash scripts/check-status --recount unfer=/tmp/unfer_tests.log
+          suite=0
+          cargo test --locked --workspace --release --exclude fock_sirk --verbose 2>&1 \
+            | tee /tmp/unfer_tests.log || suite=$?
+          if [ "$suite" -ne 0 ]; then
+            bash scripts/ci-report-test-failures /tmp/unfer_tests.log
+            echo "::error title=workspace suite::cargo test exited $suite (recount skipped: a broken run cannot evidence a count)"
+            exit "$suite"
+          fi
+          bash scripts/check-status --recount unfer=/tmp/unfer_tests.log || {
+            echo "::error title=status recount::the suite passed but its test count disagrees with the status block in the repo"
+            exit 1
+          }
       - name: cargo test (release, fock_sirk)
-        run: cargo test --locked -p fock_sirk --release --verbose
+        run: |
+          set -o pipefail
+          suite=0
+          cargo test --locked -p fock_sirk --release --verbose 2>&1 \
+            | tee /tmp/fock_sirk_tests.log || suite=$?
+          if [ "$suite" -ne 0 ]; then
+            bash scripts/ci-report-test-failures /tmp/fock_sirk_tests.log
+            echo "::error title=fock_sirk suite::cargo test exited $suite"
+            exit "$suite"
+          fi
       # The heavy nested_fock_algebra physics unit tests (e.g. the quartic QYM
       # builder) are #[ignore]d so the debug default suite stays fast; they run
       # here in release via --ignored (0.01s each) — same mode as

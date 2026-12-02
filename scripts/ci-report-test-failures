@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Name what broke in a captured `cargo test` log.
+#
+# A red CI step that reports only "Process completed with exit code 1" costs
+# whoever picks it up a log download and a grep before they know what to look
+# at. This turns the tee'd log into `::error` annotations, so the run's summary
+# carries the failing test names and their panic lines directly.
+#
+# usage: scripts/ci-report-test-failures <log>
+#
+# Always exits 0: it is a reporter, not a gate. The caller keeps the suite's
+# own status and fails on that.
+
+set -uo pipefail
+
+log="${1:-}"
+if [ -z "$log" ] || [ ! -f "$log" ]; then
+  echo "::error title=test failures::no log captured at '${log}'"
+  exit 0
+fi
+
+# libtest opens every failure with `---- <test name> stdout ----`. The name is
+# a module path for a unit/integration test and a file/line for a doctest, so
+# the header is matched rather than any particular naming shape.
+mapfile -t names < <(sed -n 's/^---- \(.*\) stdout ----$/\1/p' "$log" | sort -u)
+
+# A build error never reaches a test name at all; saying "no failing test"
+# there would be the wrong diagnosis.
+if [ "${#names[@]}" -eq 0 ]; then
+  build_error="$(grep -m1 -E '^error(\[E[0-9]+\])?:' "$log" || true)"
+  if [ -n "$build_error" ]; then
+    echo "::error title=build failed::${build_error}"
+  else
+    echo "::error title=suite failed::the log names no failing test; last lines follow"
+    tail -20 "$log"
+  fi
+  exit 0
+fi
+
+echo "failing test(s): ${#names[@]}"
+for name in "${names[@]}"; do
+  # The panic line is the first `thread '...' panicked` inside the same block;
+  # the assertion it carries usually continues on the following lines up to a
+  # blank line or a `note:`. Those are joined so the annotation says *why* it
+  # failed, not only where.
+  reason="$(awk -v header="---- $name stdout ----" '
+    $0 == header { inside = 1; next }
+    !inside { next }
+    /^thread .* panicked/ { print; opened = 1; next }
+    opened && /^$/ { exit }
+    opened && /^note:/ { exit }
+    opened { print }
+  ' "$log" | paste -sd ' ' -)"
+  echo "::error title=failed: $name::${reason:-see the log for the assertion}"
+done
+exit 0
