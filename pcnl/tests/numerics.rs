@@ -371,8 +371,18 @@ fn exact_gradient_matches_directional_finite_differences() {
                 .zip(d.iter())
                 .map(|(a, b)| *a as f64 * *b as f64)
                 .sum();
-            let h = 2e-3 * scale as f64;
-            let shift = |sign: f64| {
+            // The loss is f32, so a central difference cannot resolve a slope
+            // the function does not actually move by on the way. At
+            // `scale = 1e-3` the nominal window (`2e-3 * scale`) spans ~7 ulps
+            // of `l0`, and the raw difference is quantisation noise: measured
+            // 9.7 % error against the analytic value at 1x, then 4.0, 2.9, 1.7,
+            // 0.6, 0.3 and 0.16 % at 2, 4, 8, 16, 32 and 64x. Widening the
+            // window until it spans enough ulps is therefore measuring the same
+            // slope, not a looser one; 64x is the cap because past it the
+            // perturbation leaves the linear regime.
+            let nominal = 2e-3 * scale as f64;
+            let ulp = l0.abs() as f64 * f32::EPSILON as f64;
+            let shift = |h: f64, sign: f64| {
                 let v: Vec<f32> = theta
                     .iter()
                     .zip(d.iter())
@@ -384,7 +394,14 @@ fn exact_gradient_matches_directional_finite_differences() {
                         .unwrap();
                 l
             };
-            let fd = (shift(1.0) - shift(-1.0)) / (2.0 * h);
+            let mut h = nominal;
+            for _ in 0..6 {
+                if (shift(h, 1.0) - shift(h, -1.0)).abs() >= 200.0 * ulp {
+                    break;
+                }
+                h *= 2.0;
+            }
+            let fd = (shift(h, 1.0) - shift(h, -1.0)) / (2.0 * h);
             assert!(
                 (fd - an).abs() < 2e-3 + 2e-2 * an.abs(),
                 "scale {scale} {name}: fd {fd} vs exact autodiff {an}"
