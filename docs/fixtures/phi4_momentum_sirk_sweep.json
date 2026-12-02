@@ -54,7 +54,7 @@
         },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9673024240041677,
-        "runtime_ms": 36,
+        "runtime_ms": 38,
         "shift_invert": {
           "error": 0.0008017726890880983,
           "return_probability": 0.9681041966932558,
@@ -158,7 +158,7 @@
         },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9667365063147728,
-        "runtime_ms": 189,
+        "runtime_ms": 205,
         "shift_invert": {
           "error": 0.0030742020154678196,
           "return_probability": 0.9698107083302406,
@@ -262,7 +262,7 @@
         },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9667225765802239,
-        "runtime_ms": 658,
+        "runtime_ms": 803,
         "shift_invert": {
           "error": 0.0024296540890341722,
           "return_probability": 0.969152230669258,
@@ -366,7 +366,7 @@
         },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666887372381503,
-        "runtime_ms": 2120,
+        "runtime_ms": 2405,
         "shift_invert": {
           "error": 0.0027333609351358756,
           "return_probability": 0.9694220981732862,
@@ -470,7 +470,7 @@
         },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666764094895333,
-        "runtime_ms": 7586,
+        "runtime_ms": 5662,
         "shift_invert": {
           "error": 0.0029888798240996772,
           "return_probability": 0.9696652893136329,
@@ -574,7 +574,7 @@
         },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666809073553623,
-        "runtime_ms": 11537,
+        "runtime_ms": 10440,
         "shift_invert": {
           "error": 0.0028994061487020995,
           "return_probability": 0.9695803135040644,
@@ -678,7 +678,7 @@
         },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666775439926599,
-        "runtime_ms": 17531,
+        "runtime_ms": 19212,
         "shift_invert": {
           "error": 0.0028477650666900445,
           "return_probability": 0.96952530905935,
@@ -782,7 +782,7 @@
         },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785003538712,
-        "runtime_ms": 32723,
+        "runtime_ms": 29180,
         "shift_invert": {
           "error": 0.0028423241009593037,
           "return_probability": 0.9695208244548305,
@@ -886,7 +886,7 @@
         },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666790886415794,
-        "runtime_ms": 50428,
+        "runtime_ms": 50323,
         "shift_invert": {
           "error": 0.0028602675805943223,
           "return_probability": 0.9695393562221737,
@@ -990,7 +990,7 @@
         },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666782885362749,
-        "runtime_ms": 89243,
+        "runtime_ms": 88382,
         "shift_invert": {
           "error": 0.0028778964020191866,
           "return_probability": 0.9695561849382941,
@@ -1094,7 +1094,7 @@
         },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785798155083,
-        "runtime_ms": 143678,
+        "runtime_ms": 145251,
         "shift_invert": {
           "error": 0.002884638625686331,
           "return_probability": 0.9695632184411946,
@@ -1198,7 +1198,7 @@
         },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666787398611685,
-        "runtime_ms": 243884,
+        "runtime_ms": 235803,
         "shift_invert": {
           "error": 0.0028842390108860805,
           "return_probability": 0.9695629788720546,
@@ -1302,7 +1302,7 @@
         },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785142605553,
-        "runtime_ms": 371759,
+        "runtime_ms": 371081,
         "shift_invert": {
           "error": 0.0028817753089509512,
           "return_probability": 0.9695602895695062,
@@ -1406,7 +1406,7 @@
         },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785685739365,
-        "runtime_ms": 581442,
+        "runtime_ms": 579261,
         "shift_invert": {
           "error": 0.0028795787467805756,
           "return_probability": 0.9695581473207171,
@@ -1510,7 +1510,7 @@
         },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666786456856076,
-        "runtime_ms": 890225,
+        "runtime_ms": 898029,
         "shift_invert": {
           "error": 0.002878679901478942,
           "return_probability": 0.9695573255870865,
@@ -1614,7 +1614,7 @@
         },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785811786914,
-        "runtime_ms": 1313978,
+        "runtime_ms": 1320395,
         "shift_invert": {
           "error": 0.0028788455332064977,
           "return_probability": 0.9695574267118979,
@@ -1718,7 +1718,7 @@
         },
         "requested_rank": 4,
         "return_probability_window_exact": 0.9666785732265716,
-        "runtime_ms": 1946343,
+        "runtime_ms": 1960483,
         "shift_invert": {
           "error": 0.002879272799417465,
           "return_probability": 0.969557846025989,
@@ -1771,7 +1771,7 @@
       }
     ],
     "note": "the m=2 tail sweep follows the plan literally; at m=2 the ForwardProducts contrast is not yet visible (forward error 1.9e-3, 1.3e-3, 1.3e-3), so the method contrast is recorded at m=4 where it is. C = 16 and 20 extend the plan's C <= 12 range to windows that cover the seed many times over; C = 22 ... 44 extend it further to measure the tail's slow decay and to test whether the rank-4 inside-window error ever leaves its plateau. Every C >= 16 cell solves to 1e-10 relative residual with a 1024-step cap because the smallest scheduled shift stalls just above 1e-13 there",
-    "runtime_ms": 8962409,
+    "runtime_ms": 10600,
     "status": "measured",
     "tail_sweep_fixed_rank_2": [
       {
@@ -1806,7 +1806,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9811577855463359,
         "return_probability_window_exact": 0.9673024240041677,
-        "runtime_ms": 27,
+        "runtime_ms": 23,
         "shifts": [
           {
             "im": 5.0,
@@ -1892,7 +1892,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799559190657858,
         "return_probability_window_exact": 0.9667365063147728,
-        "runtime_ms": 145,
+        "runtime_ms": 122,
         "shifts": [
           {
             "im": 5.0,
@@ -1978,7 +1978,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9792785784868813,
         "return_probability_window_exact": 0.9667225765802239,
-        "runtime_ms": 474,
+        "runtime_ms": 488,
         "shifts": [
           {
             "im": 5.0,
@@ -2064,7 +2064,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9800548839088606,
         "return_probability_window_exact": 0.9666887372381503,
-        "runtime_ms": 1354,
+        "runtime_ms": 1414,
         "shifts": [
           {
             "im": 5.0,
@@ -2150,7 +2150,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9800015102784502,
         "return_probability_window_exact": 0.9666764094895333,
-        "runtime_ms": 4139,
+        "runtime_ms": 3423,
         "shifts": [
           {
             "im": 5.0,
@@ -2236,7 +2236,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799718278267252,
         "return_probability_window_exact": 0.9666809073553623,
-        "runtime_ms": 6360,
+        "runtime_ms": 5971,
         "shifts": [
           {
             "im": 5.0,
@@ -2322,7 +2322,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799700889651282,
         "return_probability_window_exact": 0.9666775439926599,
-        "runtime_ms": 10630,
+        "runtime_ms": 11548,
         "shifts": [
           {
             "im": 5.0,
@@ -2408,7 +2408,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799797928325136,
         "return_probability_window_exact": 0.9666785003538712,
-        "runtime_ms": 16794,
+        "runtime_ms": 19145,
         "shifts": [
           {
             "im": 5.0,
@@ -2494,7 +2494,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799888054065646,
         "return_probability_window_exact": 0.9666790886415794,
-        "runtime_ms": 30941,
+        "runtime_ms": 31138,
         "shifts": [
           {
             "im": 5.0,
@@ -2580,7 +2580,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.97999343198739,
         "return_probability_window_exact": 0.9666782885362749,
-        "runtime_ms": 51534,
+        "runtime_ms": 50425,
         "shifts": [
           {
             "im": 5.0,
@@ -2666,7 +2666,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799946133407031,
         "return_probability_window_exact": 0.9666785798155083,
-        "runtime_ms": 88012,
+        "runtime_ms": 84428,
         "shifts": [
           {
             "im": 5.0,
@@ -2752,7 +2752,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799942632366809,
         "return_probability_window_exact": 0.9666787398611685,
-        "runtime_ms": 141015,
+        "runtime_ms": 137448,
         "shifts": [
           {
             "im": 5.0,
@@ -2838,7 +2838,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.979993668261977,
         "return_probability_window_exact": 0.9666785142605553,
-        "runtime_ms": 212745,
+        "runtime_ms": 213738,
         "shifts": [
           {
             "im": 5.0,
@@ -2924,7 +2924,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799933173722382,
         "return_probability_window_exact": 0.9666785685739365,
-        "runtime_ms": 325782,
+        "runtime_ms": 325926,
         "shifts": [
           {
             "im": 5.0,
@@ -3010,7 +3010,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799932335580204,
         "return_probability_window_exact": 0.9666786456856076,
-        "runtime_ms": 503632,
+        "runtime_ms": 511055,
         "shifts": [
           {
             "im": 5.0,
@@ -3096,7 +3096,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.979993291652394,
         "return_probability_window_exact": 0.9666785811786914,
-        "runtime_ms": 737995,
+        "runtime_ms": 750939,
         "shifts": [
           {
             "im": 5.0,
@@ -3182,7 +3182,7 @@
         "requested_rank": 2,
         "return_probability_sirk": 0.9799933814421745,
         "return_probability_window_exact": 0.9666785732265716,
-        "runtime_ms": 1126985,
+        "runtime_ms": 1119023,
         "shifts": [
           {
             "im": 5.0,
@@ -3561,7 +3561,7 @@
         "window_labels": 35
       }
     },
-    "runtime_ms": 148,
+    "runtime_ms": 174,
     "static_jet": {
       "he2_k2_coupling": 0.0,
       "mean": 2.125,
@@ -3575,7 +3575,7 @@
       "variance": 21.06250000000001
     }
   },
-  "peak_rss_kb": 4240740,
+  "peak_rss_kb": 112220,
   "rank_sweep": {
     "cells": [
       {
@@ -3605,7 +3605,7 @@
         },
         "requested_rank": 2,
         "return_probability_sirk": 0.9799559190657858,
-        "runtime_ms": 114,
+        "runtime_ms": 118,
         "shifts": [
           {
             "im": 5.0,
@@ -3680,7 +3680,7 @@
         },
         "requested_rank": 4,
         "return_probability_sirk": 0.9698107083302406,
-        "runtime_ms": 128,
+        "runtime_ms": 146,
         "shifts": [
           {
             "im": 11.0,
@@ -3767,7 +3767,7 @@
         },
         "requested_rank": 6,
         "return_probability_sirk": 0.9664839838543762,
-        "runtime_ms": 149,
+        "runtime_ms": 171,
         "shifts": [
           {
             "im": 17.0,
@@ -3842,7 +3842,7 @@
     ],
     "hermite_cutoff": 8,
     "return_probability_window_exact": 0.9667365063147728,
-    "runtime_ms": 455,
+    "runtime_ms": 79,
     "status": "measured",
     "window_labels": 70
   },
@@ -3891,7 +3891,7 @@
     "return_probability_converged_window": 0.9982986001322911,
     "return_probability_sirk": 0.9978594340244482,
     "return_probability_window_exact": 0.998724351896546,
-    "runtime_ms": 97,
+    "runtime_ms": 220,
     "seed": "outer vacuum with one inner Gaussian, He_0(phi) label",
     "shifts": [
       {
@@ -4054,7 +4054,7 @@
         "requested_rank": 6,
         "return_probability_sirk": 0.9667061446510276,
         "return_probability_window_exact": 0.9667225765802239,
-        "runtime_ms": 7419,
+        "runtime_ms": 7226,
         "sampled_charge": {
           "kind": "2 a + a^2 from the sampled amplitude-overlap estimate",
           "value": 0.00024821564473480426
@@ -4237,7 +4237,7 @@
         "requested_rank": 6,
         "return_probability_sirk": 0.965023317124365,
         "return_probability_window_exact": 0.9650417348371986,
-        "runtime_ms": 7368,
+        "runtime_ms": 7052,
         "sampled_charge": {
           "kind": "2 a + a^2 from the sampled amplitude-overlap estimate",
           "value": 0.00037112055778065766
@@ -4420,7 +4420,7 @@
         "requested_rank": 6,
         "return_probability_sirk": 0.9667061446510276,
         "return_probability_window_exact": 0.9667225765802239,
-        "runtime_ms": 8459,
+        "runtime_ms": 7130,
         "sampled_charge": {
           "kind": "2 a + a^2 from the sampled amplitude-overlap estimate",
           "value": 0.00024821564473480426
@@ -4603,7 +4603,7 @@
         "requested_rank": 6,
         "return_probability_sirk": 0.9082652479032436,
         "return_probability_window_exact": 0.9081306068945485,
-        "runtime_ms": 14403,
+        "runtime_ms": 13966,
         "sampled_charge": {
           "kind": "2 a + a^2 from the sampled amplitude-overlap estimate",
           "value": 0.00668217258572728
@@ -4745,7 +4745,7 @@
           "attained_rank": 4,
           "return_probability_sirk": 0.8387237598458233,
           "return_probability_window_exact": 0.8386832970142508,
-          "runtime_ms": 119,
+          "runtime_ms": 118,
           "sharp_charge": {
             "kind": "measured compressed-flow discrepancy |p_sirk - p_exact|",
             "value": 0.000040462831572440905
@@ -4824,7 +4824,7 @@
       "operator_matrix_difference": 78.61634226635364,
       "operator_matrix_difference_kind": "Frobenius norm of P H' P - P H P on the declared window",
       "requested_rank": 4,
-      "runtime_ms": 264,
+      "runtime_ms": 263,
       "seed": "one field quantum He_1(phi), phi-parity-1 window; theta_phi = 0 leaves it bit-identical, so the transport acts on the momentum basis",
       "seed_is_invariant": true,
       "sirk": {
@@ -4941,20 +4941,22 @@
         "sharp_charge": 0.00003286385839262884
       }
     },
-    "runtime_ms": 37938,
+    "runtime_ms": 22,
     "status": "measured",
     "time": 0.05
   },
-  "runtime_ms": 9001131,
+  "runtime_ms": 10834,
   "schema": "phi4-momentum-sirk-sweep/v1",
   "selection": {
-    "cells": null,
-    "merged_from": null,
+    "cells": [
+      "cutoff_sweep.method_contrast_fixed_rank_4.C22"
+    ],
+    "merged_from": "target/tmp/phi4_cells_full.json",
     "note": "a merged record's root runtime_ms and peak_rss_kb describe the last invocation only; each cell's runtime_ms is that cell's own measure"
   },
   "source_revision": {
     "crate": "fock_sirk",
-    "git_head": "6f2a568df8e2a59eb7455178042feb86bfb35413",
+    "git_head": "9d34c5c41880663284415526ba400de157eb5c1a",
     "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
     "version": "0.1.0"
   }

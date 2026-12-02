@@ -11,9 +11,11 @@ The check covers the structured quotes, where "the record's value" is
 unambiguous:
 
   * §3's replay comment — the seventeen `m = 2` and seventeen `m = 4` cutoff-cell
-    runtimes, the total minutes, and the peak RSS;
+    runtimes, the summed cell clock, and the root clock/RSS that a one-cell-per-
+    invocation record can actually claim;
   * §5.2's rank-2 table — the `cell runtime` column, one row per `C`;
-  * the single-pass paragraph — cutoff-sweep clock, record clock, peak RSS;
+  * the record paragraph — the summed cell clock, its largest cell, and the
+    record's root clock and peak;
   * §2's digest table — each recorded SHA-256 against the file at this tree.
     This one is not a duration but it drifts the same way: the doc says the
     digest "is of the file at this tree, so it moves whenever the file does",
@@ -283,8 +285,32 @@ def check_tolerance_sweep_tables(doc, record, problems):
         problems.append(f"§8.5 width_k = {width_k}: the record's arm has no table in §8.5")
 
 
+def cell_clock_totals(record):
+    """Sum and maximum of the per-cell clocks a record holds.
+
+    A resumable record is written one cell per invocation, so its root
+    `runtime_ms` and `peak_rss_kb` are that invocation's only. The quantity a
+    regeneration clock means for such a record is the sum of the cell clocks,
+    which is what §3 quotes.
+    """
+    def walk(node):
+        if isinstance(node, dict):
+            if "id" in node and "runtime_ms" in node:
+                yield node
+            for value in node.values():
+                yield from walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                yield from walk(value)
+
+    clocks = [cell["runtime_ms"] for cell in walk(record)]
+    if not clocks:
+        raise Failure("anchor missing: no per-cell runtime_ms in the record")
+    return sum(clocks), max(clocks)
+
+
 def check_replay_block(doc, record, problems):
-    """§3: the replay comment's cutoff lists, total clock and peak RSS."""
+    """§3: the replay comment's cutoff lists, cell-clock total and root fields."""
     start = doc.find("# regenerate the evidence record (")
     if start < 0:
         raise Failure("anchor missing: §3 replay comment")
@@ -314,19 +340,26 @@ def check_replay_block(doc, record, problems):
             check_duration(f"§3 {arm} C = {cutoff}", token, seconds, problems)
 
     total = require(
-        r"regenerate the evidence record \((\d+(?:\.\d+)? min) in release",
+        r"regenerate the evidence record \((\d+(?:\.\d+)? min) of cell time",
         flat,
-        "§3 total clock",
+        "§3 cell-clock total",
     )
-    check_duration("§3 total clock", total.group(1), record["runtime_ms"] / 1000.0, problems)
+    clock_sum, _ = cell_clock_totals(record)
+    check_duration("§3 cell-clock total", total.group(1), clock_sum / 1000.0, problems)
 
-    peak = require(r"it peaks at (\d+(?:\.\d+)? GB) RSS", flat, "§3 peak RSS")
-    quoted_gb, half_ulp = to_seconds(peak.group(1).split()[0], "s")
-    # The doc quotes the decimal gigabyte it derives from the record's kB.
-    peak_gb = record["peak_rss_kb"] / 1e6
-    if abs(quoted_gb - peak_gb) > half_ulp:
+    # The root fields cannot describe a resumable record, so the doc must say
+    # what they are instead of quoting them as the regeneration's own.
+    root = require(
+        r"last invocation only \((\d+(?:\.\d+)? s), (\d+) MB\)",
+        flat,
+        "§3 root fields",
+    )
+    check_duration("§3 root clock", root.group(1), record["runtime_ms"] / 1000.0, problems)
+    quoted_mb = float(root.group(2))
+    peak_mb = record["peak_rss_kb"] / 1000.0
+    if abs(quoted_mb - peak_mb) > 0.5:
         problems.append(
-            f"§3 peak RSS: doc says {peak.group(1)}, record says {peak_gb:.6g} GB"
+            f"§3 root peak: doc says {quoted_mb:.0f} MB, record says {peak_mb:.3g} MB"
         )
 
 
@@ -363,30 +396,37 @@ def check_rank2_table(doc, record, problems):
         check_duration(f"§5.2 C = {cutoff}", runtime, seconds, problems)
 
 
-def check_single_pass_paragraph(doc, record, problems):
-    """The single-pass paragraph: both clocks and the peak RSS."""
+def check_resumable_paragraph(doc, record, problems):
+    """The record paragraph: the cell-clock sum, its largest cell, root fields."""
     match = require(
-        r"(`\d+ ms`)\s+of\s+cutoff-sweep\s+clock\s+\(`(\d+(?:\.\d+)? min)`\),\s+"
-        r"`(\d+) ms`\s+for\s+the\s+record\s+\(`(\d+(?:\.\d+)? min)`\),\s+and\s+"
-        r"`(\d+) kB`\s+peak\s+RSS",
+        r"sum\s+of\s+the\s+cell\s+clocks:\s+`(\d+) ms`\s+\(`(\d+(?:\.\d+)? min)`\)\s+"
+        r"across\s+the\s+forty-four\s+cells,\s+the\s+largest\s+being\s+`(\d+) s`",
         doc,
-        "single-pass paragraph",
+        "cell-clock paragraph",
     )
-    cutoff_ms, cutoff_min, root_ms, root_min, peak_kb = match.groups()
+    quoted_ms, quoted_min, largest_s = match.groups()
 
-    cutoff_record = record["cutoff_sweep"]["runtime_ms"] / 1000.0
-    check_duration("single pass: cutoff-sweep clock", cutoff_ms, cutoff_record, problems)
-    check_duration("single pass: cutoff-sweep minutes", cutoff_min, cutoff_record, problems)
-
-    root_record = record["runtime_ms"] / 1000.0
-    check_duration("single pass: record clock", root_ms + " ms", root_record, problems)
-    check_duration("single pass: record minutes", root_min, root_record, problems)
-
-    quoted_kb = float(peak_kb)
-    if quoted_kb != record["peak_rss_kb"]:
+    clock_sum, clock_max = cell_clock_totals(record)
+    if int(quoted_ms) != clock_sum:
         problems.append(
-            f"single pass: peak RSS doc says {quoted_kb:.0f} kB, "
-            f"record says {record['peak_rss_kb']} kB"
+            f"cell clocks: doc says {quoted_ms} ms, record's cells sum to {clock_sum} ms"
+        )
+    check_duration("cell clocks: minutes", quoted_min, clock_sum / 1000.0, problems)
+    check_duration("cell clocks: largest cell", largest_s + " s", clock_max / 1000.0, problems)
+
+    root = require(
+        r"`(\d+) ms`,\s+`(\d+) kB`\)",
+        doc,
+        "cell-clock paragraph root fields",
+    )
+    root_ms, root_kb = root.groups()
+    if int(root_ms) != record["runtime_ms"]:
+        problems.append(
+            f"cell clocks: doc says root clock {root_ms} ms, record says {record['runtime_ms']} ms"
+        )
+    if int(root_kb) != record["peak_rss_kb"]:
+        problems.append(
+            f"cell clocks: doc says root peak {root_kb} kB, record says {record['peak_rss_kb']} kB"
         )
 
 
@@ -404,7 +444,7 @@ def main():
         check_digest_table(doc, problems)
         check_replay_block(doc, record, problems)
         check_rank2_table(doc, record, problems)
-        check_single_pass_paragraph(doc, record, problems)
+        check_resumable_paragraph(doc, record, problems)
         check_tolerance_sweep_tables(doc, record, problems)
         check_heading_depth(doc)
     except Failure as failure:
@@ -423,8 +463,9 @@ def main():
 
     print(
         "ok phi4-doc-timings: §2 digests (5), §3 cutoff lists (17 + 17), §5.2 "
-        "runtime column (17), §8.5 sweep tables (7 + 7), the two clocks and the "
-        "peak RSS all match the record, and no heading is deeper than `###`"
+        "runtime column (17), §8.5 sweep tables (7 + 7), the summed cell clock "
+        "and its largest cell, and the record's root clock and peak all match "
+        "the record, and no heading is deeper than `###`"
     )
     return 0
 
