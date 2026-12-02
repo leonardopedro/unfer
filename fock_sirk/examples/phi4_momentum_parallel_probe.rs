@@ -28,7 +28,17 @@
 //!
 //! `PROBE_CUTOFF` selects the window (default 20) and `PROBE_COMPONENT_BUDGET`
 //! the component ceiling (default 8e6, matching the sweep; `C = 26` needs
-//! 5.71e6 and `C = 28` needs 9.36e6). The probe also times the exact window
+//! 5.71e6 and `C = 28` needs 9.36e6). `PROBE_RANK` (2 or 4) selects which
+//! sweep cell is priced — `m = 2` is the `N = 8` tail cell and `m = 4` the
+//! `N = 14` method-contrast cell, both at `h = 3`, with the sweep's own solve
+//! policy per cutoff — and `PROBE_FORWARD=1` also times the `ForwardProducts`
+//! diagnostic the `m = 4` cell runs beside the shift-invert solve. With both
+//! set, the probe's `solve_s` values are the two halves of a rank-4 cell:
+//!
+//! ```text
+//! PROBE_RANK=4 PROBE_FORWARD=1 PHI4_PROFILE=1 cargo run -q -p fock_sirk \
+//!     --release --example phi4_momentum_parallel_probe
+//! ``` The probe also times the exact window
 //! reference the sweep evaluates beside every solve — the seed column of
 //! `exp(-i t H_window)` from `common::window_reference`, the other half of a
 //! large cell under the dense reference and a few seconds of it now
@@ -149,13 +159,31 @@ fn main() {
         }
     }
 
-    let shifts = hashimoto_unitary_shifts(t, 8.0 * t, 3.0 * t, 2).expect("valid schedule");
-    let options = JointSirkOptions {
-        basis_window: Some(window.clone()),
-        method: JointKrylovMethod::ShiftInvert {
+    // The two sweep cells: `m = 2` runs the `N = 8` schedule, `m = 4` the
+    // wider `N = 14` one the method-contrast cell uses. The solve policy is the
+    // sweep's own (`sweep_method`): 1e-13/64 steps while the window is small,
+    // 1e-10/1024 above that, where the smallest scheduled shift stalls.
+    let rank: usize = std::env::var("PROBE_RANK")
+        .ok()
+        .and_then(|raw| raw.trim().parse().ok())
+        .unwrap_or(2);
+    let n_phys = if rank >= 4 { 14.0 } else { 8.0 };
+    let method = if cutoff <= 12 {
+        JointKrylovMethod::ShiftInvert {
+            relative_tolerance: 1e-13,
+            max_iterations: 64,
+        }
+    } else {
+        JointKrylovMethod::ShiftInvert {
             relative_tolerance: 1e-10,
             max_iterations: 1024,
-        },
+        }
+    };
+    let shifts =
+        hashimoto_unitary_shifts(t, n_phys * t, 3.0 * t, rank).expect("valid schedule");
+    let options = JointSirkOptions {
+        basis_window: Some(window.clone()),
+        method,
         max_cached_components: budget,
         action_limits: limits,
         ..JointSirkOptions::default()
@@ -169,7 +197,7 @@ fn main() {
         fock_sirk::joint_sirk::joint_inner_product(&initial, &evolved).norm_sqr();
 
     println!(
-        "cutoff={cutoff} labels={} matvec_ms={:.3} axpy_ms={:.4} dot_ms={:.4} solve_s={:.3} iterations={} probability={:.17e}",
+        "cutoff={cutoff} rank={rank} method=shift_invert labels={} matvec_ms={:.3} axpy_ms={:.4} dot_ms={:.4} solve_s={:.3} iterations={} probability={:.17e}",
         window.len(),
         matvec * 1e3,
         axpy * 1e3,
@@ -178,6 +206,31 @@ fn main() {
         result.total_solve_iterations(),
         probability
     );
+
+    // The `m = 4` cell runs a second, full solve with the `ForwardProducts`
+    // diagnostic and reports its error beside the shift-invert one, so a
+    // rank-4 cell's cost is *both* solves plus the reference below.
+    if std::env::var("PROBE_FORWARD").is_ok_and(|raw| raw.trim() == "1") {
+        let forward_options = JointSirkOptions {
+            basis_window: Some(window.clone()),
+            method: JointKrylovMethod::ForwardProducts,
+            max_cached_components: budget,
+            action_limits: limits,
+            ..JointSirkOptions::default()
+        };
+        let started = Instant::now();
+        let forward = solve_joint_sirk(&h, &initial, &shifts, &forward_options)
+            .expect("ForwardProducts solve");
+        let forward_solve = started.elapsed().as_secs_f64();
+        let forward_coefficients = forward.time_evolve(t).expect("finite time");
+        let forward_evolved = forward.reconstruct(&forward_coefficients).expect("reconstruction");
+        let forward_probability: f64 =
+            fock_sirk::joint_sirk::joint_inner_product(&initial, &forward_evolved).norm_sqr();
+        println!(
+            "cutoff={cutoff} rank={rank} method=forward_products solve_s={forward_solve:.3} iterations={} probability={forward_probability:.17e}",
+            forward.total_solve_iterations()
+        );
+    }
     // The recorded sweep cell is not only the Krylov solve: it also evaluates
     // the exact window reference (one action application per label, then the
     // seed column of `exp(-i t H)`). Time both halves so "what dominates the
