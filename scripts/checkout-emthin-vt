@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Check out the libghostty-vt source emthin's `ghostty-vt` build script compiles.
+#
+#   bash scripts/checkout-emthin-vt [<emthin-dir>] [<dest>]
+#
+# emthin does not vendor its own terminal parser: `crates/ghostty-vt/src/lib.rs`
+# re-exports `herdr-core/crates/ghostty-vt`, and `crates/ghostty-vt/build.rs`
+# runs Zig over `herdr-core/vendor/ghostty`. Without both, the build script
+# panics with "Ghostty VT source not found" — a setup failure that says nothing
+# about the cross-repo coupling.
+#
+# Neither pin belongs to this repository. emthin declares both in
+# `docs/HERDR_COMPATIBILITY.toml`, so they are read from *that* manifest instead
+# of being copied into `.github/sibling-pins`, where they would become a second
+# source of truth that drifts the moment the emthin pin moves.
+#
+# The submodule checkout is asserted against the manifest too: `git submodule
+# update` trusts the gitlink, and a gitlink that disagrees with the declared
+# Ghostty revision is exactly the mismatch this helper exists to make loud.
+set -euo pipefail
+
+emthin=${1:-../emthin}
+dest=${2:-../herdr-core}
+manifest="$emthin/docs/HERDR_COMPATIBILITY.toml"
+
+if [ ! -f "$manifest" ]; then
+  echo "checkout-emthin-vt: no $manifest (is emthin checked out?)" >&2
+  exit 2
+fi
+
+pins=$(python3 - "$manifest" <<'PY'
+import sys
+import tomllib
+
+with open(sys.argv[1], "rb") as fh:
+    manifest = tomllib.load(fh)
+print(manifest["repositories"]["herdr_core"]["revision"])
+print(manifest["ghostty"]["revision"])
+PY
+)
+herdr_sha=$(sed -n 1p <<<"$pins")
+ghostty_sha=$(sed -n 2p <<<"$pins")
+
+# Same rule as scripts/checkout-sibling: never delete a tree someone is in.
+if [ -e "$dest" ]; then
+  echo "checkout-emthin-vt: $dest already exists; remove it first to re-check out" >&2
+  exit 1
+fi
+
+git init -q "$dest"
+git -C "$dest" remote add origin https://github.com/leonardopedro/herdr-core.git
+git -C "$dest" fetch -q --depth 1 origin "$herdr_sha"
+git -C "$dest" checkout -q --detach FETCH_HEAD
+git -C "$dest" submodule update --init --depth 1 vendor/ghostty
+
+head=$(git -C "$dest" rev-parse HEAD)
+if [ "$head" != "$herdr_sha" ]; then
+  echo "checkout-emthin-vt: $dest resolved to $head, pinned $herdr_sha" >&2
+  exit 1
+fi
+
+got=$(git -C "$dest" ls-tree HEAD vendor/ghostty | awk '{print $3}')
+if [ "$got" != "$ghostty_sha" ]; then
+  echo "checkout-emthin-vt: vendor/ghostty is $got, emthin declares $ghostty_sha" >&2
+  exit 1
+fi
+echo "  $dest @ $head (vendor/ghostty $got)"

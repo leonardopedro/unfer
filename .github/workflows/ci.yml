@@ -446,6 +446,19 @@ jobs:
           bash scripts/checkout-sibling emthin ../emthin \
             || echo "  NOTE: emthin checkout failed; the emthin step will report SKIP"
 
+      # emthin's `ghostty-vt` crate borrows its parser from a *sixth* sibling:
+      # `herdr-core/crates/ghostty-vt`, with Ghostty itself as a submodule at
+      # `herdr-core/vendor/ghostty`. Both revisions are declared by emthin in
+      # docs/HERDR_COMPATIBILITY.toml, so the helper reads them from there
+      # instead of copying them into this repository's pin table. Best-effort
+      # for the same reason as the emthin checkout above: a failure here must
+      # not take down the four steps that are known good. The emthin step turns
+      # a missing checkout into NOT COVERED rather than a compile error.
+      - name: checkout emthin's pinned VT inputs (herdr-core + Ghostty, best effort)
+        run: |
+          bash scripts/checkout-emthin-vt ../emthin ../herdr-core \
+            || echo "  NOTE: herdr-core checkout failed; the emthin compositor will report NOT COVERED"
+
       # velysterm's document crates are Bevy-free but not dependency-free:
       # winit/xkbcommon and the X/wayland client libs are found through
       # pkg-config. Installing them explicitly is the difference between a gate
@@ -494,6 +507,25 @@ jobs:
       # sibling layout: `nix develop ../australVM -c ... make -C ../australVM
       # bridge && ... test` builds the bridge and passes all 16 suites.
       - uses: nixbuild/nix-quick-install-action@5bb6a3b3abe66fd09bbf250dce8ada94f856a703  # nixbuild/nix-quick-install-action@v30
+
+      # ghostty-vt's build script compiles the pinned Ghostty checkout with Zig
+      # 0.16 taken from the nixpkgs revision emthin declares in
+      # docs/HERDR_COMPATIBILITY.toml. This mirrors emthin's own
+      # `.github/actions/setup-pinned-zig` step (a composite action cannot be
+      # referenced from another repository) and reads the same manifest, so the
+      # nixpkgs revision is not copied into a second place that can drift.
+      - name: pinned Zig for emthin's ghostty-vt
+        run: |
+          if [ ! -f ../emthin/docs/HERDR_COMPATIBILITY.toml ]; then
+            echo "::warning::emthin was not checked out; skipping its pinned Zig"
+            exit 0
+          fi
+          rev=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["nix"]["nixpkgs_revision"])' \
+            ../emthin/docs/HERDR_COMPATIBILITY.toml)
+          zig=$(nix build --no-link --print-out-paths "github:NixOS/nixpkgs/$rev#zig_0_16")
+          echo "$zig/bin" >> "$GITHUB_PATH"
+          echo "ZIG=$zig/bin/zig" >> "$GITHUB_ENV"
+          "$zig/bin/zig" version
 
       # (The suite step itself runs after `australvm-rs` below — the two
       # languages stay paired. The `|| rc=$?` annotation-mirroring pattern is
@@ -598,31 +630,76 @@ jobs:
       # resolves against its siblings, which is the coupling X7 exists to catch,
       # and linking smithay would buy nothing for that.
       #
-      # HONESTY BOUNDARY: this step has never been observed green. The system
-      # dependency list above is transcribed from `emthin/docs/build-notes.md`
-      # and `emthin/flake.nix`, not from a run — the machine this was authored on
-      # has no pkg-config and cannot build emthin at all. Treat the first run as
-      # a hypothesis about the dependency list, not as a passing gate.
+      # MEASURED, 2026-12-02, at the pins in .github/sibling-pins.
       #
-      # The first three runs of this step failed with 101 and nothing readable:
-      # job logs need admin, and the run's annotations carried only "Process
-      # completed with exit code 101". So the tail is mirrored into an
-      # annotation exactly as the australVM OCaml step above does — the failing
-      # cargo error (missing `.pc` file, path-dep drift, lock mismatch) is the
-      # one thing a reader needs, and it must not be trapped behind log access.
-      # The verdict is unchanged: same exit code, no retry, no narrowing.
+      # The first red was a missing input, not a code error: the pinned emthin's
+      # `ghostty-vt` build script panicked with "Ghostty VT source not found at
+      # .../herdr-core/vendor/ghostty". That source is a sixth sibling plus its
+      # Ghostty submodule, compiled by Zig 0.16 — supplied by the checkout and
+      # pinned-Zig steps above us, both reading emthin's own
+      # docs/HERDR_COMPATIBILITY.toml rather than a second copy of the pins.
+      #
+      # With those supplied, `emthin-collab`, `emthin-core-client`,
+      # `emthin-clipboard` and `emthin-dbus` compile against the pinned
+      # velysterm. That is the coupling this job exists for, and it passes.
+      #
+      # The compositor crate does not, and the break is upstream's: its
+      # `emthin-vt` calls `ghostty_vt::{Cell, CellStyle, Cursor, StyleColor}`
+      # and `Terminal::{history_rows, history_cell, cell, cursor}`, none of which
+      # exist in any published herdr-core revision (herdr-core at its pinned
+      # c7517808 exposes no styled-cell API at all). `emthin-vt` imports nothing
+      # from velysterm or unfer, so it cannot be a coupling failure, and it is
+      # old: emthin's own CI has been red on every push since 2026-11-22
+      # (dea661c, the commit that added emthin-vt).
+      #
+      # So the verdict splits. The shared crates must compile — a failure there
+      # is a real coupling failure and fails the job. The compositor is only a
+      # real coupling failure if `emthin-vt` compiles on its own; when it does
+      # not, a red would blame velysterm for a break it did not cause, which is
+      # as misleading as a silent PASS. It is reported NOT COVERED instead, and
+      # the full compositor check resumes by itself once emthin fixes emthin-vt,
+      # with no pin bump needed here.
+      #
+      # Job logs need admin rights, so the tails are mirrored into annotations
+      # exactly as the australVM OCaml step above does: the failing cargo error
+      # is the one thing a reader needs, and it must not be trapped behind log
+      # access.
       - name: "emthin (compositor: velysterm mathed_core/mathed_mini path deps)"
         id: emthin
         run: |
           if [ ! -f ../emthin/Cargo.toml ]; then
             echo "::warning::emthin was not checked out; this job says nothing about whether it still builds against velysterm"
+            echo "uncovered=repo not checked out" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+
+          # The crates that consume velysterm, checked first: a failure here
+          # fails the step, so the compositor's own breakage cannot hide a
+          # genuine coupling break.
+          cargo check --locked --manifest-path ../emthin/Cargo.toml \
+            -p emthin-collab -p emthin-core-client -p emthin-clipboard -p emthin-dbus
+
+          if [ ! -f ../herdr-core/vendor/ghostty/build.zig ]; then
+            msg="emthin's VT inputs (herdr-core/Ghostty) were not checked out"
+            echo "::warning::$msg; the compositor is not covered"
+            echo "uncovered=$msg" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           rc=0
           cargo check --locked --manifest-path ../emthin/Cargo.toml -p emthin \
             > /tmp/emthin.log 2>&1 || rc=$?
           tail -40 /tmp/emthin.log
-          if [ $rc -ne 0 ]; then
+          if [ $rc -eq 0 ]; then
+            exit 0
+          fi
+
+          # Can emthin-vt compile without velysterm at all? It imports nothing
+          # from it, so failure here means the compositor is blocked upstream.
+          vrc=0
+          cargo check --locked --manifest-path ../emthin/Cargo.toml -p emthin-vt \
+            > /tmp/emthin-vt.log 2>&1 || vrc=$?
+          if [ $vrc -eq 0 ]; then
             body=$(grep -E '^(error|warning: build failed|  *[A-Za-z0-9_-]+ v[0-9])' \
               /tmp/emthin.log | head -12 \
               | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n')
@@ -630,9 +707,23 @@ jobs:
               body=$(tail -25 /tmp/emthin.log \
                 | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n')
             fi
-            echo "::error::emthin rc=$rc | $body"
+            echo "::error::emthin rc=$rc (emthin-vt builds on its own: this is a velysterm coupling break) | $body"
             exit $rc
           fi
+
+          # Not covered only when the compositor is blocked by its *own* crate:
+          # a network or registry failure in the probe is a broken runner, not
+          # an upstream verdict, and must stay red.
+          if ! grep -q 'could not compile `emthin-vt`' /tmp/emthin-vt.log; then
+            echo "::error::emthin failed, and emthin-vt failed for a reason other than emthin-vt itself (setup or registry, not the compositor)"
+            tail -25 /tmp/emthin.log | sed 's/^/::error::emthin: /'
+            exit $rc
+          fi
+
+          msg="emthin-vt does not compile upstream (herdr-core's published binding has no styled-cell API); compositor not covered, shared crates did build"
+          echo "::warning::$msg"
+          tail -12 /tmp/emthin-vt.log | sed 's/^/::warning::emthin-vt: /'
+          echo "uncovered=$msg" >> "$GITHUB_OUTPUT"
 
       # `if: always()`: one broken repo must not hide the state of the others.
       - name: report which repo broke which
@@ -641,9 +732,12 @@ jobs:
           # The resolved commit of every sibling, so a failure is attributable to
           # an exact tree rather than to "velysterm, sometime".
           echo "sibling commits:"
-          for d in ../dynamic-arctic ../velysterm ../australVM ../emthin; do
+          for d in ../dynamic-arctic ../velysterm ../australVM ../emthin ../herdr-core; do
             [ -d "$d/.git" ] && echo "  $(basename "$d") $(git -C "$d" rev-parse HEAD)"
           done
+          if [ -d ../herdr-core/.git ]; then
+            echo "  ghostty $(git -C ../herdr-core ls-tree HEAD vendor/ghostty | awk '{print $3}')"
+          fi
           echo
           # Each step records a conclusion either way, so this step runs even when
           # the steps above were skipped by an earlier failure.
@@ -671,8 +765,8 @@ jobs:
             [emthin]="${{ steps.emthin.outcome }}"
           )
           for step in unfer arctic velysterm australvm-rs australvm-ocaml emthin; do
-            if [ "$step" = "emthin" ] && [ ! -f ../emthin/Cargo.toml ]; then
-              echo "  SKIP  $step (not covered: repo not checked out)"
+            if [ "$step" = "emthin" ] && [ -n "${{ steps.emthin.outputs.uncovered }}" ]; then
+              echo "  SKIP  $step (not covered: ${{ steps.emthin.outputs.uncovered }})"
               skipped="$skipped $step"
               continue
             fi
@@ -691,7 +785,9 @@ jobs:
             echo "  that emthin and unfer both consume."
             echo "  An emthin failure is usually a velysterm document-model change"
             echo "  (it path-deps mathed_core and mathed_mini), or a missing system"
-            echo "  library -- see emthin/docs/build-notes.md."
+            echo "  library -- see emthin/docs/build-notes.md. If the failing crate"
+            echo "  is emthin-vt, check whether it also fails without velysterm: the"
+            echo "  step only reports FAIL when emthin-vt compiles on its own."
             echo "  An australvm-rs failure here is usually a uk_* symbol or C"
             echo "  ABI change: the bridge registers against unfer_protocol's"
             echo "  SYMBOL_REGISTRY and path-deps five unfer crates."
@@ -699,13 +795,15 @@ jobs:
             echo "  missing loader; run 'make -C australVM loader' to diagnose."
             exit 1
           fi
-          echo "cross-repo: all sibling repos verified"
           if [ -n "$skipped" ]; then
+            echo "cross-repo: nothing failed, but not every repo was covered:$skipped"
             echo
             echo "cross-repo: NOT COVERED:$skipped"
             echo "  A SKIP is not a PASS. These repos are outside this job's"
             echo "  reach right now, and nothing here should be read as evidence"
             echo "  that they still build."
+          else
+            echo "cross-repo: all sibling repos verified"
           fi
 
   # ---------------------------------------------------------------------------
