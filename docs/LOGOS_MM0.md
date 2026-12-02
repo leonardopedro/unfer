@@ -595,6 +595,17 @@ exports by hand:
   a stale `result-why3` out-link in the repo root, which works until it is
   deleted. An explicit `WHY3CONFIG` from the caller is kept, not overwritten.
 
+**Do not re-enter through a login shell.** The hook prepends the roots, but
+`nix develop --command bash -lc './scripts/verify-invariants'` starts a *login*
+shell, whose profile scripts rebuild `PATH` from scratch and discard those
+prefixes. The tools are installed and rooted; `mm0-rs`, `why3` and `alt-ergo`
+merely stop being visible, and `verify-invariants` reports them as `[gap]`s
+rather than as failures — measured 2026-12-02: `bash -lc` gave
+44 passed / 3 gaps, `--command ./scripts/verify-invariants` gave
+45 passed / 0 gaps on the same tree. Invoke the shell with `--command` and the
+command directly (`env -u WHY3CONFIG nix develop --command ./scripts/verify-invariants`
+when you want the hook's own Why3 table), never `bash -lc`.
+
 One consequence of the table being detected *inside* the shell: only Alt-Ergo
 lands in it. `z3` and `cvc5` are in the pinned `why3-toolchain`, but the shell's
 `LD_LIBRARY_PATH` prepends the unstable channel's GCC-16 libstdc++ (needed by
