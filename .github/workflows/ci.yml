@@ -788,7 +788,17 @@ jobs:
       # `pipefail` matters: without it a failing suite would exit 0 through
       # `tee` and the step would look green. A failed suite also stops before
       # the recount, which is right — a broken run cannot evidence a count.
+      #
+      # `WORKSPACE_ROOT` is the repo itself, not its parent: this job clones
+      # australVM and dynamic-arctic as *path dependencies*, and left to
+      # discover the parent, `check-status` holds those clones to status
+      # blocks they are not being tested for here (dynamic-arctic carries no
+      # block at all). The recount is evidence about `unfer`'s own suite, so
+      # the gate is pointed at `unfer` — the same single-checkout shape the
+      # script documents for CI.
       - name: cargo test (release, workspace excluding fock_sirk)
+        env:
+          WORKSPACE_ROOT: ${{ github.workspace }}
         run: |
           set -o pipefail
           cargo test --locked --workspace --release --exclude fock_sirk --verbose 2>&1 | tee /tmp/unfer_tests.log

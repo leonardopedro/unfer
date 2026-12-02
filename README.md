@@ -105,7 +105,7 @@ printf '{"id":"1","op":"version","params":{}}\n' \
   | cargo run -p kernel_client --bin unfer_agent
 ```
 
-<!-- status: verified | tests: 2043 cargo (workspace excluding fock_sirk) | last_verified: 2026-11-04 -->
+<!-- status: verified | tests: 2734 cargo (workspace excluding fock_sirk) | last_verified: 2026-12-02 -->
 
 Scope note: this figure is the `unfer` workspace proper and **excludes**
 `fock_sirk` (an external physics dependency, 401 tests as of 2026-10-06,
@@ -178,7 +178,7 @@ stale count here is a red build, not a silent claim.
 
 ```sh
 nix-shell -p zlib-ng cmake --run "cargo test --workspace --exclude fock_sirk"
-#   2043 passed (2026-11-04, rev 43; was 2039 at rev 42, 2038 at rev 41, 2034 at rev 40, 2031 at rev 39,
+#   2734 passed (2026-12-02, rev 44; was 2043 at rev 43, 2039 at rev 42, 2038 at rev 41, 2034 at rev 40, 2031 at rev 39,
 #   2030 at rev 38,
 #   2016 at rev 37, 2015 at rev 36, 1961 at rev 35 — see the counts table below)
 
@@ -263,20 +263,25 @@ int64_t h = uk_evolve(model, opts_json, opts_len);
 int64_t n = uk_get_result(model, buf, cap);
 ```
 
-## Test & benchmark counts (rev 43, 2026-11-04)
+## Test & benchmark counts (rev 44, 2026-12-02)
 
-- Workspace tests: **2043 green** on CPU (default features,
+- Workspace tests: **2734 green** on CPU (default features,
   `cargo test --workspace --exclude fock_sirk`, test binaries +
-  doc-tests attributed by cargo's own package id from a single log):
+  doc-tests attributed by cargo's own package id from a single log).
+  The per-crate split below is the **rev 43** attribution and sums to 2043,
+  the count then; the rev-44 recount is whole-workspace and has not been
+  re-attributed per crate, so treat the split as the last per-crate breakdown
+  rather than as a partition of 2734:
   logos 429, `unfer_protocol` 405, `unfer_ffi` 231,
   `prob_kernel` 149, `decide_core` 116, `unfer_consensus` 111,
   `nested_fock_algebra` 98, `qfm` 91, `pcnl` 84, `qfm_text` 64,
   `unfer_edge` 63, `mm0web` 63, `unfer_data` 56,
   `ode_sirk` 36, `unfer_taler` 31, `unfer_identity` 7,
-  `sirk_core_model` 5, `unfer_measure` 4 (sums to the header; `check-status --recount`
-  verified against this run's own log).
+  `sirk_core_model` 5, `unfer_measure` 4 (their sum is the rev-43 header of
+  2043; today's `check-status --recount` holds the whole-workspace total to
+  2734 against the test job's own log).
 - `fock_sirk` is measured separately (401 across 56 binaries,
-  2026-10-06, `--release`) and is **not** in the 2039 above.
+  2026-10-06, `--release`) and is **not** in the 2734 above.
 - 6 end-to-end Austral module demos, each with a positive + UK-4001
   negative test.
 - 4 criterion benchmark groups in `qfm/benches/pipeline.rs`
@@ -285,7 +290,10 @@ int64_t n = uk_get_result(model, buf, cap);
 - GPU smoke: 14 CUDA tests green locally; the cuda feature is
   CPU-default-disabled in CI.
 
-> Revision history of this table: **rev 43** (2026-11-04) claims **2043**
+> Revision history of this table: **rev 44** (2026-12-02) claims **2734** from a
+> whole-workspace release recount (`cargo test --workspace --exclude fock_sirk --release`,
+> 107 suite summaries, no failed suite); the per-crate split above was not
+> re-attributed, so the delta of 691 is recorded at workspace scope only.  **rev 43** (2026-11-04) claims **2043**
 > after three §6.5.5 tests (`--anneal`'s ramp: `λ₀ = 0`, `λ = 1` exactly at
 > `N`, monotone, `λ = 0` bit-identical to a pCN step, plus the report lines)
 > and one for the cold arm (`--lambda` is exactly the drift multiplier) —
