@@ -381,7 +381,7 @@ fn exact_gradient_matches_directional_finite_differences() {
             // slope, not a looser one; 64x is the cap because past it the
             // perturbation leaves the linear regime.
             let nominal = 2e-3 * scale as f64;
-            let ulp = l0.abs() as f64 * f32::EPSILON as f64;
+            let ulp = l0.abs() * f32::EPSILON as f64;
             let shift = |h: f64, sign: f64| {
                 let v: Vec<f32> = theta
                     .iter()
