@@ -179,8 +179,7 @@ fn main() {
             max_iterations: 1024,
         }
     };
-    let shifts =
-        hashimoto_unitary_shifts(t, n_phys * t, 3.0 * t, rank).expect("valid schedule");
+    let shifts = hashimoto_unitary_shifts(t, n_phys * t, 3.0 * t, rank).expect("valid schedule");
     let options = JointSirkOptions {
         basis_window: Some(window.clone()),
         method,
@@ -223,7 +222,9 @@ fn main() {
             .expect("ForwardProducts solve");
         let forward_solve = started.elapsed().as_secs_f64();
         let forward_coefficients = forward.time_evolve(t).expect("finite time");
-        let forward_evolved = forward.reconstruct(&forward_coefficients).expect("reconstruction");
+        let forward_evolved = forward
+            .reconstruct(&forward_coefficients)
+            .expect("reconstruction");
         let forward_probability: f64 =
             fock_sirk::joint_sirk::joint_inner_product(&initial, &forward_evolved).norm_sqr();
         println!(
