@@ -1,0 +1,90 @@
+name: sibling pin drift
+
+# Reports every sibling whose branch tip has moved past the commit pinned for it
+# in `.github/sibling-pins`.
+#
+# ## Why this is not a per-push gate
+#
+# `scripts/check-sibling-pins` (H1.17 in `scripts/verify-invariants`) already
+# fails when a workflow carries a pin that disagrees with the table, but it never
+# looks upstream: a row that was correct when it was written stays "correct"
+# forever. The cost of that is visible in this repo's own history — the emthin
+# row sat on an upstream tree whose `emthin-vt` did not compile, and the first
+# evidence was X7 going red with a cargo error, which reads as "emthin broke",
+# not "we are pinned to a tree emthin has already moved past".
+#
+# A per-push run would spend five network round-trips on every commit to answer
+# a question whose answer changes when a *sibling* pushes, so it runs on a
+# schedule instead. The pins are bumped deliberately, never automatically (see
+# the table header): this job reports, it does not bump.
+#
+# ## What a green run means
+#
+# Green means the *report* ran and every remote answered. It does **not** mean
+# the pins are current — drift is reported as a warning annotation and a step
+# summary row, because a daily red would train readers to ignore the job. Pass
+# `fail_on_drift` on a manual dispatch to make drift a failure, and treat a red
+# `unreachable` as a broken runner or a renamed remote, never as "up to date".
+
+on:
+  schedule:
+    # 06:23 UTC on Mondays. Off the hour, and weekly rather than nightly: the
+    # answer only moves when a sibling pushes, and a bump is a human decision.
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      fail_on_drift:
+        description: 'exit non-zero when any pin has fallen behind (a bump is manual)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    name: sibling pins vs branch tips
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
+
+      # The report is `git ls-remote` per row: no sibling tree is cloned and no
+      # sibling code is compiled, so this job cannot fail because a sibling is
+      # broken. Only the table, the network and this script are in play.
+      - name: report pins that are behind their branch
+        run: |
+          flag=""
+          if [ "${{ inputs.fail_on_drift }}" = "true" ]; then
+            flag="--fail-on-drift"
+          fi
+          rc=0
+          python3 scripts/check-pin-drift $flag > /tmp/pin-drift.log 2>&1 || rc=$?
+          cat /tmp/pin-drift.log
+
+          # Annotations and the summary are the readable surface: a scheduled
+          # run's log needs repository admin rights, the check's annotations do
+          # not. Same pattern as the X7 steps.
+          sed -n 's/^\[drift\] /::warning::pin behind its branch tip: /p' \
+            /tmp/pin-drift.log
+          sed -n 's/^\[FAIL\] /::error::/p' /tmp/pin-drift.log
+
+          {
+            echo "## Sibling pin drift"
+            echo
+            echo '```'
+            grep -E '^\[(ok|drift|summary)\]' /tmp/pin-drift.log || true
+            echo '```'
+            echo
+            if grep -q '^\[drift\]' /tmp/pin-drift.log; then
+              echo "A [drift] row is not a failure: bump the pin deliberately"
+              echo "(see the .github/sibling-pins header) and re-run X7 before"
+              echo "trusting the new tree."
+            else
+              echo "Every pinned sibling is at its branch tip."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # rc is 0 for drift unless fail_on_drift asked otherwise, and 2 when
+          # the table is malformed or a remote did not answer — the one outcome
+          # that must never be read as "nothing to report".
+          exit $rc

@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""check-pin-drift — report sibling pins whose branch tip has moved past them.
+
+`.github/sibling-pins` pins every sibling to a commit, and the table's own header
+says a bump is *deliberate*: `scripts/check-sibling-pins` refuses a branch ref or
+a second copy of the pin, but nothing looks at the upstream side. A pin that
+quietly falls months behind its branch is invisible until a job is run against
+it — and then it is visible as "the sibling is broken", which is the wrong
+diagnosis.
+
+So this script asks each row's branch for its tip (`git ls-remote`, no objects
+fetched) and reports the difference. It does **not** decide the verdict:
+
+  * exit 0 whether or not anything has drifted — the report is the product, and
+    a job that goes red on every upstream push is noise, not a gate;
+  * `--fail-on-drift` turns it into a gate, for a caller that wants one;
+  * exit 2 when the table is malformed or a remote cannot be reached. An
+    unreachable remote is never reported as "up to date": that would be the same
+    failure mode as a green job that checked nothing.
+
+`git ls-remote` sees only the tip, so "behind" here means "the tip is not the
+pinned commit". A tip that is not a descendant of the pin (a force-push or a
+rebase) shows up as drift too; this script does not fetch objects, so it does
+not claim which one happened.
+
+Usage:
+    python3 scripts/check-pin-drift [--root DIR] [--fail-on-drift]
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HEX40 = re.compile(r"^[0-9a-f]{40}$")
+REF_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
+TABLE = ".github/sibling-pins"
+
+
+def parse_table(path: Path) -> tuple[list[tuple[str, str, str, str]], list[str]]:
+    """Return (rows, errors). A row is (name, url, branch, sha)."""
+    rows: list[tuple[str, str, str, str]] = []
+    errors: list[str] = []
+    seen: set[str] = set()
+    for lineno, raw in enumerate(path.read_text().splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        fields = line.split()
+        if len(fields) != 4:
+            errors.append(f"{TABLE}:{lineno}: expected 4 fields, found {len(fields)}")
+            continue
+        name, url, branch, sha = fields
+        if name in seen:
+            errors.append(f"{TABLE}:{lineno}: duplicate sibling '{name}'")
+            continue
+        seen.add(name)
+        if not HEX40.match(sha):
+            errors.append(f"{TABLE}:{lineno}: '{sha}' is not a commit")
+            continue
+        if not REF_RE.match(branch):
+            errors.append(f"{TABLE}:{lineno}: '{branch}' is not a branch ref")
+            continue
+        rows.append((name, url, branch, sha))
+    if not rows and not errors:
+        errors.append(f"{TABLE}: no sibling rows")
+    return rows, errors
+
+
+def ls_remote(url: str, branch: str) -> str | None:
+    """The branch tip, or None when the remote cannot be read."""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    try:
+        out = subprocess.run(
+            ["git", "ls-remote", "--heads", url, f"refs/heads/{branch}"],
+            capture_output=True, text=True, timeout=120, env=env,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if out.returncode != 0:
+        return None
+    for line in out.stdout.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == f"refs/heads/{branch}":
+            return parts[0]
+    return None
+
+
+def main(argv: list[str]) -> int:
+    root = Path(".")
+    fail_on_drift = False
+    args = list(argv)
+    while args:
+        arg = args.pop(0)
+        if arg == "--root":
+            if not args:
+                print("[FAIL] --root needs a directory", file=sys.stderr)
+                return 2
+            root = Path(args.pop(0))
+        elif arg == "--fail-on-drift":
+            fail_on_drift = True
+        else:
+            print(f"[FAIL] unknown argument '{arg}'", file=sys.stderr)
+            return 2
+
+    table = root / TABLE
+    if not table.is_file():
+        print(f"[FAIL] {table} not found", file=sys.stderr)
+        return 2
+
+    rows, errors = parse_table(table)
+    for err in errors:
+        print(f"[FAIL] {err}", file=sys.stderr)
+    if errors:
+        return 2
+
+    drift = 0
+    unreachable = 0
+    for name, url, branch, sha in rows:
+        tip = ls_remote(url, branch)
+        if tip is None:
+            unreachable += 1
+            print(f"[FAIL] {name}: could not read {branch} of {url}")
+        elif tip == sha:
+            print(f"[ok] {name} pin={sha[:8]} {branch}")
+        else:
+            drift += 1
+            print(f"[drift] {name} pin={sha[:8]} tip={tip[:8]} {branch}")
+
+    # The machine-readable half: the workflow turns these into annotations and
+    # a step summary without re-parsing prose.
+    print(f"[summary] rows={len(rows)} at_pin={len(rows) - drift - unreachable} "
+          f"drift={drift} unreachable={unreachable}")
+
+    if unreachable:
+        return 2
+    if drift and fail_on_drift:
+        print("[FAIL] pins have fallen behind their branch (bump them deliberately)",
+              file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

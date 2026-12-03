@@ -20,6 +20,11 @@
 #   git ls-remote <url> refs/heads/<branch>
 # and update the sha in the same commit that says why.
 #
+# `sibling pin drift` (.github/workflows/pin-drift.yml, Mondays) runs
+# `scripts/check-pin-drift` and reports every row whose branch tip is no longer
+# this commit. It only reports (a daily red on a sibling's push would be noise);
+# the bump stays here, by hand, with the reason in the commit.
+#
 # Pinned 2026-12-03. australVM moved to b1388646: 1687 of its 1691 changed files
 # (`git diff --dirstat=files e996c83d..b1388646`) are fuzz/corpus/net_policy/,
 # the other four are the package-digest doc, its two workflows and its report
