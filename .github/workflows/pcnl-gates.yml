@@ -180,22 +180,25 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
         with:
           path: unfer
-      - name: checkout dynamic-arctic (sibling path dep, unfer_consensus)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/dynamic-arctic
-          ref: main
-          path: dynamic-arctic
+      - name: checkout dynamic-arctic at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a ref: here was a
+        # second pin, and a branch tip moving under a queued job is how the
+        # table went stale. scripts/check-sibling-pins fails on a repeat.
+        run: |
+          # Self-hosted: the workspace outlives a job, and the helper refuses to
+          # clobber a tree someone may be in. Removing the one this workflow
+          # owns is what makes a re-run start from the pin.
+          rm -rf dynamic-arctic
+          bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       # Cargo loads every workspace member's manifest even for `-p pcnl`, and
       # fock_sirk path-deps this manifest (optional `avm-gpu`, but the path must
       # resolve), exactly as the per-push canary job learned on its first run.
-      - name: checkout australVM (sibling path dep, fock_sirk)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/australVM
-          # master, not main: australVM's only remote branch is `master`.
-          ref: master
-          path: australVM
+      - name: checkout australVM at the pinned commit
+        # X7: the pinned branch (master) and commit are in
+        # .github/sibling-pins; the helper asserts the resolved HEAD.
+        run: |
+          rm -rf australVM
+          bash unfer/scripts/checkout-sibling australVM australVM
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
         with:
           # rust-toolchain.toml pins this; stating it here keeps rustfmt/clippy
@@ -296,19 +299,22 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
         with:
           path: unfer
-      - name: checkout dynamic-arctic (sibling path dep, unfer_consensus)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/dynamic-arctic
-          ref: main
-          path: dynamic-arctic
-      - name: checkout australVM (sibling path dep, fock_sirk)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/australVM
-          # master, not main: australVM's only remote branch is `master`.
-          ref: master
-          path: australVM
+      - name: checkout dynamic-arctic at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a ref: here was a
+        # second pin, and a branch tip moving under a queued job is how the
+        # table went stale. scripts/check-sibling-pins fails on a repeat.
+        run: |
+          # Self-hosted: the workspace outlives a job, and the helper refuses to
+          # clobber a tree someone may be in. Removing the one this workflow
+          # owns is what makes a re-run start from the pin.
+          rm -rf dynamic-arctic
+          bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
+      - name: checkout australVM at the pinned commit
+        # X7: the pinned branch (master) and commit are in
+        # .github/sibling-pins; the helper asserts the resolved HEAD.
+        run: |
+          rm -rf australVM
+          bash unfer/scripts/checkout-sibling australVM australVM
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.99.0

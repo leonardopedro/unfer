@@ -334,6 +334,16 @@ else
     esac
 fi
 
+# --- H1.17: a sibling commit is written once, in .github/sibling-pins ---
+# The table's own comment says a pin copied into five workflows is five pins
+# that drift apart, but nothing enforced it: nine e2e jobs followed the default
+# branch and pcnl-gates.yml named `ref: main`/`ref: master`, so the table could
+# go stale without a red run. This gate fails on any direct sibling checkout in
+# a workflow, on a hardcoded sibling SHA that is not the row, and on a
+# checkout-sibling name that has no row.
+check_py "H1.17: sibling revisions in the workflows match .github/sibling-pins" \
+    python3 "$repo_root/scripts/check-sibling-pins"
+
 # --- X3: AGENTS.md knowledge-extraction budget ---
 # X3 extracted the S30* essays into docs/ pages (118K -> 16K) and left
 # one-line invariants + pointers, but nothing stopped the checklist from

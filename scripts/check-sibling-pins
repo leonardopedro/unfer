@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""check-sibling-pins — .github/sibling-pins vs the workflows that name a sibling.
+
+The table is the one place a sibling commit is pinned. That only holds if the
+workflows cannot carry a *second* copy of the same fact: a `ref: <sha>` with no
+table row behind it, a `ref: main` that quietly follows the tip the table exists
+to avoid, or a row bumped in one place and not the other. None of those can be
+caught by scripts/checkout-sibling, because that helper only runs on the paths
+that ask it for the pin in the first place.
+
+So this gate compares every sibling revision named directly in
+.github/workflows/*.yml with the table and fails on disagreement:
+
+  * `actions/checkout` with `repository:` + `ref:` for a pinned sibling — the
+    ref must be the pinned commit. A branch ref (`main`, `master`) is a
+    disagreement even when it names the table's branch: the table pins a commit
+    and the job would build whatever the tip is that day. `scripts/checkout-sibling`
+    is the way to get a layout that needs `../<name>`.
+  * `git clone` of a pinned sibling — same verdict. linkcheck.yml is exempt
+    because its subject *is* the live sibling trees (nothing there compiles
+    them), and the job says so; that exception is the only one.
+  * a `checkout-sibling <name>` call whose name has no row — a rename that
+    reached the workflow before the table — or one that passes a third
+    argument (a commit the helper never reads).
+  * a 40-hex token on a line that names a sibling and is not that row's commit,
+    so a stale copy of the pin fails here rather than at the next run.
+
+Exit codes: 0 all agree, 1 disagreement, 2 the table itself is malformed.
+
+Usage:
+    python3 scripts/check-sibling-pins [--root DIR]
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+HEX40 = re.compile(r"\b[0-9a-f]{40}\b")
+NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+REF_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
+
+REPOSITORY_RE = re.compile(r"^\s*repository:\s*['\"]?([^'\"\s]+)")
+REF_RE_LINE = re.compile(r"^\s*ref:\s*['\"]?([^'\"\s]+)")
+STEP_RE = re.compile(r"^(\s*)-\s")
+CHECKOUT_SIBLING_RE = re.compile(r"checkout-sibling\s+([A-Za-z0-9._-]+)")
+GIT_CLONE_RE = re.compile(r"git\s+clone\b[^\n]*?(https?://[^\s'\"]+)")
+
+# The job whose subject is the live sibling tips: it checks out branches on
+# purpose, links the trees rather than compiling them, and says so in its own
+# header. Any other direct clone of a pinned sibling is a second pin.
+CLONE_EXEMPT = {
+    "linkcheck.yml": "subjects are the live sibling trees (no sibling code is compiled)",
+}
+
+# Files scanned: the workflows. A revision named anywhere else (a script, a
+# docs page) is not a checkout this gate can see, so the census is stated here
+# rather than implied.
+WORKFLOW_DIR = ".github/workflows"
+
+
+def norm_url(url: str) -> str:
+    """Compare a clone URL and an `owner/repo` shorthand as the same repository.
+
+    `actions/checkout` takes `repository: owner/repo` while the table records a
+    clone URL; comparing the two spellings is the reason a branch ref in
+    pcnl-gates.yml was missed by the first version of this gate.
+    """
+    url = url.strip().rstrip("/").lower()
+    for prefix in ("https://", "http://", "git@", "ssh://"):
+        if url.startswith(prefix):
+            url = url[len(prefix):]
+            break
+    url = url.split(":", 1)[-1] if url.startswith("git@") else url
+    if url.startswith("github.com/"):
+        url = url[len("github.com/"):]
+    if url.endswith(".git"):
+        url = url[:-4]
+    return url
+
+
+def fail(lines: list[str], msg: str) -> None:
+    lines.append(f"[FAIL] {msg}")
+
+
+def load_pins(path: Path, out: list[str]) -> tuple[dict[str, dict], dict[str, str]] | None:
+    if not path.is_file():
+        fail(out, f"{path} is missing; the pin table is the only source of sibling commits")
+        return None
+
+    pins: dict[str, dict] = {}
+    by_url: dict[str, str] = {}
+    ok = True
+    for no, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        fields = line.split()
+        where = f"{path}:{no}"
+        if len(fields) != 4:
+            fail(out, f"{where}: expected '<name> <url> <branch> <sha>', got {len(fields)} field(s)")
+            ok = False
+            continue
+        name, url, branch, sha = fields
+        if not NAME_RE.match(name):
+            fail(out, f"{where}: '{name}' is not a plain sibling name")
+            ok = False
+            continue
+        if name in pins:
+            fail(out, f"{where}: duplicate row for '{name}'")
+            ok = False
+            continue
+        if not url.startswith(("https://", "http://")):
+            fail(out, f"{where}: '{url}' is not an http(s) repository URL")
+            ok = False
+            continue
+        if not REF_RE.match(branch):
+            fail(out, f"{where}: '{branch}' is not a branch name")
+            ok = False
+            continue
+        if sha != "-" and not HEX40.fullmatch(sha):
+            fail(out, f"{where}: '{sha}' is neither a 40-hex commit nor '-'")
+            ok = False
+            continue
+        if sha == "-":
+            # A '-' row follows a branch tip. No workflow needs that: the link
+            # check clones directly and does not read this table, so a '-' row
+            # is a pin that pins nothing.
+            fail(out, f"{where}: '{name}' follows the tip ('-'); pin a commit "
+                      f"(the link check does not read this table)")
+            ok = False
+            continue
+        key = norm_url(url)
+        if key in by_url:
+            fail(out, f"{where}: '{url}' repeats the row for '{by_url[key]}'")
+            ok = False
+            continue
+        by_url[key] = name
+        pins[name] = {"url": url, "branch": branch, "sha": sha, "line": no}
+    return (pins, by_url) if ok else None
+
+
+def scan_workflow(
+    path: Path,
+    text: str,
+    pins: dict[str, dict],
+    by_url: dict[str, str],
+    out: list[str],
+    failed: list[bool],
+) -> None:
+    lines = text.splitlines()
+    rel = path.as_posix()
+
+    # 1. actions/checkout with an explicit repository.
+    for i, line in enumerate(lines):
+        m = REPOSITORY_RE.match(line)
+        if not m:
+            continue
+        repo = m.group(1)
+        if "${{" in repo:
+            fail(out, f"{rel}:{i + 1}: repository '{repo}' cannot be checked statically; "
+                      f"use scripts/checkout-sibling so the table stays the only pin")
+            failed[0] = True
+            continue
+        name = by_url.get(norm_url(repo))
+        if name is None:
+            continue  # a repo this table does not claim (actions, tools, upstreams)
+        pin = pins[name]
+        indent = len(line) - len(line.lstrip())
+        ref = None
+        ref_line = None
+        for j in range(i + 1, len(lines)):
+            step = STEP_RE.match(lines[j])
+            if step and len(step.group(1)) <= indent:
+                break
+            r = REF_RE_LINE.match(lines[j])
+            if r:
+                ref, ref_line = r.group(1), j + 1
+                break
+        where = f"{rel}:{ref_line or i + 1}"
+        if ref is None:
+            fail(out, f"{where}: checks out '{name}' with no ref (the default "
+                      f"branch); the table pins {pin['sha']}")
+            failed[0] = True
+        elif "${{" in ref:
+            fail(out, f"{where}: '{name}' ref '{ref}' cannot be checked statically; "
+                      f"use scripts/checkout-sibling")
+            failed[0] = True
+        elif HEX40.fullmatch(ref):
+            if pin["sha"] == "-" or ref != pin["sha"]:
+                fail(out, f"{where}: '{name}' is checked out at {ref}, "
+                          f"but {path.name} pins {pin['sha']}")
+                failed[0] = True
+        else:
+            fail(out, f"{where}: '{name}' is checked out at branch '{ref}', "
+                      f"not the pinned commit {pin['sha']}; "
+                      f"a tip that moves turns the job red for an unrelated tree "
+                      f"(use scripts/checkout-sibling)")
+            failed[0] = True
+
+    # 2. Direct git clones of a pinned sibling.
+    for i, line in enumerate(lines):
+        m = GIT_CLONE_RE.search(line)
+        if not m:
+            continue
+        name = by_url.get(norm_url(m.group(1)))
+        if name is None:
+            continue
+        why = CLONE_EXEMPT.get(path.name)
+        if why:
+            out.append(f"[note] {rel}:{i + 1}: unpinned clone of '{name}' allowed: {why}")
+            continue
+        fail(out, f"{rel}:{i + 1}: clones '{name}' at its branch tip; "
+                  f"the table pins {pins[name]['sha']} (use scripts/checkout-sibling)")
+        failed[0] = True
+
+    # 3. checkout-sibling calls must name a row and pass only <name> <dest>.
+    #    A third argument (a commit) is a second pin the helper does not read,
+    #    so it would disagree with the table without changing the layout.
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("#"):
+            continue  # prose about the helper is not an invocation
+        for m in CHECKOUT_SIBLING_RE.finditer(line):
+            name = m.group(1)
+            tail = line[m.end():].split("#", 1)[0].split("||", 1)[0]
+            if tail.rstrip().endswith("\\"):
+                tail = tail.rstrip()[:-1]
+            rest = tail.split()
+            if name not in pins:
+                fail(out, f"{rel}:{i + 1}: checkout-sibling '{name}' has no row in "
+                          f".github/sibling-pins")
+                failed[0] = True
+            elif len(rest) != 1:
+                fail(out, f"{rel}:{i + 1}: checkout-sibling '{name}' takes only "
+                          f"<name> <dest>; '{' '.join(rest)}' is not read by the helper")
+                failed[0] = True
+
+    # 4. A 40-hex sibling commit in the wrong place. The line itself must
+    # name the sibling (`../<name>`, its URL, or a checkout-sibling call): an
+    # action pin that merely sits near a comment about a sibling is not a
+    # sibling revision.
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("#"):
+            continue
+        for sha in HEX40.findall(line):
+            for name, pin in pins.items():
+                if pin["sha"] == "-" or sha == pin["sha"]:
+                    continue
+                if (f"../{name}" in line or pin["url"] in line
+                        or f"checkout-sibling {name}" in line):
+                    fail(out, f"{rel}:{i + 1}: {sha} is not '{name}'s pinned commit "
+                              f"{pin['sha']}")
+                    failed[0] = True
+                    break
+
+
+def main(argv: list[str]) -> int:
+    root = Path(__file__).resolve().parent.parent
+    args = list(argv[1:])
+    if args[:1] == ["--root"] and len(args) >= 2:
+        root = Path(args[1]).resolve()
+        args = args[2:]
+    if args:
+        print("usage: check-sibling-pins [--root DIR]", file=sys.stderr)
+        return 2
+
+    out: list[str] = []
+    pins_path = root / ".github/sibling-pins"
+    loaded = load_pins(pins_path, out)
+    if loaded is None:
+        print("\n".join(out))
+        print("check-sibling-pins: .github/sibling-pins is malformed; nothing else was checked")
+        return 2
+
+    pins, by_url = loaded
+    workflows = sorted((root / WORKFLOW_DIR).glob("*.y*ml"))
+    if not workflows:
+        fail(out, f"{root / WORKFLOW_DIR} has no workflows")
+        print("\n".join(out))
+        return 1
+
+    failed = [False]
+    checked = 0
+    for path in workflows:
+        scan_workflow(path, path.read_text(encoding="utf-8"), pins, by_url, out, failed)
+        checked += 1
+
+    # The verdict is about agreement, so say what agreed; silence for the happy
+    # path is how a gate stops being read.
+    if not failed[0]:
+        out.append(
+            f"[pass] check-sibling-pins: {len(pins)} pinned sibling(s) agree with "
+            f"every revision named in {checked} workflow(s)"
+        )
+    print("\n".join(out))
+    return 1 if failed[0] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

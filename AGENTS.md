@@ -13,12 +13,12 @@ Detail: **`docs/ARCHITECTURE.md`**. The rules that are easy to get wrong:
 - **GPU triage (T2.2).** `device::probe_cuda`/`best_device` emit `UK-GPU-<CODE> → <fix>`: `NO_DEVICE`, `ARCH_MISMATCH` (libcublas/libcuda vs driver — fix `LD_LIBRARY_PATH`), `LIBRARY_MISSING`, `OUT_OF_MEMORY`, `OTHER`. See `fock_sirk/examples/debug_cuda.rs`.
 
 The complete SM path uses `exact_inner`/`sm_full` and `joint_sirk`, not the legacy forward-product algorithm above. Its canonical momentum is `p=i(a†−a)/2`, so `[q,p]=i`. The rational basis uses actual shifted solves; evolution uses the compressed bounded resolvent and the paper's function generator.
-Explicit finite windows and full-action tails are reported. It supports parity-graded outer states and preserves every inner constant.
-See `docs/SM_FULL_IMPLEMENTATION.md` for the operator dictionary and scope.
+Explicit finite windows and full-action tails are reported. It supports parity-graded outer states and preserves every inner constant. See `docs/SM_FULL_IMPLEMENTATION.md` for the operator dictionary and scope.
 
 ## Maintenance Checklist
 
 - [ ] **Attribution-gate mirror (2026-10-14)**: `scripts/check-attribution` and `scripts/workspace-root.sh` must stay byte-identical with the workspace-root copies — the workspace runner's `check-backup-sync` fails the sweep on drift, and this repo's CI runs its own copy directly, so drift stays green at the root and breaks only here (as it did when the root copy gained the `workspace-backup` exclusion and the `PLAN_*` glob: 3 unresolved claims here, 0 at the root). After editing either file at the root, re-copy it into `unfer/scripts/` and commit both sides.
+- [ ] **Sibling pins (X7)**: `.github/sibling-pins` is the only place a sibling commit is written; every workflow checks siblings out through `scripts/checkout-sibling`. `scripts/check-sibling-pins` (H1.17) fails on a `ref:` that is not the row, a branch/default-branch checkout, a hardcoded SHA that disagrees, or a `checkout-sibling` name with no row.
 - [ ] **Quadratic Ordering Check**: Preserve the specified inner constants in the physical record. Label any legacy scalar-stripping compiler convention as a comparison model and test its explicit inner shift; outer vacuum annihilation follows from enclosure.
 - [ ] **LaTeX Mapping Check**: Ensure `compile_latex` correctly interprets $a_i^\dagger$ as a creation operator and $a_i$ as annihilation. Note that the `mathhook` LALRPOP parser strictly requires explicit multiplication symbols (`*` or `\cdot`) instead of implicit spacing.
 - [ ] **Commutator Validation**: Ensure non-commuting operators are never reordered by the symbolic engine (avoid `.simplify()` where order matters).

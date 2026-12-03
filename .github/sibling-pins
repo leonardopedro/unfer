@@ -4,21 +4,30 @@
 # drift apart. `scripts/checkout-sibling <name> <dest>` reads this file and fails
 # if the resolved HEAD is not the pinned commit.
 #
+# `scripts/check-sibling-pins` (run by scripts/verify-invariants) fails when a
+# workflow names a sibling at any other revision: a `ref:` SHA that is not this
+# row, a branch or default-branch checkout that bypasses the table, or a
+# `checkout-sibling` name with no row here. Add a sibling by adding a row.
+#
 # format: <name> <url> <branch> <sha>
 #
-# A sha of `-` means "follow the branch tip". That is a deliberate exception for
-# a job that is *about* the live sibling (the link check), not a default.
+# Every row must be a commit. A sha of `-` ("follow the branch tip") is refused
+# by scripts/check-sibling-pins: the one job that is *about* the live sibling
+# (the link check) clones the tips itself and never reads this table, so a `-`
+# row would be a pin that pins nothing.
 #
 # Bump deliberately, never automatically:
 #   git ls-remote <url> refs/heads/<branch>
 # and update the sha in the same commit that says why.
 #
-# Pinned 2026-12-02 against the tips observed that day. australVM's master has
-# moved since (b1388646 as of this writing) and is deliberately NOT picked up:
-# the workspace test under verification ran against e996c83d, and a pin that
-# chases the tip on the same day is not a pin.
+# Pinned 2026-12-03. australVM moved to b1388646: 1687 of its 1691 changed files
+# (`git diff --dirstat=files e996c83d..b1388646`) are fuzz/corpus/net_policy/,
+# the other four are the package-digest doc, its two workflows and its report
+# check, and nothing is under safestos/gpu, so the workspace builds exactly the
+# avm-gpu sources it built before. master's tip the same day (cdb954f7) is
+# deliberately NOT picked up: a pin that chases the tip is not a pin.
 dynamic-arctic https://github.com/leonardopedro/dynamic-arctic.git main   ced862d689940f7abca9bb2bf38f3f32cb398793
-australVM      https://github.com/leonardopedro/australVM.git      master e996c83d48bf63cdadcd8b135841d5ac79d78cd6
+australVM      https://github.com/leonardopedro/australVM.git      master b13886461d350155a8e4e5a34355d8852ed87df3
 velysterm      https://github.com/leonardopedro/velysterm.git      main   d21e008a52bb61bc4d471898f7fd198ce89db5ed
 timepiece      https://github.com/leonardopedro/timepiece.git      main   586b659acc54c0af03de5892560ad4d3245e5c67
 emthin         https://github.com/leonardopedro/emthin.git         main   79a517cf7c1ab887e4934c297bcbd229c2106244

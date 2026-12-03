@@ -1195,7 +1195,8 @@ jobs:
   # the manifest auth gate denies a revoked grant (UK-4001).
   #
   # Requires the sibling australVM checkout + the OCaml/dune toolchain. If the
-  # australVM repo is private, add a PAT secret and set `token:` on its checkout.
+  # australVM repo ever goes private, add the token path to
+  # scripts/checkout-sibling (P9 P13), not a `ref:` here.
   # Layout matters: run_demo.sh expects $ROOT/{unfer,australVM}.
   # ---------------------------------------------------------------------------
   demo-e2e:
@@ -1206,25 +1207,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
         with:
           path: unfer
-      - name: checkout australVM (sibling)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/australVM
-          path: australVM
-          # P9 P13: PAT support for private repos. If australVM is
-          # private, set the AUSTRALVM_TOKEN secret (Settings →
-          # Secrets → New repository secret, scope: this repo) and
-          # uncomment the next line. The job still works for the
-          # public repo without the token (GitHub's GITHUB_TOKEN
-          # doesn't have access to sibling private repos).
-          # token: ${{ secrets.AUSTRALVM_TOKEN }}
-      - name: checkout dynamic-arctic (sibling path dep, unfer_consensus)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/dynamic-arctic
-          # Explicit path: without it the checkout targets (and cleans) the
-          # workspace root, wiping the unfer/australVM sibling checkouts.
-          path: dynamic-arctic
+      - name: checkout australVM at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a second
+        # pin in a workflow is how the table goes stale.
+        run: bash unfer/scripts/checkout-sibling australVM australVM
+      - name: checkout dynamic-arctic at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a second
+        # pin in a workflow is how the table goes stale.
+        run: bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
         with:
@@ -1258,18 +1248,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
         with:
           path: unfer
-      - name: checkout australVM (sibling)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/australVM
-          path: australVM
-      - name: checkout dynamic-arctic (sibling path dep, unfer_consensus)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/dynamic-arctic
-          # Explicit path: without it the checkout targets (and cleans) the
-          # workspace root, wiping the unfer/australVM sibling checkouts.
-          path: dynamic-arctic
+      - name: checkout australVM at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a second
+        # pin in a workflow is how the table goes stale.
+        run: bash unfer/scripts/checkout-sibling australVM australVM
+      - name: checkout dynamic-arctic at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a second
+        # pin in a workflow is how the table goes stale.
+        run: bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
         with:
@@ -1299,18 +1285,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
         with:
           path: unfer
-      - name: checkout australVM (sibling)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/australVM
-          path: australVM
-      - name: checkout dynamic-arctic (sibling path dep, unfer_consensus)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/dynamic-arctic
-          # Explicit path: without it the checkout targets (and cleans) the
-          # workspace root, wiping the unfer/australVM sibling checkouts.
-          path: dynamic-arctic
+      - name: checkout australVM at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a second
+        # pin in a workflow is how the table goes stale.
+        run: bash unfer/scripts/checkout-sibling australVM australVM
+      - name: checkout dynamic-arctic at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a second
+        # pin in a workflow is how the table goes stale.
+        run: bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
         with:
@@ -1340,18 +1322,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
         with:
           path: unfer
-      - name: checkout australVM (sibling)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/australVM
-          path: australVM
-      - name: checkout dynamic-arctic (sibling path dep, unfer_consensus)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/dynamic-arctic
-          # Explicit path: without it the checkout targets (and cleans) the
-          # workspace root, wiping the unfer/australVM sibling checkouts.
-          path: dynamic-arctic
+      - name: checkout australVM at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a second
+        # pin in a workflow is how the table goes stale.
+        run: bash unfer/scripts/checkout-sibling australVM australVM
+      - name: checkout dynamic-arctic at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a second
+        # pin in a workflow is how the table goes stale.
+        run: bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
         with:
@@ -1381,18 +1359,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
         with:
           path: unfer
-      - name: checkout australVM (sibling)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/australVM
-          path: australVM
-      - name: checkout dynamic-arctic (sibling path dep, unfer_consensus)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/dynamic-arctic
-          # Explicit path: without it the checkout targets (and cleans) the
-          # workspace root, wiping the unfer/australVM sibling checkouts.
-          path: dynamic-arctic
+      - name: checkout australVM at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a second
+        # pin in a workflow is how the table goes stale.
+        run: bash unfer/scripts/checkout-sibling australVM australVM
+      - name: checkout dynamic-arctic at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a second
+        # pin in a workflow is how the table goes stale.
+        run: bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
         with:
@@ -1427,18 +1401,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
         with:
           path: unfer
-      - name: checkout australVM (sibling)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/australVM
-          path: australVM
-      - name: checkout dynamic-arctic (sibling path dep, unfer_consensus)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/dynamic-arctic
-          # Explicit path: without it the checkout targets (and cleans) the
-          # workspace root, wiping the unfer/australVM sibling checkouts.
-          path: dynamic-arctic
+      - name: checkout australVM at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a second
+        # pin in a workflow is how the table goes stale.
+        run: bash unfer/scripts/checkout-sibling australVM australVM
+      - name: checkout dynamic-arctic at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a second
+        # pin in a workflow is how the table goes stale.
+        run: bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
         with:
@@ -1495,18 +1465,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
         with:
           path: unfer
-      - name: checkout australVM (sibling)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/australVM
-          path: australVM
-      - name: checkout dynamic-arctic (sibling path dep, unfer_consensus)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/dynamic-arctic
-          # Explicit path: without it the checkout targets (and cleans) the
-          # workspace root, wiping the unfer/australVM sibling checkouts.
-          path: dynamic-arctic
+      - name: checkout australVM at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a second
+        # pin in a workflow is how the table goes stale.
+        run: bash unfer/scripts/checkout-sibling australVM australVM
+      - name: checkout dynamic-arctic at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a second
+        # pin in a workflow is how the table goes stale.
+        run: bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
         with:
@@ -1588,18 +1554,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
         with:
           path: unfer
-      - name: checkout australVM (sibling)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/australVM
-          path: australVM
-      - name: checkout dynamic-arctic (sibling path dep, unfer_consensus)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/dynamic-arctic
-          # Explicit path: without it the checkout targets (and cleans) the
-          # workspace root, wiping the unfer/australVM sibling checkouts.
-          path: dynamic-arctic
+      - name: checkout australVM at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a second
+        # pin in a workflow is how the table goes stale.
+        run: bash unfer/scripts/checkout-sibling australVM australVM
+      - name: checkout dynamic-arctic at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a second
+        # pin in a workflow is how the table goes stale.
+        run: bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
         with:
@@ -1647,13 +1609,14 @@ jobs:
           path: unfer
       # unfer is at $GITHUB_WORKSPACE/unfer (path layout), so the
       # ../../dynamic-arctic path dep resolves to $GITHUB_WORKSPACE/dynamic-arctic.
-      - name: checkout dynamic-arctic (sibling path dep, unfer_consensus)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
-        with:
-          repository: leonardopedro/dynamic-arctic
-          # Explicit path: without it the checkout targets (and cleans) the
-          # workspace root, wiping the unfer/australVM sibling checkouts.
-          path: dynamic-arctic
+      - name: checkout dynamic-arctic at the pinned commit
+        # X7: the commit comes from .github/sibling-pins; a second
+        # pin in a workflow is how the table goes stale.
+        run: |
+          # Self-hosted GPU runner: the workspace outlives a job, and the
+          # helper refuses to clobber a tree someone may be in.
+          rm -rf dynamic-arctic
+          bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
         with:
