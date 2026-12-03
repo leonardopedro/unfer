@@ -29,15 +29,26 @@
 #   --completed              pick the newest *completed* run, skipping one in progress
 #   --no-annotations         conclusions only; do not fetch job pages
 #   --require-readable-failures  exit 3 if a failed job has no non-generic error annotation
+#   --no-cache               refetch job pages (and refresh the cache) instead of
+#                            reading cached copies
+#   --cache-dir DIR          where cached job pages live (default: <git-dir>/ci-report;
+#                            CI_REPORT_CACHE_DIR overrides both)
+#
+# A finished job's page is immutable, so it is cached by job id: polling a run
+# while it is in progress fetches only the jobs that finished since the last
+# report. In-progress pages are never cached or read from cache, since their
+# steps and annotations change under the job.
 
 import html
 import json
+import os
 import re
 import subprocess
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 UA = "unfer-ci-report/1.0 (+HTML only; no REST API)"
 BASE = "https://github.com"
@@ -71,6 +82,59 @@ def fetch(url):
         fail(f"GET {url}: HTTP {e.code}")
     except urllib.error.URLError as e:
         fail(f"GET {url}: {e.reason}")
+
+
+def default_cache_dir():
+    override = os.environ.get("CI_REPORT_CACHE_DIR")
+    if override:
+        return Path(override)
+    try:
+        gitdir = subprocess.run(
+            ["git", "rev-parse", "--git-dir"],
+            capture_output=True, text=True, check=True,
+        ).stdout.strip()
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return None
+    return Path(gitdir).resolve() / "ci-report" if gitdir else None
+
+
+def read_cached(path):
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def write_cached(path, page):
+    # The cache is an optimization, never a reason to fail a report: an
+    # unwritable cache directory just means the next run refetches.
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(page, encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+# A job page is ~100s of KB and the cache lives in .git, so it must not grow
+# without bound as runs accumulate. Keeping the newest entries cannot make a
+# report wrong: a pruned page is simply fetched again.
+CACHE_MAX_ENTRIES = 500
+
+
+def prune_cached(directory):
+    try:
+        pages = sorted(
+            directory.glob("job-*.html"), key=lambda p: p.stat().st_mtime, reverse=True
+        )
+    except OSError:
+        return
+    for old in pages[CACHE_MAX_ENTRIES:]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
 
 
 def origin_repo():
@@ -198,6 +262,8 @@ def main(argv):
     completed = False
     annotations = True
     require_readable = False
+    cache = default_cache_dir()
+    use_cache = True
     run_id = None
 
     i = 0
@@ -218,6 +284,11 @@ def main(argv):
             annotations = False
         elif a == "--require-readable-failures":
             require_readable = True
+        elif a == "--no-cache":
+            use_cache = False
+        elif a == "--cache-dir":
+            i += 1
+            cache = Path(args[i])
         elif a in ("-h", "--help"):
             print(__doc__ or "usage: scripts/ci-report [<run-id>|latest] [options]")
             return 0
@@ -258,9 +329,16 @@ def main(argv):
     failures = 0
     opaque = []
     for job in jobs:
-        page = None
         if annotations and job["conclusion"] != "skipped":
-            page = fetch(job["url"])
+            # Only a finished job's page is stable enough to cache. A job still
+            # running has steps that turn from queued to running to done, so it
+            # is fetched fresh every time.
+            cached = cache / f"job-{job['job_id']}.html" if cache else None
+            page = read_cached(cached) if cached and use_cache else None
+            if page is None:
+                page = fetch(job["url"])
+                if cached and job["conclusion"] != "unknown":
+                    write_cached(cached, page)
             job["annotations"] = parse_annotations(page)
             job["steps"] = parse_steps(page)
         if job["conclusion"] not in ("success", "skipped", "unknown"):
@@ -269,6 +347,9 @@ def main(argv):
             errors = [a for a in job["annotations"] if a["level"] == "error"]
             if not any(not generic(a["text"]) for a in errors):
                 opaque.append(job)
+
+    if cache is not None:
+        prune_cached(cache)
 
     counts = {}
     for job in jobs:
