@@ -348,6 +348,12 @@ check_py "H1.17: sibling revisions in the workflows match .github/sibling-pins" 
 # a stale SHA and a bare clone must each exit 1, and a clean tree exit 0.
 check_py "H1.17: check-sibling-pins fails on the known bad refs (regression)" \
     python3 "$repo_root/scripts/check-sibling-pins-test"
+# The probe has exactly one write path, and it runs on a schedule where nobody
+# watches: its answers are driven offline from fixtures — absent API (exit 1),
+# ready (exit 0), `--apply` moving one row, and retrieval trouble (exit 2, never
+# read as absent).
+check_py "H1.17: probe-emthin-vt answers ready/blocked and moves one row" \
+    python3 "$repo_root/scripts/probe-emthin-vt-test"
 
 # --- X3: AGENTS.md knowledge-extraction budget ---
 # X3 extracted the S30* essays into docs/ pages (118K -> 16K) and left

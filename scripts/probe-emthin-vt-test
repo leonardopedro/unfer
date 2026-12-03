@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""probe-emthin-vt-test — the probe's three answers, from fixtures instead of the network.
+
+The probe answers one question (does the emthin tip declare a herdr-core with the
+styled-cell API?) and has exactly one write path (`--apply` moves one sha). Both
+are driven here against a throwaway pin table with the three network entry points
+(`ls_remote`, `herdr_revision`'s `fetch_text`, `herdr_sources`) replaced, so the
+verdicts run without GitHub and without a sibling checkout:
+
+  * blocked — the API is absent: exit 1, every missing name reported, table
+    untouched byte for byte,
+  * ready without `--apply` — exit 0, the move is described but not written,
+  * ready with `--apply` — exit 0, exactly the emthin row changes, the other row
+    and every comment survive,
+  * ready with the pin already at the tip — exit 0, nothing written,
+  * an unanswerable question (fetch failure, malformed manifest, no row) —
+    exit 2 and a `[FAIL]`, because "could not ask" must never read as "absent".
+
+The manifest is parsed for real: only `fetch_text` is faked, so a change to the
+`docs/HERDR_COMPATIBILITY.toml` shape fails here rather than silently turning the
+weekly job red.
+
+Exit status: 0 all cases behaved, 1 a case regressed.
+
+Usage:
+    python3 scripts/probe-emthin-vt-test
+"""
+
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import io
+import sys
+import tempfile
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+PROBE = Path(__file__).resolve().parent / "probe-emthin-vt"
+
+PINNED = "1" * 40
+TIP = "2" * 40
+HERDR = "3" * 40
+OTHER = "4" * 40
+
+TABLE = f"""# Sibling commits every CI job builds against.
+#
+# format: <name> <url> <branch> <sha>
+#
+# Bump deliberately: the sha moves in a commit that says why.
+emthin https://github.com/owner/emthin master {PINNED}
+australVM https://github.com/owner/australVM master {OTHER}
+"""
+
+MANIFEST = f"""# emthin's pinned companion trees.
+[repositories.herdr_core]
+path = "../herdr-core"
+revision = "{HERDR}"
+"""
+
+COMPLETE = {
+    "crates/ghostty-vt/src/terminal.rs": (
+        "pub struct Terminal;\n"
+        "impl Terminal {\n"
+        "    pub fn cursor(&self) {}\n"
+        "    pub fn cell(&self) {}\n"
+        "    pub fn history_cell(&self) {}\n"
+        "    pub fn history_rows(&self) {}\n"
+        "}\n"
+    ),
+    "crates/ghostty-vt/src/style.rs": (
+        "pub struct Cell;\n"
+        "pub struct CellStyle;\n"
+        "pub struct Cursor;\n"
+        "pub struct StyleColor;\n"
+    ),
+}
+
+# `history_rows` is present, `cursor` is not: the shape of the real block, so a
+# probe that answered from any single file would pass here and fail upstream.
+BLOCKED = {
+    "crates/ghostty-vt/src/terminal.rs": (
+        "pub struct Terminal;\n"
+        "impl Terminal {\n"
+        "    pub fn history_rows(&self) {}\n"
+        "}\n"
+    ),
+    "crates/ghostty-vt/src/style.rs": "pub struct Cell;\npub struct CellStyle;\n",
+}
+
+
+def load_probe():
+    # No `.py` suffix, so the loader has to be named rather than inferred.
+    loader = importlib.machinery.SourceFileLoader("probe_emthin_vt", str(PROBE))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def run(root: Path, probe, argv: list[str], *, sources=None, tip=TIP,
+        failure=None, manifest=MANIFEST) -> tuple[int, str]:
+    """Run one probe case against `root`, with every network call faked."""
+    def fake_fetch_text(url: str) -> str:
+        if f"/{tip}/{probe.MANIFEST}" not in url:
+            raise AssertionError(f"unexpected fetch: {url}")
+        return manifest
+
+    def fake_ls_remote(url: str, branch: str) -> str:
+        if failure == "ls-remote":
+            raise probe.ProbeError("git ls-remote: network unreachable")
+        return tip
+
+    def fake_herdr_sources(rev: str) -> dict[str, str]:
+        if rev != HERDR:
+            raise AssertionError(f"probed the wrong herdr-core revision: {rev}")
+        if failure == "sources":
+            raise probe.ProbeError(f"herdr-core@{rev[:8]}: fetch failed")
+        return BLOCKED if sources is None else sources
+
+    probe.fetch_text = fake_fetch_text
+    probe.ls_remote = fake_ls_remote
+    probe.herdr_sources = fake_herdr_sources
+
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        status = probe.main(["probe-emthin-vt", "--root", str(root), *argv])
+    return status, out.getvalue() + err.getvalue()
+
+
+def fixture_table() -> Path:
+    root = Path(tempfile.mkdtemp(prefix="probe-emthin-vt-test-"))
+    (root / ".github").mkdir(parents=True)
+    (root / ".github" / "sibling-pins").write_text(TABLE, encoding="utf-8")
+    return root
+
+
+def table_text(root: Path) -> str:
+    return (root / ".github" / "sibling-pins").read_text(encoding="utf-8")
+
+
+CASES = []
+
+
+def case(fn):
+    CASES.append(fn)
+    return fn
+
+
+@case
+def blocked_reports_every_missing_name(probe, failures):
+    root = fixture_table()
+    before = table_text(root)
+    status, output = run(root, probe, ["--apply"])
+    if status != 1:
+        failures.append(f"blocked: exit {status}, wanted 1")
+    if "[blocked]" not in output or "Terminal::cursor" not in output:
+        failures.append(f"blocked: missing names not reported: {output!r}")
+    if "Terminal::history_rows" in output.split("[blocked]", 1)[-1]:
+        failures.append("blocked: reported history_rows, which the fixture has")
+    if "ready=0" not in output:
+        failures.append("blocked: no summary line")
+    if table_text(root) != before:
+        failures.append("blocked: the table was written")
+    return "blocked: exit 1, every absent name listed, table untouched"
+
+
+@case
+def ready_without_apply_describes_but_does_not_write(probe, failures):
+    root = fixture_table()
+    before = table_text(root)
+    status, output = run(root, probe, [], sources=COMPLETE)
+    if status != 0:
+        failures.append(f"ready: exit {status}, wanted 0")
+    if "not requested; would move" not in output:
+        failures.append(f"ready: the pending move was not described: {output!r}")
+    if "ready=1" not in output:
+        failures.append("ready: no summary line")
+    if table_text(root) != before:
+        failures.append("ready: wrote the table without --apply")
+    return "ready: exit 0, move described, table untouched"
+
+
+@case
+def apply_moves_exactly_one_row(probe, failures):
+    root = fixture_table()
+    before = table_text(root).splitlines(keepends=True)
+    status, output = run(root, probe, ["--apply"], sources=COMPLETE)
+    if status != 0:
+        failures.append(f"apply: exit {status}, wanted 0")
+    if f"[apply] emthin {PINNED} -> {TIP}" not in output:
+        failures.append(f"apply: the move was not reported: {output!r}")
+    after = table_text(root).splitlines(keepends=True)
+    if len(after) != len(before):
+        failures.append(f"apply: {len(before)} lines became {len(after)}")
+    changed = [i for i, (a, b) in enumerate(zip(before, after)) if a != b]
+    if len(changed) != 1:
+        failures.append(f"apply: {len(changed)} lines changed, wanted 1")
+    elif after[changed[0]] != f"emthin https://github.com/owner/emthin master {TIP}\n":
+        failures.append(f"apply: the emthin row is {after[changed[0]]!r}")
+    return "apply: exit 0, only the emthin row changed"
+
+
+@case
+def apply_is_idempotent_at_the_tip(probe, failures):
+    root = fixture_table()
+    run(root, probe, ["--apply"], sources=COMPLETE)
+    settled = table_text(root)
+    status, output = run(root, probe, ["--apply"], sources=COMPLETE, tip=TIP)
+    if status != 0:
+        failures.append(f"idempotent: exit {status}, wanted 0")
+    if "is already the master tip" not in output:
+        failures.append(f"idempotent: the settled pin was not recognised: {output!r}")
+    if "nothing to move" not in output:
+        failures.append("idempotent: no explicit no-op line")
+    if table_text(root) != settled:
+        failures.append("idempotent: a settled table was rewritten")
+    return "apply twice: exit 0, second run writes nothing"
+
+
+@case
+def pin_already_at_the_tip_is_ready(probe, failures):
+    root = fixture_table()
+    (root / ".github" / "sibling-pins").write_text(
+        TABLE.replace(PINNED, TIP), encoding="utf-8"
+    )
+    before = table_text(root)
+    status, output = run(root, probe, ["--apply"], sources=COMPLETE)
+    if status != 0:
+        failures.append(f"already ready: exit {status}, wanted 0")
+    if "nothing to move: the pin already names this tree" not in output:
+        failures.append(f"already ready: wrong verdict: {output!r}")
+    if table_text(root) != before:
+        failures.append("already ready: the table was rewritten")
+    return "ready at the pinned tip: exit 0, nothing to move"
+
+
+@case
+def retrieval_failure_is_exit_2(probe, failures):
+    for where in ("ls-remote", "sources"):
+        root = fixture_table()
+        before = table_text(root)
+        status, output = run(root, probe, ["--apply"], sources=COMPLETE, failure=where)
+        if status != 2:
+            failures.append(f"{where} failure: exit {status}, wanted 2")
+        if "[FAIL]" not in output:
+            failures.append(f"{where} failure: no [FAIL] line: {output!r}")
+        if table_text(root) != before:
+            failures.append(f"{where} failure: wrote the table")
+    return "retrieval failure: exit 2, never read as absent"
+
+
+@case
+def malformed_manifest_is_exit_2(probe, failures):
+    root = fixture_table()
+    status, output = run(root, probe, ["--apply"], sources=COMPLETE,
+                         manifest="[repositories.herdr_core]\nrevision = 'main'\n")
+    if status != 2:
+        failures.append(f"malformed manifest: exit {status}, wanted 2")
+    if "[FAIL]" not in output or "not a commit" not in output:
+        failures.append(f"malformed manifest: wrong verdict: {output!r}")
+    return "malformed manifest: exit 2 (a branch is not a probed commit)"
+
+
+@case
+def table_without_the_row_is_exit_2(probe, failures):
+    root = fixture_table()
+    (root / ".github" / "sibling-pins").write_text(
+        TABLE.replace("emthin ", "emthin-renamed "), encoding="utf-8"
+    )
+    status, output = run(root, probe, ["--apply"], sources=COMPLETE)
+    if status != 2:
+        failures.append(f"no row: exit {status}, wanted 2")
+    if "no 'emthin' row" not in output:
+        failures.append(f"no row: wrong verdict: {output!r}")
+    return "renamed row: exit 2 with the table named"
+
+
+def main() -> int:
+    probe = load_probe()
+    failures: list[str] = []
+    for fn in CASES:
+        reported: list[str] = []
+        try:
+            summary = fn(probe, reported)
+        except AssertionError as e:
+            failures.append(f"{fn.__name__}: unexpected call: {e}")
+            continue
+        except Exception as e:  # a fixture case crashed rather than answered
+            failures.append(f"{fn.__name__}: raised {type(e).__name__}: {e}")
+            continue
+        if reported:
+            failures.extend(f"{fn.__name__}: {line}" for line in reported)
+        else:
+            print(f"[pass] {summary}")
+    if failures:
+        for line in failures:
+            print(f"[FAIL] {line}")
+        print(f"probe-emthin-vt-test: {len(failures)} problem(s) in {len(CASES)} cases")
+        return 1
+    print(f"probe-emthin-vt-test: {len(CASES)} cases behaved")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

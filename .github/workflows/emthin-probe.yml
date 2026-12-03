@@ -32,7 +32,14 @@ name: emthin VT probe
 # answer) or "ready, pin moved". Retrieval trouble is exit 2 and stays red: it
 # must never be read as "the API is absent". A red `git push` means the bot
 # cannot write to `main` (branch protection or a missing `contents: write`
-# grant), and the bump then needs a human.
+# grant), and the bump then needs a human. `main` is read from
+# `api.github.com/repos/<owner>/<repo>/branches/main` — `protected: false` with an
+# empty `/rulesets` today — so the push is expected to succeed.
+#
+# A push made with `GITHUB_TOKEN` starts no CI run, so a bump that only pushed
+# would leave `cross-repo` reporting the compositor as NOT COVERED until the next
+# human push. `workflow_dispatch` is the one event GitHub does not suppress for
+# `GITHUB_TOKEN`, so the job asks for the compile itself.
 
 on:
   schedule:
@@ -41,9 +48,11 @@ on:
     - cron: '47 6 * * 1'
   workflow_dispatch:
 
-# The only workflow that writes to the repository. It writes one line.
+# The only workflow that writes to the repository. It writes one line, then
+# dispatches the CI run that compiles it (`actions: write`).
 permissions:
   contents: write
+  actions: write
 
 # Two overlapping runs would race on the same row; the probe is idempotent, so
 # queue rather than cancel.
@@ -109,6 +118,7 @@ jobs:
       # `git diff` is the trigger, not the probe's exit code: a ready tree that
       # is already pinned writes nothing, and a blocked tree never writes.
       - name: gate the table, then commit and push the bump
+        id: push
         run: |
           if git diff --quiet -- .github/sibling-pins; then
             echo "no pin change (already pinned, or the API is still absent)"
@@ -154,3 +164,19 @@ jobs:
             echo "::error::could not push the pin bump; apply it by hand (main is protected?)"
             exit 1
           }
+
+          echo "bumped=1" >> "$GITHUB_OUTPUT"
+
+      # The push above used `GITHUB_TOKEN`, and GitHub starts no workflow run for
+      # an event it created — so without this step the bumped pin would sit
+      # unverified and `cross-repo` would keep reporting the compositor as NOT
+      # COVERED. `workflow_dispatch` is the documented exception. A dispatch
+      # failure is a warning, not a red: the bump is already pushed and the next
+      # run covers it.
+      - name: compile the bumped pin in CI
+        if: steps.push.outputs.bumped == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run ci.yml --ref main ||
+            echo "::warning::pin pushed, but the CI run could not be dispatched; cross-repo covers emthin-vt on the next run"
