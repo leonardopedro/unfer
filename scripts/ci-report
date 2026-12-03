@@ -25,7 +25,10 @@
 # Options:
 #   --repo OWNER/NAME        repository (default: origin remote)
 #   --branch NAME            only runs on this branch (default: main; "" = any)
-#   --workflow PATH          only runs of this workflow file (e.g. .github/workflows/ci.yml)
+#   --workflow PATH          only runs of this workflow file (e.g. .github/workflows/ci.yml);
+#                            the workflow's own runs page is read, so a run missing
+#                            from the repository's rolling (and CDN-cached) actions
+#                            page is still found
 #   --completed              pick the newest *completed* run, skipping one in progress
 #   --no-annotations         conclusions only; do not fetch job pages
 #   --require-readable-failures  exit 3 if a failed job has no non-generic error annotation
@@ -82,6 +85,20 @@ def fetch(url):
         fail(f"GET {url}: HTTP {e.code}")
     except urllib.error.URLError as e:
         fail(f"GET {url}: {e.reason}")
+
+
+def try_fetch(url):
+    """Like fetch(), but return None when the page is unavailable.
+
+    Used where a missing page has a sensible fallback -- a --workflow path that
+    does not exist answers 404, and that must not abort the report.
+    """
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return resp.read().decode("utf-8", "replace")
+    except (urllib.error.HTTPError, urllib.error.URLError):
+        return None
 
 
 def default_cache_dir():
@@ -306,11 +323,27 @@ def main(argv):
 
     if run_id is None:
         query = f"?query=branch%3A{urllib.parse.quote(branch)}" if branch else ""
-        runs = parse_runs(fetch(f"{BASE}/{repo}/actions{query}"))
-        if not runs:
-            fail("no runs found on the actions page")
+        runs = []
         if workflow:
-            runs = [r for r in runs if r["workflow"] == workflow]
+            # The repository's actions page is one rolling list shared by every
+            # workflow and a CDN-cached copy of it can lag, which would make
+            # "latest" serve an older run of this workflow than exists. The
+            # workflow's own runs page is already scoped and is the list to read.
+            path = workflow[2:] if workflow.startswith("./") else workflow
+            page = try_fetch(
+                f"{BASE}/{repo}/actions/workflows/{urllib.parse.quote(path, safe='/')}{query}"
+            )
+            if page is not None:
+                runs = parse_runs(page)
+        if not runs:
+            # No --workflow (or its page could not be read/parsed): fall back to
+            # the repository page and filter it.
+            runs = parse_runs(fetch(f"{BASE}/{repo}/actions{query}"))
+            if workflow:
+                runs = [r for r in runs if r["workflow"] == workflow]
+        if not runs:
+            fail(f"no runs of {workflow} found" if workflow
+                 else "no runs found on the actions page")
         if completed:
             runs = [r for r in runs if r["status"] == "WORKFLOW_RUN_STATUS_COMPLETED"]
         if not runs:
