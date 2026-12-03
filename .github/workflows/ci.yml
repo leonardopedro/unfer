@@ -647,7 +647,11 @@ jobs:
       # `emthin-vt` calls `ghostty_vt::{Cell, CellStyle, Cursor, StyleColor}`
       # and `Terminal::{history_rows, history_cell, cell, cursor}`, none of which
       # exist in any published herdr-core revision (herdr-core at its pinned
-      # c7517808 exposes no styled-cell API at all). `emthin-vt` imports nothing
+      # c7517808 has no `Terminal::cell`, `Terminal::history_cell` or
+      # `Terminal::cursor`, and no `Cell`/`Cursor`/`CellStyle` type at all).
+      # The annotation below re-derives that list from the compiler output, so
+      # it keeps naming the real gap when upstream's surface changes.
+      # `emthin-vt` imports nothing
       # from velysterm or unfer, so it cannot be a coupling failure, and it is
       # old: emthin's own CI has been red on every push since 2026-11-22
       # (dea661c, the commit that added emthin-vt).
@@ -720,7 +724,23 @@ jobs:
             exit $rc
           fi
 
-          msg="emthin-vt does not compile upstream (herdr-core's published binding has no styled-cell API); compositor not covered, shared crates did build"
+          # Name the absent API from the log, not from memory: "no styled-cell
+          # API" reads as a rename, and the annotation is the only place a
+          # reader without log access can find out what is actually missing.
+          # Rust prints one E0599 per absent member, so the message ends up as
+          # `Terminal::cell, Terminal::history_cell, Terminal::cursor`.
+          rev=$(git -C ../herdr-core rev-parse --short=8 HEAD 2>/dev/null) \
+            || rev="emthin's pinned revision"
+          missing=$(grep -oE 'no [a-z ]*named `[^`]+` found for (struct|enum) `[^`]+`' \
+            /tmp/emthin-vt.log \
+            | sed -E 's/no [a-z ]*named `([^`]+)` found for (struct|enum) `([^`]+)`/\3::\1/' \
+            | sort -u | paste -sd, - | sed -e 's/,/, /g') || true
+          if [ -n "$missing" ]; then
+            why="herdr-core@$rev at emthin's pin has no $missing"
+          else
+            why="herdr-core@$rev at emthin's pin lacks the API emthin-vt imports"
+          fi
+          msg="emthin-vt does not compile upstream ($why); compositor not covered, shared crates did build"
           echo "::warning::$msg"
           tail -12 /tmp/emthin-vt.log | sed 's/^/::warning::emthin-vt: /'
           echo "uncovered=$msg" >> "$GITHUB_OUTPUT"
