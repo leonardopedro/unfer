@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""check-sibling-pins-test — the gate's own regression: known bad refs must exit 1.
+
+Each case below is one of the disagreements the gate was written for, built as a
+throwaway pin table plus one workflow, so the verdict is exercised against a
+fixture instead of against today's workflows. Without this, the gate's failure
+paths are only ever run by a real mistake.
+
+  * a branch ref where the table pins a commit (the pcnl-gates.yml shape),
+  * a checkout-sibling name with no table row (a rename that outran the table),
+  * a third argument (a commit the helper never reads),
+  * a stale 40-hex copy of the pin (the checkout-ref shape),
+  * a direct clone of a pinned sibling outside linkcheck.yml.
+
+Exit status: 0 all cases behaved, 1 a case regressed.
+
+Usage:
+    python3 scripts/check-sibling-pins-test
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+GATE = Path(__file__).resolve().parent / "check-sibling-pins"
+ALPHA_SHA = "a" * 40
+BETA_SHA = "b" * 40
+
+TABLE = f"""# name url branch sha
+alpha-alpha https://github.com/owner/alpha-alpha main {ALPHA_SHA}
+beta https://github.com/owner/beta main {BETA_SHA}
+"""
+
+
+def workflow(body: str) -> str:
+    return "jobs:\n  job:\n    steps:\n" + body
+
+
+BASE = workflow(
+    "      - uses: actions/checkout@v4\n"
+    "        with:\n"
+    "          repository: owner/alpha-alpha\n"
+    f"          ref: {ALPHA_SHA}\n"
+    "      - run: bash scripts/checkout-sibling beta ../beta\n"
+)
+
+# (description, table text, workflow text, expected exit, expected substring)
+CASES = [
+    ("pin table and workflows agree", TABLE, BASE, 0, "[pass]"),
+    (
+        "branch ref instead of the pinned commit",
+        TABLE,
+        workflow(
+            "      - uses: actions/checkout@v4\n"
+            "        with:\n"
+            "          repository: owner/alpha-alpha\n"
+            "          ref: main\n"
+        ),
+        1,
+        "is checked out at branch 'main'",
+    ),
+    (
+        "checkout-sibling names a sibling with no row",
+        TABLE,
+        workflow("      - run: bash scripts/checkout-sibling gamma ../gamma\n"),
+        1,
+        "checkout-sibling 'gamma' has no row",
+    ),
+    (
+        "checkout-sibling passes a third argument",
+        TABLE,
+        workflow(f"      - run: bash scripts/checkout-sibling beta ../beta {BETA_SHA}\n"),
+        1,
+        "takes only <name> <dest>",
+    ),
+    (
+        "stale copy of the pin in a checkout ref",
+        TABLE,
+        workflow(
+            "      - uses: actions/checkout@v4\n"
+            "        with:\n"
+            "          repository: owner/alpha-alpha\n"
+            f"          ref: {BETA_SHA}\n"
+        ),
+        1,
+        "is checked out at",
+    ),
+    (
+        "direct clone of a pinned sibling",
+        TABLE,
+        workflow("      - run: git clone https://github.com/owner/alpha-alpha ../alpha\n"),
+        1,
+        "clones 'alpha-alpha' at its branch tip",
+    ),
+    (
+        "malformed pin table",
+        "# name url branch sha\nbeta not-a-url main -\n",
+        BASE,
+        2,
+        "is not an http(s) repository URL",
+    ),
+]
+
+
+def run_case(table: str, wf: str) -> tuple[int, str]:
+    with tempfile.TemporaryDirectory(prefix="sibling-pins-test-") as tmp:
+        root = Path(tmp)
+        (root / ".github" / "workflows").mkdir(parents=True)
+        (root / ".github" / "sibling-pins").write_text(table, encoding="utf-8")
+        (root / ".github" / "workflows" / "ci.yml").write_text(wf, encoding="utf-8")
+        proc = subprocess.run(
+            [sys.executable, str(GATE), "--root", str(root)],
+            capture_output=True, text=True,
+        )
+    return proc.returncode, proc.stdout + proc.stderr
+
+
+def main() -> int:
+    failures = 0
+    for desc, table, wf, want_status, want_text in CASES:
+        status, output = run_case(table, wf)
+        if status != want_status or want_text not in output:
+            failures += 1
+            print(f"[FAIL] {desc}: exit {status} (wanted {want_status}), "
+                  f"output did not contain {want_text!r}")
+            for line in output.splitlines():
+                print(f"         {line}")
+        else:
+            print(f"[pass] {desc}: exit {status}")
+    if failures:
+        print(f"check-sibling-pins-test: {failures} case(s) regressed")
+        return 1
+    print(f"check-sibling-pins-test: {len(CASES)} cases behaved")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

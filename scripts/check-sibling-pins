@@ -27,6 +27,10 @@ So this gate compares every sibling revision named directly in
 
 Exit codes: 0 all agree, 1 disagreement, 2 the table itself is malformed.
 
+Regression coverage: `scripts/check-sibling-pins-test` builds each known bad ref
+(a branch ref, an unknown name, a third argument, a stale SHA, a bare clone) in a
+fixture and asserts this gate's verdict on it.
+
 Usage:
     python3 scripts/check-sibling-pins [--root DIR]
 """

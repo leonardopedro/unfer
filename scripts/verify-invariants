@@ -343,6 +343,11 @@ fi
 # checkout-sibling name that has no row.
 check_py "H1.17: sibling revisions in the workflows match .github/sibling-pins" \
     python3 "$repo_root/scripts/check-sibling-pins"
+# The gate's failure paths are only ever run by a real mistake, so they are also
+# driven from fixtures: a branch ref, an unknown sibling name, a third argument,
+# a stale SHA and a bare clone must each exit 1, and a clean tree exit 0.
+check_py "H1.17: check-sibling-pins fails on the known bad refs (regression)" \
+    python3 "$repo_root/scripts/check-sibling-pins-test"
 
 # --- X3: AGENTS.md knowledge-extraction budget ---
 # X3 extracted the S30* essays into docs/ pages (118K -> 16K) and left
