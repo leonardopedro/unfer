@@ -291,6 +291,49 @@ check_py "H13: sibling-checkout links are materialized by the linkcheck job" \
 check_py "H14: Phi4 doc durations track the evidence record" \
     python3 "$repo_root/scripts/check-phi4-doc-timings.py"
 
+# --- H1.16: a CI failure must be readable without admin log access ---
+# The REST job-log endpoint is admin-gated on this repository, so the only
+# non-admin view of a failing step is its annotations. When a step just exits
+# non-zero and emits nothing, the job carries only "Process completed with exit
+# code N" and the cause is invisible to everyone without admin -- which is how
+# run 46920818740's X7 red had to be diagnosed from a mirror added afterwards.
+# This checks the newest COMPLETED CI run (the current one is still in
+# progress), reading GitHub's HTML pages rather than the API, so it costs no
+# quota. A failure that is readable is a pass for this invariant: redness is
+# the run's conclusion, readability is what this gate owns.
+# Retrieval trouble (offline, HTML changed, no run on a fork) is a [gap]: a
+# network hiccup must not read as a violated invariant. CI_REPORT_SKIP=1 opts
+# out of the network call for offline runs.
+if [ "${CI_REPORT_SKIP:-0}" = 1 ]; then
+    gap "H1.16: CI failure output readable without admin logs (skipped by CI_REPORT_SKIP)"
+elif ! command -v python3 >/dev/null 2>&1; then
+    gap "H1.16: CI failure output readable without admin logs (tooling absent: python3)"
+else
+    ci_args=(latest --completed --workflow .github/workflows/ci.yml --require-readable-failures)
+    # CI_REPORT_RUN=<id> audits one historical run instead of the newest one;
+    # a red run that was only diagnosable with admin rights stays auditable
+    # after a later green run has hidden it.
+    if [ -n "${CI_REPORT_RUN:-}" ]; then
+        ci_args=("$CI_REPORT_RUN" --require-readable-failures)
+    fi
+    ci_report=$("$repo_root/scripts/ci-report" "${ci_args[@]}" 2>&1)
+    ci_status=$?
+    case "$ci_status" in
+        0|1)
+            echo "[pass] H1.16: CI failure output readable without admin logs"
+            PASSED=$((PASSED + 1))
+            ;;
+        3)
+            printf '%s\n' "$ci_report"
+            echo "[FAIL] H1.16: CI failure output readable without admin logs"
+            FAILED=$((FAILED + 1))
+            ;;
+        *)
+            gap "H1.16: CI failure output readable without admin logs (report unavailable: exit $ci_status)"
+            ;;
+    esac
+fi
+
 # --- X3: AGENTS.md knowledge-extraction budget ---
 # X3 extracted the S30* essays into docs/ pages (118K -> 16K) and left
 # one-line invariants + pointers, but nothing stopped the checklist from

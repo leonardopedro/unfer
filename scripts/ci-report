@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+# Report a CI run's per-job conclusions and annotations without the GitHub API.
+#
+#   scripts/ci-report [<run-id>|latest] [options]
+#
+# The REST API's job-log endpoint needs admin rights on a private repository, and
+# the unauthenticated API quota is 60 requests/hour shared with everything else on
+# the machine. Both are avoidable: GitHub's HTML pages carry the run's job list
+# (per-job conclusion and id), each job page carries its step conclusions and its
+# annotations. Those pages are not quota-limited, so this is the tool to reach for
+# when a red run has to be explained.
+#
+# Annotations are the *only* non-admin view of a failing step: the step log
+# endpoints are admin-gated. A failure whose annotations say nothing beyond
+# "Process completed with exit code N" is therefore undiagnosable without admin
+# access -- `--require-readable-failures` turns that into exit status 3, which is
+# what the H1.16 gate uses.
+#
+# Exit status:
+#   0  every job succeeded or was skipped
+#   1  a job failed (or was cancelled / timed out)
+#   2  usage or retrieval error (no run found, page unavailable, HTML changed)
+#   3  a failed job's output is readable only with admin log access
+#
+# Options:
+#   --repo OWNER/NAME        repository (default: origin remote)
+#   --branch NAME            only runs on this branch (default: main; "" = any)
+#   --workflow PATH          only runs of this workflow file (e.g. .github/workflows/ci.yml)
+#   --completed              pick the newest *completed* run, skipping one in progress
+#   --no-annotations         conclusions only; do not fetch job pages
+#   --require-readable-failures  exit 3 if a failed job has no non-generic error annotation
+
+import html
+import json
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+UA = "unfer-ci-report/1.0 (+HTML only; no REST API)"
+BASE = "https://github.com"
+
+# An annotation that only restates "the step exited non-zero" names no cause.
+# These patterns are the runner's own boilerplate; anything else is a real
+# diagnostic (an `::error::` from a workflow step, a compiler message, ...).
+GENERIC = [
+    r"process completed with exit code \d+\.?",
+    r"the process '.*' failed with exit code \d+",
+    r"the operation was canceled",
+    r"the job running on runner .* has exceeded the maximum execution time",
+    r"the self-hosted runner lost communication with the server",
+    r"canceling since a higher priority waiting request",
+    r"this check was cancelled",
+    r"this check failed",
+]
+
+
+def fail(msg, status=2):
+    print(f"ci-report: {msg}", file=sys.stderr)
+    sys.exit(status)
+
+
+def fetch(url):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        fail(f"GET {url}: HTTP {e.code}")
+    except urllib.error.URLError as e:
+        fail(f"GET {url}: {e.reason}")
+
+
+def origin_repo():
+    try:
+        url = subprocess.run(
+            ["git", "config", "--get", "remote.origin.url"],
+            capture_output=True, text=True, check=True,
+        ).stdout.strip()
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        fail("no origin remote; pass --repo OWNER/NAME")
+    m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", url)
+    if not m:
+        fail(f"origin is not a GitHub repository: {url}")
+    return m.group(1)
+
+
+def parse_runs(page):
+    """Workflow runs embedded in the actions page as JSON records."""
+    runs = []
+    for m in re.finditer(
+        r'\{"name":"[^"]*","runNumber":\d+,"id":"(\d+)",'
+        r'"workflowFilePath":"([^"]*)","runUrl":"([^"]*)","title":"[^"]*",'
+        r'"workflowName":"([^"]*)","state":\{"status":"([A-Z_]+)"'
+        r'(?:,"conclusion":"([A-Z_]+)")?',
+        page,
+    ):
+        runs.append({
+            "id": m.group(1),
+            "workflow": m.group(2),
+            "url": m.group(3),
+            "name": m.group(4),
+            "status": m.group(5),
+            "conclusion": m.group(6) or "",
+        })
+    return runs
+
+
+def parse_jobs(page, run_id):
+    jobs = []
+    blocks = re.split(r"(?=<streaming-graph-job)", page)[1:]
+    for block in blocks:
+        block = block.split("</streaming-graph-job>", 1)[0]
+        jid = re.search(r'data-job-id="([^"]+)"', block)
+        href = re.search(r'href="(/[^"]*/actions/runs/%s/job/\d+)"' % run_id, block)
+        if not jid or not href:
+            continue
+        labels = re.findall(r'aria-label="([^"]*)"', block)
+        # The first label is the conclusion icon's: "completed successfully: ",
+        # "failed: ", "skipped: ", "cancelled: ".
+        label = labels[0] if labels else ""
+        conclusion = "unknown"
+        for key, word in (
+            ("completed successfully", "success"),
+            ("failed", "failure"),
+            ("skipped", "skipped"),
+            ("cancelled", "cancelled"),
+            ("timed out", "timed_out"),
+        ):
+            if label.startswith(key):
+                conclusion = word
+                break
+        jobs.append({
+            "name": jid.group(1),
+            "job_id": href.group(1).rsplit("/", 1)[-1],
+            "url": BASE + href.group(1),
+            "conclusion": conclusion,
+            "annotations": [],
+        })
+    return jobs
+
+
+def parse_steps(page):
+    steps = []
+    for m in re.finditer(
+        r'<check-step[^>]*data-name="([^"]*)"[^>]*data-conclusion="([^"]*)"', page
+    ):
+        steps.append((html.unescape(m.group(1)), m.group(2)))
+    return steps
+
+
+ANNOTATION = re.compile(r"<annotation-message\b.*?</annotation-message>", re.S)
+
+
+def parse_annotations(page):
+    """Annotations as (level, title, text).
+
+    Level comes from the octicon in the message: an x-circle is an error, an
+    alert a warning, anything else a notice. The title is the annotation's
+    `strong` heading (the workflow step it belongs to).
+    """
+    out = []
+    for block in ANNOTATION.findall(page):
+        title = re.search(r"<strong>(.*?)</strong>", block, re.S)
+        body = re.search(
+            r'annotationContainer"[^>]*>(.*?)</div>', block, re.S
+        )
+        text = ""
+        if body:
+            text = re.sub(r"<[^>]+>", "", body.group(1))
+            text = html.unescape(text).strip()
+        if "octicon-x-circle-fill" in block:
+            level = "error"
+        elif "octicon-alert" in block:
+            level = "warning"
+        else:
+            level = "notice"
+        out.append({
+            "level": level,
+            "title": html.unescape(title.group(1)).strip() if title else "",
+            "text": text,
+        })
+    return out
+
+
+def generic(text):
+    t = " ".join(text.lower().split()).rstrip(".")
+    return not t or any(re.fullmatch(p, t) for p in GENERIC)
+
+
+def main(argv):
+    args = argv[1:]
+    repo = None
+    branch = "main"
+    workflow = None
+    completed = False
+    annotations = True
+    require_readable = False
+    run_id = None
+
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--repo":
+            i += 1
+            repo = args[i]
+        elif a == "--branch":
+            i += 1
+            branch = args[i]
+        elif a == "--workflow":
+            i += 1
+            workflow = args[i]
+        elif a == "--completed":
+            completed = True
+        elif a == "--no-annotations":
+            annotations = False
+        elif a == "--require-readable-failures":
+            require_readable = True
+        elif a in ("-h", "--help"):
+            print(__doc__ or "usage: scripts/ci-report [<run-id>|latest] [options]")
+            return 0
+        elif a == "latest":
+            pass
+        elif re.fullmatch(r"\d+", a):
+            run_id = a
+        else:
+            fail(f"unknown argument {a!r}")
+        i += 1
+
+    repo = repo or origin_repo()
+    if not re.fullmatch(r"[^/]+/[^/]+", repo):
+        fail(f"--repo must be OWNER/NAME, got {repo!r}")
+
+    if run_id is None:
+        query = f"?query=branch%3A{urllib.parse.quote(branch)}" if branch else ""
+        runs = parse_runs(fetch(f"{BASE}/{repo}/actions{query}"))
+        if not runs:
+            fail("no runs found on the actions page")
+        if workflow:
+            runs = [r for r in runs if r["workflow"] == workflow]
+        if completed:
+            runs = [r for r in runs if r["status"] == "WORKFLOW_RUN_STATUS_COMPLETED"]
+        if not runs:
+            fail(f"no{' completed' if completed else ''} run of {workflow or 'any workflow'} found")
+        run = runs[0]
+    else:
+        run = {"id": run_id, "workflow": workflow or "", "name": "", "url":
+               f"{BASE}/{repo}/actions/runs/{run_id}", "status": "", "conclusion": ""}
+
+    run_url = run["url"] or f"{BASE}/{repo}/actions/runs/{run['id']}"
+    page = fetch(run_url)
+    jobs = parse_jobs(page, run["id"])
+    if not jobs:
+        fail(f"no jobs parsed from {run_url} (page layout changed?)")
+
+    failures = 0
+    opaque = []
+    for job in jobs:
+        page = None
+        if annotations and job["conclusion"] != "skipped":
+            page = fetch(job["url"])
+            job["annotations"] = parse_annotations(page)
+            job["steps"] = parse_steps(page)
+        if job["conclusion"] not in ("success", "skipped", "unknown"):
+            failures += 1
+        if require_readable and job["conclusion"] not in ("success", "skipped", "unknown"):
+            errors = [a for a in job["annotations"] if a["level"] == "error"]
+            if not any(not generic(a["text"]) for a in errors):
+                opaque.append(job)
+
+    counts = {}
+    for job in jobs:
+        counts[job["conclusion"]] = counts.get(job["conclusion"], 0) + 1
+    summary = ", ".join(f"{n} {c}" for c, n in sorted(counts.items()))
+    header = f"{repo} {run['name'] or 'run'} #{run['id']}"
+    state = "/".join(x for x in (run["status"].replace("WORKFLOW_RUN_STATUS_", "").lower(),
+                                 run["conclusion"].replace("WORKFLOW_RUN_CONCLUSION_", "").lower()) if x)
+    print(f"{header}  {state}  {summary}")
+    print(run_url)
+    for job in jobs:
+        print(f"  {job['conclusion'].upper():<9} {job['name']}  {job['url']}")
+        failed_steps = [name for name, concl in job.get("steps", []) if concl == "failure"]
+        if failed_steps:
+            print(f"            failed step(s): {', '.join(failed_steps)}")
+        for a in job["annotations"]:
+            title = f"{a['title']}: " if a["title"] else ""
+            print(f"            [{a['level']}] {title}{a['text']}")
+
+    if opaque:
+        print()
+        for job in opaque:
+            print(f"ci-report: {job['name']}: failure output needs admin log access "
+                  f"(only generic annotations) {job['url']}", file=sys.stderr)
+        print("ci-report: emit the failing output with ::error:: (or a summary step) "
+              "so the failure is readable without admin rights", file=sys.stderr)
+        return 3
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
