@@ -548,15 +548,47 @@ jobs:
       # The path-dependency hazard, called out explicitly: this job exists because
       # `unfer_consensus` and `mathed_core` compile against a sibling checkout, so
       # unfer's own green run says nothing about whether the sibling still fits.
+      # Every step in this job mirrors its failure into an `::error::`
+      # annotation. Job logs need admin rights, annotations do not, so a step
+      # that only exits non-zero leaves the run with `Process completed with
+      # exit code 1` and nobody can say which crate broke — which is also what
+      # turned one red run into the next run's H1.16 failure (that gate reads
+      # the newest completed run's annotations). `|| rc=$?` rather than a bare
+      # command: the runner shell is bash -e, which aborts before the mirror.
       - name: unfer (kernel + dynamic-arctic path dep)
         id: unfer
-        run: cargo build --locked --workspace
+        run: |
+          rc=0
+          cargo build --locked --workspace > /tmp/cross-unfer.log 2>&1 || rc=$?
+          tail -40 /tmp/cross-unfer.log
+          if [ $rc -ne 0 ]; then
+            body=$(grep -E '^error' /tmp/cross-unfer.log | head -12 \
+              | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n') || true
+            [ -n "$body" ] || body=$(tail -25 /tmp/cross-unfer.log \
+              | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n')
+            echo "::error::unfer rc=$rc | $body"
+            exit $rc
+          fi
 
       - name: dynamic-arctic (threshold authority)
         id: arctic
         run: |
-          cargo build --locked --manifest-path ../dynamic-arctic/Cargo.toml --no-default-features
-          cargo test  --locked --manifest-path ../dynamic-arctic/Cargo.toml --no-default-features
+          rc=0
+          cargo build --locked --manifest-path ../dynamic-arctic/Cargo.toml --no-default-features \
+            > /tmp/cross-arctic.log 2>&1 || rc=$?
+          if [ $rc -eq 0 ]; then
+            cargo test --locked --manifest-path ../dynamic-arctic/Cargo.toml --no-default-features \
+              >> /tmp/cross-arctic.log 2>&1 || rc=$?
+          fi
+          tail -40 /tmp/cross-arctic.log
+          if [ $rc -ne 0 ]; then
+            body=$(grep -E '^error' /tmp/cross-arctic.log | head -12 \
+              | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n') || true
+            [ -n "$body" ] || body=$(tail -25 /tmp/cross-arctic.log \
+              | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n')
+            echo "::error::dynamic-arctic rc=$rc | $body"
+            exit $rc
+          fi
 
       # `--locked` is dropped on the two sibling steps that path-dep this
       # checkout. Their lock files go stale whenever a pin here moves (running
@@ -568,8 +600,18 @@ jobs:
       - name: velysterm (document engine emthin path-deps)
         id: velysterm
         run: |
+          rc=0
           cargo test --manifest-path ../velysterm/Cargo.toml \
-            -p mathed_core -p mathed_mini
+            -p mathed_core -p mathed_mini > /tmp/cross-velysterm.log 2>&1 || rc=$?
+          tail -40 /tmp/cross-velysterm.log
+          if [ $rc -ne 0 ]; then
+            body=$(grep -E '^error' /tmp/cross-velysterm.log | head -12 \
+              | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n') || true
+            [ -n "$body" ] || body=$(tail -25 /tmp/cross-velysterm.log \
+              | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n')
+            echo "::error::velysterm rc=$rc | $body"
+            exit $rc
+          fi
 
       # australVM, in two steps because the coupling is in two languages.
       #
@@ -580,10 +622,24 @@ jobs:
       # in this job compiled it, so a prob_kernel change that broke the JIT
       # bridge surfaced only in the six per-module e2e jobs, with no indication
       # which repo had broken which.
+      # This step carried no mirror until 2026-12-03, so run 503's red was
+      # readable only as `exit code 101`: a cargo build error (101 is cargo's
+      # own exit code, not a test failure) in a step whose log is admin-gated.
       - name: "australVM (JIT bridge: five unfer path deps + dynamic-arctic)"
         id: australvm-rs
         run: |
-          cargo test --manifest-path ../australVM/safestos/cranelift/Cargo.toml
+          rc=0
+          cargo test --manifest-path ../australVM/safestos/cranelift/Cargo.toml \
+            > /tmp/cross-australvm-rs.log 2>&1 || rc=$?
+          tail -40 /tmp/cross-australvm-rs.log
+          if [ $rc -ne 0 ]; then
+            body=$(grep -E '^error' /tmp/cross-australvm-rs.log | head -12 \
+              | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n') || true
+            [ -n "$body" ] || body=$(tail -25 /tmp/cross-australvm-rs.log \
+              | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n')
+            echo "::error::australvm-rs rc=$rc | $body"
+            exit $rc
+          fi
 
       # The OCaml half: the plugin/Why3-gate suite, through the X4b wrapper so
       # the bridge .so is loaded by a loader that can actually load it.
@@ -798,6 +854,7 @@ jobs:
           done
           if [ -n "$failed" ]; then
             echo
+            echo "::error::cross-repo: broken repo(s):$failed"
             echo "cross-repo: broken repo(s):$failed"
             echo "  A dynamic-arctic failure here is usually an API drift in the"
             echo "  threshold signatures that unfer_consensus depends on."

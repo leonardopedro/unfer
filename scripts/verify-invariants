@@ -12,6 +12,29 @@ FAILED=0
 PASSED=0
 GAPS=0
 
+# Record a failure, and say it on the one channel readable without admin
+# rights. This repository's job logs are admin-gated, so a red H1 step that only
+# exits 1 leaves its annotation as `Process completed with exit code 1` -- which
+# is unreadable to everyone else, and is read by H1.16 as an unreadable failure,
+# so every following run inherited the previous run's red. `::error::` lines are
+# annotations; the detail (when there is one) rides along, escaped.
+#
+# Only under Actions: locally the markers would be noise in an otherwise plain
+# [pass]/[FAIL] list.
+fail() {
+    local name="$1" detail="${2:-}"
+    echo "[FAIL] $name"
+    FAILED=$((FAILED + 1))
+    [ "${GITHUB_ACTIONS:-}" = true ] || return 0
+    if [ -n "$detail" ]; then
+        detail=$(printf '%s\n' "$detail" | tail -12 \
+            | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n')
+        printf '::error::%s | %s\n' "$name" "$detail"
+    else
+        printf '::error::%s\n' "$name"
+    fi
+}
+
 check() {
     local name="$1"
     shift
@@ -19,8 +42,7 @@ check() {
         echo "[pass] $name"
         PASSED=$((PASSED + 1))
     else
-        echo "[FAIL] $name"
-        FAILED=$((FAILED + 1))
+        fail "$name"
     fi
 }
 
@@ -325,8 +347,7 @@ else
             ;;
         3)
             printf '%s\n' "$ci_report"
-            echo "[FAIL] H1.16: CI failure output readable without admin logs"
-            FAILED=$((FAILED + 1))
+            fail "H1.16: CI failure output readable without admin logs" "$ci_report"
             ;;
         *)
             gap "H1.16: CI failure output readable without admin logs (report unavailable: exit $ci_status)"
