@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""probe-emthin-vt — is the styled-cell API that blocks compositor coverage here yet?
+
+`cross-repo` reports emthin's compositor as NOT COVERED while `emthin-vt` cannot
+compile: it calls `Terminal::{cursor, cell, history_cell, history_rows}` and the
+`Cell` / `CellStyle` / `Cursor` / `StyleColor` types, none of which exist in the
+herdr-core revision emthin pins. Coverage resumes by itself once the pinned
+emthin tree compiles, so the only thing that has to happen is the emthin row in
+`.github/sibling-pins` moving to a tree where it does.
+
+Nobody watches emthin, so this asks the question weekly instead. It reads the
+tip of the pinned branch, the herdr-core revision that tip declares in emthin's
+own `docs/HERDR_COMPATIBILITY.toml`, and searches that crate for the API. It
+does not build anything: the surface is the cheap, stable half of the question,
+and `cross-repo` still does the real compile after the pin moves.
+
+A `[ready]` verdict is the one case where a pin moves without a human: this is
+not a pin chasing a tip, it is the unblocking of a coverage that is missing
+today, and `--apply` edits only the emthin row's sha. `check-sibling-pins` runs
+after it in the workflow, so the table still has to agree with every workflow.
+
+Exit status:
+  0  the API is present in the probed tree (with --apply: the pin now names it)
+  1  the API is still absent upstream — the report, not a failure
+  2  retrieval or table error (never read as "absent")
+
+Usage:
+    python3 scripts/probe-emthin-vt [--root DIR] [--apply]
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+TABLE = ".github/sibling-pins"
+EMTHIN = "emthin"
+MANIFEST = "docs/HERDR_COMPATIBILITY.toml"
+# emthin's manifest names herdr-core by local path (`../herdr-core`), not by URL,
+# so the repository comes from the same place `scripts/checkout-emthin-vt` gets
+# it: the one sibling URL that is not in this repository's pin table.
+HERDR_URL = "https://github.com/leonardopedro/herdr-core.git"
+VT_SRC = "crates/ghostty-vt/src"
+HEX40 = re.compile(r"^[0-9a-f]{40}$")
+UA = "unfer-probe-emthin-vt/1.0"
+
+# Each entry is (name, pattern). The methods are the E0599s the compositor
+# surfaces; the types are the E0433/E0412s next to them in the same log.
+REQUIRED = [
+    ("Terminal::cursor", r"fn\s+cursor\s*\("),
+    ("Terminal::cell", r"fn\s+cell\s*\("),
+    ("Terminal::history_cell", r"fn\s+history_cell\s*\("),
+    ("Terminal::history_rows", r"fn\s+history_rows\s*\("),
+    ("Cell", r"\b(?:struct|enum|type)\s+Cell\b"),
+    ("CellStyle", r"\b(?:struct|enum|type)\s+CellStyle\b"),
+    ("Cursor", r"\b(?:struct|enum|type)\s+Cursor\b"),
+    ("StyleColor", r"\b(?:struct|enum|type)\s+StyleColor\b"),
+]
+
+
+class ProbeError(Exception):
+    """The question could not be answered (never reported as an absence)."""
+
+
+def read_row(table: Path, name: str) -> tuple[int, list[str]]:
+    for lineno, raw in enumerate(table.read_text(encoding="utf-8").splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        fields = line.split()
+        if len(fields) == 4 and fields[0] == name:
+            return lineno, fields
+    raise ProbeError(f"{table}: no '{name}' row")
+
+
+def github_slug(url: str) -> str:
+    """`owner/repo` for a GitHub URL, which is all raw.githubusercontent needs."""
+    m = re.fullmatch(
+        r"(?:https?://|git@)?(?:github\.com[:/])([^/\s]+/[^/\s]+?)(?:\.git)?/?", url.strip()
+    )
+    if not m:
+        raise ProbeError(f"{url}: not a GitHub repository URL")
+    return m.group(1)
+
+
+def ls_remote(url: str, branch: str) -> str:
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    try:
+        out = subprocess.run(
+            ["git", "ls-remote", "--heads", url, f"refs/heads/{branch}"],
+            capture_output=True, text=True, timeout=120, env=env,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise ProbeError(f"git ls-remote {url}: {e}")
+    if out.returncode != 0:
+        raise ProbeError(f"git ls-remote {url}: {out.stderr.strip() or 'failed'}")
+    for line in out.stdout.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == f"refs/heads/{branch}":
+            return parts[0]
+    raise ProbeError(f"{url}: no refs/heads/{branch}")
+
+
+def fetch_text(url: str) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        raise ProbeError(f"GET {url}: HTTP {e.code}")
+    except urllib.error.URLError as e:
+        raise ProbeError(f"GET {url}: {e.reason}")
+
+
+def herdr_revision(slug: str, sha: str) -> str:
+    """The herdr-core commit the given emthin tree declares, from its manifest."""
+    text = fetch_text(f"https://raw.githubusercontent.com/{slug}/{sha}/{MANIFEST}")
+    try:
+        import tomllib
+
+        rev = tomllib.loads(text)["repositories"]["herdr_core"]["revision"]
+    except Exception as e:  # malformed manifest is a probe failure, not an absence
+        raise ProbeError(f"emthin@{sha[:8]} {MANIFEST}: {e}")
+    if not HEX40.match(rev):
+        raise ProbeError(f"emthin@{sha[:8]} declares herdr_core revision {rev!r}, not a commit")
+    return rev
+
+
+def herdr_sources(rev: str) -> dict[str, str]:
+    """Fetch the VT crate's sources at `rev` (one shallow fetch, no full clone)."""
+    with tempfile.TemporaryDirectory(prefix="probe-emthin-vt-") as tmp:
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+        def git(*args: str) -> subprocess.CompletedProcess:
+            return subprocess.run(["git", "-C", tmp, *args], capture_output=True,
+                                  text=True, timeout=300, env=env)
+
+        if git("init", "-q", ".").returncode != 0:
+            raise ProbeError(f"could not init a scratch repository in {tmp}")
+        git("remote", "add", "origin", HERDR_URL)
+        fetched = git("fetch", "-q", "--depth", "1", "origin", rev)
+        if fetched.returncode != 0:
+            raise ProbeError(f"herdr-core@{rev[:8]}: fetch failed: "
+                             f"{fetched.stderr.strip() or 'unknown error'}")
+        listing = git("ls-tree", "-r", "--name-only", "FETCH_HEAD", VT_SRC)
+        if listing.returncode != 0:
+            raise ProbeError(f"herdr-core@{rev[:8]}: {VT_SRC} not readable")
+        sources = {}
+        for path in listing.stdout.split():
+            shown = git("show", f"FETCH_HEAD:{path}")
+            if shown.returncode != 0:
+                raise ProbeError(f"herdr-core@{rev[:8]}: could not read {path}")
+            sources[path] = shown.stdout
+        if not sources:
+            raise ProbeError(f"herdr-core@{rev[:8]}: {VT_SRC} is empty or absent")
+        return sources
+
+
+def missing_api(sources: dict[str, str]) -> list[str]:
+    return [name for name, pattern in REQUIRED
+            if not any(re.search(pattern, text) for text in sources.values())]
+
+
+def repin(table: Path, lineno: int, old: str, new: str) -> None:
+    """Replace exactly one row's sha, leaving the rest of the file untouched."""
+    lines = table.read_text(encoding="utf-8").splitlines(keepends=True)
+    row = lines[lineno - 1]
+    fields = row.split()
+    if fields[:1] != [EMTHIN] or fields[-1] != old:
+        raise ProbeError(f"{table}:{lineno}: row changed under the probe")
+    lines[lineno - 1] = row.replace(old, new)
+    table.write_text("".join(lines), encoding="utf-8")
+
+
+def main(argv: list[str]) -> int:
+    root = Path(__file__).resolve().parent.parent
+    apply = False
+    args = list(argv[1:])
+    while args:
+        arg = args.pop(0)
+        if arg == "--root" and args:
+            root = Path(args.pop(0)).resolve()
+        elif arg == "--apply":
+            apply = True
+        else:
+            print("usage: probe-emthin-vt [--root DIR] [--apply]", file=sys.stderr)
+            return 2
+
+    table = root / TABLE
+    if not table.is_file():
+        print(f"[FAIL] {table} not found", file=sys.stderr)
+        return 2
+
+    try:
+        lineno, (_, url, branch, pinned) = read_row(table, EMTHIN)
+        tip = ls_remote(url, branch)
+        if tip == pinned:
+            print(f"[ok] {EMTHIN} pin={pinned[:8]} is already the {branch} tip")
+        slug = github_slug(url)
+        herdr = herdr_revision(slug, tip)
+        sources = herdr_sources(herdr)
+        missing = missing_api(sources)
+    except ProbeError as e:
+        print(f"[FAIL] {e}", file=sys.stderr)
+        return 2
+
+    print(f"[probe] {EMTHIN} {branch} tip={tip[:8]} pin={pinned[:8]} "
+          f"herdr-core={herdr[:8]} ({len(sources)} source file(s))")
+    if missing:
+        print(f"[blocked] no {', '.join(missing)} at herdr-core@{herdr[:8]}: "
+              f"the compositor stays NOT COVERED")
+        print("[summary] ready=0")
+        return 1
+
+    print(f"[ready] {', '.join(n for n, _ in REQUIRED)} all present at "
+          f"herdr-core@{herdr[:8]}")
+    if tip == pinned:
+        print("[apply] nothing to move: the pin already names this tree")
+    elif apply:
+        repin(table, lineno, pinned, tip)
+        print(f"[apply] {EMTHIN} {pinned} -> {tip}")
+    else:
+        print(f"[apply] not requested; would move {EMTHIN} {pinned[:8]} -> {tip[:8]}")
+    print("[summary] ready=1")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

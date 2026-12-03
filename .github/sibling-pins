@@ -16,9 +16,16 @@
 # (the link check) clones the tips itself and never reads this table, so a `-`
 # row would be a pin that pins nothing.
 #
-# Bump deliberately, never automatically:
+# Bump deliberately: the sha moves in a commit that says why.
 #   git ls-remote <url> refs/heads/<branch>
-# and update the sha in the same commit that says why.
+#
+# One exception is automated, and only in one direction. The emthin row is the
+# pin of a disabled coverage: `cross-repo` reports the compositor as NOT COVERED
+# while `emthin-vt` cannot compile, and coverage resumes by itself once the
+# pinned tree compiles. `.github/workflows/emthin-probe.yml` (Mondays,
+# `scripts/probe-emthin-vt`) therefore moves that row when upstream finally
+# provides the styled-cell API its VT crate imports. That is restoring a missing
+# coverage, not chasing a tip; every other row stays by hand.
 #
 # `sibling pin drift` (.github/workflows/pin-drift.yml, Mondays) runs
 # `scripts/check-pin-drift` and reports every row whose branch tip is no longer

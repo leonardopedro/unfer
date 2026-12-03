@@ -1,0 +1,156 @@
+name: emthin VT probe
+
+# Moves the emthin pin when the styled-cell API its VT crate imports finally
+# exists upstream, so `cross-repo` can cover the compositor again.
+#
+# ## Why this job exists
+#
+# The emthin row is pinned to a tree whose `emthin-vt` does not compile: it calls
+# `Terminal::{cursor, cell, history_cell}` and the `Cell` / `CellStyle` /
+# `Cursor` / `StyleColor` types, none of which that herdr-core revision has. The
+# `cross-repo` job reports the compositor as NOT COVERED for that reason, and it
+# resumes by itself once the *pinned* tree compiles — so coverage is restored by
+# moving this one row, not by editing a workflow.
+#
+# Nobody watches emthin, so the question is asked here weekly instead: does the
+# emthin branch tip declare a herdr-core that provides the API? It checks the
+# API surface only, not a build; `cross-repo` still does the real compile against
+# whatever this job pins.
+#
+# ## The one automated pin
+#
+# The table header says a bump is deliberate. This job is the single exception,
+# and only in one direction: it fires when a coverage that is missing today can
+# be restored, never to chase a tip. It edits one sha, runs
+# `scripts/check-sibling-pins` before committing, refuses a diff that touches
+# more than that line, and says in the commit which herdr-core revision carries
+# the API.
+#
+# ## What green means
+#
+# Green means the question was answered — either "still blocked" (the usual
+# answer) or "ready, pin moved". Retrieval trouble is exit 2 and stays red: it
+# must never be read as "the API is absent". A red `git push` means the bot
+# cannot write to `main` (branch protection or a missing `contents: write`
+# grant), and the bump then needs a human.
+
+on:
+  schedule:
+    # 06:47 UTC on Mondays. Weekly, because the answer only moves when emthin
+    # pushes.
+    - cron: '47 6 * * 1'
+  workflow_dispatch:
+
+# The only workflow that writes to the repository. It writes one line.
+permissions:
+  contents: write
+
+# Two overlapping runs would race on the same row; the probe is idempotent, so
+# queue rather than cancel.
+concurrency:
+  group: emthin-vt-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: upstream VT API vs the emthin pin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
+        with:
+          ref: main
+
+      # The probe reads the branch tip (`git ls-remote`), emthin's declared
+      # herdr-core revision from emthin's own manifest, and that crate's sources
+      # via a depth-1 fetch. No sibling is built, so a broken sibling cannot make
+      # this job red — only an unanswerable question can.
+      - name: probe upstream and move the pin if the API is here
+        id: probe
+        run: |
+          rc=0
+          python3 scripts/probe-emthin-vt --apply > /tmp/probe.log 2>&1 || rc=$?
+          cat /tmp/probe.log
+
+          # Annotations and the summary are the readable surface: a scheduled
+          # run's log needs admin rights, its annotations do not. Same pattern as
+          # the X7 and pin-drift steps.
+          sed -n \
+            -e 's/^\[probe\] /::notice::/' \
+            -e 's/^\[blocked\] /::notice::blocked upstream: /' \
+            -e 's/^\[ready\] /::notice::ready upstream: /' \
+            -e 's/^\[apply\] /::notice::/' \
+            -e 's/^\[FAIL\] /::error::/' \
+            /tmp/probe.log
+
+          {
+            echo "## emthin VT probe"
+            echo
+            echo '```'
+            grep -E '^\[(probe|ok|blocked|ready|apply|summary)\]' /tmp/probe.log || true
+            echo '```'
+            echo
+            if grep -q '^\[apply\] emthin ' /tmp/probe.log; then
+              echo "Upstream now provides the styled-cell API; the emthin pin moved"
+              echo "and \`cross-repo\` will compile \`emthin-vt\` again on the next run."
+            elif grep -q '^\[blocked\]' /tmp/probe.log; then
+              echo "The blocking API is still absent upstream: the compositor stays"
+              echo "NOT COVERED, and nothing here needs to change."
+            else
+              echo "The pin already names the tree that provides the API."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # 0 = ready (pin applied), 1 = still blocked. Both are answers.
+          case $rc in
+            0|1) exit 0 ;;
+            *) exit $rc ;;
+          esac
+
+      # `git diff` is the trigger, not the probe's exit code: a ready tree that
+      # is already pinned writes nothing, and a blocked tree never writes.
+      - name: gate the table, then commit and push the bump
+        run: |
+          if git diff --quiet -- .github/sibling-pins; then
+            echo "no pin change (already pinned, or the API is still absent)"
+            exit 0
+          fi
+
+          changed=$(git diff --numstat -- .github/sibling-pins | cut -f1)
+          if [ "$changed" != "1" ]; then
+            echo "::error::the probe changed $changed lines of .github/sibling-pins; a bump is one row"
+            git diff -- .github/sibling-pins
+            exit 1
+          fi
+
+          # The table must still agree with every workflow before it is committed.
+          python3 scripts/check-sibling-pins
+
+          sha=$(awk '$1 == "emthin" { print $4 }' .github/sibling-pins)
+          herdr=$(grep -E '^\[probe\]' /tmp/probe.log | sed -n 's/.*herdr-core=\([0-9a-f]*\).*/\1/p')
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/sibling-pins
+          git commit -q -m "$(cat <<EOF
+          ci(x7): bump emthin to ${sha:0:8} so compositor coverage resumes
+
+          emthin-vt imports Terminal::{cursor, cell, history_cell, history_rows}
+          and the Cell/CellStyle/Cursor/StyleColor types, which the previously
+          pinned herdr-core did not have; that is why cross-repo reported the
+          compositor as NOT COVERED. emthin's branch tip now declares a
+          herdr-core (${herdr}) that provides them, so the pin moves and the
+          compositor check resumes by itself.
+
+          Moved by .github/workflows/emthin-probe.yml (scripts/probe-emthin-vt),
+          the one automated pin bump: it restores a missing coverage rather than
+          chasing a tip.
+          EOF
+          )"
+          git show --stat --oneline HEAD
+
+          # A rejected push means the bot cannot write to main; the bump is then
+          # a human's, and this step says so instead of silently doing nothing.
+          git push origin HEAD:main || {
+            echo "::error::could not push the pin bump; apply it by hand (main is protected?)"
+            exit 1
+          }
