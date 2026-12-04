@@ -1,3 +1,8 @@
+> **Historical Phase 0–4 specification (2026-10/11).** Superseded as the active
+> work order by **R15** (`R15.0–R15.6`) in [`pcnl/RESEARCH_PLAN.md`](../pcnl/RESEARCH_PLAN.md).
+> Preserved below as the original unadjusted SG-pCNL / nGPT-lite specification
+> referenced by `pcnl/src/lib.rs` and `pcnl/tests/numerics.rs`.
+>
 > **Status (2026-10-20):** implemented as workspace crate `pcnl/`;
 > the full Week-3 run's measured numbers and plan-conformance notes are
 > in [`docs/PCNL_STATUS.md`](PCNL_STATUS.md).

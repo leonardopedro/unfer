@@ -1,177 +1,355 @@
 # pcnl research and development plan
 
-## R15 — active plan: closing the distillation gap, categorical KL, curved-shell geometry, and transformer RL (2026-11-30)
+## R15 — active plan: distillation generalization, categorical KL, shell geometry, and transformer RL (2026-11-30, consolidated 2026-12-04)
 
 **Deliverable.** Advance the five-stage satisficing-ensemble and compression pipeline from
 R14's executed proof-of-concept into a validated, single-pass-serving learning and RL
-system by resolving the concrete bottlenecks exposed in R14:
+system by resolving the concrete bottlenecks exposed in R14 and R15.4 Phase 1:
 1. Close the **P4(a) vector distillation generalization and calibration gap** (student
    test RMSE `0.3877`, 90% coverage `0.178` vs. `0.090` / `0.900` teacher on the 240-row
    declared split) via unlabeled/perturbed transfer pools, knee-stopped + SWA student
-   training, and joint heteroscedastic Gaussian-NLL mean+variance heads, evaluated on
+   training, and joint heteroscedastic Gaussian-KL mean+variance heads, evaluated on
    out-of-sample predictive coding length (NLL) alongside RMSE and coverage;
 2. Execute the deferred **P4(b) categorical sequence & real-label KL distillation**
-   track on `src/model.rs` and real-label text benchmarks (AG News / 20 Newsgroups);
-3. Characterize **57,378-dim curved-shell geometry** (boundary-layer thickness in $\kappa$
-   and subspace/tangent-preconditioned hit-and-run) and test whether it removes R14's
-   `+0.001978 ± 0.000275` class-holdout OOD deficit relative to knee-stopped ensembles;
-4. Lift R14's winning `H = 2` multi-step return-aware satisficing (`+0.4774 ± 0.0786` over
-   knee on the 15-param linear policy) and hard-constrained diagnostics (`src/constrained.rs`)
-   to **non-RLCD transformer policies** (`src/policy_model.rs`) with transformer-student
-   KL distillation and visitation-weighted KL/TV diagnostics; and
-5. Test **binding document-shift continual streams** with prior carry and enforce automated
-   **Rust↔Lean `S0–S6` parity**.
+   track on `src/model.rs` and real-label text benchmarks (`ultrabert_20ng4_embeddings` /
+   `ultrabert_agnews_embeddings`);
+3. Characterize **57,378-dim curved-shell geometry** (boundary-layer thickness in $\kappa$,
+   forward-only `EnergyTarget::energy`, and subspace-preconditioned hit-and-run /
+   subspace-split pCN / `K_ω`) and test whether it removes R14's `+0.001978 ± 0.000275`
+   class-holdout OOD deficit relative to knee-stopped ensembles;
+4. Complete the **transformer RL** track (`src/policy_model.rs` on `src/mdp.rs`)
+   following R15.4 Phase 1 (`examples/r15_policy_scaling.rs`), resolving Phase 1's small-corpus
+   overfitting (`192` transitions vs. `680` params) and rollout covariate shift
+   (`0.002756` visited KL vs. `0.068018` uniform KL, `−0.1650 ± 0.0771` paired return drop); and
+5. Test **binding multi-domain shift continual streams** with non-zero-mean prior carry
+   and enforce automated **Rust↔Lean `S0–S6` parity**.
 
-R15 governs all new implementation and acceptance (`unfer` `42ceeed` baseline), grounded in
-the **landed and axiom-audited Lean 4 `S0–S6` suite** (`timepiece` `6961d7c`: all 9
-modules under `BookProof/MCMC/` `sorry`-free with 246 rows in `evidence/axiom-ledger.tsv`,
-standard axioms only, plus `Book/AlignedDeepLearning.lean`) and the updated conceptual
-synthesis (`test` `ba734fa`:
+This single document unifies research specification and engineering packets (`R15.0–R15.6`;
+[DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) is retained only as a redirect stub). R15 governs
+all new implementation and acceptance (`unfer` `74a7ef8` baseline), grounded in the **landed
+and axiom-audited Lean 4 `S0–S6` suite** (`timepiece` `6721fa8`: all 7 packets `S0–S6`
+built and `sorry`-free across **38** `BookProof/MCMC/` modules in
+`evidence/axiom-ledger.tsv`, standard axioms only—including the 2026-12-02 §3 named-sampler
+instantiations `pcnSweep_tv_contraction` and `pcnSampler_mcError_le`—plus
+[AlignedDeepLearning.lean](../../timepiece/Book/AlignedDeepLearning.lean) and
+[GlobalLipschitz.lean](../../timepiece/BayesianTransformer/Transformer/GlobalLipschitz.lean)),
+the queued **`S7–S11`** formalization work order in [timepiece/pcnl.md](../../timepiece/pcnl.md),
+and the conceptual synthesis (`test` `ba734fa`:
 [aligned-deep-learning.md](../../test/the-program/aligned-deep-learning.md) and
-[ngpt.md](../../test/unfer/ngpt.md)). **R9 (RLCD) remains retired**; every active
-likelihood derives strictly from a nonnegative supervised data loss $L_{\text{data}}(\theta) \ge 0$
-or a differentiable non-RLCD RL training penalty $L_{\text{RL}}(\theta) \ge 0$. This
-revision proposes R15 work only and claims no newly executed R15 runs or Lean proofs.
-[Development plan](DEVELOPMENT_PLAN.md) · [Results ledger](../docs/PCNL_STATUS.md) ·
-[R14 gate logs](../logs/pcnl_r14_gates/README.md) · [P6 written review](../docs/PCNL_P6_REVIEW.md)
+[ngpt.md](../../test/unfer/ngpt.md)). **RLCD / Edge0 is permanently discontinued and
+scheduled for full code and CI removal in `R15.6`**; no active target, comparator, or
+CI lane uses RLCD, and every active likelihood derives strictly from a nonnegative
+supervised data loss $L_{\text{data}}(\theta) \ge 0$ or a differentiable standard RL
+training penalty $L_{\text{RL}}(\theta) \ge 0$. **Execution scope:** **R15.4 Phase 1**
+(`examples/r15_policy_scaling.rs`, `src/constrained.rs` adaptive trust radius,
+`logs/pcnl_r15_gates/policy_scaling.log`, `scripts/check-pcnl-r15-gates`) is executed and
+CI-gated (recorded verbatim with negative/partial findings); **`R15.0–R15.3`, `R15.4`
+Phase 2, `R15.5`, `R15.6` RLCD removal, and `S7–S11` remain proposed** and no unrun
+experiments or new Lean builds are claimed.
+[Results ledger](../docs/PCNL_STATUS.md) ·
+[R14 gate logs](../logs/pcnl_r14_gates/README.md) ·
+[R15 gate logs](../logs/pcnl_r15_gates/README.md) ·
+[P6 written review](../docs/PCNL_P6_REVIEW.md) ·
+[Lean formalization plan](../../timepiece/pcnl.md)
 
-### Present state (2026-11-30): what R14 & `S0–S6` established vs. what remains open
+### Present state & track disposition (2026-12-04)
 
-| Track / Source | Verified current state (`42ceeed` / `6961d7c` / `ba734fa`) | Open gap / R15 target |
+| Track / Modules | Verified current state (`74a7ef8` / `6721fa8` / `ba734fa`) | Open gap / active disposition |
 |---|---|---|
-| **R14 mechanics & P1 quadrature** (`src/{satisficing,swa,ensemble,ensemble_diag,distill,rl_track,constrained}.rs`, `tests/r14.rs`, `plateau_quadrature.log`) | **PASS.** `tests/r14.rs` passes 21/21 deterministic checks. 1-D plateau-vs-spike clears `R̂ ≤ 1.00062` and bulk ESS `3981.8–25052.2` at $T \in \{0.5, 1.0, 2.0\}$ (`broad 0.580–0.588`, `spike 0.080–0.082`, within 3 MCSE); sharp Gibbs collapses `0.999975` onto the spike; convex SWA barrier `0.000000` vs. unaligned two-basin barrier `1.000000`. | Pin automated numerical parity (`R15.0`) between these primitives and the 9 landed Lean `S0–S6` modules. |
-| **R14 P4(a) declared ID + OOD + stream + serving** (`supervised_declared.log`, `continual_stream.log`, `serving_bench.log`) | **MIXED.** On 240 train / 120 test (`57,378` params), knee-stopped (`RMSE 0.089806`, 90% cov `0.896`, rank `1.894`) and hit-and-run (`0.090030`, cov `0.900`, rank `1.897`) decisively beat radical single (`0.374121`, cov `0.196`) and radical deep (`0.194833`), and beat `point-prefix` by `0.12–0.17` RMSE across the class-incremental stream with zero forgetting. Serving benchmarks measure `3.02×` speedup (full student, `107.4` vs `326.4 µs`) and `5.8×–8.0×` (compressed `25,618`-param student, `4.67–5.03 µs/row` batched). | **Critical gaps:** (1) isotropic pCNL stalled `0/1800` on the curved `L = τ` shell; (2) hit-and-run (`κ = 2e6`) was `+0.001978 ± 0.000275` RMSE worse (`≈7 SE`) than knee on class-holdout OOD; (3) the distilled student beat the label control on ID (`−0.003253 ± 0.000571`) with tight fit fidelity (`0.005657`) yet still memorized the 240 fit rows (**test RMSE `0.387652`, cov `0.178`**), and compressed-student accuracy/coverage remain unmeasured; (4) `carried − joint` saved no warm-entry work (`36/36` ceiling stops); (5) **P4(b) (nGPT-lite / categorical KL) was not executed.** |
-| **R14 P5 RL + return-aware + constrained** (`rl_multiseed.log`, `return_aware*.log`, `rl_edge0_declared.log`) | **MIXED / H=2 WIN.** Plain hit-and-run fixed `in_region = 1.000` on the 15-param synthetic MDP but dropped return (`−8.4250` vs. knee `−6.0200`, paired `−2.4050 ± 0.9367`) as prior volume pulled toward uniform; distillation copied that teacher (`KL 0.008635`, uniform Pinsker bound `55.58`). Adding `RlReturnTarget::with_multistep` (`H = 2, γ = 0.95`) restored `in_region = 1.000`, kept diversity `0.217`, and **beat knee (`−5.5425`, paired `+0.4774 ± 0.0786`)**. Hard-constrained `src/constrained.rs` hit `R̂ = 0.42261` on Edge0 (`in_region = 1.000`, test Brier `0.23122`). Declared legacy Edge0 runs (`400` updates) showed RLCD ≈ supervised (`0.12784` vs `0.12791`) with low diversity (`TV 0.0091`). | Scale `H = 2` return-aware satisficing and `constrained.rs` diagnostics from the 15-param linear policy to actual **transformer policies** (`src/policy_model.rs`) with transformer-student distillation and visitation-weighted KL/TV diagnostics (`R15.4`). Keep R9/RLCD retired. |
-| **R14 P6 & P7 CI gates** ([PCNL_P6_REVIEW.md](../docs/PCNL_P6_REVIEW.md), `scripts/check-pcnl-r14-gates`) | **P6 NEGATIVE & BLOCKED; P7 LIVE.** Width heterogeneity (`12/17/19` vs. `16/16/16`) failed in-region (`0.778`), rank (`1.812`), and latency (`+3.5%`, verdict `not supported`). Git Re-Basin and functional repulsion excluded (no collapse). `check-pcnl-r14-gates` replays 5 fast + 3 slow rows (`declared`, `stream`, `rl-declared`) byte-exactly on the reference host (`supervised` cross-host codegen sensitivity handled via `--band 0.2`). | Keep P6 heterogeneity closed as a negative result and promotion blocked; extend CI gate discipline to `logs/pcnl_r15_gates/` only after R15 runs exist. |
-| **Lean 4 formalization** ([timepiece/pcnl.md](../../timepiece/pcnl.md), `6961d7c`) | **S0–S6 LANDED (`sorry`-free).** All 9 `S0–S6` modules (`SatisficingTarget`, `PriorRefreshDoeblin`, `GaussianProductGap`, `IntraBasinSWA`, `PacBayesBasin`, `PosteriorDistillation`, `PolicyDistillationReturn`, `PredictiveErrorFromGap`, `ApproximateKernelError`) are in `BookProof.lean` and `evidence/axiom-ledger.tsv` (246 rows, standard axioms only; 36 total `BookProof/MCMC/` modules), alongside `Book/AlignedDeepLearning.lean`. | Formal targets newly surfaced by R14: boundary-layer thickness scaling in $\kappa$, hit-and-run slice invariance, multi-step return-floor potentials, and transfer-to-population distillation risk. |
-| **Conceptual docs** ([aligned-deep-learning.md](../../test/the-program/aligned-deep-learning.md), [ngpt.md](../../test/unfer/ngpt.md), `ba734fa`) | Integrates `book.tex`'s aligned-sampling thesis (Problem A/B split, compute-budget reference priors, depth-induced redundancy over minimal circuits) and **reconciles parameter over-compression ($T \to 0$ memorization) with out-of-sample predictive coding efficiency (Delétang et al., 2023)** under PAC-Bayes / marginal coding (`prior KL + expected held-out cross-entropy`). | Test predictive coding length (out-of-sample NLL) directly in `R15.1` and `R15.2`, verifying whether regularized/distilled students compress held-out data better than memorized point fits. |
+| **R15.4 Phase 1** (`examples/r15_policy_scaling.rs`, `src/constrained.rs`, `scripts/check-pcnl-r15-gates`, `logs/pcnl_r15_gates/policy_scaling.log`) | **Executed & CI-gated (2026-11-30).** Per-step DT (`d=8`, `680` params, 192 train / 64 test transitions): softened hit-and-run `in_region = 0.500` (no return gain `−0.0015 ± 0.0028` / `−0.0029 ± 0.0040`), pCNL `0/80` stall, non-monotone `κ_R × H` curve, hard-constrained `FeasibleReturn` (`in_region = 1.000`, `80/80` accepted, TV `0.0025 → 0.0437` via adaptive trust radius + `jittered_feasible_start` + `RETURN_FOLDS = 2`, held-out NLL `2.04`, no return gain), visited distillation (`KL 0.002756` visited / `0.068018` uniform, Pinsker `3.10` / `15.51`, paired rollout `−0.1650 ± 0.0771`). | Keep frozen as CI regression gate; resolve small-corpus overfitting and off-visitation covariate shift in **R15.4 Phase 2** (`examples/r15_transformer_rl.rs`), adding the missing `½ H(H+1)` horizon factor and halting constrained-wall heuristics (`S9`). |
+| **R15 (`R15.0–R15.3`, `R15.4` Ph. 2, `R15.5`, `R15.6`)** | **Active (proposed).** Bidirectional execution + formalization loop with `timepiece` `S7–S11`. | Execute packets `R15.0–R15.6` below; record outcomes in `docs/PCNL_STATUS.md` §R15 only after runs exist. |
+| **R14 mechanics & P1 quadrature** (`src/{satisficing,swa,ensemble,ensemble_diag,distill,rl_track,constrained}.rs`, `tests/r14.rs`, `plateau_quadrature.log`) | **PASS.** `tests/r14.rs` passes **27/27** deterministic checks (`368` total `pcnl` tests, including 4 in `src/constrained.rs`). 1-D plateau-vs-spike clears `R̂ ≤ 1.00062` and bulk ESS `3981.8–25052.2` at $T \in \{0.5, 1.0, 2.0\}$ (`broad 0.580–0.588`, `spike 0.080–0.082`, within 3 MCSE); sharp Gibbs collapses `0.999975` onto spike; convex SWA barrier `0.000000` vs. unaligned two-basin barrier `1.000000`. | Pin automated numerical parity (`R15.0`) across `S0–S6` (including Dec 2 §3 `pcnSweep_tv_contraction` and `pcnSampler_mcError_le`) + `S10` `posterior_expectation_eq_seed_ratio`, and add transfer-pool provenance to `src/manifest.rs`. |
+| **R14 P4(a) declared ID + OOD + stream + serving** (`supervised_declared.log`, `continual_stream.log`, `serving_bench.log`) | **MIXED.** On 240 train / 120 test (`57,378` params), knee-stopped (`RMSE 0.089806`, 90% cov `0.896`, rank `1.894`) and hit-and-run (`0.090030`, cov `0.900`, rank `1.897`) decisively beat radical single (`0.374121`, cov `0.196`) and radical deep (`0.194833`), and beat `point-prefix` by `0.12–0.17` RMSE across the class-incremental stream with zero forgetting. Serving benchmarks measure `3.02×` speedup (full student, `107.4` vs `326.4 µs`) and `5.8×–8.0×` (`width-8, 2 layers, ff-16` compressed `25,618`-param student via `VectorShapes::with_width(768, 2, 8, 16, 2, 4)`, `54.2 µs` single / `5.0 µs` batched at `B=64`; one-fit 120/60 test RMSE `0.47950` vs `0.69367` full student vs `0.15276` ensemble). Both 20 Newsgroups (`ultrabert_20ng4_embeddings.safetensors`) and AG News (`ultrabert_agnews_embeddings.safetensors`) 240/120 fixtures are committed in `docs/fixtures/`. | **Critical gaps:** (1) isotropic pCNL stalled `0/1800` on the curved `L = τ` shell, and `run_hit_and_run` calls `energy_and_grad` (wasting backward passes); (2) hit-and-run (`κ = 2e6`) trailed knee by `+0.001978 ± 0.000275` RMSE on class-holdout OOD; (3) the distilled student memorized 240 fit rows (**test RMSE `0.387652`, cov `0.178`**), `src/distill.rs` only has linear `SoftmaxStudent` + affine `SpreadHead`, and multi-seed compressed-student accuracy/coverage/NLL remain unmeasured; (4) `r14_continual_stream` carried only `theta` warm starts (`36/36` non-binding ceiling stops) without `DiagonalPosterior` prior carry (`run_hit_and_run` hardcodes a zero-mean prior); (5) **P4(b) (nGPT-lite / categorical KL) was not executed.** |
+| **R14 P5, P6 & P7 CI gates** (`rl_multiseed.log`, `return_aware*.log`, [PCNL_P6_REVIEW.md](../docs/PCNL_P6_REVIEW.md), `scripts/check-pcnl-r14-gates`, `scripts/check-pcnl-r15-gates`, `.github/workflows/pcnl-gates.yml`) | **H=2 WIN; P6 NEGATIVE & BLOCKED; CI LIVE.** R14 `RlReturnTarget::with_multistep` (`H = 2, γ = 0.95`) on the 15-param linear policy restored `in_region = 1.000`, kept diversity `0.217`, and beat knee (`−5.5425`, paired `+0.4774 ± 0.0786`). Width heterogeneity (`12/17/19` vs `16/16/16`) failed in-region (`0.778`), rank (`1.812`), and latency (`+3.5%`, verdict `not supported`). `check-pcnl-r14-gates` + `check-pcnl-r15-gates` cover **5 fast + 5 slow rows** (`declared`, `stream`, `policy-scaling`, plus legacy Edge0 rows `rl-edge0-multiseed` and `rl-declared`, shape-checked per push; `r14-slow-rows-exact` awaits an `r13-reference` runner via `scripts/register-r13-runner`). | Keep P6 heterogeneity closed negative and promotion blocked; drop `rl-edge0-multiseed`, `rl-declared`, and `r14_rl_edge0_multiseed` from CI/gate scripts in **`R15.6`**, leaving non-RLCD `declared`, `stream`, and `policy-scaling` plus new `R15.0–R15.5` rows once executed. |
+| **Lean 4 `S0–S6` & `S7–S11`** ([timepiece/pcnl.md](../../timepiece/pcnl.md), `6721fa8`) | **`S0–S6` LANDED (`sorry`-free); `S7–S11` QUEUED.** All 7 packets `S0–S6` built across **38** `BookProof/MCMC/` modules (`evidence/axiom-ledger.tsv`, standard axioms only) plus [AlignedDeepLearning.lean](../../timepiece/Book/AlignedDeepLearning.lean) and [GlobalLipschitz.lean](../../timepiece/BayesianTransformer/Transformer/GlobalLipschitz.lean), including $n$-coordinate product gap (`gaussianTiltPiPCNOp_norm_le`), reversible SWA/MC bounds, sharp one-sided Pinsker (`tvFin_le_sqrt_half_kl`), off-policy visit-weighted return bound (`distilled_return_bound_offpolicy`), `resetKernel` (`tvFin_resetKernel`), and §3 (`pcnSweep_tv_contraction`, `pcnSampler_mcError_le`). | Execute `S7–S11` in `timepiece`: shell scaling & slice invariance (`S7`), Gaussian-KL & PAC-Bayes distillation (`S8`), RL KKT wall-collapse obstruction (`S9`), seed-importance weighting (`S10`), and one-sided off-policy support-mismatch bounds (`S11`). |
+| **Conceptual docs** ([aligned-deep-learning.md](../../test/the-program/aligned-deep-learning.md), [ngpt.md](../../test/unfer/ngpt.md), `ba734fa`) | **Synced (2026-11-29).** Integrates `book.tex` aligned-sampling thesis and reconciles $T \to 0$ memorization with out-of-sample predictive coding efficiency (Delétang et al., 2023). | Test out-of-sample NLL in `R15.1`–`R15.2`; sync `ngpt.md` in `R15.6` with executed R14/R15.4 numbers and landed `S0–S6`. |
+| **R13 & R8 (`D0–D6`)** (`vector_model.rs`, `certificate.rs`, `dim_benchmark.rs`, `approx_pricing.rs`, `linear_gaussian.rs`, `operator_cert.rs`, `evidence_enclosure.rs`, `policy_readout.rs`, `dt_subspace.rs`) | **Executed baseline & primitives.** 34-dim readout passes (`R̂ < 1.01`, `ESS ≥ 400`); 57k sharp Gibbs wall & `0.158` memorization diagnosis resolved; R13 CI gates active. | Retained as regression gates and verification primitives (`evidence_enclosure.rs` and `tests/d_track.rs` decoupled from `edge0_*` in `R15.6`). |
+| **R9 / Edge0-RLCD (`E0–E5`)** (`src/edge0_*.rs`, `src/chart_lipschitz.rs`, `src/r9_report.rs`, `tests/edge0_rlcd.rs`, `EDGE0_RLCD_PLAN.md`) | **Discontinued — scheduled for removal (2026-12-04).** | All RLCD/Edge0 code, examples, tests, and CI gate rows are scheduled for full removal in **`R15.6`** per user direction (retaining archived historical docs/logs only). |
+| **R0–R7, R10–R12** (`model.rs`, `sampler.rs`, `task.rs`, `mdp.rs`, `policy_model.rs`, `continual.rs`, `text_head.rs`, `rotation_head.rs`) | **Historical record + reusable core.** | `model.rs`, `sampler.rs`, `task.rs`, `mdp.rs`, `policy_model.rs`, `continual.rs`, and `text_head.rs` carry into `R15.1`–`R15.5` (`rotation_head.rs` frozen historical). |
 
-### 15.1 Closing the P4 vector distillation generalization and calibration gap
+### Bidirectional loop: simulations ↔ Lean formalization
+
+| Empirical / formal bridge | Simulation finding → Lean target (`S7–S11`) | Lean theorem → Rust `R15` experiment |
+|---|---|---|
+| **Curved shells & subspace split** | `0/1800` & `0/80` pCNL stalls, `κ = 2e6`, and `+0.001978 ± 0.000275` OOD drift → **`S7`** (`ShellBoundaryLayer`, `HitAndRunSlice`). | `GaussianProductGap.gaussianTiltPiPCNOp_norm_le` + `PriorRefreshDoeblin.mixtureStepKernel_l2_contraction` → **subspace-split pCN**, **complement prior shrinkage** OOD audit, and low/medium-dim **subspace `K_ω`** (`R15.3`). |
+| **Distillation risk & geometry** | `0.005657` train fidelity vs. `0.387652` test RMSE / `0.178` cov → **`S8`** (`DistillationGeneralization`). | `PacBayesBasin` (`gaussKLDiag`, `pacBayes_sqrt_bound`) + `IntraBasinSWA` (`swa_variance_bound_of_reversible`) + `GlobalLipschitz.normalized_fderiv_le` → exact **Gaussian KL**, `gaussKLDiag / N_transfer`, SWA `(2 − γ̂)/(K γ̂)` check (`R15.1`), and `Variant::Cosine` vs `Standard` OOD stability (`R15.2`). |
+| **RL wall collapse & horizon KL** | `R15.4` Phase 1 `FeasibleReturn` wall collapse (`TV 0.0437`, `moves = 400` → `0.0189`) & `0.0028` visited vs `0.0680` uniform KL (`−0.165` return) → **`S9`** (`ReturnFloorObstruction`) & **`S11`** (`PolicyShiftBound`). | `S9` stops constrained-wall heuristic tuning; `PolicyDistillationReturn` §5 adds the missing `½ H(H+1)` horizon factor, tracks `max_{t<H}` teacher/student visitation KL, and tests mixed visitation + DAgger pools (`R15.4` Phase 2). |
+| **Seed-induced knee vs. MCMC** | Knee beating hit-and-run on OOD (`~7 SE`) and keeping `3×` RL diversity → **`S10`** (`SeedInducedImportance`). | `ChapterDeepLearningEnsemble.posterior_expectation_eq_seed_ratio` → **self-normalized importance-weighted knee ensemble** (`w_m ∝ exp(−Φ(θ_m))`, Kish ESS) comparator (`R15.0`, `R15.1`–`R15.3`). |
+| **Named-sampler `S6` & carry** | Dec 2 §3 `pcnSweep`/`pcnSamplerOp` + `36/36` non-binding stream → `R15.0` parity (`tests/r15_parity.rs`). | `gaussKLDiag` + `GaussianProductGap` → sequential `gaussKLDiag(Q_t ‖ Q_{t-1})` and `DiagonalPosterior` vs. `LowRankPosterior` carry (`R15.5`). |
+
+### R15.0 — Lean `S0–S6` parity tests and transfer-manifest upgrade
+
+Reuse `src/{satisficing,swa,ensemble_diag,distill,rl_track,certificate,dim_benchmark,approx_pricing,manifest}.rs`
+and add proposed `tests/r15_parity.rs`:
+- Pin numerical parity checks directly corresponding to **all seven** landed Lean `S0–S6`
+  packets in `timepiece` (`6721fa8`) plus `BookProof/Attention/ChapterDeepLearningEnsemble.lean`:
+  - `S0` (`SatisficingTarget.lean`): `plateau_odds_bound` and `huberSatPot_eq_zero_of_le`
+    across softplus and Huberized hinges;
+  - `S1` (`PriorRefreshDoeblin.lean`, `GaussianProductGap.lean`): `stickyMixture_contraction` /
+    `mixtureStepKernel_l2_contraction` (`1 − ωZ/M`) and dimension-free product contraction
+    `gaussianTiltPiPCNOp_norm_le` (`max(ρ_z, ρ)`) paired with `certificate.rs` and
+    `dim_benchmark.rs`;
+  - `S2` (`IntraBasinSWA.lean`): `satPot_swa_le`, `swa_variance_bound_of_reversible`, and
+    `relu_swap_midpoint_error` barrier checks;
+  - `S3` (`PacBayesBasin.lean`): `klDens_gibbs` variational identity, `klDens_conditioning`,
+    `klFin_mixture_le`, `gaussKLDiag`, and `pacBayes_bound` / `pacBayes_sqrt_bound`;
+  - `S4` (`PosteriorDistillation.lean`): `jsd_identity`, sharp one-sided
+    `tvFin_sq_le_half_kl` / `tvFin_le_sqrt_half_kl`, `sq_ambiguity_identity`, and
+    `mean_plus_minus` / `mean_only_collapse`;
+  - `S5` (`PolicyDistillationReturn.lean`): `distilled_return_bound_one_sided` alongside
+    off-policy visitation-weighted `value_diff_bound_reach` and
+    `distilled_return_bound_offpolicy`;
+  - `S6` (`PredictiveErrorFromGap.lean`, `ApproximateKernelError.lean`):
+    `mcError_bound_of_reversible`, `tv_recursion_bound`, `tvFin_resetKernel`,
+    `total_error_budget`, and Dec 2 §3 named-sampler certificates **`pcnSweep_tv_contraction`**
+    ($1 - (\min(\rho, 1-\rho))^m$) and **`pcnSampler_mcError_le`** ($\gamma = (m+1)t$)
+    paired with `approx_pricing.rs`;
+  - `S10` seed-importance baseline (`ChapterDeepLearningEnsemble.lean`):
+    **`posterior_expectation_eq_seed_ratio`** and Kish effective sample size
+    $(\sum_m w_m)^2 / \sum_m w_m^2$ for finite-seed self-normalized importance weights
+    $w_m \propto e^{-\Phi(\theta_m)}$.
+- Extend `src/manifest.rs` (`TargetId`, `RunManifest`) with optional
+  `satisficing_target_id: Option<u64>` and `DistillManifest` (versioning **transfer-pool
+  provenance** — labeled train vs. unlabeled domain vs. mixup/jittered pool; test split
+  strictly excluded — pool size, student shape, and **student training mode**: point-fit
+  vs. knee-stopped vs. SWA vs. joint NLL/Gaussian-KL), keeping existing R0–R13 manifest
+  serialization backward compatible.
+
+**Acceptance:** `cargo test --release -p pcnl --test r15_parity` passes all parity checks;
+manifest identity changes whenever transfer-pool provenance, student shape, or student mode
+changes without breaking R13/R14 manifest readers.
+
+### R15.1 — Closing the P4(a) vector distillation generalization and calibration gap
 
 R14's declared split established that the distillation *mechanism* works on the transfer set
 (`0.005657` teacher–student fidelity on 240 rows, beating the label control by
 `−0.003253 ± 0.000571`), yet the student still suffered `0.387652` test RMSE and `0.178`
 90% coverage because fitting a `57,378`-parameter student to convergence on only 240 inputs
-memorizes the transfer set.
+memorizes the transfer set. Meanwhile `src/distill.rs` currently provides only linear
+`SoftmaxStudent` and a two-parameter affine `SpreadHead`, and `serving_bench.log` measured a
+compressed **`width-8, 2 layers, ff-16`** student
+(`VectorShapes::with_width(768, 2, 8, 16, 2, 4)`, `25,618` parameters) only on a single
+120/60 fit (`0.47950` test RMSE vs `0.69367` full student vs `0.15276` ensemble).
 
-Test three concrete remedies under matched total compute (freezing hyperparameters on dev
-splits before touching test):
-1. **Unlabeled / neighborhood transfer pools:** Distill teacher predictions $\bar f(x)$ and
-   spread $\hat s^2(x)$ on fresh unlabeled domain embeddings and convex-mixup / Gaussian-jittered
-   transfer neighborhoods (strictly excluding test labels and keeping synthetic teacher
-   targets out of committed evidence logs).
-2. **Moderate-entry (knee + SWA) student regularization:** Apply Stages 2–3 to the student
-   itself—stopping student training at a dev slowdown knee or inside a satisficing teacher-KL
-   / discrepancy plateau, optionally centered via intra-basin SWA—instead of grinding the
-   student to $T \to 0$ on transfer rows.
-3. **Joint heteroscedastic Gaussian-NLL & compressed-student evaluation:** Train a joint
-   mean + log-variance student head by proper Gaussian NLL against $(\bar f(x), \hat s^2(x))$,
-   and measure **accuracy + 90% coverage** alongside the already measured `5.8×–8.0×`
-   CPU speedup for the compressed `25,618`-parameter width-12 student (`serving_bench.log`).
-   Report out-of-sample predictive NLL (coding length) as a primary endpoint alongside RMSE
-   and coverage.
+Extend `src/distill.rs` and `src/vector_model.rs`, and add proposed `examples/r15_distill_gap.rs`
+on the full 240/120 (`VectorShapes::new(768, 2)`, `57,378` params) split and held-out-class
+OOD pair under matched total compute (freezing hyperparameters on dev splits before touching test):
+1. **Offline transfer-pool builders (strictly excluding test):** Distill teacher
+   predictions $\bar f(x)$ and spread $\hat s^2(x)$ on offline transfer pools that never
+   expose the 120 test embeddings or labels: (a) convex-mixup and Gaussian-jittered
+   neighborhoods around the 240 train rows, (b) an explicit labeled/unlabeled partition of
+   the 240 train rows, and (c) optional cross-domain unlabeled embeddings from
+   `docs/fixtures/ultrabert_agnews_embeddings.safetensors` (or a separately generated
+   unlabeled 20 Newsgroups pool via `scripts/pcnl-ultrabert-embed-20ng`), keeping synthetic
+   teacher targets out of committed evidence logs.
+2. **Moderate-entry (knee + SWA) student regularization:** Reuse `ensemble::warm_entry` and
+   `swa::RunningAverage` / `SwaCheckpoint` (with straight-line barrier checks) on the
+   student itself—stopping student training at a dev slowdown knee or inside a satisficing
+   teacher-KL / discrepancy plateau instead of grinding to $T \to 0$—and compare empirical
+   SWA variance reduction against lag-1 autocorrelation $\hat\rho_1 = 1 - \hat\gamma$ via
+   `IntraBasinSWA.swa_variance_bound_of_reversible`'s $(2 - \hat\gamma)/(K\hat\gamma)$
+   factor.
+3. **Exact closed-form Gaussian-KL head & compressed `width-8` evaluation:** Train a joint
+   mean + log-variance transformer head (`output = 2 * q`, `[mean, log_var]` with variance
+   floor) by minimizing the exact heteroscedastic Gaussian KL
+   $\frac{1}{2}\big[\log(v_s/v_t) + (v_t + (\mu_s - \bar f(x))^2)/v_s - 1\big]$ (`S8`
+   target against $v_t = \hat s^2(x) + \sigma_{\text{obs}}^2$), log student PAC-Bayes
+   complexity `gaussKLDiag / N_transfer` (`S3`/`S8`), and measure **multi-seed accuracy,
+   90% coverage, and predictive NLL** alongside the `5.8×–8.0×` CPU speedup for the
+   compressed `25,618`-parameter `width-8, 2 layers, ff-16` student (`serving_bench.log`)
+   and the full `57,378`-parameter student. Report out-of-sample predictive NLL (coding
+   length), RMSE, 50/80/90/95% coverage, $z^2$, teacher–student transfer/ID/OOD fidelity,
+   and serving latency/memory against equal-budget label-trained controls and the
+   self-normalized importance-weighted knee comparator (`S10`).
 
-### 15.2 Executing P4(b): categorical sequence transformer and real-label KL dark knowledge
+**Acceptance:** Student closes the `0.388 → 0.090` RMSE gap to within `+0.025` of the
+teacher on ID, restores 90% coverage to $\ge 0.80$, beats the equal-budget label control on
+out-of-sample NLL (coding length), and preserves $\ge 2.5\times$ serving speedup; negative or
+inconclusive arms are reported verbatim.
 
-Execute the deferred P4(b) categorical track on `src/model.rs` / `src/task.rs` (nGPT-lite
-cosine vs. standard) **and** on real-label 4-class text classification (AG News / 20
-Newsgroups frozen embeddings, moving beyond synthetic regression teachers alone). Compare
-the full matched-compute comparator suite (radical single, radical deep, knee-stopped,
-SGD-SWA, satisficing hit-and-run, KL-distilled student, label-trained student control,
-temperature-scaled single model), reporting held-out cross-entropy (out-of-sample coding
-length), Brier, ECE, Jensen–Shannon dark-knowledge gap (`PosteriorDistillation.lean`), SWA
-weight-vs-output gaps, and straight-line barriers.
+### R15.2 — Executing P4(b): categorical sequence transformer and real-label KL
 
-### 15.3 Curved-shell geometry: boundary-layer scaling and subspace hit-and-run
+Extend `src/ensemble_diag.rs` (add ECE, migrating reusable `CalibBin` / `reliability`
+helpers out of `src/r9_report.rs` prior to `R15.6` removal) and `src/distill.rs` (add
+dev-calibrated temperature scaling and neural categorical KL trainer), and add proposed
+`examples/r15_categorical_kl.rs`:
+- Execute the deferred P4(b) track on **(a)** nGPT-lite cosine vs. standard sequence tasks
+  (`src/model.rs` `Shapes`, `Variant::{Cosine, Standard}`, `src/task.rs`) **and (b)**
+  real-label 4-class text classification via `src/text_head.rs` (`EmbeddingTable`,
+  `calibration_split`) on both committed 240/120 fixtures
+  (`docs/fixtures/ultrabert_20ng4_embeddings.safetensors` and
+  `docs/fixtures/ultrabert_agnews_embeddings.safetensors`) using `VectorShapes::new(768, 4)`
+  alongside `MlpHeadPotential` controls.
+- Score the full matched-compute comparator suite (radical single, radical deep,
+  knee-stopped, importance-weighted knee `S10`, SGD-SWA, satisficing hit-and-run,
+  KL-distilled student, label-trained student control, dev-calibrated temperature-scaled
+  single point), **explicitly testing `Variant::Cosine` (sphere-normalized weights with
+  `1/‖W‖` bound in
+  [GlobalLipschitz.lean](../../timepiece/BayesianTransformer/Transformer/GlobalLipschitz.lean)
+  `normalized_fderiv_le`) vs. `Variant::Standard` on student OOD distillation stability**,
+  and reporting held-out cross-entropy (coding length), Brier, ECE, Jensen–Shannon
+  dark-knowledge gap (`jsd_identity`), sharp one-sided Pinsker (`tvFin_le_sqrt_half_kl`),
+  SWA weight-vs-output mean gaps, straight-line barriers, and ID/OOD teacher–student KL/TV.
+
+**Acceptance:** Paired uncertainty intervals across $\ge 3$ seed families; every comparator
+and dark-knowledge metric is reported verbatim, including any regime where temperature
+scaling or label-trained controls match distillation.
+
+### R15.3 — Curved-shell boundary-layer scaling, subspace hit-and-run and `S7`/`S10`
 
 R14 showed isotropic local pCNL accepts `0/1800` on the `57,378`-dim `{L ≤ τ}` thin shell,
-while hit-and-run accepts `600/600` but needs `κ = 2e6` to keep draws inside `{L ≤ τ}` and
-degrades class-holdout OOD by `+0.001978 ± 0.000275` relative to the knee ensemble.
+while hit-and-run (`HitRunConfig` / `run_hit_and_run` in `src/vector_model.rs`) accepts
+`600/600` but needs `κ = 2e6` to keep draws inside `{L ≤ τ}` and degrades class-holdout OOD
+by `+0.001978 ± 0.000275` relative to the knee ensemble. Currently `run_hit_and_run` also
+calls `EnergyTarget::energy_and_grad` during stepping-out and shrinkage (running discarded
+backward passes on every slice evaluation) and normalizes `sqrt(c) ⊙ z` in Euclidean norm
+rather than prior-whitened norm.
 
-Measure and diagnose this geometry explicitly:
-1. **Boundary-layer thickness scaling:** Sweep $\kappa \in [20, 2\times 10^6]$ against
-   dimension and track excess loss $\mathbb{E}[\max(0, L-\tau)]$ and acceptance/autocorrelation
-   to test whether boundary-layer spill scales with ambient dimension $d$.
-2. **Subspace-preconditioned hit-and-run:** Construct empirical low-rank tangent/principal
-   directions from warm-entry trajectories or member differences, mixing ray proposals in
-   the informed tangent subspace with isotropic prior-whitened complement rays (preserving
-   symmetry and exact 1-D conditional slice invariance).
-3. **OOD drift audit:** Test whether the `+0.0020` class-holdout OOD degradation persists
-   under subspace hit-and-run or arises generically from prior pull along directions
-   unconstrained by the training split; retain knee-stopped + SWA ensembles as the active
-   baseline if MCMC shell diffusion continues to trade OOD accuracy for in-region volume.
+Extend `src/vector_model.rs` (`EnergyTarget`, `HitRunConfig`, `run_hit_and_run`,
+`LowRankCovariance`), `src/subspace.rs` (`Basis`, `pca_basis`), and `src/satisficing.rs`
+with proposed `examples/r15_shell_geometry.rs` (guided by `S1`, `S7`, and `S10`):
+1. **Forward-only slice evaluation & whitened ray units:** Add a default forward-only
+   `EnergyTarget::energy` method overridden by `VectorRegression`, `Satisficing`, and
+   transformer targets (pinned by unit tests to `energy_and_grad`) so slice-sampling
+   evaluations avoid discarded backward passes, and clarify/normalize prior-whitened ray units.
+2. **Boundary-layer thickness scaling (`S7` counterpart):** Sweep $\kappa \in [20, 2\times 10^6]$
+   against dimension/width and track excess loss $\mathbb{E}[\max(0, L-\tau)]$ and
+   acceptance/autocorrelation to test how shell thickness scales with $d$.
+3. **Subspace-preconditioned hit-and-run, subspace-split pCN & `K_ω`:** Form an orthonormal
+   low-rank tangent basis from warm-entry trajectories or member differences, and test:
+   (a) **subspace-preconditioned hit-and-run** mixing informed tangent rays with isotropic
+   prior-whitened complement rays (`S7` `HitAndRunSlice` symmetry & exact 1-D slice
+   invariance), (b) **subspace-split pCN** combining adapted/slice moves on tangent subspace
+   `B` with prior-preserving pCN on the complement `I − BBᵀ` (testing
+   `GaussianProductGap.gaussianTiltPiPCNOp_norm_le`), and (c) low/medium-dim **subspace
+   prior-refresh mixture `K_ω`** (`PriorRefreshDoeblin.mixtureStepKernel_l2_contraction`).
+4. **OOD drift audit & seed-importance comparator (`S10`):** Test **complement prior shrinkage**
+   on `r14_supervised_declared`'s ID and class-holdout OOD splits to isolate whether prior
+   pull along unconstrained directions drives the `+0.0020` OOD deficit, and benchmark
+   against plain hit-and-run (`κ = 2e6`), knee-stopped + SWA ensembles, and **self-normalized
+   importance-weighted knee ensembles** ($w_m \propto e^{-\Phi(\theta_m)}$, Kish ESS,
+   `S10`); retain knee-stopped + SWA ensembles as the active baseline if MCMC shell
+   diffusion continues to trade OOD accuracy for in-region volume.
 
-### 15.4 Scaling non-RLCD RL to transformer policies and visitation-weighted KL
+**Acceptance:** Forward-only energy parity and slice-symmetry unit tests pass; multi-seed
+ID/OOD paired deltas vs. knee-stopped, importance-weighted knee, and plain hit-and-run are
+reported verbatim, recording honestly if knee + SWA remains preferable on OOD.
+
+### R15.4 — Standard transformer RL policies and multi-step return-aware distillation
 
 Extend R14's `H = 2` multi-step return-aware satisficing (`RlReturnTarget::with_multistep`,
 which gained `+0.4774 ± 0.0786` over knee on the 15-param linear policy) and
-hard-constrained diagnostics (`src/constrained.rs`, explicitly marked as feasibility-preserving
-optimization rather than $\pi$-invariant MCMC) to **nonlinear transformer policies**
-(`src/policy_model.rs`) on `src/mdp.rs`. Keep **R9 / Edge0-RLCD retired** (no new Edge0 or
-four-path RLCD campaigns).
+hard-constrained diagnostics (`src/constrained.rs`, optimization rather than $\pi$-invariant
+MCMC) to **nonlinear transformer policies** (`src/policy_model.rs`) on `src/mdp.rs` under
+standard $L_{\text{RL}}(\theta) \ge 0$ (zero RLCD/Edge0 involvement).
 
-Distill the per-step ensemble policy $\pi_{\text{ens}}(a\mid s)$ into a transformer student
-policy $\pi_{\text{stu}}(a\mid s)$ (same and compressed widths), and report:
-1. RL training-loss satisfaction ($L_{\text{RL}} \le \tau$), action-distribution diversity TV,
-   and trajectory-clustered nominal and shifted rollout returns (`src/policy_readout.rs`),
-2. State-visitation-weighted teacher–student KL/TV alongside Lean `PolicyDistillationReturn.lean`'s
-   worst-case Pinsker bound (replacing R14's vacuous uniform bound `55.58`), and
-3. Return-vs-diversity trade-off curves across `κ_R` and horizon `H`.
+- **Phase 1 (Executed & CI-gated, 2026-11-30):** `examples/r15_policy_scaling.rs` puts the
+  `H = 2` return-aware objective on a per-step transformer policy (`d=8`, `680` params, 192
+  train / 64 test transitions), distills into `d=8` and `d=4` (`212` params) students, and
+  reports visitation-weighted KL/TV. Measured (`logs/pcnl_r15_gates/policy_scaling.log`,
+  [PCNL_STATUS.md](../docs/PCNL_STATUS.md) §R15.4): the return floor did **not** improve
+  paired return (`−0.165 ± 0.077` for students, `−0.0015 ± 0.0028` / `−0.0029 ± 0.0040` for
+  hit-and-run), pCNL stalled (`0/80`), and the `κ_R × H` curve is non-monotone. Distillation
+  fits visited states (`KL 0.002756`) but not off-visitation (`0.068018` uniform KL).
+  `FeasibleReturn` (`src/constrained.rs` persistent adaptive trust radius `grow`/`shrink`/
+  `slack_target` with 4 unit tests, per-member `jittered_feasible_start`, `RETURN_FOLDS = 2`)
+  is feasible by construction (`in_region = 1.000`, `80/80` accepted, member TV
+  `0.0025 → 0.0437`), but buys no return (`−0.0071 ± 0.0079` / `−0.0018 ± 0.0056`), keeps
+  low diversity (`TV 0.0437` vs `0.1309`), and raises held-out NLL to `2.04` (`0.44` train
+  vs `1.84–2.04` held-out). Kept frozen and shape-gated per push by `scripts/check-pcnl-r15-gates`.
+- **Phase 2 (Proposed declared campaign):** Extend `src/rl_track.rs`, `src/constrained.rs`,
+  `src/ensemble_diag.rs`, `src/policy_model.rs`, and `src/dt_subspace.rs` with proposed
+  `examples/r15_transformer_rl.rs`:
+  1. Promote `TransformerReturnTarget`, `ConstrainedTransformer`, `jittered_feasible_start`,
+     and `BTreeMap` visitation-weighted KL/TV out of `examples/r15_policy_scaling.rs` into
+     library modules with unit tests; halt further ad-hoc constrained-wall heuristic sweeps
+     given `S9`'s KKT boundary-collapse obstruction whenever
+     $\langle\nabla\hat R_H, \nabla L\rangle > 0$;
+  2. Scale corpus size above Phase 1's overfitting regime (`192` transitions / `680`
+     params) and compare compact `d = 4` (`212` params) vs. `d = 8` (`680` params)
+     policies, full-sequence RTG-conditioned `dt_forward` policies, and per-step BMA vs.
+     once-per-episode draws (`src/dt_subspace.rs`);
+  3. Test **mixed visitation + perturbed/DAgger transfer-pool distillation** against
+     visited-only distillation (`same` and `compressed` widths) to address Phase 1's
+     off-visitation KL gap, reporting `L_RL ≤ τ`, action diversity TV, **per-step worst-case
+     $\max_{t < H}$ teacher- and student-visitation KL/TV fed into the exact horizon-scaled
+     $\frac{1}{2} R_{\text{span}} H(H+1)\sqrt{\mathrm{KL}/2}$ bound** (`S5`
+     `distilled_return_bound_one_sided` / `distilled_return_bound_offpolicy` and `S11`,
+     fixing Phase 1's omission of the $\frac{1}{2}H(H+1)$ factor), and trajectory-clustered
+     (`src/policy_readout.rs`) nominal and shifted returns.
 
-> **Execution note (2026-11-30).** The first §15.4 campaign exists:
-> `examples/r15_policy_scaling.rs` puts the `H = 2` return-aware objective on a
-> per-step transformer policy, distills the hit-and-run ensemble into `d=8` and
-> `d=4` transformer students, and reports visitation-weighted KL/TV next to the
-> Pinsker bound. Measured (log `logs/pcnl_r15_gates/policy_scaling.log`,
-> recorded in [`docs/PCNL_STATUS.md`](../docs/PCNL_STATUS.md) §R15.4): the
-> return floor did **not** improve paired return (`−0.165 ± 0.077` for the
-> distilled students, `−0.0015 ± 0.0028` for hit-and-run itself), pCNL stalled
-> (`0/80`), and the `κ_R × H` curve is non-monotone. The distillation fit is
-> close on visited states (`KL 0.002756` visitation-weighted) but does not
-> travel off them. The hard-constrained tier was then ported
-> (`FeasibleReturn` on the transformer): it is feasible by construction
-> (`in_region = 1.000`, `80/80` accepted) but buys no return
-> (`−0.0071 ± 0.0079` / `−0.0018 ± 0.0056`), keeps only a fraction of the other
-> arms' diversity (`TV 0.0437` vs `0.1309`) and raises held-out NLL to `2.04`.
-> The sampler's step is now a persistent, slack-aware trust radius (it used to
-> reset and double every move), each member now starts from its own jittered
-> feasible point (both used to share one warm member), and each member now
-> maximises its own return estimate — a disjoint fold of the training
-> transitions (`RETURN_FOLDS = 2`) — while `L` and `τ` stay on the full corpus.
-> Member TV rose `0.0025 → 0.0095 → 0.0245 → 0.0437` over those three steps,
-> mostly by fixing family `702` (`0.0045 → 0.0500`); `701` gave back a little
-> (`0.0444 → 0.0374`). The chains still end at `L ≈ τ` (`0.44448`–`0.44461`),
-> and that is the objective, not a defect: `R̂` rises as `L` falls, so the
-> feasible argmax is on the wall. A full-`n` bootstrap (instead of folds)
-> moved the mean only to `0.0259`, and ten times the move budget (`moves: 400`,
-> diagnostic) moved it *down* to `0.0189`, so the wall is reachable, not
-> unexplored; holding the trust radius at wall contact was tried, changed
-> nothing (`0.0247`) and was reverted; finer folds (`RETURN_FOLDS = 4`, 48
-> transitions per member fold) lowered member TV to `0.0415` with `nll_mean`
-> unchanged (`0.44460`), so they were reverted too. The row is shape-gated per
-> push by `scripts/check-pcnl-r15-gates` and exactly replayed in the
-> self-hosted lane.
-> Lean parity and the declared campaign remain unclaimed.
+**Acceptance:** Library promotion unit tests pass; multi-step return-aware transformer
+hit-and-run beats plain satisficing and matches or beats knee-stopped ensembles on nominal
+and shifted trajectory-clustered return while retaining $\ge 0.90$ in-region policies, and
+mixed-pool distillation closes Phase 1's rollout deficit or records honestly that
+off-visitation shift persists.
 
-### 15.5 Binding continual streams, Lean↔Rust parity, and P6 disposition
+### R15.5 — Binding shift continual streams and prior carry
 
-- **Binding shift continual stream:** Test a multi-domain / document-shift continual stream
-  (where warm-entry step caps bind rather than hitting the ceiling in `36/36` runs) comparing
-  `ensemble-carried` + `DiagonalPosterior` prior carry against fresh `ensemble-joint`,
-  `point-prefix`, and `batch-only`, pricing both retained error and actual compute saved.
-- **Automated Lean↔Rust parity & new Lean obligations:** Add deterministic parity tests
-  verifying Rust `satisficing`, `swa`, `ensemble_diag`, `distill`, and `rl_track` against
-  the inequalities proved in `S0–S6`. Surface four new formalization targets for
-  [timepiece/pcnl.md](../../timepiece/pcnl.md): (a) hit-and-run slice invariance and
-  ergodicity, (b) boundary-layer mass scaling in $\kappa$ and $d$, (c) multi-step
-  return-floor potential existence/regularity, and (d) finite-transfer-pool to
-  population distillation generalization bounds.
-- **P6 disposition:** Keep P6 width heterogeneity closed as a documented negative result
-  ([PCNL_P6_REVIEW.md](../docs/PCNL_P6_REVIEW.md)); Git Re-Basin and functional repulsion
-  remain excluded unless a new functional-collapse or weight-merge hypothesis receives
-  separate written approval.
+Extend `src/vector_model.rs` (add non-zero prior-mean support to `run_hit_and_run` or a
+centered-coordinate `EnergyTarget` wrapper, since `run_hit_and_run` currently hardcodes a
+zero-mean prior) and `src/continual.rs` with proposed `examples/r15_shift_stream.rs`:
+- Construct a multi-domain document-shift continual stream across the two committed 768-dim
+  UltraBERT fixtures (`docs/fixtures/ultrabert_20ng4_embeddings.safetensors` →
+  `docs/fixtures/ultrabert_agnews_embeddings.safetensors`) where warm-entry step caps
+  genuinely bind (explicitly verifying `Ceiling` stop fraction `< 1.0`, avoiding R14's
+  non-binding `36/36` ceiling stops), comparing `ensemble-carried` (warm-started +
+  `DiagonalPosterior` prior carry, plus `LowRankPosterior` reflecting `S1`'s
+  product-subspace structure) against fresh `ensemble-joint`, `point-prefix`, and
+  `batch-only` across rounds.
+- Report sequential prior-shift KL `gaussKLDiag(Q_t ‖ Q_{t-1})` (`S3`), per-slice
+  RMSE/NLL, forgetting, in-region satisfaction, actual warm-entry steps saved, and
+  wall-clock compute.
 
-### R15 falsifiers and stop rules
+**Acceptance:** Binding-budget assertion (`Ceiling` stop fraction `< 1.0`); paired intervals
+over $\ge 3$ seed families; honest reporting of whether prior carry + warm continuation
+outperforms fresh joint refits under binding compute caps.
+
+### R15.6 — Verification, CI gates, cross-repo doc sync and RLCD/Edge0 decommissioning
+
+- **Targeted verification:**
+  `cargo test --release -p pcnl --locked` (requiring sibling path-deps such as
+  `../australVM/safestos/gpu`), `cargo test --release -p pcnl --test r14`,
+  `cargo test --release -p pcnl --test r15_parity`,
+  `./scripts/check-pcnl-gates --check-manifest`,
+  `./scripts/check-pcnl-r14-gates --check-manifest`,
+  `./scripts/check-pcnl-r15-gates --check-manifest`,
+  `./scripts/check-pcnl-p6-gate --check`,
+  `nix-shell -p python3 --run "python3 scripts/check-links pcnl/RESEARCH_PLAN.md pcnl/DEVELOPMENT_PLAN.md pcnl/EDGE0_RLCD_PLAN.md docs/plan_bayes_ngpt.md"`,
+  `./scripts/check-attribution --repo-only`, and in `../timepiece`
+  `python3 scripts/check-links pcnl.md` (plus `lake build` and `scripts/axiom-audit` when
+  `S7–S11` modules are authored).
+- **CI gates & status recording:** Keep `scripts/check-pcnl-r15-gates` and
+  `logs/pcnl_r15_gates/` gating `policy-scaling` (`ci.yml` shape check per push +
+  `pcnl-gates.yml` `r14-slow-rows-exact`, awaiting an `r13-reference` runner via
+  `scripts/register-r13-runner`); add new R15 gate rows only after `R15.0–R15.5` runs
+  exist (leaving `logs/pcnl_r13_gates/`, `logs/pcnl_r14_gates/`, and `policy_scaling.log`
+  undisturbed). Record executed `R15.0–R15.3`, `R15.4` Phase 2, and `R15.5` outcomes in
+  [PCNL_STATUS.md](../docs/PCNL_STATUS.md) §R15 and proved `S7–S11` outcomes in
+  [timepiece/pcnl.md](../../timepiece/pcnl.md) only after runs/proofs exist, and sync
+  [ngpt.md](../../test/unfer/ngpt.md) (updating executed R14 / R15.4 Phase 1 numbers and
+  landed `S0–S6`). Keep **P6 heterogeneity closed as a negative result** (`docs/PCNL_P6_REVIEW.md`).
+- **RLCD / Edge0 decommissioning (per 2026-12-04 user direction):**
+  1. *Decouple shared non-RLCD files first:* move `NLL_FLOOR` out of `src/edge0_potential.rs`
+     into `src/evidence_enclosure.rs` (its only `edge0_*` import); repoint `tests/d_track.rs`
+     off `edge0_{campaign,potential,world}` onto non-RLCD `vector_model` / `mdp` /
+     `text_head` targets; migrate reusable calibration/reliability helpers (`CalibBin`,
+     `reliability`) from `src/r9_report.rs` into `src/ensemble_diag.rs`; and clean RLCD/Edge0
+     references from doc comments in `src/constrained.rs`, `src/readout.rs`,
+     `src/text_head.rs` (`LossKind::Brier` is the plain Brier proper score), and `src/lib.rs`.
+  2. *Drop RLCD/Edge0 from CI and gate scripts:* remove `--example r14_rl_edge0_multiseed`
+     from `.github/workflows/ci.yml` (`pcnl-quick-gates` build list), and remove
+     `rl-edge0-multiseed` and `rl-declared` from `SLOW_ROWS` / `shape_ok` in
+     `scripts/check-pcnl-r14-gates` and from `.github/workflows/pcnl-gates.yml`
+     (`r14-slow-rows-exact`, leaving `declared`, `stream`, and `policy-scaling`).
+  3. *Delete legacy RLCD/Edge0 code, tests, and examples:* remove
+     `src/{edge0_world,edge0_model,edge0_rlcd,edge0_campaign,edge0_potential,r9_report,chart_lipschitz}.rs`,
+     `tests/edge0_rlcd.rs`, and
+     `examples/{edge0_campaign,r9_campaign,r9_secondary,r14_rl_edge0_multiseed,r14_rl_edge0_declared}.rs`,
+     along with their `pub mod` exports in `src/lib.rs`. Retain `EDGE0_RLCD_PLAN.md` and
+     historical R9/R14 log files only as archived documentation.
+
+### R15 falsifiers, stop rules and historical packet disposition
 
 - *Distillation promotion gate:* A single-pass P4(a) student is promoted **only** if it
   closes the `0.388 → 0.090` gap to within a predeclared `+0.025` RMSE of the knee/hit-and-run
@@ -180,18 +358,27 @@ policy $\pi_{\text{stu}}(a\mid s)$ (same and compressed widths), and report:
   $\ge 2.5\times$ serving speedup.
 - *Categorical KL gate (P4(b)):* Must report non-trivial Jensen–Shannon dark-knowledge gap
   and paired ID/OOD held-out NLL, Brier, and ECE against label-trained student and
-  temperature-scaled single-model controls.
-- *Curved-shell OOD gate:* Subspace hit-and-run must eliminate the `+0.0020` OOD deficit
-  relative to knee-stopped ensembles while holding $\ge 0.90$ in-region draws, or report
-  honestly that knee-stopped + SWA ensembles dominate MCMC diffusion on OOD.
-- *Transformer RL gate:* Multi-step return-aware satisficing on `src/policy_model.rs` must
-  beat plain satisficing and match or beat knee-stopped ensembles on trajectory-clustered
-  nominal and shifted return while keeping $\ge 0.90$ in-region policies and faithful student
-  KL/TV.
+  dev-calibrated temperature-scaled single-model controls.
+- *Curved-shell OOD gate:* Subspace hit-and-run / subspace-split pCN must eliminate the
+  `+0.0020` OOD deficit relative to knee-stopped ensembles while holding $\ge 0.90$ in-region
+  draws, or report honestly that knee-stopped + SWA ensembles dominate MCMC diffusion on OOD.
+- *Transformer RL Phase 2 gate:* Multi-step return-aware satisficing on `src/policy_model.rs`
+  must beat plain satisficing and match or beat knee-stopped ensembles on trajectory-clustered
+  nominal and shifted return while keeping $\ge 0.90$ in-region policies; mixed-pool student
+  distillation must beat visited-state-only distillation on paired rollout return (closing
+  Phase 1's `−0.165` drop) or report honestly that off-visitation shift persists.
+- *Continual stream binding gate:* The R15.5 shift stream may claim warm-entry compute
+  savings only when the `Ceiling` stop fraction is strictly `< 1.0` (binding budget) and
+  `ensemble-carried` saves warm-entry steps or beats `ensemble-joint` under the cap.
 - Negative and inconclusive contrasts remain first-class findings and are reported verbatim
   without hidden parameter sweeps.
-
-Execution packets **`R15.0–R15.6`** are specified in [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
+- *Historical Rust comment packets (`P0–P7`, `D0–D6`, `E0–E5`):* `P0–P7` (R14) executed in
+  `src/{satisficing,swa,ensemble,ensemble_diag,distill,rl_track,constrained}.rs`,
+  `tests/r14.rs` (`27/27`), `examples/r14_*.rs`, and `logs/pcnl_r14_gates/` (`P4(b)` and the
+  `P4(a)` gap carry into `R15.1–R15.2`, `P6` blocked); `D0–D6` (R8) in
+  `src/{certificate,dim_benchmark,approx_pricing,linear_gaussian,operator_cert,evidence_enclosure,policy_readout,dt_subspace}.rs`
+  and `tests/{r8_certificates,d_track}.rs` (reusable primitives, decoupled from `edge0_*`
+  in `R15.6`); `E0–E5` (R9 Edge0-RLCD) retired 2026-11-25 and scheduled for removal in `R15.6`.
 
 ## R14 — executed record: satisficing pCNL, SWA, and distillation (2026-11-25, revised 2026-11-27; superseded as active plan by R15)
 

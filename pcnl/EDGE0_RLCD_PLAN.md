@@ -1,17 +1,19 @@
 # [RETIRED] Small Edge0 decision model with RLCD (historical R9 spec)
 
-> **Status: RETIRED (2026-11-25).**
-> 1. **RLCD is discontinued** and is no longer part of the active `pcnl` roadmap.
+> **Status: RETIRED (2026-11-25); scheduled for full removal (2026-12-04).**
+> 1. **RLCD is discontinued** and is no longer part of `pcnl`. Per user direction
+>    (2026-12-04), full code, example, test, and CI-gate removal of RLCD/Edge0 is
+>    scheduled in `R15.6` of [RESEARCH_PLAN.md](RESEARCH_PLAN.md); this file
+>    remains solely as an archived historical record.
 > 2. **Historical record (2026-11-15..16):** Mechanics E0–E5 were implemented in
 >    `src/edge0_{world,model,rlcd,campaign,potential}.rs` and tested in
 >    `tests/edge0_rlcd.rs` and `tests/d_track.rs`; the declared 5-seed campaign
 >    was executed and recorded in [PCNL_STATUS.md](../docs/PCNL_STATUS.md) (where
 >    RLCD slightly trailed the supervised CE+Brier comparator at `+0.00223 ± 0.00184`
 >    Brier excess).
-> 3. **Active replacement:** See **R14** in [RESEARCH_PLAN.md](RESEARCH_PLAN.md)
->    and packets **P0–P7** in [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) for the
->    active work order (modified pCNL for diverse transformer configuration
->    ensembles over large good-enough loss regions).
+> 3. **Active replacement:** See **R15** (`R15.0–R15.6`) in [RESEARCH_PLAN.md](RESEARCH_PLAN.md)
+>    for the single unified active work order (continuing the executed R14/`P0–P7`
+>    satisficing ensemble, SWA, and distillation pipeline; standard transformer RL only).
 
 ---
 
