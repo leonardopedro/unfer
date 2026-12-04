@@ -10,13 +10,13 @@
 
 use logos::core_ir::{CoreIR, Literal, PrimOp};
 use prob_kernel::buildgate::{
-    gate_build, gate_obligations, HardwareBoundsGate, Lane, Placement, PlacementPlan, SeamDecl,
-    E_OBLIGATION,
+    E_OBLIGATION, HardwareBoundsGate, Lane, Placement, PlacementPlan, SeamDecl, gate_build,
+    gate_obligations,
 };
 use prob_kernel::bvcert::{certify_obligations, hw_goals};
 use prob_kernel::hwprofile::{
-    DType, Footprint, HostProfile, MachineProfile, MemSpace, RegArray, Scope, SeamHop, SyncTag,
-    E_CAPACITY, E_PEAK, E_REGISTER, E_SEAM, H100_PROFILE_JSON, HOST_PROFILE_JSON, NPU_PROFILE_JSON,
+    DType, E_CAPACITY, E_PEAK, E_REGISTER, E_SEAM, Footprint, H100_PROFILE_JSON, HOST_PROFILE_JSON,
+    HostProfile, MachineProfile, MemSpace, NPU_PROFILE_JSON, RegArray, Scope, SeamHop, SyncTag,
 };
 use prob_kernel::lrat;
 use prob_kernel::whyml::HwObligation;

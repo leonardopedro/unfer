@@ -18,13 +18,13 @@
 //! within the declarations it names (see the non-claims in
 //! `docs/ULTRAFINITIST_LIQUID_COMPILER.md`).
 
-use crate::bvcert::{certify, BvCertificate};
+use crate::bvcert::{BvCertificate, certify};
 use crate::hwprofile::{
     Allocation, Footprint, HostProfile, HwError, MachineProfile, MemSpace, RegArray, Scope,
     SeamHop, SpacePeak, SyncTag,
 };
 use crate::whyml::HwObligation;
-use logos::austral_codegen::hardware::{footprint_for, HardwareRequirements, Space, WORD};
+use logos::austral_codegen::hardware::{HardwareRequirements, Space, WORD, footprint_for};
 use logos::core_ir::CoreIR;
 use std::path::{Path, PathBuf};
 
@@ -675,7 +675,7 @@ pub fn gate_obligations(obligations: &[HwObligation]) -> (Option<BvCertificate>,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hwprofile::{HostProfile, SyncTag, H100_PROFILE_JSON, HOST_PROFILE_JSON};
+    use crate::hwprofile::{H100_PROFILE_JSON, HOST_PROFILE_JSON, HostProfile, SyncTag};
 
     fn h100() -> MachineProfile {
         MachineProfile::from_json(H100_PROFILE_JSON).unwrap()
@@ -897,10 +897,11 @@ mod tests {
         let plan = sirk_plan();
         let obligations = derive_obligations(&plan, &h100(), &[], &[]);
         let cert = crate::bvcert::certify_seams(&obligations).unwrap();
-        assert!(cert
-            .goals
-            .iter()
-            .all(|g| g.ends_with("_demand") || g.contains("_hop")));
+        assert!(
+            cert.goals
+                .iter()
+                .all(|g| g.ends_with("_demand") || g.contains("_hop"))
+        );
         cert.verify().unwrap();
     }
 
