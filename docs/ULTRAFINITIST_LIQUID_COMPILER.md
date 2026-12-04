@@ -35,8 +35,16 @@ growing a new common denominator per operation.
 
 ## What is still proposed (do not mistake it for implemented)
 
-- **UL1** — the `UltrafinitistGate` in `../australVM/lib/liquid/`, the
-  `pragma Liquid_Profile(Ultrafinitist)`, and the OCaml accept/reject tests.
+- **UL1** — the `UltrafinitistGate` in `../australVM/lib/liquid/` and the
+  Ultrafinitist profile's own accept/reject tests. The *declaration* half has
+  shipped: `../australVM` parses `pragma Liquid_Profile(<lane>)`
+  (`lib/CstUtil.ml`), keeps the module-level pragmas on the module body
+  (`lib/Cst.ml`, `lib/Compiler.ml`'s `prepared_module`), and resolves the build
+  lane from it (`lib/HardwareBoundsGate.ml`): the module's own declaration wins,
+  `AUSTRAL_HW_LANE` is the fallback for an unannotated tree, an unknown lane is
+  `E6001` instead of a silent `emit`, and a module that names two different
+  lanes is refused rather than one of them winning. `test/hw_lane_pragma/`
+  (9 cases) drives the real compiler for each of those.
 - **UL2 plugins** — the `decideGram` OCaml plugin extracted through
   `unfer_ocaml.drv` and loaded by `../australVM/lib/Compiler_plugin.ml`; also
   the `../australVM/lib/liquid/LiquidConstraints.ml` side of the emission.
@@ -53,9 +61,14 @@ growing a new common denominator per operation.
   parallel compilers cannot truncate it) and re-checked **in process** by
   `lib/LratBvCheck.ml`, an OCaml RUP checker with `lrat::verify_text`'s
   semantics: the compiler does not take its writer's word and needs no
-  external `lrat_check`. Still proposed there: the lane is an environment
-  declaration rather than a `pragma Liquid_Profile` (UL1), and the OCaml walk
-  places no register arrays (`E6033` remains the kernel emitter's).
+  external `lrat_check`. The lane is the module's own declaration
+  (`pragma Liquid_Profile(<lane>)`, UL1) with `AUSTRAL_HW_LANE` as the fallback.
+  Still proposed there: the OCaml walk places no register arrays, and it cannot
+  honestly do so while the CPS lowering keeps every value in the calling
+  convention — `Span`/`Address` arrays are `__array_index` calls over memory,
+  so `E6033` remains the kernel emitter's claim rather than one restated here
+  (declaring those arrays `reg` would gate a build on a placement the lowering
+  does not make).
 - **Bitwise goals in the Why3 leg** — `E6002`/`E6003` are the bit test
   `mask & (1 << index)`. The certificate leg bit-blasts them (per-bit `and`, a
   constant shift as a wire rename), but the Why3 leg refuses them by name
