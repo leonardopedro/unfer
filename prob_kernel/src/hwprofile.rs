@@ -322,7 +322,8 @@ pub struct SpacePeak {
 /// arrival). The variants are declared in information order (`Bot` strongest,
 /// `Top` weakest), so a chain's footprint is the maximum over its hops and a
 /// demand `required` is met when `footprint <= required`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Footprint {
     Bot,
     Const,
@@ -339,7 +340,8 @@ impl Footprint {
 /// The synchronization a hop carries. A relaxed hop may not cross a scope
 /// boundary, and an arrival in host memory needs the DMA wait — a
 /// release/acquire fence does not flush a copy engine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SyncTag {
     Relaxed,
     ReleaseAcquire,
@@ -358,7 +360,7 @@ impl SyncTag {
 
 /// One hop of a seam: a declared edge plus the sync tag the program emits and
 /// the footprint the producer claims on arrival.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeamHop {
     pub from: MemSpace,
     pub to: MemSpace,
@@ -368,7 +370,7 @@ pub struct SeamHop {
 
 /// A register-resident array: a native dtype, a static length, and the indices
 /// the program actually uses on it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegArray {
     pub name: String,
     pub dtype: DType,

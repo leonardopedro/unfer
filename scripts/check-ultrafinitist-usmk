@@ -133,13 +133,38 @@ echo "  ok: E6009/E6010/E6029 obligations discharged as QF_BV word goals"
 # tests `mask & (1 << index)`, which the Why3 leg refuses by name (bitwise ops do
 # not close at 64 bits) and only this leg proves. The Austral backend's own
 # footprint walk (`logos::austral_codegen::hardware`) is gated the same way: a
-# module whose locals/accumulators/arena exceed the declared SKU is never emitted.
+# module whose locals/accumulators/arena exceed the declared SKU is never emitted,
+# and a SIRK/PCNL step loop's stage seam is derived from the walk (`emit_for`), so
+# `E6029` is exercised through the emitter rather than only through a hand-built
+# placement plan.
 "$CARGO" test -p prob_kernel --lib 'lrat::'
 "$CARGO" test -p prob_kernel --lib 'bvcert::'
 "$CARGO" test -p prob_kernel --lib 'buildgate::'
 "$CARGO" test -p logos --lib 'austral_codegen::hardware::'
 "$CARGO" test -p prob_kernel --test build_gate_validation
+
+# The certificate is a build artifact, not a value that only existed inside the
+# process that derived it: `gated_emission` writes the emitted module and its
+# DIMACS/LRAT pair, and `lrat_check` re-verifies the pair from the files alone.
+# A truncated proof in the file must be refused by the same checker.
+ARTIFACTS="$TMP/gated"
+"$CARGO" run -q -p prob_kernel --example gated_emission -- "$ARTIFACTS" sirk >/dev/null
+for artifact in LogosModule.sirk.austral LogosModule.sirk.cnf LogosModule.sirk.lrat; do
+    [ -s "$ARTIFACTS/$artifact" ] || {
+        echo "  error: the gated emission did not write $artifact." >&2
+        exit 1
+    }
+done
+"$CARGO" run -q -p prob_kernel --example lrat_check -- \
+    "$ARTIFACTS/LogosModule.sirk.cnf" "$ARTIFACTS/LogosModule.sirk.lrat"
+sed '$d' "$ARTIFACTS/LogosModule.sirk.lrat" >"$ARTIFACTS/tampered.lrat"
+if "$CARGO" run -q -p prob_kernel --example lrat_check -- \
+    "$ARTIFACTS/LogosModule.sirk.cnf" "$ARTIFACTS/tampered.lrat" >/dev/null 2>&1; then
+    echo "  error: a truncated on-disk proof was accepted." >&2
+    exit 1
+fi
 echo "  ok: DIMACS + LRAT (RUP) certificate re-checked from text; tampered proofs rejected"
+echo "  ok: the certificate is written next to the module and re-checks from the files"
 echo "  ok: E6002/E6003/E6009/E6010/E6029 goals certify; an out-of-SKU Austral module is not emitted"
 
 echo "[check-ultrafinitist-usmk] all checks passed"

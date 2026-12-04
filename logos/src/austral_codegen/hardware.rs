@@ -16,6 +16,9 @@
 //!   • each constructor payload of `k` arguments is staged as `k` words;
 //!   • each `fold(…)` keeps its accumulator in the register file for the whole
 //!     loop, so a fold nested in another fold's step overlaps it at the peak;
+//!   • a `fold` belonging to the SIRK/PCNL lanes is a **step loop**, so its seed
+//!     crosses the stage seam in and its accumulator crosses back out — the
+//!     [`SeamPath`] the `E6029` obligation is derived from ([`Lane`]);
 //!   • the walk's own working set is charged per node ([`ARENA_PER_NODE`]),
 //!     which is the pass's bound under N10 — the compiler is never exempt from
 //!     the hardware it targets.
@@ -54,29 +57,216 @@ pub struct Accumulator {
     pub last: u64,
 }
 
+/// The lowering lane an emitted module belongs to. A lane is what makes a
+/// `fold` a *step loop*: `Standalone` computes on one machine and crosses no
+/// seam, `Sirk`/`Pcnl` stage their step across the lane's declared path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lane {
+    Standalone,
+    Sirk,
+    Pcnl,
+}
+
+impl Lane {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Lane::Standalone => "standalone",
+            Lane::Sirk => "sirk",
+            Lane::Pcnl => "pcnl",
+        }
+    }
+}
+
+/// A memory space named the way the declared profiles name it. This crate
+/// carries no capacities: a space exists here only because a seam crosses it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Space {
+    CpuDram,
+    Hbm,
+    L2,
+    Smem,
+    NpuSram,
+}
+
+impl Space {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Space::CpuDram => "cpu_dram",
+            Space::Hbm => "hbm",
+            Space::L2 => "l2",
+            Space::Smem => "smem",
+            Space::NpuSram => "npu_sram",
+        }
+    }
+}
+
+/// The synchronization a hop of a seam requires.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sync {
+    DmaWait,
+    Relaxed,
+    ReleaseAcquire,
+}
+
+impl Sync {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Sync::DmaWait => "dma-wait",
+            Sync::Relaxed => "relaxed",
+            Sync::ReleaseAcquire => "release-acquire",
+        }
+    }
+}
+
+/// The abstract footprint a staged value arrives with, in information order
+/// (`Bot` strongest). The emitter materializes every value it stages, so a
+/// step loop's arrivals are `Const`; a fancier lowering says so explicitly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Footprint {
+    Bot,
+    Const,
+    Top,
+}
+
+/// One hop of a seam: the two spaces and the synchronization the emitted
+/// program uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeamLeg {
+    pub from: Space,
+    pub to: Space,
+    pub sync: Sync,
+    /// What the producer claims arrives on this hop.
+    pub arrives: Footprint,
+}
+
+/// A value's path out of the host and back: the hops in order, and what the
+/// consumer requires of the arrival. The gate turns each of these into the
+/// `E6029` obligation and refuses the build when the declared profile does not
+/// carry the path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeamPath {
+    pub name: String,
+    pub lane: Lane,
+    pub hops: Vec<SeamLeg>,
+    pub required: Footprint,
+}
+
+/// The stage path a `Sirk` step loop's seed and accumulator take: host DRAM →
+/// HBM → L2 → SMEM and back, with the copy engine awaited on the PCIe hops and
+/// a release/acquire at the shared-memory boundary.
+fn sirk_path(name: String, inbound: bool) -> SeamPath {
+    let dma = Sync::DmaWait;
+    let relaxed = Sync::Relaxed;
+    let fence = Sync::ReleaseAcquire;
+    let hops = if inbound {
+        vec![
+            SeamLeg {
+                from: Space::CpuDram,
+                to: Space::Hbm,
+                sync: dma,
+                arrives: Footprint::Const,
+            },
+            SeamLeg {
+                from: Space::Hbm,
+                to: Space::L2,
+                sync: relaxed,
+                arrives: Footprint::Const,
+            },
+            SeamLeg {
+                from: Space::L2,
+                to: Space::Smem,
+                sync: fence,
+                arrives: Footprint::Const,
+            },
+        ]
+    } else {
+        vec![
+            SeamLeg {
+                from: Space::Smem,
+                to: Space::L2,
+                sync: fence,
+                arrives: Footprint::Const,
+            },
+            SeamLeg {
+                from: Space::L2,
+                to: Space::Hbm,
+                sync: relaxed,
+                arrives: Footprint::Const,
+            },
+            SeamLeg {
+                from: Space::Hbm,
+                to: Space::CpuDram,
+                sync: dma,
+                arrives: Footprint::Const,
+            },
+        ]
+    };
+    SeamPath {
+        name,
+        lane: Lane::Sirk,
+        hops,
+        required: Footprint::Const,
+    }
+}
+
+/// The stage path a `Pcnl` checkpoint loop takes: host DRAM ↔ NPU SRAM over the
+/// USB DMA staging hop.
+fn pcnl_path(name: String, inbound: bool) -> SeamPath {
+    let (from, to) = if inbound {
+        (Space::CpuDram, Space::NpuSram)
+    } else {
+        (Space::NpuSram, Space::CpuDram)
+    };
+    SeamPath {
+        name,
+        lane: Lane::Pcnl,
+        hops: vec![SeamLeg {
+            from,
+            to,
+            sync: Sync::DmaWait,
+            arrives: Footprint::Const,
+        }],
+        required: Footprint::Const,
+    }
+}
+
 /// What one module's emission needs from the machine it is built for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HardwareRequirements {
     pub module: String,
+    pub lane: Lane,
     pub locals: Vec<LocalValue>,
     pub accumulators: Vec<Accumulator>,
+    /// The seams the module's step loops cross; empty for `Standalone`.
+    pub seams: Vec<SeamPath>,
     pub nodes: usize,
     pub arena_bytes: u64,
 }
 
-/// Walk `term` and report the footprint `emit_austral` will have.
+/// Walk `term` and report the footprint `emit_austral` will have. The module
+/// crosses no stage seam, so the walk reports no [`SeamPath`].
 pub fn footprint(module: &str, term: &CoreIR) -> HardwareRequirements {
+    footprint_for(module, term, Lane::Standalone)
+}
+
+/// Walk `term` as a module of `lane` and report the footprint `emit_austral`
+/// will have, including the stage seams its step loops cross.
+pub fn footprint_for(module: &str, term: &CoreIR, lane: Lane) -> HardwareRequirements {
     let mut walker = Walker {
         step: 0,
         nodes: 0,
+        lane,
         locals: Vec::new(),
         accumulators: Vec::new(),
+        seams: Vec::new(),
     };
     walker.walk(term);
     HardwareRequirements {
         module: module.to_string(),
+        lane,
         locals: walker.locals,
         accumulators: walker.accumulators,
+        seams: walker.seams,
         nodes: walker.nodes,
         // Saturating: a term so large that its own bound overflows cannot claim
         // a small arena.
@@ -89,8 +279,10 @@ pub fn footprint(module: &str, term: &CoreIR) -> HardwareRequirements {
 struct Walker {
     step: u64,
     nodes: usize,
+    lane: Lane,
     locals: Vec<LocalValue>,
     accumulators: Vec<Accumulator>,
+    seams: Vec<SeamPath>,
 }
 
 impl Walker {
@@ -139,6 +331,24 @@ impl Walker {
                     first: start,
                     last: end + 1,
                 });
+                // A lane's `fold` is a step loop: the seed is staged in from the
+                // host and the accumulator is staged back out. `Standalone`
+                // computes in place, so it crosses no seam and claims none.
+                match self.lane {
+                    Lane::Standalone => {}
+                    Lane::Sirk => {
+                        self.seams
+                            .push(sirk_path(format!("sirk step@{start} in"), true));
+                        self.seams
+                            .push(sirk_path(format!("sirk step@{start} out"), false));
+                    }
+                    Lane::Pcnl => {
+                        self.seams
+                            .push(pcnl_path(format!("pcnl checkpoint@{start} in"), true));
+                        self.seams
+                            .push(pcnl_path(format!("pcnl checkpoint@{start} out"), false));
+                    }
+                }
                 end
             }
             CoreIR::Lam(id, body) => {
@@ -285,6 +495,79 @@ mod tests {
         let reqs = footprint("LogosModule", &term);
         assert_eq!(reqs.locals.len(), 1);
         assert_eq!(reqs.locals[0].words, 3);
+    }
+
+    #[test]
+    fn a_standalone_module_crosses_no_seam() {
+        let term = CoreIR::Fold(
+            Box::new(step_fn()),
+            Box::new(lit(0)),
+            Box::new(CoreIR::Con(100, vec![])),
+        );
+        let reqs = footprint("LogosModule", &term);
+        assert_eq!(reqs.lane, Lane::Standalone);
+        assert!(reqs.seams.is_empty(), "{reqs:?}");
+    }
+
+    #[test]
+    fn a_sirk_step_loop_reports_the_stage_path_in_and_out() {
+        // Two folds, so the path is a property of the walk rather than of the
+        // module name: each step loop crosses once in and once out.
+        let term = CoreIR::Fold(
+            Box::new(CoreIR::Lam(
+                "h".into(),
+                Box::new(CoreIR::Fold(
+                    Box::new(step_fn()),
+                    Box::new(lit(1)),
+                    Box::new(CoreIR::Con(100, vec![])),
+                )),
+            )),
+            Box::new(lit(0)),
+            Box::new(CoreIR::Con(100, vec![])),
+        );
+        let reqs = footprint_for("LogosModule", &term, Lane::Sirk);
+        assert_eq!(reqs.seams.len(), 4, "{reqs:?}");
+        for seam in &reqs.seams {
+            assert_eq!(seam.lane, Lane::Sirk);
+            assert_eq!(seam.required, Footprint::Const);
+            assert_eq!(seam.hops.len(), 3, "{seam:?}");
+        }
+        let inbound = &reqs.seams[0];
+        assert_eq!(inbound.hops[0].from, Space::CpuDram);
+        assert_eq!(inbound.hops[0].to, Space::Hbm);
+        assert_eq!(inbound.hops[0].sync, Sync::DmaWait);
+        assert_eq!(inbound.hops[2].to, Space::Smem);
+        let outbound = &reqs.seams[1];
+        assert_eq!(outbound.hops[0].from, Space::Smem);
+        assert_eq!(outbound.hops[2].to, Space::CpuDram);
+        assert_eq!(outbound.hops[2].sync, Sync::DmaWait);
+    }
+
+    #[test]
+    fn a_pcnl_checkpoint_loop_reports_the_dma_pair() {
+        let term = CoreIR::Fold(
+            Box::new(step_fn()),
+            Box::new(lit(0)),
+            Box::new(CoreIR::Con(100, vec![])),
+        );
+        let reqs = footprint_for("LogosModule", &term, Lane::Pcnl);
+        assert_eq!(reqs.seams.len(), 2, "{reqs:?}");
+        let [inbound, outbound] = [&reqs.seams[0], &reqs.seams[1]];
+        assert_eq!(inbound.hops[0].from, Space::CpuDram);
+        assert_eq!(inbound.hops[0].to, Space::NpuSram);
+        assert_eq!(outbound.hops[0].from, Space::NpuSram);
+        assert_eq!(outbound.hops[0].to, Space::CpuDram);
+        for seam in [inbound, outbound] {
+            assert_eq!(seam.hops[0].sync, Sync::DmaWait);
+        }
+    }
+
+    #[test]
+    fn a_lane_with_no_step_loop_claims_no_seam() {
+        // A lane only matters where a step loop exists: a constant module of the
+        // SIRK lane still crosses nothing.
+        let reqs = footprint_for("LogosModule", &lit(7), Lane::Sirk);
+        assert!(reqs.seams.is_empty(), "{reqs:?}");
     }
 
     #[test]

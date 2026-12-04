@@ -18,22 +18,29 @@
 //! within the declarations it names (see the non-claims in
 //! `docs/ULTRAFINITIST_LIQUID_COMPILER.md`).
 
-use crate::bvcert::{BvCertificate, certify};
+use crate::bvcert::{certify, BvCertificate};
 use crate::hwprofile::{
     Allocation, Footprint, HostProfile, HwError, MachineProfile, MemSpace, RegArray, Scope,
-    SeamHop, SpacePeak,
+    SeamHop, SpacePeak, SyncTag,
 };
 use crate::whyml::HwObligation;
-use logos::austral_codegen::hardware::{HardwareRequirements, WORD, footprint};
+use logos::austral_codegen::hardware::{footprint_for, HardwareRequirements, Space, WORD};
 use logos::core_ir::CoreIR;
+use std::path::{Path, PathBuf};
 
 /// `E6034` — an obligation the pass derived has no certificate: the declared
 /// hardware does not meet the bound the lowering claims.
 pub const E_OBLIGATION: &str = "E6034";
 
+/// `E6035` — the build has no footprint to gate: the pass was handed a module
+/// it could not lower, so it can neither certify nor admit it. A caller that
+/// cannot derive requirements must refuse, not skip the gate.
+pub const E_NO_FOOTPRINT: &str = "E6035";
+
 /// Which lowering produced a placement. Reported, and part of every refusal
 /// message, so a budget failure names the pass that spent the bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Lane {
     Sirk,
     Pcnl,
@@ -55,7 +62,7 @@ impl Lane {
 /// One buffer a lowering places: a space, the scope that addresses it, its
 /// size, and the half-open live interval `[first, last)` in the lowering's own
 /// step numbering.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Placement {
     pub name: String,
     pub lane: Lane,
@@ -90,7 +97,7 @@ impl Placement {
 }
 
 /// A value crossing a seam: the hops in order and what the consumer requires.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SeamDecl {
     pub name: String,
     pub hops: Vec<SeamHop>,
@@ -98,7 +105,7 @@ pub struct SeamDecl {
 }
 
 /// Everything one lowering places, plus the compiler's own working set.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PlacementPlan {
     pub module: String,
     pub placements: Vec<Placement>,
@@ -427,6 +434,78 @@ pub struct GatedEmission {
     pub requirements: HardwareRequirements,
 }
 
+/// The files a gated emission leaves on disk: the module next to the
+/// DIMACS/LRAT pair its admission rests on. `dimacs`/`lrat` are `None` only for
+/// a module that placed nothing, which makes no claim and has no certificate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmissionArtifacts {
+    pub source: PathBuf,
+    pub dimacs: Option<PathBuf>,
+    pub lrat: Option<PathBuf>,
+    pub sha256: Option<String>,
+}
+
+/// The certificate a verdict carries, written to disk. A consumer that only has
+/// these two paths can re-check the admission ([`crate::lrat::verify_text`] over
+/// the two texts, or any LRAT checker).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CertificateFiles {
+    pub dimacs: Option<PathBuf>,
+    pub lrat: Option<PathBuf>,
+    pub sha256: Option<String>,
+}
+
+/// Write the DIMACS + LRAT pair of `verdict` into `dir` as `<stem>.cnf` and
+/// `<stem>.lrat`. This is the artifact half of UL4b, shared by the Austral
+/// emitter and by a compiler that builds its own placement plan.
+pub fn write_certificate(
+    dir: &Path,
+    stem: &str,
+    verdict: &BuildVerdict,
+) -> std::io::Result<CertificateFiles> {
+    let Some(cert) = &verdict.certificate else {
+        return Ok(CertificateFiles {
+            dimacs: None,
+            lrat: None,
+            sha256: None,
+        });
+    };
+    std::fs::create_dir_all(dir)?;
+    let dimacs = dir.join(format!("{stem}.cnf"));
+    let lrat = dir.join(format!("{stem}.lrat"));
+    std::fs::write(&dimacs, &cert.dimacs)?;
+    std::fs::write(&lrat, &cert.lrat)?;
+    Ok(CertificateFiles {
+        dimacs: Some(dimacs),
+        lrat: Some(lrat),
+        sha256: Some(cert.sha256.clone()),
+    })
+}
+
+impl GatedEmission {
+    /// Write the module and its certificate into `dir`, named after the module
+    /// and the lane so two lowerings of one name cannot overwrite each other's
+    /// proof. The pair is exactly what [`BvCertificate`] re-checks from, so a
+    /// consumer needs no access to this process.
+    pub fn write(&self, dir: &Path) -> std::io::Result<EmissionArtifacts> {
+        std::fs::create_dir_all(dir)?;
+        let stem = format!(
+            "{}.{}",
+            self.requirements.module,
+            self.requirements.lane.as_str()
+        );
+        let source = dir.join(format!("{stem}.austral"));
+        std::fs::write(&source, &self.source)?;
+        let files = write_certificate(dir, &stem, &self.verdict)?;
+        Ok(EmissionArtifacts {
+            source,
+            dimacs: files.dimacs,
+            lrat: files.lrat,
+            sha256: files.sha256,
+        })
+    }
+}
+
 impl HardwareBoundsGate {
     pub fn new(machine: MachineProfile, host: HostProfile) -> HardwareBoundsGate {
         HardwareBoundsGate { machine, host }
@@ -442,9 +521,10 @@ impl HardwareBoundsGate {
     }
 
     /// The placements a report implies: locals in host memory, accumulators in
-    /// the register file. A local is addressed by the host, so `cpu_dram`/
-    /// `host` is what a refusal has to be about; an accumulator is a register,
-    /// thread-addressed, and is the bound a big `fold` actually spends.
+    /// the register file, and the stage seams its step loops cross. A local is
+    /// addressed by the host, so `cpu_dram`/`host` is what a refusal has to be
+    /// about; an accumulator is a register, thread-addressed, and is the bound a
+    /// big `fold` actually spends.
     pub fn plan(&self, requirements: &HardwareRequirements) -> PlacementPlan {
         let mut placements =
             Vec::with_capacity(requirements.locals.len() + requirements.accumulators.len());
@@ -470,12 +550,33 @@ impl HardwareBoundsGate {
                 accumulator.last,
             ));
         }
+        // A SIRK/PCNL module's step loops cross the lane's stage seam, so the
+        // walk's report carries the `E6029` halves the build is gated on. A
+        // `Standalone` module reports none and claims none.
+        let seams = requirements
+            .seams
+            .iter()
+            .map(|path| SeamDecl {
+                name: path.name.clone(),
+                hops: path
+                    .hops
+                    .iter()
+                    .map(|hop| SeamHop {
+                        from: mem_space(hop.from),
+                        to: mem_space(hop.to),
+                        sync: sync_tag(hop.sync),
+                        arrives: footprint_kind(hop.arrives),
+                    })
+                    .collect(),
+                required: footprint_kind(path.required),
+            })
+            .collect();
         PlacementPlan {
             module: requirements.module.clone(),
             placements,
-            // Scalar `Int64` emission crosses no seam and keeps no indexed
-            // array resident: there is nothing to declare for `E6029`/`E6033`.
-            seams: Vec::new(),
+            seams,
+            // Scalar `Int64` emission keeps no indexed array resident: there is
+            // nothing to declare for `E6033`.
             registers: Vec::new(),
             arena_bytes: requirements.arena_bytes,
         }
@@ -495,7 +596,33 @@ impl HardwareBoundsGate {
     /// right and the contract wrong.
     #[allow(clippy::result_large_err)]
     pub fn emit(&self, term: &CoreIR) -> Result<GatedEmission, BuildVerdict> {
-        let requirements = footprint(AUSTRAL_MODULE, term);
+        self.emit_for(term, logos::austral_codegen::hardware::Lane::Standalone)
+    }
+
+    /// Gate and emit a module of a named lowering lane. A SIRK/PCNL lane's step
+    /// loops cross the stage seam, so the same emitted source is gated on the
+    /// `E6029` obligations as well as the byte budget: a profile that does not
+    /// declare the path refuses the build and emits nothing.
+    #[allow(clippy::result_large_err)]
+    pub fn emit_for(
+        &self,
+        term: &CoreIR,
+        lane: logos::austral_codegen::hardware::Lane,
+    ) -> Result<GatedEmission, BuildVerdict> {
+        self.emit_named(AUSTRAL_MODULE, term, lane)
+    }
+
+    /// Gate and emit a module under its own name, so a compiler that lowers many
+    /// modules into one directory gets distinct artifacts rather than one
+    /// overwritten `LogosModule`.
+    #[allow(clippy::result_large_err)]
+    pub fn emit_named(
+        &self,
+        module: &str,
+        term: &CoreIR,
+        lane: logos::austral_codegen::hardware::Lane,
+    ) -> Result<GatedEmission, BuildVerdict> {
+        let requirements = footprint_for(module, term, lane);
         let verdict = self.check(&requirements);
         if !verdict.admitted {
             return Err(verdict);
@@ -505,6 +632,32 @@ impl HardwareBoundsGate {
             verdict,
             requirements,
         })
+    }
+}
+
+fn mem_space(space: Space) -> MemSpace {
+    match space {
+        Space::CpuDram => MemSpace::CpuDram,
+        Space::Hbm => MemSpace::Hbm,
+        Space::L2 => MemSpace::L2,
+        Space::Smem => MemSpace::Smem,
+        Space::NpuSram => MemSpace::NpuSram,
+    }
+}
+
+fn sync_tag(sync: logos::austral_codegen::hardware::Sync) -> SyncTag {
+    match sync {
+        logos::austral_codegen::hardware::Sync::DmaWait => SyncTag::DmaWait,
+        logos::austral_codegen::hardware::Sync::Relaxed => SyncTag::Relaxed,
+        logos::austral_codegen::hardware::Sync::ReleaseAcquire => SyncTag::ReleaseAcquire,
+    }
+}
+
+fn footprint_kind(kind: logos::austral_codegen::hardware::Footprint) -> Footprint {
+    match kind {
+        logos::austral_codegen::hardware::Footprint::Bot => Footprint::Bot,
+        logos::austral_codegen::hardware::Footprint::Const => Footprint::Const,
+        logos::austral_codegen::hardware::Footprint::Top => Footprint::Top,
     }
 }
 
@@ -522,7 +675,7 @@ pub fn gate_obligations(obligations: &[HwObligation]) -> (Option<BvCertificate>,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hwprofile::{H100_PROFILE_JSON, HOST_PROFILE_JSON, HostProfile, SyncTag};
+    use crate::hwprofile::{HostProfile, SyncTag, H100_PROFILE_JSON, HOST_PROFILE_JSON};
 
     fn h100() -> MachineProfile {
         MachineProfile::from_json(H100_PROFILE_JSON).unwrap()
@@ -744,11 +897,10 @@ mod tests {
         let plan = sirk_plan();
         let obligations = derive_obligations(&plan, &h100(), &[], &[]);
         let cert = crate::bvcert::certify_seams(&obligations).unwrap();
-        assert!(
-            cert.goals
-                .iter()
-                .all(|g| g.ends_with("_demand") || g.contains("_hop"))
-        );
+        assert!(cert
+            .goals
+            .iter()
+            .all(|g| g.ends_with("_demand") || g.contains("_hop")));
         cert.verify().unwrap();
     }
 
@@ -839,6 +991,94 @@ mod tests {
             .find(|e| e.what.contains("CompilerArena"))
             .unwrap_or_else(|| panic!("{}", verdict.summary()));
         assert_eq!(refusal.code, crate::hwprofile::E_CAPACITY);
+    }
+
+    #[test]
+    fn a_sirk_module_carries_the_e6029_obligation_through_the_emitter() {
+        // The seam half is derived from the walk's report, not from a plan the
+        // test built: `emit_for` is the compiler's own entry point.
+        let gate = HardwareBoundsGate::new(h100(), host());
+        let emitted = gate
+            .emit_for(&fold_term(), logos::austral_codegen::hardware::Lane::Sirk)
+            .unwrap_or_else(|v| panic!("{}", v.summary()));
+        let seams: Vec<&HwObligation> = emitted
+            .verdict
+            .obligations
+            .iter()
+            .filter(|o| matches!(o, HwObligation::Seam { .. }))
+            .collect();
+        assert_eq!(seams.len(), 2, "one step loop crosses in and out");
+        assert!(emitted.source.contains("fold"));
+        // Every hop is also an `E6002` bit test, so the certificate covers the
+        // whole path rather than only its ends.
+        assert!(
+            emitted
+                .verdict
+                .obligations
+                .iter()
+                .filter(|o| matches!(o, HwObligation::Edge { .. }))
+                .count()
+                == 6,
+            "{}",
+            emitted.verdict.summary()
+        );
+        emitted.verdict.certificate.unwrap().verify().unwrap();
+    }
+
+    #[test]
+    fn a_pcnl_module_is_refused_on_a_sku_that_has_no_npu() {
+        // The H100 declares no `npu_sram`, so the PCNL checkpoint path has no
+        // space to end in: the build is refused and nothing is emitted.
+        let gate = HardwareBoundsGate::new(h100(), host());
+        let verdict = gate
+            .emit_for(&fold_term(), logos::austral_codegen::hardware::Lane::Pcnl)
+            .expect_err("the H100 has no npu_sram");
+        assert!(!verdict.admitted && verdict.certificate.is_none());
+        assert!(
+            verdict
+                .refusals
+                .iter()
+                .any(|e| e.code == crate::hwprofile::E_SEAM && e.what.contains("npu_sram")),
+            "{}",
+            verdict.summary()
+        );
+
+        // A stick declares exactly that path — but no register file, so a step
+        // loop's accumulator has no declared home (that is `E6009`, tested
+        // above). The declared SKU here is the stick plus the H100's `reg`
+        // declaration, which is what makes the seam itself the thing under test.
+        let mut npu = MachineProfile::from_json(crate::hwprofile::NPU_PROFILE_JSON).unwrap();
+        npu.spaces
+            .push(h100().space(MemSpace::Reg).unwrap().clone());
+        let gate = HardwareBoundsGate::new(npu, host());
+        let emitted = gate
+            .emit_for(&fold_term(), logos::austral_codegen::hardware::Lane::Pcnl)
+            .unwrap_or_else(|v| panic!("{}", v.summary()));
+        assert!(
+            emitted.verdict.obligations.iter().any(|o| matches!(
+                o,
+                HwObligation::Seam { name, .. } if name.contains("pcnl")
+            )),
+            "{}",
+            emitted.verdict.summary()
+        );
+    }
+
+    #[test]
+    fn a_sirk_module_on_a_stick_without_smem_is_refused_before_emission() {
+        let npu = MachineProfile::from_json(crate::hwprofile::NPU_PROFILE_JSON).unwrap();
+        let gate = HardwareBoundsGate::new(npu, host());
+        let verdict = gate
+            .emit_for(&fold_term(), logos::austral_codegen::hardware::Lane::Sirk)
+            .expect_err("the stick has no smem");
+        assert!(
+            verdict
+                .refusals
+                .iter()
+                .any(|e| e.code == crate::hwprofile::E_SEAM),
+            "{}",
+            verdict.summary()
+        );
     }
 
     #[test]

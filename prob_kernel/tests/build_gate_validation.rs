@@ -10,13 +10,13 @@
 
 use logos::core_ir::{CoreIR, Literal, PrimOp};
 use prob_kernel::buildgate::{
-    E_OBLIGATION, HardwareBoundsGate, Lane, Placement, PlacementPlan, SeamDecl, gate_build,
-    gate_obligations,
+    gate_build, gate_obligations, HardwareBoundsGate, Lane, Placement, PlacementPlan, SeamDecl,
+    E_OBLIGATION,
 };
 use prob_kernel::bvcert::{certify_obligations, hw_goals};
 use prob_kernel::hwprofile::{
-    DType, E_CAPACITY, E_PEAK, E_REGISTER, E_SEAM, Footprint, H100_PROFILE_JSON, HOST_PROFILE_JSON,
-    HostProfile, MachineProfile, MemSpace, NPU_PROFILE_JSON, RegArray, Scope, SeamHop, SyncTag,
+    DType, Footprint, HostProfile, MachineProfile, MemSpace, RegArray, Scope, SeamHop, SyncTag,
+    E_CAPACITY, E_PEAK, E_REGISTER, E_SEAM, H100_PROFILE_JSON, HOST_PROFILE_JSON, NPU_PROFILE_JSON,
 };
 use prob_kernel::lrat;
 use prob_kernel::whyml::HwObligation;
@@ -423,6 +423,39 @@ fn a_module_outside_the_declared_sku_produces_no_source() {
         "{}",
         refused.summary()
     );
+}
+
+#[test]
+fn the_certificate_is_a_file_next_to_the_module_and_rechecks_from_it() {
+    // The artifact is the point: the files on disk are enough, and a consumer
+    // that reads them needs no goal, plan or certificate struct.
+    let gate = HardwareBoundsGate::from_json(H100_PROFILE_JSON, HOST_PROFILE_JSON).unwrap();
+    let dir = std::env::temp_dir().join(format!("unfer-buildgate-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let emitted = gate
+        .emit_for(&fold_term(), logos::austral_codegen::hardware::Lane::Sirk)
+        .unwrap_or_else(|v| panic!("{}", v.summary()));
+    let files = emitted.write(&dir).expect("the artifacts are written");
+
+    let source = std::fs::read_to_string(&files.source).expect("the module is on disk");
+    assert_eq!(source, emitted.source);
+    let dimacs = std::fs::read_to_string(files.dimacs.as_ref().unwrap()).unwrap();
+    let lrat = std::fs::read_to_string(files.lrat.as_ref().unwrap()).unwrap();
+    let checked = lrat::verify_text(&dimacs, &lrat).expect("the written pair checks");
+    assert_eq!(
+        checked.clauses,
+        emitted.verdict.certificate.as_ref().unwrap().clauses
+    );
+
+    // A truncated proof in the file is refused: the file is what is checked, not
+    // the in-memory certificate.
+    let mut lines: Vec<&str> = lrat.lines().collect();
+    lines.pop();
+    assert!(
+        lrat::verify_text(&dimacs, &lines.join("\n")).is_err(),
+        "a proof that stops before the empty clause cannot verify"
+    );
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
