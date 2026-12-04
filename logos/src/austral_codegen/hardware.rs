@@ -75,6 +75,18 @@ impl Lane {
             Lane::Pcnl => "pcnl",
         }
     }
+
+    /// Parse the name [`Lane::as_str`] writes. `None` is a lane this crate does
+    /// not know, which a caller must refuse: silently dropping a lane would
+    /// drop the seam claim with it.
+    pub fn from_name(name: &str) -> Option<Lane> {
+        match name {
+            "standalone" => Some(Lane::Standalone),
+            "sirk" => Some(Lane::Sirk),
+            "pcnl" => Some(Lane::Pcnl),
+            _ => None,
+        }
+    }
 }
 
 /// A memory space named the way the declared profiles name it. This crate
@@ -149,6 +161,28 @@ pub struct SeamPath {
     pub lane: Lane,
     pub hops: Vec<SeamLeg>,
     pub required: Footprint,
+}
+
+/// The seams one step loop of `lane` at walk step `start` crosses: the seed in
+/// and the accumulator back out. `Standalone` crosses none, and a lane with no
+/// step loop at all has no seam to report — a lane is only a claim where a
+/// lowering actually loops.
+///
+/// This is the single place a lane's path is defined: [`footprint_for`]'s walk
+/// calls it, `prob_kernel::buildgate::lane_seams` calls it for a compiler that
+/// built its own plan, and neither restates the hops.
+pub fn seam_paths(lane: Lane, start: u64) -> Vec<SeamPath> {
+    match lane {
+        Lane::Standalone => Vec::new(),
+        Lane::Sirk => vec![
+            sirk_path(format!("sirk step@{start} in"), true),
+            sirk_path(format!("sirk step@{start} out"), false),
+        ],
+        Lane::Pcnl => vec![
+            pcnl_path(format!("pcnl checkpoint@{start} in"), true),
+            pcnl_path(format!("pcnl checkpoint@{start} out"), false),
+        ],
+    }
 }
 
 /// The stage path a `Sirk` step loop's seed and accumulator take: host DRAM →
@@ -334,21 +368,7 @@ impl Walker {
                 // A lane's `fold` is a step loop: the seed is staged in from the
                 // host and the accumulator is staged back out. `Standalone`
                 // computes in place, so it crosses no seam and claims none.
-                match self.lane {
-                    Lane::Standalone => {}
-                    Lane::Sirk => {
-                        self.seams
-                            .push(sirk_path(format!("sirk step@{start} in"), true));
-                        self.seams
-                            .push(sirk_path(format!("sirk step@{start} out"), false));
-                    }
-                    Lane::Pcnl => {
-                        self.seams
-                            .push(pcnl_path(format!("pcnl checkpoint@{start} in"), true));
-                        self.seams
-                            .push(pcnl_path(format!("pcnl checkpoint@{start} out"), false));
-                    }
-                }
+                self.seams.extend(seam_paths(self.lane, start));
                 end
             }
             CoreIR::Lam(id, body) => {
@@ -568,6 +588,24 @@ mod tests {
         // SIRK lane still crosses nothing.
         let reqs = footprint_for("LogosModule", &lit(7), Lane::Sirk);
         assert!(reqs.seams.is_empty(), "{reqs:?}");
+    }
+
+    #[test]
+    fn the_lane_names_round_trip() {
+        for lane in [Lane::Standalone, Lane::Sirk, Lane::Pcnl] {
+            assert_eq!(Lane::from_name(lane.as_str()), Some(lane));
+        }
+        assert_eq!(Lane::from_name("gpu"), None);
+    }
+
+    #[test]
+    fn a_seam_path_is_the_lanes_own_path_in_and_out() {
+        let paths = seam_paths(Lane::Sirk, 7);
+        assert_eq!(paths.len(), 2, "{paths:?}");
+        assert_eq!(paths[0].name, "sirk step@7 in");
+        assert_eq!(paths[1].name, "sirk step@7 out");
+        assert_eq!(paths[0].hops.len(), 3);
+        assert!(seam_paths(Lane::Standalone, 7).is_empty());
     }
 
     #[test]

@@ -40,16 +40,22 @@ growing a new common denominator per operation.
 - **UL2 plugins** — the `decideGram` OCaml plugin extracted through
   `unfer_ocaml.drv` and loaded by `../australVM/lib/Compiler_plugin.ml`; also
   the `../australVM/lib/liquid/LiquidConstraints.ml` side of the emission.
-- **UL4b remainder** — `../australVM` is wired for the *plan* half only:
-  `lib/HardwareBoundsGate.ml` walks the monomorphic AST, sends the
-  `PlacementPlan` through `safestos/cranelift/src/hardware_gate.rs`
-  (`gate_build` + `write_certificate`), and `Compiler.ml` refuses a module the
-  gate does not admit. That walk places buffers (locals, parameters,
-  temporaries, the pass arena) and claims **no** seam — the lane's seam paths
-  are derived by this repository's emitter (`emit_for`), which is where a lane
-  is declared — and it does not yet ship `LratBvCheck.ml` as a separate
-  in-compiler checker: the pair it writes is re-checked by `lrat_check` and by
-  `lrat::verify_text`, not by an OCaml LRAT implementation.
+- **UL4b remainder** — `../australVM` runs the pass end to end.
+  `lib/HardwareBoundsGate.ml` walks the monomorphic AST (locals, parameters,
+  temporaries, the pass arena) and reports the loops it lowered as steps;
+  `AUSTRAL_HW_LANE` declares the lowering lane (`emit` by default, or
+  `standalone`/`sirk`/`pcnl`), and
+  `safestos/cranelift/src/hardware_gate.rs` appends
+  `prob_kernel::buildgate::lane_seams` for it — so the hops are this
+  repository's derivation through `logos::…::seam_paths` rather than a second
+  transcription, and `E6029` refuses a PCNL build on the H100 through the
+  compiler's own path. The pair is written into a per-process directory (so
+  parallel compilers cannot truncate it) and re-checked **in process** by
+  `lib/LratBvCheck.ml`, an OCaml RUP checker with `lrat::verify_text`'s
+  semantics: the compiler does not take its writer's word and needs no
+  external `lrat_check`. Still proposed there: the lane is an environment
+  declaration rather than a `pragma Liquid_Profile` (UL1), and the OCaml walk
+  places no register arrays (`E6033` remains the kernel emitter's).
 - **Bitwise goals in the Why3 leg** — `E6002`/`E6003` are the bit test
   `mask & (1 << index)`. The certificate leg bit-blasts them (per-bit `and`, a
   constant shift as a wire rename), but the Why3 leg refuses them by name

@@ -24,7 +24,9 @@ use crate::hwprofile::{
     SeamHop, SpacePeak, SyncTag,
 };
 use crate::whyml::HwObligation;
-use logos::austral_codegen::hardware::{HardwareRequirements, Space, WORD, footprint_for};
+use logos::austral_codegen::hardware::{
+    HardwareRequirements, SeamPath, Space, WORD, footprint_for,
+};
 use logos::core_ir::CoreIR;
 use std::path::{Path, PathBuf};
 
@@ -553,24 +555,7 @@ impl HardwareBoundsGate {
         // A SIRK/PCNL module's step loops cross the lane's stage seam, so the
         // walk's report carries the `E6029` halves the build is gated on. A
         // `Standalone` module reports none and claims none.
-        let seams = requirements
-            .seams
-            .iter()
-            .map(|path| SeamDecl {
-                name: path.name.clone(),
-                hops: path
-                    .hops
-                    .iter()
-                    .map(|hop| SeamHop {
-                        from: mem_space(hop.from),
-                        to: mem_space(hop.to),
-                        sync: sync_tag(hop.sync),
-                        arrives: footprint_kind(hop.arrives),
-                    })
-                    .collect(),
-                required: footprint_kind(path.required),
-            })
-            .collect();
+        let seams = seam_decls(&requirements.seams);
         PlacementPlan {
             module: requirements.module.clone(),
             placements,
@@ -633,6 +618,42 @@ impl HardwareBoundsGate {
             requirements,
         })
     }
+}
+
+/// Turn the walk's seam reports into the plan's declarations. This is the only
+/// place the hardware-neutral vocabulary (`logos`) is mapped onto the profile
+/// vocabulary (here), so a compiler that builds its own plan — australVM's
+/// OCaml walk does — gets the same hops as the emitter's own path rather than a
+/// second transcription of them.
+pub fn seam_decls(paths: &[SeamPath]) -> Vec<SeamDecl> {
+    paths
+        .iter()
+        .map(|path| SeamDecl {
+            name: path.name.clone(),
+            hops: path
+                .hops
+                .iter()
+                .map(|hop| SeamHop {
+                    from: mem_space(hop.from),
+                    to: mem_space(hop.to),
+                    sync: sync_tag(hop.sync),
+                    arrives: footprint_kind(hop.arrives),
+                })
+                .collect(),
+            required: footprint_kind(path.required),
+        })
+        .collect()
+}
+
+/// The seams a `lane`'s step loops cross, for a lowering that numbers its own
+/// steps: each step in `steps` is one step loop, so it crosses the lane's path
+/// in and back out. A lane with no declared path (`Standalone`) claims none, and
+/// a module with no step loop crosses nothing whatever its lane.
+pub fn lane_seams(lane: logos::austral_codegen::hardware::Lane, steps: &[u64]) -> Vec<SeamDecl> {
+    steps
+        .iter()
+        .flat_map(|step| seam_decls(&logos::austral_codegen::hardware::seam_paths(lane, *step)))
+        .collect()
 }
 
 fn mem_space(space: Space) -> MemSpace {
@@ -1072,6 +1093,45 @@ mod tests {
         let verdict = gate
             .emit_for(&fold_term(), logos::austral_codegen::hardware::Lane::Sirk)
             .expect_err("the stick has no smem");
+        assert!(
+            verdict
+                .refusals
+                .iter()
+                .any(|e| e.code == crate::hwprofile::E_SEAM),
+            "{}",
+            verdict.summary()
+        );
+    }
+
+    #[test]
+    fn a_lanes_seams_come_from_the_walks_path() {
+        // The Austral emitter's own `emit_for` and a compiler that builds its
+        // own plan (australVM's OCaml walk) must derive the same hops; this is
+        // the shared derivation, so a second transcription cannot drift.
+        let seams = lane_seams(logos::austral_codegen::hardware::Lane::Sirk, &[3, 9]);
+        assert_eq!(seams.len(), 4, "{seams:?}");
+        for seam in &seams {
+            assert_eq!(seam.hops.len(), 3);
+            assert_eq!(seam.required, Footprint::Const);
+        }
+        assert_eq!(seams[0].name, "sirk step@3 in");
+        assert_eq!(seams[3].name, "sirk step@9 out");
+        // A standalone lane and a module without a step loop claim nothing.
+        assert!(lane_seams(logos::austral_codegen::hardware::Lane::Standalone, &[3]).is_empty());
+        assert!(lane_seams(logos::austral_codegen::hardware::Lane::Pcnl, &[]).is_empty());
+
+        // And the derived plan is the one the gate refuses on a SKU without the
+        // path: the H100 declares no `npu_sram`, so a PCNL checkpoint cannot
+        // end there.
+        let plan = PlacementPlan {
+            module: "PcnlModule".into(),
+            placements: Vec::new(),
+            seams: lane_seams(logos::austral_codegen::hardware::Lane::Pcnl, &[1]),
+            registers: Vec::new(),
+            arena_bytes: 1024,
+        };
+        let verdict = gate_build(&plan, &h100(), &host());
+        assert!(!verdict.admitted);
         assert!(
             verdict
                 .refusals
