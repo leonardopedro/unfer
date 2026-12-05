@@ -197,11 +197,28 @@ const SOFT_SEEDS: [u64; 3] = SEED_FAMILIES;
 /// unconfined equilibrium and the confined chain had to travel down to reach it.
 /// `0.5` halves the distance from the entry — `start_u = −0.5·sd` instead of
 /// `−1.0·sd` — which raises every `u` by half a bulk width and brings the band
-/// closer to where the chain actually settles.  Both arms are measured at this
-/// value; what it changed is in the R15.3 status entry.
+/// closer to where the chain actually settles.  §R15.3e then found that this
+/// one number cannot serve every cell: the movement of `1.0 → 0.5` (a lower `τ`
+/// raises `u_mean`) is the right direction, but how *far* the boundary may be
+/// lowered depends on `κ`.
+///
+/// The dependence is not free: near the foot of the flat ramp the hinge's pull
+/// is `κψ′(u/δ)` with `ψ′ ≈ (u/δ)²`, so a fixed pull `κψ′` is reached at a
+/// displacement `u ∝ κ^{-1/2}`.  A displacement, not a force, is what `τ`
+/// places, so the factor is `sd_factor0·√(κ_ref/κ)`: the reference cell
+/// (`κ = 20`) keeps the §R15.3d value and the stiffer cells get a boundary
+/// nearer the entry.  The soft hinge's `ψ′` is `1` at the foot, so for it the
+/// same rule moves `τ` further than its own pull would ask — the arms are
+/// therefore re-recorded with the rule and *not* separately tuned.
 const SOFT_TAU_KAPPA: f64 = 20.0;
 const SOFT_TAU_DELTA: f64 = 0.4;
-const SOFT_TAU_SD_FACTOR: f64 = 0.5;
+/// `sd_factor(SOFT_TAU_KAPPA)`, the measured §R15.3d placement.
+const SOFT_TAU_SD_FACTOR0: f64 = 0.5;
+
+/// `sd_factor(κ) = sd_factor0·√(κ_ref/κ)`; see `SOFT_TAU_SD_FACTOR0`.
+fn soft_tau_sd_factor(kappa: f64) -> f64 {
+    SOFT_TAU_SD_FACTOR0 * (SOFT_TAU_KAPPA / kappa).sqrt()
+}
 
 /// `(name, width, ff, layers)`; `tokens` is always 4.  The full R14 student is
 /// the third row, so the sweep's top shape is the one R14 measured.
@@ -1040,7 +1057,7 @@ fn run_softplus(tag: &str, hinge: Hinge) {
     let fit = EvalSplit::new(input, &ladder);
 
     println!(
-        "r15_3={tag}_protocol fixture=ultrabert_20ng4 fit_rows={} shapes={} kappas={:?} deltas={:?} alpha={SOFT_ALPHA} tau_alpha={SOFT_TAU_ALPHA} seeds={SOFT_SEEDS:?} tau_rule=entry_plus_ref_sd sd_factor={SOFT_TAU_SD_FACTOR} kappa_ref={SOFT_TAU_KAPPA} delta_ref={SOFT_TAU_DELTA} draws={SOFT_DRAWS} members={MEMBERS} warm_steps={WARM_STEPS} enter_steps={ENTER_STEPS} hitrun_moves={HITRUN_MOVES} hitrun_width={HITRUN_WIDTH} prior_sigma={PRIOR_SIGMA} thread_seed=101",
+        "r15_3={tag}_protocol fixture=ultrabert_20ng4 fit_rows={} shapes={} kappas={:?} deltas={:?} alpha={SOFT_ALPHA} tau_alpha={SOFT_TAU_ALPHA} seeds={SOFT_SEEDS:?} tau_rule=entry_plus_ref_sd_sqrt_kappa sd_factor0={SOFT_TAU_SD_FACTOR0} kappa_ref={SOFT_TAU_KAPPA} delta_ref={SOFT_TAU_DELTA} draws={SOFT_DRAWS} members={MEMBERS} warm_steps={WARM_STEPS} enter_steps={ENTER_STEPS} hitrun_moves={HITRUN_MOVES} hitrun_width={HITRUN_WIDTH} prior_sigma={PRIOR_SIGMA} thread_seed=101",
         fit.rows,
         SHAPES
             .iter()
@@ -1089,7 +1106,8 @@ fn run_softplus(tag: &str, hinge: Hinge) {
         // is to place `τ` one *measured* bulk width above that entry point:
         // `τ = L(entry) + sd(reference chain)`, so the boundary sits inside the
         // draws and the ramp's width is identifiable.  Declared as a rule
-        // (`tau_rule=entry_plus_ref_sd`), measured per shape at the *pinned*
+        // (`tau_rule=entry_plus_ref_sd_sqrt_kappa`, per-cell `κ` in
+        // `SOFT_TAU_SD_FACTOR0`), measured per shape at the *pinned*
         // tilt `SOFT_TAU_ALPHA` — not at the campaign tilt — so that lowering
         // `α` in the measurement cells does not move `τ` with it.
         // A τ above the bulk leaves the reference distribution unchanged to
@@ -1138,9 +1156,9 @@ fn run_softplus(tag: &str, hinge: Hinge) {
         let ref_sd = (free_losses.iter().map(|l| (l - ref_mean).powi(2)).sum::<f64>()
             / (free_losses.len().max(2) - 1) as f64)
             .sqrt();
-        let tau = entry_loss + SOFT_TAU_SD_FACTOR * ref_sd;
+        let tau_ref = entry_loss + SOFT_TAU_SD_FACTOR0 * ref_sd;
         println!(
-            "r15_3={tag}_reference shape={name} dim={dim} tau={tau:.6} alpha_ref={SOFT_TAU_ALPHA} reference_loss={reference_loss:.6} entry_loss={entry_loss:.6} ref_mean={ref_mean:.6} ref_sd={ref_sd:.6} ref_min={:.6} ref_max={:.6} warm_steps={} warm_stop={}",
+            "r15_3={tag}_reference shape={name} dim={dim} tau_ref20={tau_ref:.6} alpha_ref={SOFT_TAU_ALPHA} reference_loss={reference_loss:.6} entry_loss={entry_loss:.6} ref_mean={ref_mean:.6} ref_sd={ref_sd:.6} ref_min={:.6} ref_max={:.6} warm_steps={} warm_stop={}",
             free_losses.first().copied().unwrap_or(f64::NAN),
             free_losses.last().copied().unwrap_or(f64::NAN),
             warm0.steps,
@@ -1148,6 +1166,10 @@ fn run_softplus(tag: &str, hinge: Hinge) {
         );
 
         for kappa in SOFT_KAPPAS {
+            // The boundary each cell is measured against: the reference entry plus
+            // `sd_factor(κ)` bulk widths, so the soft and the stiff cells can both
+            // sit on the ramp (`SOFT_TAU_SD_FACTOR0`).
+            let tau = entry_loss + soft_tau_sd_factor(kappa) * ref_sd;
             // One width row per seed family: the log-log fit below is fitted on
             // the per-seed slopes, and the reported fractions are means over the
             // chains, so a single autocorrelated chain cannot carry the claim.

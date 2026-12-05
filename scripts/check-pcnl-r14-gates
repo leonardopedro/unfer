@@ -372,10 +372,12 @@ shape_ok() {
     # boundary is fixed while `alpha=0.005` moves the equilibrium; and the `δ`
     # ladder is on the measured u-scale (`2 / 8 / 20`), not R14's smoothing
     # scale (`0.01 / 0.1 / 0.4`), because the narrower band held at most five of
-    # `200` draws and could not resolve a layer at all.
-    grep -qE '^r15_3=soft_protocol fixture=ultrabert_20ng4 fit_rows=240 shapes=w4\(w4,ff8,l1\),w8\(w8,ff16,l2\),w16\(w16,ff32,l4\) kappas=\[20\.0, 200\.0, 2000\.0\] deltas=\[2\.0, 8\.0, 20\.0\] alpha=0\.005 tau_alpha=0\.05 seeds=\[101, 202, 303\] tau_rule=entry_plus_ref_sd sd_factor=0\.5 kappa_ref=20 delta_ref=0\.4 draws=200 members=3 warm_steps=400 enter_steps=60 hitrun_moves=60 hitrun_width=0\.05 prior_sigma=0\.05 thread_seed=101$' "$file" || return 1
+    # `200` draws and could not resolve a layer at all.  The placement itself is
+    # `sd_factor(κ) = sd_factor0·√(κ_ref/κ)`, so `τ` is a per-κ quantity and the
+    # `τ` pinned from the reference row below is the `κ = κ_ref` one.
+    grep -qE '^r15_3=soft_protocol fixture=ultrabert_20ng4 fit_rows=240 shapes=w4\(w4,ff8,l1\),w8\(w8,ff16,l2\),w16\(w16,ff32,l4\) kappas=\[20\.0, 200\.0, 2000\.0\] deltas=\[2\.0, 8\.0, 20\.0\] alpha=0\.005 tau_alpha=0\.05 seeds=\[101, 202, 303\] tau_rule=entry_plus_ref_sd_sqrt_kappa sd_factor0=0\.5 kappa_ref=20 delta_ref=0\.4 draws=200 members=3 warm_steps=400 enter_steps=60 hitrun_moves=60 hitrun_width=0\.05 prior_sigma=0\.05 thread_seed=101$' "$file" || return 1
     for shape in w4 w8 w16; do
-      [ "$(grep -cE "^r15_3=soft_reference shape=$shape dim=[0-9]+ tau=[0-9.]+ alpha_ref=0\.05 reference_loss=[0-9.]+ entry_loss=[0-9.]+ ref_mean=[0-9.]+ ref_sd=[0-9.]+ ref_min=[0-9.]+ ref_max=[0-9.]+ warm_steps=[0-9]+ warm_stop=(cap|knee|ceiling)$" "$file")" -eq 1 ] || return 1
+      [ "$(grep -cE "^r15_3=soft_reference shape=$shape dim=[0-9]+ tau_ref20=[0-9.]+ alpha_ref=0\.05 reference_loss=[0-9.]+ entry_loss=[0-9.]+ ref_mean=[0-9.]+ ref_sd=[0-9.]+ ref_min=[0-9.]+ ref_max=[0-9.]+ warm_steps=[0-9]+ warm_stop=(cap|knee|ceiling)$" "$file")" -eq 1 ] || return 1
       for kappa in 20 200 2000; do
         for delta in 2 8 20; do
           [ "$(grep -cE "^r15_3=soft_seed shape=$shape dim=[0-9]+ kappa=$kappa delta=$delta seed=(101|202|303) enter_steps=[0-9]+ start_u=(NaN|-?[0-9.]+) u_mean=(NaN|-?[0-9.]+) u_sd=(NaN|-?[0-9.]+) width80=(NaN|-?[0-9.]+) inside=[0-9.]+ layer=[0-9.]+ outer=[0-9.]+ cross=[0-9.]+ accept=[0-9.]+ evals=[0-9]+ step=[0-9.]+$" "$file")" -eq 3 ] || return 1
@@ -391,11 +393,11 @@ shape_ok() {
     [ "$(grep -cE '^r15_3=softlaw ' "$file")" -eq 9 ] || return 1
     # The measured outcome, pinned so a future ladder cannot silently reverse it.
     # (1) `τ` does not move with the campaign tilt: these are the α = 0.05
-    #     reference values at `sd_factor=0.5` (`L(entry) + ½·ref_sd`), and they
+    #     reference values at `κ_ref = 20` (`L(entry) + ½·ref_sd`), and they
     #     must reappear verbatim at `alpha=0.005`.
-    grep -qE '^r15_3=soft_reference shape=w4 .*tau=301\.239528 ' "$file" || return 1
-    grep -qE '^r15_3=soft_reference shape=w8 .*tau=594\.138641 ' "$file" || return 1
-    grep -qE '^r15_3=soft_reference shape=w16 .*tau=817\.380725 ' "$file" || return 1
+    grep -qE '^r15_3=soft_reference shape=w4 .*tau_ref20=301\.239528 ' "$file" || return 1
+    grep -qE '^r15_3=soft_reference shape=w8 .*tau_ref20=594\.138641 ' "$file" || return 1
+    grep -qE '^r15_3=soft_reference shape=w16 .*tau_ref20=817\.380725 ' "$file" || return 1
     # (2) The u-scale ladder puts *no* mass in the band or outside it: all 27
     #     cells are exactly `inside = 1`, `layer = 0`, `outer = 0` on every
     #     chain.  A log where a cell claims a layer from `200` autocorrelated
@@ -412,10 +414,11 @@ shape_ok() {
     # R15.3d's flat-inside companion to `shell-softplus`: the same fixture, `τ`
     # rule, `δ` ladder, seed families and draws, with `Hinge::FlatSoftplus`
     # (`ψ = ψ′ = 0` inside the set).  The structural counts come first; the
-    # measured outcome is pinned at the end of the case.
-    grep -qE '^r15_3=flat_protocol fixture=ultrabert_20ng4 fit_rows=240 shapes=w4\(w4,ff8,l1\),w8\(w8,ff16,l2\),w16\(w16,ff32,l4\) kappas=\[20\.0, 200\.0, 2000\.0\] deltas=\[2\.0, 8\.0, 20\.0\] alpha=0\.005 tau_alpha=0\.05 seeds=\[101, 202, 303\] tau_rule=entry_plus_ref_sd sd_factor=0\.5 kappa_ref=20 delta_ref=0\.4 draws=200 members=3 warm_steps=400 enter_steps=60 hitrun_moves=60 hitrun_width=0\.05 prior_sigma=0\.05 thread_seed=101$' "$file" || return 1
+    # measured outcome is pinned at the end of the case, at the per-κ placement
+    # `sd_factor(κ) = sd_factor0·√(κ_ref/κ)`.
+    grep -qE '^r15_3=flat_protocol fixture=ultrabert_20ng4 fit_rows=240 shapes=w4\(w4,ff8,l1\),w8\(w8,ff16,l2\),w16\(w16,ff32,l4\) kappas=\[20\.0, 200\.0, 2000\.0\] deltas=\[2\.0, 8\.0, 20\.0\] alpha=0\.005 tau_alpha=0\.05 seeds=\[101, 202, 303\] tau_rule=entry_plus_ref_sd_sqrt_kappa sd_factor0=0\.5 kappa_ref=20 delta_ref=0\.4 draws=200 members=3 warm_steps=400 enter_steps=60 hitrun_moves=60 hitrun_width=0\.05 prior_sigma=0\.05 thread_seed=101$' "$file" || return 1
     for shape in w4 w8 w16; do
-      [ "$(grep -cE "^r15_3=flat_reference shape=$shape dim=[0-9]+ tau=[0-9.]+ alpha_ref=0\.05 reference_loss=[0-9.]+ entry_loss=[0-9.]+ ref_mean=[0-9.]+ ref_sd=[0-9.]+ ref_min=[0-9.]+ ref_max=[0-9.]+ warm_steps=[0-9]+ warm_stop=(cap|knee|ceiling)$" "$file")" -eq 1 ] || return 1
+      [ "$(grep -cE "^r15_3=flat_reference shape=$shape dim=[0-9]+ tau_ref20=[0-9.]+ alpha_ref=0\.05 reference_loss=[0-9.]+ entry_loss=[0-9.]+ ref_mean=[0-9.]+ ref_sd=[0-9.]+ ref_min=[0-9.]+ ref_max=[0-9.]+ warm_steps=[0-9]+ warm_stop=(cap|knee|ceiling)$" "$file")" -eq 1 ] || return 1
       for kappa in 20 200 2000; do
         for delta in 2 8 20; do
           [ "$(grep -cE "^r15_3=flat_seed shape=$shape dim=[0-9]+ kappa=$kappa delta=$delta seed=(101|202|303) enter_steps=[0-9]+ start_u=(NaN|-?[0-9.]+) u_mean=(NaN|-?[0-9.]+) u_sd=(NaN|-?[0-9.]+) width80=(NaN|-?[0-9.]+) inside=[0-9.]+ layer=[0-9.]+ outer=[0-9.]+ cross=[0-9.]+ accept=[0-9.]+ evals=[0-9]+ step=[0-9.]+$" "$file")" -eq 3 ] || return 1
@@ -433,36 +436,42 @@ shape_ok() {
     # these are the same three `τ` values the softplus log carries (at
     # `sd_factor=0.5`), because the reference chain runs unconstrained
     # (`τ = 1e9`, so every hinge is exactly zero there).
-    grep -qE '^r15_3=flat_reference shape=w4 .*tau=301\.239528 ' "$file" || return 1
-    grep -qE '^r15_3=flat_reference shape=w8 .*tau=594\.138641 ' "$file" || return 1
-    grep -qE '^r15_3=flat_reference shape=w16 .*tau=817\.380725 ' "$file" || return 1
+    grep -qE '^r15_3=flat_reference shape=w4 .*tau_ref20=301\.239528 ' "$file" || return 1
+    grep -qE '^r15_3=flat_reference shape=w8 .*tau_ref20=594\.138641 ' "$file" || return 1
+    grep -qE '^r15_3=flat_reference shape=w16 .*tau_ref20=817\.380725 ' "$file" || return 1
     # (2) The entry no longer descends: with `ψ′ = 0` inside the set the entry's
     #     only descent is the `α = 0.005` tilt, so all 27 cells stop at zero
-    #     steps and start exactly half a reference sd below the boundary
-    #     (`−½·ref_sd`).  This is the mechanism, not a coincidence: it is why the
-    #     chain has somewhere to straddle to.
+    #     steps and start exactly `sd_factor(κ)·ref_sd` below the boundary.  This
+    #     is the mechanism, not a coincidence: it is why the chain has somewhere
+    #     to straddle to.  The three lines are the three κ, nine cells each; the
+    #     ratio between them is `√(κ_ref/κ)` (`0.5 / 0.158 / 0.05`).
     [ "$(grep -cE '^r15_3=flat .* enter_steps=0 ' "$file")" -eq 27 ] || return 1
-    [ "$(grep -cE '^r15_3=flat .* start_u=(-2\.589359|-2\.332611|-8\.305179) ' "$file")" -eq 27 ] || return 1
+    [ "$(grep -cE '^r15_3=flat .* start_u=(-2\.589359|-2\.332611|-8\.305179) ' "$file")" -eq 9 ] || return 1
+    [ "$(grep -cE '^r15_3=flat .* start_u=(-0\.818827|-0\.737636|-2\.626328) ' "$file")" -eq 9 ] || return 1
+    [ "$(grep -cE '^r15_3=flat .* start_u=(-0\.258936|-0\.233261|-0\.830518) ' "$file")" -eq 9 ] || return 1
     # (3) The layer straddles in every cell and nothing is beyond it: `layer > 0`
-    #     in all 27 (25 in `(0, 1)`, two at exactly `1`), `layer >= 0.5` in 11,
+    #     in all 27 (25 in `(0, 1)`, two at exactly `1`), `layer >= 0.5` in 12,
     #     and `outer = 0` in all 27.  A run where the band empties again — the
     #     softplus result — fails here.
     # (`layer` is printed at four decimals, so `layer > 0` is "not the literal
     # `0.0000` row" rather than a last-digit pattern.)
     [ "$(grep -E '^r15_3=flat ' "$file" | grep -vc ' layer=0\.0000 ')" -eq 27 ] || return 1
     [ "$(grep -cE '^r15_3=flat .* outer=0\.0000 outer_se=0\.0000 cross=' "$file")" -eq 27 ] || return 1
-    [ "$(grep -cE '^r15_3=flat .* layer=(0\.[5-9][0-9]*|1\.0000) ' "$file")" -eq 11 ] || return 1
+    [ "$(grep -cE '^r15_3=flat .* layer=(0\.[5-9][0-9]*|1\.0000) ' "$file")" -eq 12 ] || return 1
     # The two ends of the measured band: the softest ramp at the widest δ holds
     # all of it (`w4`, `κ = 20`, `δ = 20`: `inside = 0`, `layer = 1`), the
-    # stiffest ramp at the narrowest δ holds the least (`w16`, `κ = 2·10³`,
-    # `δ = 2`: `layer = 0.0167 ± 0.0167`, `inside = 0.9833` — one draw of 200).
+    # stiffest ramp at the narrowest δ holds the least (`w8`, `κ = 2·10³`,
+    # `δ = 2`: `layer = 0.0417 ± 0.0083`, `inside = 0.9583`).  The `κ = 2·10³`
+    # band is the one the sqrt-κ placement is for: `w16` at `δ = 2` went from
+    # `0.0167` (single factor `0.5`) to `0.1083` here.
     grep -qE '^r15_3=flat shape=w4 dim=[0-9]+ kappa=20 delta=20 .* u_mean=4\.190424 .* inside=0\.0000 inside_se=0\.0000 layer=1\.0000 layer_se=0\.0000 layer_max=1\.0000 outer=0\.0000 outer_se=0\.0000 ' "$file" || return 1
-    grep -qE '^r15_3=flat shape=w16 dim=[0-9]+ kappa=2000 delta=2 .* inside=0\.9833 inside_se=0\.0167 layer=0\.0167 layer_se=0\.0167 ' "$file" || return 1
+    grep -qE '^r15_3=flat shape=w8 dim=[0-9]+ kappa=2000 delta=2 .* inside=0\.9583 inside_se=0\.0083 layer=0\.0417 layer_se=0\.0083 ' "$file" || return 1
+    grep -qE '^r15_3=flat shape=w16 dim=[0-9]+ kappa=2000 delta=2 .* inside=0\.8917 inside_se=0\.0363 layer=0\.1083 layer_se=0\.0363 ' "$file" || return 1
     # (4) The boundary is traversable now: 25 of 27 cells report crossings (the
     #     two zeros are the `layer = 1` cells, where nothing is left on the far
     #     side to cross); the softplus log reports `0` in all 27.
     [ "$(grep -cE '^r15_3=flat .* cross=0\.0000 cross_se=0\.0000$' "$file")" -eq 2 ] || return 1
-    grep -qE '^r15_3=flat shape=w4 dim=[0-9]+ kappa=2000 delta=8 .* cross=0\.2991 cross_se=0\.0308$' "$file" || return 1
+    grep -qE '^r15_3=flat shape=w4 dim=[0-9]+ kappa=2000 delta=8 .* cross=0\.2564 cross_se=0\.0392$' "$file" || return 1
     # (5) Filling the band is still not a thickness law: no cell's `ln width80`
     #     against `ln δ` slope reaches `0.5` (the largest is `w4 κ = 20`).
     ! grep -qE '^r15_3=flatlaw .* slope=-?(0\.[5-9]|[1-9])' "$file" || return 1

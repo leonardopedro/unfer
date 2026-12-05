@@ -9917,7 +9917,9 @@ with `softplus` runs the smooth-hinge layer campaign
 same campaign under the flat-inside hinge
 (`logs/pcnl_r15_gates/shell_flat_hinge.log`, §R15.3d).  All end `runtime_ok`; the
 sweep is ~4 min, the audit ~10 min and the two layer campaigns ~11 min each on
-this 12-core host.
+this 12-core host.  Both layer campaigns place the boundary per `κ`
+(`sd_factor(κ) = 0.5·√(20/κ)`, §R15.3e); their single-factor captures are kept
+at `97b400a` (`0.5`) and `62d8f29` (`1.0`).
 
 ### R15.3 library additions (tested)
 
@@ -10239,6 +10241,11 @@ so the no-layer result was the hinge's shape and not the placement.
 
 ### R15.3d — the flat-inside hinge: the boundary becomes a wall (2026-12-05)
 
+> *Capture note.* This subsection and its tables record the single-factor
+> `sd_factor = 0.5` capture; its logs are at commit `97b400a`.  The logs
+> committed today are the per-`κ` placement of §R15.3e, which is why the `flat`
+> gate pins below §R15.3e and the two `shell` logs carry `tau_ref20=`.
+
 §R15.3c ends on a structural statement: with `Φ = κψ_δ(u) + αL` and `ψ_δ′ > 0`
 on *both* sides of `u = 0`, confinement and the data tilt are the same term, so
 no placement of `(α, τ, δ)` can put mass in the layer.  The test of that claim is
@@ -10340,7 +10347,8 @@ placement-sensitive even where the band fraction is not.
 full reference sd above the entry (`sd_factor = 1.0`; the softplus log for it is
 committed at `62d8f29`).  Halving it (`0.5`) was measured on both arms, and the
 honest reading is that it helps the band fraction without changing the
-qualitative result:
+qualitative result (§R15.3e then made the factor a function of `κ`; the numbers
+below are the single-factor capture and its exactness record lives at `97b400a`):
 
 | measured | `sd_factor = 1.0` | `sd_factor = 0.5` |
 |---|---|---|
@@ -10383,7 +10391,8 @@ Measured findings:
    Halving `sd_factor` raised the flat cells with `layer ≥ 0.5` from `9` to `11`
    and the fully-in-band cells from `1` to `2`, but pushed the stiffest cell
    further inside (`0.0583 → 0.0167`) and left the softplus arm's null intact.
-   No single value of it makes both arms layer.
+   No single value of it makes both arms layer — §R15.3e replaces the single
+   number with `sd_factor(κ) = 0.5·√(κ_ref/κ)` and measures what that buys.
 
 **What this does and does not say.**  Same statistics caveat as §R15.3c: three
 chains per cell at `200` draws, `_se` covers seed-to-seed spread only, `2`
@@ -10391,11 +10400,91 @@ degrees of freedom at `95 %`.  `τ` is still `L(entry) + ½·sd` and the entry i
 still the `α = 1`-knee warm start, so the band fraction depends on that
 placement; `κ` is held fixed across `δ`, so the ramp's strength at the band edge
 (`κψ_δ′(δ) ≈ 0.4κ`) does not grow while its width does.  What is established:
-the layer is *populated and bounded* under an inner-plateau hinge at two boundary
-placements, the boundary is traversable, and the no-layer result of §R15.3c is a
+the layer is *populated and bounded* under an inner-plateau hinge at three boundary
+placements (`1.0`, `0.5`, and the `κ` rule of §R15.3e), the boundary is
+traversable, and the no-layer result of §R15.3c is a
 property of `ψ′ > 0` inside the set rather than of the placement.  What is not: a
 measured exponent, a converged `τ`, or any claim about `outer` mass at larger `δ`
 than `20`.
+
+### R15.3e — a `κ`-dependent boundary placement (2026-12-05)
+
+§R15.3d's fourth finding was a placement statement: no single `sd_factor` makes
+both arms layer, and the stiff cells stay at `u ≈ −2 … −3` *whatever* the
+factor is, because moving the factor moves the boundary and the equilibrium
+together.  The one thing the `1.0 → 0.5` comparison did establish is the
+direction — a lower `τ` raises `u_mean` — so the open question was how far the
+boundary may be lowered, and §R15.3d's own table says the answer differs by
+`κ`.
+
+The placement is therefore now a function of `κ`, not a number:
+
+```text
+τ(κ)      = L(entry) + sd_factor(κ)·sd(reference chain)
+sd_factor(κ) = sd_factor0·√(κ_ref/κ),   sd_factor0 = 0.5,  κ_ref = 20
+```
+
+The square root is not a fit.  Near the foot of the flat ramp the hinge's pull
+is `κψ_δ′(u)` with `ψ_δ′(u) ≈ (u/δ)²`, so holding a fixed pull `κψ′` needs a
+displacement `u ∝ κ^{−1/2}`; `τ` places a displacement in loss, not a force, and
+`sd_factor(κ)` is exactly where that displacement is written down.  Two
+consequences are declared in the log rather than left implicit: the reference
+row reports `tau_ref20=` (the `κ = κ_ref` placement, so the three `τ` values are
+still comparable with §R15.3c/§R15.3d and still `301.239528 / 594.138641 /
+817.380725`), and the protocol row reports `tau_rule=entry_plus_ref_sd_sqrt_kappa
+sd_factor0=0.5`.  Both arms are re-recorded under the rule; neither is
+separately tuned.
+
+| shape | `κ = 20` (`0.5`) | `κ = 200` (`0.15811`) | `κ = 2·10³` (`0.05`)
+|---|---|---|---|
+| w4 | `τ = 301.239528` | `299.468997` | `298.909105` |
+| w8 | `τ = 594.138641` | `592.543667` | `592.039291` |
+| w16 | `τ = 817.380725` | `811.701874` | `809.906064` |
+
+Flat arm, mean ± se over the three seed families, `sd_factor = 0.5` → this rule:
+
+| `κ` | mean `layer` | cells `layer ≥ 0.5` | minimum `layer` |
+|---|---|---|---|
+| `20` | `0.6481` (unchanged) | `7` (unchanged) | `0.1500` (unchanged) |
+| `200` | `0.4305 → 0.4333` | `2 → 3` | `0.1083 → 0.0500` (`w8 δ = 2`) |
+| `2·10³` | `0.2657 → 0.2907` | `2` | `0.0167 → 0.0417` (`w8 δ = 2`) |
+
+The stiff band (`κ = 2·10³`) is where the rule was aimed, and cell by cell it is
+the one that moved:
+
+| cell | `δ = 2` | `δ = 8` | `δ = 20` |
+|---|---|---|---|
+| w4 (was) | `0.2083` | `0.5083` | `0.7833` |
+| w4 (now) | `0.3333 ± 0.0464` | `0.5917 ± 0.0795` | `0.8000 ± 0.0722` |
+| w8 (was) | `0.0583` | `0.1500` | `0.3333` |
+| w8 (now) | `0.0417 ± 0.0083` | `0.0667 ± 0.0167` | `0.1667 ± 0.0220` |
+| w16 (was) | `0.0167` | `0.1000` | `0.2333` |
+| w16 (now) | `0.1083 ± 0.0363` | `0.1833 ± 0.0583` | `0.3250 ± 0.0866` |
+
+So the rule buys `w16` a `6.5×` larger layer at `δ = 2` and `2-3×` everywhere
+else in that shape, and it *costs* `w8` — the one shape whose `ref_sd` is smallest
+(`4.665221`, against `5.178718` and `16.610358`), so `0.05·ref_sd = 0.23` is a
+quarter of a loss unit and the chain simply follows the boundary down
+(`u_mean −1.9475 → −2.9153`) instead of being held up by it.  The aggregate is a
+modest improvement in the stiff arm (`layer ≥ 0.5` in `12` cells against `11`,
+minimum `0.0417` against `0.0167`, mean `layer` up in two of the three `κ`
+rows) rather than the equalization the rule was derived for; the softplus arm is
+unchanged in kind, `inside = 1`, `layer = 0`, `outer = 0` in all `27` cells, with
+`u_mean` driven further down (to `−380.192434` at `w16 κ = 2·10³ δ = 20`) by the
+lowered boundary, which is §R15.3c's mechanism again.
+
+**What this does and does not say.**  The direction is measured (lower `τ` raises
+`u_mean`) and the `κ` scale of the offset is derived, but the response is not
+shape-independent: `w8` moves the wrong way at the stiff end, so `√(κ_ref/κ)` is
+a declared, partially-effective placement rather than a calibration.  Everything
+else in §R15.3d's caveat stands — three chains of `200` draws per cell, `_se`
+on seed spread only, `2` degrees of freedom at `95 %`, `τ` still anchored on a
+`400`-step-capped entry, and no thickness exponent (all nine `flatlaw` slopes are
+still `< 0.5` in magnitude; the largest is still `w4 κ = 20` `0.3995 ± 0.0927` at
+`r² = 0.99`).  Not tried: making the factor a function of `δ` as well (`ψ′(u)`
+is `(u/δ)²`, so a fixed *pull* at the band edge would ask for `κ` *and* `δ`), and
+a `log`-rather-than-`√` interpolation between the three `κ` — both are the next
+experiment, not a result.
 
 ### R15.3 gate wiring
 
@@ -10405,8 +10494,9 @@ than `20`.
 directory; the summary regex carries `r15_3=` and `r15_3_cmp=`, the R15
 wrapper selects every R15 row, and `--check-manifest` asserts: the three frozen
 protocol lines; three `reference` rows and three `cost` rows (one per width);
-three `soft_reference` rows carrying `entry_loss=`/`ref_sd=` and `alpha_ref=0.05`
-(the `τ` placement is a measured quantity, derived at the pinned tilt), `81`
+three `soft_reference` rows carrying `entry_loss=`/`ref_sd=`, `tau_ref20=` and
+`alpha_ref=0.05` (the `τ` placement is a measured quantity, derived at the pinned
+tilt; the row reports the `κ = 20` one of the per-`κ` rule below), `81`
 `soft_seed` rows (`3` seed families × the `27` cells), all `27` `soft` cells at
 their exact `(shape, κ, δ)` with every field present, nine `softlaw` fits, the
 three pinned `τ` values verbatim (`301.239528` / `594.138641` / `817.380725`,
@@ -10414,13 +10504,17 @@ so a future run cannot re-couple them to the campaign tilt unnoticed), all `27`
 cells at exactly `inside = 1.0000`, `layer = 0`, `outer = 0` — the measured
 negative, asserted rather than described — and the one resolvable `δ` slope
 (`w16`, `κ = 200`, above `1`) so the ladder cannot silently stop moving;
-three `flat_reference` rows carrying the *same* pinned `τ` values (the hinge is
-the only difference between the two campaigns), `81` `flat_seed` rows, all `27`
-`flat` cells, nine `flatlaw` fits, and the measured straddle pinned at both
-ends — `enter_steps=0` in all `27`, `layer > 0` in all `27`, `outer = 0` in all
-`27`, `layer ≥ 0.5` in `11`, the softest cell at `inside = 0`/`layer = 1`, the
-stiffest at `layer = 0.0167`, two zero-crossing cells out of `27`, and no
-`flatlaw` slope above `0.5` in magnitude (largest `0.3995`);
+three `flat_reference` rows carrying the *same* pinned `tau_ref20` values (the
+hinge is the only difference between the two campaigns), `81` `flat_seed` rows,
+all `27` `flat` cells, nine `flatlaw` fits, and the measured straddle pinned at
+both ends — `tau_rule=entry_plus_ref_sd_sqrt_kappa sd_factor0=0.5` in the
+protocol, `enter_steps=0` in all `27`, `start_u` pinned in its three `κ` groups
+(`−2.589359/−2.332611/−8.305179`, `−0.818827/−0.737636/−2.626328`,
+`−0.258936/−0.233261/−0.830518`) so the `√(κ_ref/κ)` ratio cannot drift, `layer >
+0` in all `27`, `outer = 0` in all `27`, `layer ≥ 0.5` in `12`, the softest cell
+at `inside = 0`/`layer = 1`, the stiffest narrowest cells at `layer = 0.0417`
+(`w8`) and `0.1083` (`w16`), two zero-crossing cells out of `27`, and no `flatlaw`
+slope above `0.5` in magnitude (largest `0.3995`);
 all `18` sweep rows at their exact `κ`; three `basis` rows with `rank=2` and
 `p=57378`; three rows per split arm; the `teacher` rows with the shell verdict
 (`plain_in_region`/`sub_in_region` over `40`); nine arms × two splits × three
