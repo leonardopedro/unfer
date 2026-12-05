@@ -9,6 +9,10 @@
 # The `r14-slow-rows-exact` job below replays each selected row to its own
 # transcript on the reference host and compares that transcript with
 # `check-pcnl-r14-gates --compare-only` (byte-exact at the default band).
+# It replays the R15 rows too (`r15_rows`): the R15.1-R15.3 logs are recorded on
+# the same reference host, so their byte-exact replay belongs here rather than in
+# the hosted lane, whose `--band 0.2` cannot answer "does the gate still print
+# these bytes".
 #
 # ci.yml owns the cheap half (`scripts/check-pcnl-gates --check-manifest`):
 # manifest ↔ log directory in both directions, and every cited log still has
@@ -56,6 +60,10 @@ on:
         description: "R14 slow rows to replay byte-exactly (space separated: declared stream rl-edge0-multiseed rl-declared)"
         type: string
         default: "declared stream rl-edge0-multiseed"
+      r15_rows:
+        description: "R15 rows to replay byte-exactly (space separated; slow rows default: categorical-kl categorical-kl-cos shell-geometry shell-compare shell-softplus, plus distill-gap distill-ood on request)"
+        type: string
+        default: "categorical-kl categorical-kl-cos shell-geometry shell-compare shell-softplus"
 
 permissions:
   contents: read
@@ -254,7 +262,7 @@ jobs:
           retention-days: 30
 
   # ---------------------------------------------------------------------------
-  # Slow R14 rows and the R15.4 row, byte-exact (self-hosted reference host).
+  # Slow R14 rows and the R15 rows, byte-exact (self-hosted reference host).
   #
   # `declared` and `stream` sit far above the per-push budget (`~48 min` and
   # `~20 min` measured on the reference machine, 2026-11-29), and so does
@@ -262,12 +270,12 @@ jobs:
   # shape-checks their logs.
   # This job is the exactness claim in CI: it re-runs each example to a
   # transcript of its own and then compares that transcript to the committed
-  # log with `--compare-only`, which is byte-exact at the default band.  It also
-  # replays the R15.4 `policy-scaling` row (~3.5 min), whose log is recorded on
-  # the same host, through `scripts/check-pcnl-r15-gates`.  A
-  # transcript is used rather than letting the script re-run the row so the
-  # artifact is kept on failure and the comparison is a separate, auditable
-  # step.
+  # log with `--compare-only`, which is byte-exact at the default band.  The
+  # R15 rows (`R15_ROWS`) go through `scripts/check-pcnl-r15-gates`, which
+  # re-runs the row itself and compares at the same byte-exact default band.
+  # A transcript is used for the R14 rows rather than letting the script re-run
+  # them so the artifact is kept on failure and the comparison is a separate,
+  # auditable step.
   #
   # Gated on the same RUN_R13_BYTE_EXACT variable as `gates-byte-exact`: the
   # committed logs are bitwise on this host, so a hosted runner's different
@@ -287,6 +295,8 @@ jobs:
     runs-on: [self-hosted, r13-reference]
     # Default set 48 + 20 + 5 min measured, doubled for load and a cold cargo
     # cache; `rl-declared` adds ~135 min, so the ceiling covers all four rows.
+    # The R15 rows add ~26 min of their own (~45 min if the two `distill` rows
+    # are named explicitly) and still fit inside the same cap.
     timeout-minutes: 360
     env:
       # Dispatch can narrow (or widen to `rl-declared`) the replay set.  The
@@ -294,6 +304,9 @@ jobs:
       # dispatch is how a reference host checks the 135-min P5 campaign
       # without holding a lane open every week.
       R14_ROWS: ${{ inputs.r14_rows || 'declared stream rl-edge0-multiseed' }}
+      # Every named R15 row is re-run *and* compared by the wrapper itself
+      # (`check-pcnl-r15-gates ROW`), which is the byte-exact default band.
+      R15_ROWS: ${{ inputs.r15_rows || 'categorical-kl categorical-kl-cos shell-geometry shell-compare shell-softplus' }}
     steps:
       - name: checkout unfer (sibling layout)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
@@ -359,6 +372,13 @@ jobs:
             esac
             bash scripts/check-pcnl-r14-gates --check-manifest "$row"
           done
+          # Same discipline for the R15 rows: an unknown name, or a committed log
+          # whose declared campaign is not present, must fail in seconds rather
+          # than after the compute.
+          for row in $R15_ROWS; do
+            [ -n "$row" ] || continue
+            bash scripts/check-pcnl-r15-gates --check-manifest "$row"
+          done
       - name: build the selected slow-row examples
         working-directory: unfer
         run: |
@@ -404,6 +424,31 @@ jobs:
           cargo build --locked --release -p pcnl --example r15_policy_scaling
           ./target/release/examples/r15_policy_scaling | tee "$RUNNER_TEMP/r15_policy_scaling.log"
           bash scripts/check-pcnl-r15-gates --compare-only "$RUNNER_TEMP/r15_policy_scaling.log"
+      # The R15.1/R15.2/R15.3 rows are host-recorded too, so their byte-exact
+      # replay belongs here as well.  Each row is re-run by the wrapper, which
+      # compares at the default band (byte-exact) and prints
+      # `ok (<n> summary lines)`; an unknown row fails before any compute.
+      - name: replay the selected R15 rows byte-exactly
+        working-directory: unfer
+        run: |
+          set -euo pipefail
+          if [ -z "${R15_ROWS// /}" ]; then
+            echo "R15_ROWS is empty; nothing to replay"
+            exit 0
+          fi
+          for row in $R15_ROWS; do
+            case "$row" in
+              categorical-kl|categorical-kl-cos|shell-geometry|shell-compare|shell-softplus|distill-gap|distill-ood|policy-scaling) ;;
+              *)
+                echo "::error::unknown R15 row '$row' (expected categorical-kl, categorical-kl-cos, shell-geometry, shell-compare, shell-softplus, distill-gap, distill-ood, policy-scaling)"
+                exit 2
+                ;;
+            esac
+          done
+          for row in $R15_ROWS; do
+            echo "=== R15 row: $row"
+            bash scripts/check-pcnl-r15-gates "$row" 2>&1 | tee "$RUNNER_TEMP/r15_$row.log"
+          done
       - name: keep the transcripts even when the comparison failed
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # actions/upload-artifact@v4.6.2
@@ -411,6 +456,6 @@ jobs:
           name: r14-slow-row-transcripts
           path: |
             ${{ runner.temp }}/r14_*.log
-            ${{ runner.temp }}/r15_policy_scaling.log
+            ${{ runner.temp }}/r15_*.log
           if-no-files-found: warn
           retention-days: 30

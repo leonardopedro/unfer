@@ -9190,7 +9190,16 @@ The exactness lane (`r14-slow-rows-exact` in `pcnl-gates.yml`) replays the
 selected slow rows to transcripts of their own and compares each with
 `--compare-only` at the default band; the `r14_rows` dispatch input selects
 them (default `declared stream rl-edge0-multiseed`, `rl-declared` opt-in
-because it costs ~135 min on the reference machine). It is gated on the
+because it costs ~135 min on the reference machine). The same job replays the
+R15 rows, selected by its `r15_rows` input
+(`categorical-kl categorical-kl-cos shell-geometry shell-compare shell-softplus`
+by default, ~26 min together; `distill-gap`/`distill-ood` are opt-in because they
+add ~30 min), each through `check-pcnl-r15-gates ROW` — which re-runs the row and
+compares it at the byte-exact default band — after a `--check-manifest ROW`
+preflight that fails in seconds on an unknown row or a log whose declared
+campaign is missing. Each row's transcript is kept as
+`$RUNNER_TEMP/r15_<row>.log` and uploaded with the R14 ones; the job's cap is
+`260` min, above `2 ×` the measured default total. It is gated on the
 `RUN_R13_BYTE_EXACT` repository variable and runs on
 `[self-hosted, r13-reference]`, so it stays `skipped`
 until a host is registered. Registering one is out-of-repo work: on an x86_64
@@ -9225,9 +9234,9 @@ runner.
 jobs stay `skipped`, which is why a runner-gated job cannot sit in `queued`
 forever.
 5. Dispatch `pcnl-gates` with the default `r14_rows` (`declared stream`) and
-observe the first `gates-byte-exact` + `r14-slow-rows-exact` result. Record the
-run id (and any diff) here; only then may an executed byte-exact lane be
-claimed.
+`r15_rows`, and observe the first `gates-byte-exact` + `r14-slow-rows-exact`
+result. Record the run id (and any diff) here; only then may an executed
+byte-exact lane be claimed.
 
 ```bash
 cargo test --release -p pcnl --test r14
