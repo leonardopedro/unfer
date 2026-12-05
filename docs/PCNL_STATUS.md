@@ -10092,7 +10092,7 @@ The Huberized hinge makes the shell a hard set (`ψ ≡ 0` inside, `κ∧` outsi
 so §R15.3a could measure only *where* the confined regime begins.  `Hinge::Softplus`
 replaces the kink with a ramp `ψ_δ(u) = δ·log(1 + e^{u/δ})` of width `δ`; the
 `softplus` campaign in the same example measures three widths × `κ ∈ {20, 200,
-2·10³}` × `δ ∈ {0.01, 0.1, 0.4}` at `α = 0.005` — a tenth of the shared `0.05`,
+2·10³}` × `δ ∈ {2, 8, 20}` at `α = 0.005` — a tenth of the shared `0.05`,
 because the tilt is what holds the equilibrium away from the boundary — with
 `200` draws per chain under the three R15 seed families `101/202/303`.  Every
 cell is therefore three chains: one `soft_seed` row per chain, then a `soft` row
@@ -10100,6 +10100,15 @@ carrying the mean, its standard error and the across-seed `max`; `softlaw` fits
 `ln width80` against `ln δ` on the seed means and reports the per-seed slopes
 behind `slope_se`.  No exponent was declared in advance; the tables are what the
 run produced.
+
+The `δ` ladder is on the **measured** u-scale, not on R14's smoothing scale: the
+first ladder (`0.01 / 0.1 / 0.4`) was three to two hundred times narrower than
+the bulk it was meant to cut (`width80 2.10 / 4.00 / 16.71` at `α = 0.005`), so
+the band `(0, δ]` held at most five of `200` draws.  `2 / 8 / 20` brackets the
+measured width instead.  And `τ` is now pinned: the reference chain that places
+it runs at `tau_alpha = 0.05`, the shared tilt, so the campaign's `α = 0.005`
+moves the equilibrium against a *fixed* boundary rather than moving the boundary
+too.
 
 **Placing the boundary is most of the measurement.**  A shell has to sit where
 the draws are, and the natural placements do not: three were measured (at
@@ -10113,38 +10122,44 @@ the draws are, and the natural placements do not: three were measured (at
 | median of a reference chain started in the same basin (`κ = 20`, `δ = 0.4`) | `−3.80 … −4.86` | `1.0000` | the descent entry stops at the loss minimum, a full bulk width below any median |
 | **`L(entry) + 1·sd(reference chain)`** | `−0.93 … −10.02` | `0.9333 – 1.0000` | used — the boundary is inside the draws |
 
-**What lowering `α` did instead of what was intended.**  The reference chain is
-the *unconstrained* softplus target at the same `α`, so a smaller tilt is a
-wider bulk, and `τ = L(entry) + 1·sd(reference)` rises with it:
+**Decoupling `τ` from the tilt.**  The pre-pinning run derived `τ` from a
+reference chain at the *same* `α` as the measurement, which made the tilt
+self-cancelling: a smaller `α` was also a wider ruler (`ref_sd 5.179 → 8.582` at
+w4, `16.610 → 47.390` at w16) and `τ` rose with it.  Pinning the reference chain
+at `tau_alpha = 0.05` fixes the boundary,
 
-| shape | `ref_sd` at `α = 0.05` | `τ` at `α = 0.05` | `ref_sd` at `α = 0.005` | `τ` at `α = 0.005` |
+| shape | `ref_sd` at the pinned `α = 0.05` | `τ` used (pinned) | `τ` if derived at `α = 0.005` | drift |
 |---|---|---|---|---|
-| w4 | `5.179` | `303.829` | `8.582` | `307.232` |
-| w8 | `4.665` | `596.471` | `7.698` | `599.504` |
-| w16 | `16.610` | `825.686` | `47.390` | `856.466` |
+| w4 | `5.179` | `303.828888` | `307.232` | `+3.40` |
+| w8 | `4.665` | `596.471252` | `599.504` | `+3.03` |
+| w16 | `16.610` | `825.685904` | `856.466` | `+30.78` |
 
-At `w16` the ruler moved `2.9×` further out than the chain did, so the
-equilibrium stayed where it was (and at the sharpest ramp the outside mass fell
-from `0.10` to `0`); the net effect is a `u_mean` that changed by less than one
-bulk width in every cell.  At `κ = 20`, mean ± se over the three seed families
+so `alpha=0.005` now changes the equilibrium alone — the same `τ` appears
+verbatim in all `27` cells and in the `soft_reference` row.  What it does *not*
+do is reach the boundary.  At `κ = 20`, mean ± se over the three seed families
 (`layer_max` is the largest single-chain fraction):
 
 | shape | `δ` | `u_mean` | `width80` | `inside` | `layer` | `outer` | `cross` |
 |---|---|---|---|---|---|---|---|
-| w4 | `0.01` | `−0.9996` | `2.1030 ± 0.1184` | `0.9333 ± 0.0333` | `0 ± 0` (`max 0`) | `0.0667 ± 0.0333` | `0.0598 ± 0.0476` |
-| w4 | `0.1` | `−1.4527` | `2.6362 ± 0.6287` | `0.9917 ± 0.0083` | `0.0083 ± 0.0083` (`max 0.0250`) | `0 ± 0` | `0.0171 ± 0.0171` |
-| w4 | `0.4` | `−2.0708` | `2.7865 ± 0.5383` | `1.0000` | `0` | `0` | `0` |
-| w8 | `0.01` | `−2.1432` | `4.0042 ± 1.2756` | `0.9917 ± 0.0083` | `0.0083 ± 0.0083` (`max 0.0250`) | `0 ± 0` | `0.0171 ± 0.0171` |
-| w8 | `0.1` | `−1.9586` | `3.1018 ± 1.4732` | `1.0000` | `0` | `0` | `0` |
-| w8 | `0.4` | `−2.7150` | `3.2797 ± 1.6060` | `1.0000` | `0` | `0` | `0` |
-| w16 | `0.01` | `−7.6859` | `16.7149 ± 3.9969` | `1.0000` | `0` | `0` | `0` |
-| w16 | `0.1` | `−8.0828` | `17.8086 ± 2.4121` | `1.0000` | `0` | `0` | `0` |
-| w16 | `0.4` | `−7.8371` | `15.2170 ± 5.2537` | `1.0000` | `0` | `0` | `0` |
+| w4 | `2` | `−5.3918` | `2.7769 ± 0.2791` | `1.0000` | `0` | `0` | `0` |
+| w4 | `8` | `−8.2004` | `2.6525 ± 0.5556` | `1.0000` | `0` | `0` | `0` |
+| w4 | `20` | `−8.9349` | `3.4526 ± 0.7553` | `1.0000` | `0` | `0` | `0` |
+| w8 | `2` | `−8.8901` | `6.8462 ± 1.1101` | `1.0000` | `0` | `0` | `0` |
+| w8 | `8` | `−18.4095` | `12.9265 ± 1.2681` | `1.0000` | `0` | `0` | `0` |
+| w8 | `20` | `−17.5925` | `14.0452 ± 0.6026` | `1.0000` | `0` | `0` | `0` |
+| w16 | `2` | `−10.6808` | `11.2481 ± 3.1795` | `1.0000` | `0` | `0` | `0` |
+| w16 | `8` | `−23.5072` | `6.7810 ± 3.1101` | `1.0000` | `0` | `0` | `0` |
+| w16 | `20` | `−30.6714` | `12.5704 ± 1.4281` | `1.0000` | `0` | `0` | `0` |
 
-At `κ = 200` and `2·10³` all `18` cells are `inside = 1.0000`, `outer = 0`,
-`cross = 0`, `layer = 0`; the slice kernel accepted `1.0000` of its moves in all
-`27` cells, and every per-chain number is in
-`logs/pcnl_r15_gates/shell_softplus.log` verbatim (`81` `soft_seed` rows).
+At `κ = 200` and `2·10³` the same is true of all `18` cells, and then some: the
+chain leaves the boundary altogether (`u_mean` `−13 … −417`, e.g. `w16` at
+`κ = 2·10³`, `δ = 8`: `u_mean = −416.998`, `width80 = 107.641`, entered at
+`start_u = −439.759`).
+Across all `27` cells and all `81` chains the in-band mass is **exactly zero**:
+`inside = 1.0000`, `inside_se = 0.0000`, `layer = 0`, `layer_max = 0`, `outer =
+0`, `cross = 0`.  The slice kernel accepted `1.0000` of its moves everywhere, and
+every per-chain number is in `logs/pcnl_r15_gates/shell_softplus.log` verbatim
+(`81` `soft_seed` rows).
 
 Measured findings:
 
@@ -10152,44 +10167,52 @@ Measured findings:
    defensible `τ` rules put the boundary outside the sampled support and
    returned the same null; the placement has to be derived from the chain's own
    bulk (`entry + 1 sd`) before `δ` means anything.
-2. *Softening the hinge does not widen the sampled layer — it narrows it.*
-   `outer` and `cross` are non-zero only at `δ = 0.01` and vanish for `δ ≥ 0.1`.
-   The reason is structural: `ψ_δ(u) > 0` for *every* `u` and `ψ_δ(0) = δ·log 2`,
-   so a blunter ramp adds potential **inside** the nominal shell.
-3. *Lowering `α` does not put the equilibrium on the boundary, because `α` also
-   sets the ruler.*  `ref_sd` is measured on the same unconstrained target, so
-   the `τ` that is derived from it moves with the tilt: `w16`'s reference spread
-   tripled (`16.610 → 47.390`) and its `τ` rose by `30.8`, more than the chain
-   moved.  The only cell that straddles in every comparison is `w4`, `κ = 20`,
-   `δ = 0.01`: `outer 0.05` on one chain at `α = 0.05`, `0.0667 ± 0.0333` on
-   three at `α = 0.005` — and the three chains are `0.10`, `0.10`, `0.00`, so the
-   between-seed spread is the whole interval.
-4. *There is no `δ` power law, and the intervals say so.*  Fitted on the seed
-   means: `+0.0669 ± 0.0470`, `+0.0908 ± 0.0137`, `+0.1009 ± 0.0227` (w4),
-   `−0.0850 ± 0.0858`, `−0.0207 ± 0.0288`, `+0.0061 ± 0.0688` (w8),
-   `−0.0430 ± 0.0365`, `−0.1024 ± 0.1009`, `−0.0312 ± 0.0313` (w16) — only the
-   two `w4` `κ ≥ 200` slopes are more than `2` se from zero, the sign is
-   unstable across shapes, and these are slopes of `width80` (the chain's `90–10`
-   range), not of the layer.
-5. *The in-layer mass is empty at this ladder's resolution.*  `layer_max` is `0`
-   in `25` of the `27` cells; the two non-zero ones hold `5/200` draws in one
-   seed each (`0.0250`).  The band `(0, δ]` with `δ ≤ 0.4` against a measured
-   `width80` of `1.75 – 18.93` cannot hold more than a few draws, and where the
-   band is wide enough to resolve (`δ = 0.4`) the hinge's inward force at the
-   boundary is `κψ′(0) = κ/2 ≥ 10`, three orders above the `α`-tilt's pull, so
-   nothing is outside at all.  An identifiable thickness law needs `δ` on the
-   u-scale (the measured `width80`, i.e. `≈ 2 / 8 / 20`) and a wall the tilt can
-   actually cross; that is a different campaign, not a different `α`.
+2. *On the u-scale the blunt ramp does not widen the layer — it drives the chain
+   deeper inside.*  Holding `κ = 20` and raising `δ` moves `u_mean` from `−5.39`
+   to `−8.93` (w4), `−8.89` to `−17.59` (w8) and `−10.68` to `−30.67` (w16), and
+   at `κ ≥ 200` the chain leaves the boundary's neighbourhood entirely.  The
+   mechanism is in the potential: `∂Φ/∂θ = α(1 + κ·σ(u/δ))∇L`, and `σ(u/δ) > 0`
+   for *every* `u`, so `ψ_δ` is not a wall the tilt has to cross — it multiplies
+   the data tilt **inside** the bulk by up to `1 + κ`.  Widening `δ` onto the
+   measured u-scale is precisely the move that exposes more of the bulk to that
+   multiplier.  The first ladder only looked like "softening narrows the layer"
+   because its ramps were too narrow to reach the draws at all.
+3. *The straddle that the previous table reported does not survive.*  `w4`, `κ =
+   20` had `outer 0.0667 ± 0.0333` at `δ = 0.01`; at `δ = 2` it is `0` on every
+   chain with `u_mean = −5.39`, and there is no cell in the ladder with any mass
+   in `(0, δ]` or beyond it.  The band was empty because the boundary sat more
+   than a bulk width above the equilibrium; widening the band does not move the
+   boundary, and the equilibrium moved *away* from it instead.
+4. *The `δ` slope that does appear is real, and it is not a thickness law.*
+   `w8 κ = 200`: `+0.7029 ± 0.0634`; `w8 κ = 2·10³`: `+0.6759 ± 0.0390`; `w16 κ =
+   200`: `+1.1354 ± 0.1960`; `w16 κ = 2·10³`: `+1.2157 ± 0.2058` — three to five
+   se from zero, unlike the first ladder (all `|slope| ≤ 0.10`).  But `width80`
+   there is the spread of a chain that has slid to the loss minimum (`w16 κ =
+   200`: `8.33 → 15.97 → 114.96` against `u_mean −14.57 → −30.05 → −286.13`), so
+   the slope measures the attractor's width, not a boundary layer.  Where the
+   chain stays near the boundary the law is still unresolved (`w4 κ = 20`
+   `+0.0678 ± 0.0884`, `w16 κ = 20` `+0.0312 ± 0.0831`).
+5. *Pinning `τ` removes the confound without producing a layer.*  The boundary
+   is now fixed across the run (`303.828888 / 596.471252 / 825.685904`, identical
+   in all cells), so `α` is unambiguously the equilibrium's knob — and the
+   equilibrium still sits `0.6 – 1.9` reference sd inside it.  At `δ = 2`,
+   `κ = 20` the tilt term is numerically negligible at the entry point, so
+   `start_u = −ref_sd` *exactly* (`−5.178718`, `−4.665221`, `−16.610358`) and the
+   chain moves `0.2` from there.  `τ = L(entry) + 1·sd` is a boundary placed one
+   full bulk width above the mode by construction; no `α` or `δ` can make it
+   straddle while the ramp has a positive slope on both sides of it.
 
 **What this does and does not say.**  Three chains per cell at `200` draws each:
 the `_se` fields quantify seed-to-seed spread only, not the autocorrelation
 inside a chain, and with three families a `95 %` interval has `2` degrees of
-freedom (`t = 4.303`), so "within `2` se" is a description, not a test.  It does
-say that the single-chain table's sharpest-ramp result was noise where it
-mattered: `w16`'s `outer = 0.10` at `δ = 0.01` does not survive two more seed
-families (`0` in both), which is exactly what the intervals were added to expose.
-The layer law stays **unidentified**, and the reason is measured rather than
-assumed.
+freedom (`t = 4.303`), so "within `2` se" is a description, not a test.  What it
+says is a definite negative: with `Φ = α(κψ_δ(L − τ) + L)` there is no `(α, τ,
+δ)` placement that puts mass in the layer, because `ψ_δ′ > 0` everywhere makes
+confinement and the data tilt the *same* term rather than opposing ones.  An
+identifiable thickness law needs an inner plateau (`ψ′ = 0` for `u < 0`, a ramp
+only outside), which is the hinge's own shape — not its tilt, its ruler or its
+width.  The layer law therefore stays **unidentified**, and that is now a
+measured statement about the potential family rather than a placement failure.
 
 ### R15.3 gate wiring
 
@@ -10198,13 +10221,15 @@ assumed.
 all with `logs/pcnl_r15_gates/` as their directory; the summary regex carries `r15_3=` and `r15_3_cmp=`, the R15
 wrapper selects all three rows, and `--check-manifest` asserts: the three frozen
 protocol lines; three `reference` rows and three `cost` rows (one per width);
-three `soft_reference` rows carrying `entry_loss=`/`ref_sd=` (the `τ` placement
-is a measured quantity), `81` `soft_seed` rows (`3` seed families × the `27`
-cells), all `27` `soft` cells at their exact `(shape, κ, δ)` with every field
-present, nine `softlaw` fits, at least one cell that actually leaves the shell
-(a log where no draw crosses is the placement failure), and a bound on the cell
-that does *not*: no `layer_max` above `0.025` (five draws), with at least one
-cell at exactly that value;
+three `soft_reference` rows carrying `entry_loss=`/`ref_sd=` and `alpha_ref=0.05`
+(the `τ` placement is a measured quantity, derived at the pinned tilt), `81`
+`soft_seed` rows (`3` seed families × the `27` cells), all `27` `soft` cells at
+their exact `(shape, κ, δ)` with every field present, nine `softlaw` fits, the
+three pinned `τ` values verbatim (`303.828888` / `596.471252` / `825.685904`, so
+a future run cannot re-couple them to the campaign tilt unnoticed), all `27`
+cells at exactly `inside = 1.0000`, `layer = 0`, `outer = 0` — the measured
+negative, asserted rather than described — and the one resolvable `δ` slope
+(`w16`, `κ = 200`, above `1`) so the ladder cannot silently stop moving;
 all `18` sweep rows at their exact `κ`; three `basis` rows with `rank=2` and
 `p=57378`; three rows per split arm; the `teacher` rows with the shell verdict
 (`plain_in_region`/`sub_in_region` over `40`); nine arms × two splits × three

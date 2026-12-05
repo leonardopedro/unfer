@@ -57,7 +57,9 @@
 //! only measure *where* the confined regime begins, not how thick the layer is.
 //! `Hinge::Softplus` (`ψ_δ = δ·log(1 + e^{u/δ})`, `u = L − τ`) puts a ramp of
 //! width `δ` at the boundary instead, and this campaign measures the resulting
-//! **thickness law**: for three widths, three `κ` and the `δ` ladder it draws
+//! **thickness law**: for three widths, three `κ` and the `δ` ladder (set on the
+//! measured u-scale, `2 / 8 / 20`, with `τ` pinned by a reference chain at
+//! `α = 0.05` so the campaign tilt moves the equilibrium alone) it draws
 //! from the same exact slice kernel and reports the spread of `u` over the
 //! draws (`u_sd`, the robust `width80 = q90 − q10`), the inside / in-layer /
 //! outer mass split, and a per-`(shape, κ)` log–log fit of `width80` against
@@ -139,23 +141,34 @@ const HELD_OUT_CLASS: u32 = 3;
 /// The `softplus` campaign's confinement ladder: R14's knee value (`20`), and
 /// the two strengths where the Huberized sweep's shell becomes tight.
 const SOFT_KAPPAS: [f64; 3] = [20.0, 200.0, 2_000.0];
-/// The declared `δ` ladder, in the units of `u = L − τ`: the R14 smoothing
-/// scale (`0.1`) sits in the middle, with one sharper and one blunter ramp.
-const SOFT_DELTAS: [f64; 3] = [0.01, 0.1, 0.4];
+/// The declared `δ` ladder, in the units of `u = L − τ`.  It is set on the
+/// *measured* u-scale, not on R14's smoothing scale: the bulk is
+/// `width80 ≈ 2.10` (w4), `4.00` (w8) and `16.71` (w16) at `α = 0.005`.  The
+/// first ladder (`0.01 / 0.1 / 0.4`) was three to two hundred times narrower
+/// than that, so the band `(0, δ]` held at most five of `200` draws and its
+/// largest cell was `0.0250`; `2 / 8 / 20` brackets the measured width, making
+/// the band an eighth to a half of each shape's bulk.
+const SOFT_DELTAS: [f64; 3] = [2.0, 8.0, 20.0];
 /// Draws per `softplus` chain.  The layer statistics are tail fractions, so this
 /// is larger than the sweep's `40` (which only needs the excess and `acf1`).
 const SOFT_DRAWS: usize = 200;
 /// The `softplus` campaign's own tilt, a tenth of the shared `ALPHA` (`0.05`).
 /// The tilt is what holds the sampler's equilibrium away from `τ`, so it is the
-/// knob a layer needs.  It was measured, and it does not do the job: because
-/// `τ` is placed from the reference chain at the same tilt, a smaller `α` is a
-/// wider reference bulk and a correspondingly higher `τ` (`ref_sd`
-/// `5.179 → 8.582` at w4, `16.610 → 47.390` at w16), so `u_mean` stays one bulk
-/// width inside.  Outside mass moved only at the sharpest ramp
-/// (`0.05 → 0.0667 ± 0.0333` at w4 `κ = 20` `δ = 0.01`) and `layer_max` stays
-/// `0` in `25` of `27` cells; §R15.3c records the table and what would move it
-/// (a `δ` ladder on the measured u-scale, not a different `α`).
+/// knob a layer needs.  Measuring it only works if `τ` does not move with it:
+/// while `τ` was placed from a reference chain run at *this* tilt, a smaller
+/// `α` was also a wider ruler (`ref_sd 5.179 → 8.582` at w4, `16.610 → 47.390`
+/// at w16) and `u_mean` stayed one bulk width inside.  `τ` is now pinned by a
+/// reference chain at `SOFT_TAU_ALPHA`, so this constant moves the equilibrium
+/// alone.
 const SOFT_ALPHA: f64 = 0.005;
+/// The tilt the reference chain is run at, and therefore the tilt at which
+/// `τ` is defined.  Pinned at the shared `ALPHA` rather than at `SOFT_ALPHA`: a
+/// `τ` is a property of the target family, and deriving it at the same tilt as
+/// the measurement is what made the first α sweep uninterpretable (lowering the
+/// tilt lowered `u_mean` only by the width it added to the ruler).  With this
+/// pinned, the two tilts are separable: the campaign tilt decides where the
+/// equilibrium sits relative to a fixed boundary.
+const SOFT_TAU_ALPHA: f64 = ALPHA;
 /// Seed families for the measurement chains.  One chain per cell cannot carry
 /// an uncertainty interval (its `200` draws are autocorrelated), so each cell
 /// is run under the same three families the rest of R15 uses and the row
@@ -1003,7 +1016,7 @@ fn run_softplus() {
     let fit = EvalSplit::new(input, &ladder);
 
     println!(
-        "r15_3=soft_protocol fixture=ultrabert_20ng4 fit_rows={} shapes={} kappas={:?} deltas={:?} alpha={SOFT_ALPHA} seeds={SOFT_SEEDS:?} tau_rule=entry_plus_ref_sd sd_factor={SOFT_TAU_SD_FACTOR} kappa_ref={SOFT_TAU_KAPPA} delta_ref={SOFT_TAU_DELTA} draws={SOFT_DRAWS} members={MEMBERS} warm_steps={WARM_STEPS} enter_steps={ENTER_STEPS} hitrun_moves={HITRUN_MOVES} hitrun_width={HITRUN_WIDTH} prior_sigma={PRIOR_SIGMA} thread_seed=101",
+        "r15_3=soft_protocol fixture=ultrabert_20ng4 fit_rows={} shapes={} kappas={:?} deltas={:?} alpha={SOFT_ALPHA} tau_alpha={SOFT_TAU_ALPHA} seeds={SOFT_SEEDS:?} tau_rule=entry_plus_ref_sd sd_factor={SOFT_TAU_SD_FACTOR} kappa_ref={SOFT_TAU_KAPPA} delta_ref={SOFT_TAU_DELTA} draws={SOFT_DRAWS} members={MEMBERS} warm_steps={WARM_STEPS} enter_steps={ENTER_STEPS} hitrun_moves={HITRUN_MOVES} hitrun_width={HITRUN_WIDTH} prior_sigma={PRIOR_SIGMA} thread_seed=101",
         fit.rows,
         SHAPES
             .iter()
@@ -1052,7 +1065,9 @@ fn run_softplus() {
         // is to place `τ` one *measured* bulk width above that entry point:
         // `τ = L(entry) + sd(reference chain)`, so the boundary sits inside the
         // draws and the ramp's width is identifiable.  Declared as a rule
-        // (`tau_rule=entry_plus_ref_sd`), measured per shape.
+        // (`tau_rule=entry_plus_ref_sd`), measured per shape at the *pinned*
+        // tilt `SOFT_TAU_ALPHA` — not at the campaign tilt — so that lowering
+        // `α` in the measurement cells does not move `τ` with it.
         // A τ above the bulk leaves the reference distribution unchanged to
         // within `α·τ` (the hinge is then numerically zero everywhere the chain
         // goes), so the reference run enters unconstrained at `τ = 1e9`.
@@ -1061,7 +1076,7 @@ fn run_softplus() {
             SatisficingConfig {
                 tau: 1e9,
                 kappa: SOFT_TAU_KAPPA,
-                alpha: SOFT_ALPHA,
+                alpha: SOFT_TAU_ALPHA,
                 delta: SOFT_TAU_DELTA,
                 hinge: Hinge::Softplus,
             },
@@ -1101,7 +1116,7 @@ fn run_softplus() {
             .sqrt();
         let tau = entry_loss + SOFT_TAU_SD_FACTOR * ref_sd;
         println!(
-            "r15_3=soft_reference shape={name} dim={dim} tau={tau:.6} reference_loss={reference_loss:.6} entry_loss={entry_loss:.6} ref_mean={ref_mean:.6} ref_sd={ref_sd:.6} ref_min={:.6} ref_max={:.6} warm_steps={} warm_stop={}",
+            "r15_3=soft_reference shape={name} dim={dim} tau={tau:.6} alpha_ref={SOFT_TAU_ALPHA} reference_loss={reference_loss:.6} entry_loss={entry_loss:.6} ref_mean={ref_mean:.6} ref_sd={ref_sd:.6} ref_min={:.6} ref_max={:.6} warm_steps={} warm_stop={}",
             free_losses.first().copied().unwrap_or(f64::NAN),
             free_losses.last().copied().unwrap_or(f64::NAN),
             warm0.steps,
