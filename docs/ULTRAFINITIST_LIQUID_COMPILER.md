@@ -35,8 +35,16 @@ growing a new common denominator per operation.
 
 ## What is still proposed (do not mistake it for implemented)
 
-- **UL1** — the `UltrafinitistGate` in `../australVM/lib/liquid/`, the
-  `pragma Liquid_Profile(Ultrafinitist)`, and the OCaml accept/reject tests.
+- **UL1** — the `UltrafinitistGate` in `../australVM/lib/liquid/` and the
+  Ultrafinitist profile's own accept/reject tests. The *declaration* half has
+  shipped: `../australVM` parses `pragma Liquid_Profile(<lane>)`
+  (`lib/CstUtil.ml`), keeps the module-level pragmas on the module body
+  (`lib/Cst.ml`, `lib/Compiler.ml`'s `prepared_module`), and resolves the build
+  lane from it (`lib/HardwareBoundsGate.ml`): the module's own declaration wins,
+  `AUSTRAL_HW_LANE` is the fallback for an unannotated tree, an unknown lane is
+  `E6001` instead of a silent `emit`, and a module that names two different
+  lanes is refused rather than one of them winning. `test/hw_lane_pragma/`
+  (9 cases) drives the real compiler for each of those.
 - **UL2 plugins** — the `decideGram` OCaml plugin extracted through
   `unfer_ocaml.drv` and loaded by `../australVM/lib/Compiler_plugin.ml`; also
   the `../australVM/lib/liquid/LiquidConstraints.ml` side of the emission.
@@ -53,9 +61,37 @@ growing a new common denominator per operation.
   parallel compilers cannot truncate it) and re-checked **in process** by
   `lib/LratBvCheck.ml`, an OCaml RUP checker with `lrat::verify_text`'s
   semantics: the compiler does not take its writer's word and needs no
-  external `lrat_check`. Still proposed there: the lane is an environment
-  declaration rather than a `pragma Liquid_Profile` (UL1), and the OCaml walk
-  places no register arrays (`E6033` remains the kernel emitter's).
+  external `lrat_check`. The lane is the module's own declaration
+  (`pragma Liquid_Profile(<lane>)`, UL1) with `AUSTRAL_HW_LANE` as the fallback.
+  `E6033` is now reachable from Austral source, and what is left is pinned
+  rather than argued. Keeping a static tile in registers is design (a): one
+  recognizer (`RegTile`) accepts a buffer the function allocates with a literal
+  count and touches only at literal indices, the CPS lowering turns it into
+  `length` variables instead of a heap buffer, and the walk reports the same
+  description as a `registers` entry. The surface that was missing is a raw
+  pointer index: `a[k]` on an `Address[T]`/`Pointer[T]` (or a reference to one)
+  types and lowers **only** in a module that declared `pragma Unsafe_Module;` —
+  the index is unchecked, so the gate is the module's own kind (and
+  `ImportResolution` already keeps pointer types out of safe modules, so the
+  index check is the inner lock). A read yields a reference to the element, not
+  its value, because `DesugarPaths` rewrites `p[k]` as `*(p[k])`: the load is the
+  node the desugarer inserted, and the C backend's `au_array_index` cast expects
+  the same shape. `Pointer` is the read-only half of the buffer protocol, so a
+  store through one is a type error, not an unchecked write. The lowering emits
+  `p + k·sizeof T` (the address `Memory.positiveOffset` computes) and resolves the
+  borrow temporary the desugarer binds, so a write to a recognized tile reaches
+  its element register; both anchor shapes are recognized (a `let` hoists its
+  initialiser into a temporary, a `var` keeps the embed inline).
+  **Measured**, in `../australVM/test/CpsLoopLoweringTest.ml`: the source buffer
+  `@embed(Address[Float64], "au_calloc($1, $2)", sizeof(Float64), 4)` written at
+  literals 0 and 3 is claimed as
+  `{"name":"reg t","dtype":"f64","len":4,"indices":[0,3]}`, lowers with no
+  allocation at all, and the JIT executes it to `1.5 + 2.5 = 4.0` out of the
+  elements. What is still *not* claimable is stated as such: a buffer from
+  `Memory.allocateBuffer` makes no register claim, because `au_calloc` sits in
+  that monomorph's body rather than the caller's, so the recognizer sees no
+  anchor; that half is unchanged and pinned by
+  `test_a_source_allocator_buffer_makes_no_register_claim`.
 - **Bitwise goals in the Why3 leg** — `E6002`/`E6003` are the bit test
   `mask & (1 << index)`. The certificate leg bit-blasts them (per-bit `and`, a
   constant shift as a wire rename), but the Why3 leg refuses them by name
@@ -64,7 +100,20 @@ growing a new common denominator per operation.
   proven by the leg that can prove it, and neither leg silently drops one.
 - **UL5–UL7** — MM0 preservation proofs for `Tast + TRL-U → CoreIR/CPS`,
   the `clif`/`isa`/`mlir_pass`/`layout_certificate` transfer certificates,
-  `trusted_edges.json`, and the Why3 self-extension round trip.
+  `trusted_edges.json`, and the Why3 self-extension round trip.   One UL5 clause
+  is measured already: a declared lane is free at codegen (`Liquid_Profile`
+  reaches the hardware gate, which is where it is read, and two builds of one
+  program that differ only in the declaration emit identical CPS bytes). The
+  refinement relation is now **drafted** — [`UL5_REFINEMENT.md`](UL5_REFINEMENT.md)
+  defines the encoding `⌜·⌝`, the ghost class, the state relation `σ_s ≈ σ_t`,
+  and states the six clauses (totality, linear consumption, span-split
+  non-aliasing, ghost erasure, `Enclosure`/`Int64` range invariance, compiler
+  self-bounds) plus the placement claim as the `reg` case of the same relation.
+  It is **proposed**, not verified: it names the one thing the existing
+  certificates cannot supply (the link from a source consumption to the CPS
+  release edge, and the byte-range address lemma `p + k·sizeof T`), proposes the
+  refinement-ledger rows MM0 would check, and lists the counterexample per clause
+  that has to exist before any of it is a claim.
 - **UL8** — the CI matrix (positive builds + N1–N10 negative controls) across
   the three workspaces.
 
