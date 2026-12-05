@@ -194,8 +194,7 @@ impl<T: EnergyTarget> Satisficing<T> {
     /// finite).
     pub fn loss(&self, theta: &[f32]) -> Option<f64> {
         self.inner
-            .energy_and_grad(theta)
-            .map(|(l, _)| l)
+            .energy(theta)
             .filter(|l| l.is_finite())
     }
 
@@ -212,6 +211,15 @@ impl<T: EnergyTarget> Satisficing<T> {
 impl<T: EnergyTarget> EnergyTarget for Satisficing<T> {
     fn dim(&self) -> usize {
         self.inner.dim()
+    }
+
+    /// `Φ_{τ,κ,α}(L(θ))` from the inner target's forward-only value: the hinge
+    /// weight is a scalar, so the slice sampler does not need the inner
+    /// gradient at all.
+    fn energy(&self, theta: &[f32]) -> Option<f64> {
+        let loss = self.loss(theta)?;
+        let (phi, weight) = self.config.phi_and_weight(loss);
+        (phi.is_finite() && weight.is_finite()).then_some(phi)
     }
 
     fn energy_and_grad(&self, theta: &[f32]) -> Option<(f64, Vec<f32>)> {
@@ -312,5 +320,70 @@ impl<P: Potential> Potential for SatisficingPotential<P> {
 
     fn label(&self) -> &'static str {
         "satisficing"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `L(θ) = ½Σ p_i (θ_i − μ_i)²` — a smooth nonnegative loss with an exact
+    /// gradient, enough to check the hinge algebra on both paths.
+    struct Quadratic {
+        p: Vec<f64>,
+        mu: Vec<f64>,
+    }
+
+    impl EnergyTarget for Quadratic {
+        fn dim(&self) -> usize {
+            self.p.len()
+        }
+        fn energy_and_grad(&self, theta: &[f32]) -> Option<(f64, Vec<f32>)> {
+            let mut u = 0.0;
+            let mut grad = Vec::with_capacity(self.p.len());
+            for (i, (&th, &mu)) in theta.iter().zip(&self.mu).enumerate() {
+                let d = f64::from(th) - mu;
+                u += 0.5 * self.p[i] * d * d;
+                grad.push((self.p[i] * d) as f32);
+            }
+            Some((u, grad))
+        }
+    }
+
+    #[test]
+    fn satisficing_energy_matches_the_gradient_path_in_and_out_of_the_hinge() {
+        // Inside the plateau the Huberized hinge is exactly zero, outside it is
+        // quadratic; both must give the same Φ from the forward-only value and
+        // from the gradient path, or a slice move would sample a different
+        // potential than the one `energy_and_grad` reports.
+        let target = Quadratic {
+            p: vec![1.0, 4.0, 0.25],
+            mu: vec![0.5, -1.0, 2.0],
+        };
+        let config = SatisficingConfig {
+            tau: 0.4,
+            kappa: 50.0,
+            alpha: 0.05,
+            delta: 0.1,
+            hinge: Hinge::Huberized,
+        };
+        let sat = Satisficing::new(target, config, "quadratic", "mean").unwrap();
+        for theta in [
+            vec![0.5f32, -1.0, 2.0],  // L = 0: inside the plateau
+            vec![0.0f32, 0.25, 2.5],  // outside it
+            vec![3.0f32, -4.0, 0.0],  // far outside
+        ] {
+            let loss = sat.loss(&theta).unwrap();
+            let forward = EnergyTarget::energy(&sat, &theta).unwrap();
+            let (paired, grad) = EnergyTarget::energy_and_grad(&sat, &theta).unwrap();
+            assert_eq!(grad.len(), theta.len());
+            assert!((forward - paired).abs() <= 1e-5 * paired.abs().max(1.0));
+            let (phi, weight) = config.phi_and_weight(loss);
+            assert!((phi - forward).abs() <= 1e-5 * phi.abs().max(1.0));
+            assert!(weight.is_finite());
+            if loss <= config.tau {
+                assert_eq!(phi, config.alpha * loss, "hinge must vanish inside");
+            }
+        }
     }
 }

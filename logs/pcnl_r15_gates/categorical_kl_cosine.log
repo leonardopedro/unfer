@@ -1,0 +1,54 @@
+r15_2_cos=protocol task=(a+b) mod 8 shapes=vocab10-d16-ff32-layers1 params=2208 k=8 grid=64 train_fraction=0.7 steps=3000 lr=0.02 seeds=3 variants=Standard,Cosine
+r15_2_cos=split family=101 train_pairs=45 ood_pairs=19
+r15_2_cos=arm family=101 variant=Teacher split=id ce=0.454723 acc=0.733333 kl_teacher=0.000000 tv_teacher=0.000000 jsd_teacher=0.000000 pinsker=0.000000
+r15_2_cos=arm family=101 variant=Standard split=id ce=1.238712 acc=0.377778 kl_teacher=0.781641 tv_teacher=0.440062 jsd_teacher=0.215574 pinsker=0.703923
+r15_2_cos=arm family=101 variant=Cosine split=id ce=1.521161 acc=0.422222 kl_teacher=1.098035 tv_teacher=0.602972 jsd_teacher=0.297071 pinsker=0.813774
+r15_2_cos=arm family=101 variant=Teacher split=ood ce=15.632377 acc=0.000000 kl_teacher=0.000000 tv_teacher=0.000000 jsd_teacher=0.000000 pinsker=0.000000
+r15_2_cos=arm family=101 variant=Standard split=ood ce=13.568910 acc=0.000000 kl_teacher=4.035032 tv_teacher=0.641459 jsd_teacher=0.355272 pinsker=0.451606
+r15_2_cos=arm family=101 variant=Cosine split=ood ce=4.404055 acc=0.000000 kl_teacher=1.918164 tv_teacher=0.728446 jsd_teacher=0.402941 pinsker=0.743823
+r15_2_cos=split family=202 train_pairs=45 ood_pairs=19
+r15_2_cos=arm family=202 variant=Teacher split=id ce=0.570368 acc=0.688889 kl_teacher=0.000000 tv_teacher=0.000000 jsd_teacher=0.000000 pinsker=0.000000
+r15_2_cos=arm family=202 variant=Standard split=id ce=1.076105 acc=0.444444 kl_teacher=0.505620 tv_teacher=0.300137 jsd_teacher=0.143362 pinsker=0.596928
+r15_2_cos=arm family=202 variant=Cosine split=id ce=1.554932 acc=0.288889 kl_teacher=0.992168 tv_teacher=0.571045 jsd_teacher=0.273795 pinsker=0.810760
+r15_2_cos=arm family=202 variant=Teacher split=ood ce=14.805305 acc=0.000000 kl_teacher=0.000000 tv_teacher=0.000000 jsd_teacher=0.000000 pinsker=0.000000
+r15_2_cos=arm family=202 variant=Standard split=ood ce=12.049633 acc=0.000000 kl_teacher=4.948448 tv_teacher=0.626198 jsd_teacher=0.365554 pinsker=0.398100
+r15_2_cos=arm family=202 variant=Cosine split=ood ce=3.239800 acc=0.052632 kl_teacher=2.130671 tv_teacher=0.686830 jsd_teacher=0.392525 pinsker=0.665436
+r15_2_cos=split family=303 train_pairs=45 ood_pairs=19
+r15_2_cos=arm family=303 variant=Teacher split=id ce=0.614156 acc=0.666667 kl_teacher=0.000000 tv_teacher=0.000000 jsd_teacher=0.000000 pinsker=0.000000
+r15_2_cos=arm family=303 variant=Standard split=id ce=1.060338 acc=0.466667 kl_teacher=0.440677 tv_teacher=0.268018 jsd_teacher=0.123877 pinsker=0.570978
+r15_2_cos=arm family=303 variant=Cosine split=id ce=1.605999 acc=0.311111 kl_teacher=0.966733 tv_teacher=0.554319 jsd_teacher=0.264185 pinsker=0.797299
+r15_2_cos=arm family=303 variant=Teacher split=ood ce=15.987188 acc=0.000000 kl_teacher=0.000000 tv_teacher=0.000000 jsd_teacher=0.000000 pinsker=0.000000
+r15_2_cos=arm family=303 variant=Standard split=ood ce=11.005728 acc=0.000000 kl_teacher=3.910885 tv_teacher=0.529975 jsd_teacher=0.306086 pinsker=0.378994
+r15_2_cos=arm family=303 variant=Cosine split=ood ce=3.712331 acc=0.052632 kl_teacher=1.940894 tv_teacher=0.727473 jsd_teacher=0.394565 pinsker=0.738467
+r15_2_cos=aggregate split=id variant=Cosine metric=acc mean=0.340741 se_across_seeds=0.041243
+r15_2_cos=aggregate split=id variant=Cosine metric=ce mean=1.560697 se_across_seeds=0.024660
+r15_2_cos=aggregate split=id variant=Cosine metric=jsd_teacher mean=0.278350 se_across_seeds=0.009763
+r15_2_cos=aggregate split=id variant=Cosine metric=kl_teacher mean=1.018979 se_across_seeds=0.040204
+r15_2_cos=aggregate split=id variant=Cosine metric=tv_teacher mean=0.576112 se_across_seeds=0.014271
+r15_2_cos=aggregate split=id variant=Standard metric=acc mean=0.429630 se_across_seeds=0.026708
+r15_2_cos=aggregate split=id variant=Standard metric=ce mean=1.125051 se_across_seeds=0.057012
+r15_2_cos=aggregate split=id variant=Standard metric=jsd_teacher mean=0.160938 se_across_seeds=0.027891
+r15_2_cos=aggregate split=id variant=Standard metric=kl_teacher mean=0.575979 se_across_seeds=0.104526
+r15_2_cos=aggregate split=id variant=Standard metric=tv_teacher mean=0.336072 se_across_seeds=0.052815
+r15_2_cos=aggregate split=id variant=Teacher metric=acc mean=0.696296 se_across_seeds=0.019598
+r15_2_cos=aggregate split=id variant=Teacher metric=ce mean=0.546416 se_across_seeds=0.047557
+r15_2_cos=aggregate split=id variant=Teacher metric=jsd_teacher mean=0.000000 se_across_seeds=0.000000
+r15_2_cos=aggregate split=id variant=Teacher metric=kl_teacher mean=0.000000 se_across_seeds=0.000000
+r15_2_cos=aggregate split=id variant=Teacher metric=tv_teacher mean=0.000000 se_across_seeds=0.000000
+r15_2_cos=aggregate split=ood variant=Cosine metric=acc mean=0.035088 se_across_seeds=0.017544
+r15_2_cos=aggregate split=ood variant=Cosine metric=ce mean=3.785395 se_across_seeds=0.338071
+r15_2_cos=aggregate split=ood variant=Cosine metric=jsd_teacher mean=0.396677 se_across_seeds=0.003187
+r15_2_cos=aggregate split=ood variant=Cosine metric=kl_teacher mean=1.996576 se_across_seeds=0.067368
+r15_2_cos=aggregate split=ood variant=Cosine metric=tv_teacher mean=0.714250 se_across_seeds=0.013713
+r15_2_cos=aggregate split=ood variant=Standard metric=acc mean=0.000000 se_across_seeds=0.000000
+r15_2_cos=aggregate split=ood variant=Standard metric=ce mean=12.208091 se_across_seeds=0.744156
+r15_2_cos=aggregate split=ood variant=Standard metric=jsd_teacher mean=0.342304 se_across_seeds=0.018351
+r15_2_cos=aggregate split=ood variant=Standard metric=kl_teacher mean=4.298122 se_across_seeds=0.327132
+r15_2_cos=aggregate split=ood variant=Standard metric=tv_teacher mean=0.599210 se_across_seeds=0.034897
+r15_2_cos=aggregate split=ood variant=Teacher metric=acc mean=0.000000 se_across_seeds=0.000000
+r15_2_cos=aggregate split=ood variant=Teacher metric=ce mean=15.474956 se_across_seeds=0.350142
+r15_2_cos=aggregate split=ood variant=Teacher metric=jsd_teacher mean=0.000000 se_across_seeds=0.000000
+r15_2_cos=aggregate split=ood variant=Teacher metric=kl_teacher mean=0.000000 se_across_seeds=0.000000
+r15_2_cos=aggregate split=ood variant=Teacher metric=tv_teacher mean=0.000000 se_across_seeds=0.000000
+runtime_ok
+cosine_exit=0

@@ -1,0 +1,126 @@
+r15_3_cmp=protocol fixture=ultrabert_20ng4 held_out_class=3 fit_rows=180 id_rows=90 ood_rows=90 params=57378 members=3 seeds=3 tau_factor=1.05 knee_kappa=20 strict_kappa=2000000 hitrun_moves=60 hitrun_width=0.05 subspace_rank=2 split_steps=200 beta_z=0.1 beta_w_rule=one_over_sqrt_p omega=0.25 complement_shrink=0.5 importance_temperature_rule=percent_of_mean_member_loss
+r15_3_cmp=basis family=101 rank=2 p=57378 gram_error=5.537e-10 anchor_norm=311.143748
+r15_3_cmp=split family=101 arm=split-pcn beta_w=0.004175 omega=0 sigma_w=1 z_accept=0.9650 w_accept=0.0350 refresh_accept=NaN evals=401 loss=486.009707
+r15_3_cmp=split family=101 arm=split-komega beta_w=0.004175 omega=0.25 sigma_w=1 z_accept=0.7700 w_accept=0.0350 refresh_accept=0.3333 evals=401 loss=480.792918
+r15_3_cmp=split family=101 arm=split-shrink beta_w=0.004175 omega=0 sigma_w=0.5 z_accept=0.9700 w_accept=0.3100 refresh_accept=NaN evals=401 loss=466.754107
+r15_3_cmp=teacher family=101 tau=582.140473 mean_member_loss=554.419498 best_member=1 member_stops=["cap", "cap", "cap"] importance_temperature=27.720975 kish_ess=1.9064 weights=[0.3879, 0.6116, 0.0005] member_losses=[496.284156, 483.663783, 683.310556] anchor_loss=483.663783 anchor_in_region=1 plain_in_region=40/40 sub_in_region=40/40
+r15_3_cmp=arm family=101 split=id arm=knee rmse=0.261145 cov90=0.7389 nll=-0.580222
+r15_3_cmp=arm family=101 split=ood arm=knee rmse=0.278844 cov90=0.7000 nll=-0.612130
+r15_3_cmp=arm family=101 split=id arm=knee-swa rmse=1.035311 cov90=0.0167 nll=39.697115
+r15_3_cmp=arm family=101 split=ood arm=knee-swa rmse=0.933405 cov90=0.0167 nll=26.257394
+r15_3_cmp=arm family=101 split=id arm=knee-mean rmse=0.163423 cov90=0.8778 nll=-1.092620
+r15_3_cmp=arm family=101 split=ood arm=knee-mean rmse=0.155814 cov90=0.8722 nll=-1.157653
+r15_3_cmp=arm family=101 split=id arm=importance-knee rmse=0.206855 cov90=0.8056 nll=-0.899052
+r15_3_cmp=arm family=101 split=ood arm=importance-knee rmse=0.199129 cov90=0.8333 nll=-0.991012
+r15_3_cmp=arm family=101 split=id arm=hitrun rmse=0.267399 cov90=0.6944 nll=-0.445408
+r15_3_cmp=arm family=101 split=ood arm=hitrun rmse=0.277061 cov90=0.6611 nll=-0.571332
+r15_3_cmp=arm family=101 split=id arm=sub-hitrun rmse=0.261197 cov90=0.7056 nll=-0.491632
+r15_3_cmp=arm family=101 split=ood arm=sub-hitrun rmse=0.280317 cov90=0.6778 nll=-0.572488
+r15_3_cmp=arm family=101 split=id arm=split-pcn rmse=0.260432 cov90=0.7444 nll=-0.584575
+r15_3_cmp=arm family=101 split=ood arm=split-pcn rmse=0.276096 cov90=0.6833 nll=-0.637168
+r15_3_cmp=arm family=101 split=id arm=split-komega rmse=0.257963 cov90=0.7611 nll=-0.612798
+r15_3_cmp=arm family=101 split=ood arm=split-komega rmse=0.276920 cov90=0.7167 nll=-0.623236
+r15_3_cmp=arm family=101 split=id arm=split-shrink rmse=0.259020 cov90=0.7389 nll=-0.584268
+r15_3_cmp=arm family=101 split=ood arm=split-shrink rmse=0.280390 cov90=0.7167 nll=-0.605122
+r15_3_cmp=basis family=202 rank=2 p=57378 gram_error=7.597e-10 anchor_norm=309.338866
+r15_3_cmp=split family=202 arm=split-pcn beta_w=0.004175 omega=0 sigma_w=1 z_accept=0.8450 w_accept=0.0650 refresh_accept=NaN evals=401 loss=799.560156
+r15_3_cmp=split family=202 arm=split-komega beta_w=0.004175 omega=0.25 sigma_w=1 z_accept=0.6500 w_accept=0.0650 refresh_accept=0.1132 evals=401 loss=788.662491
+r15_3_cmp=split family=202 arm=split-shrink beta_w=0.004175 omega=0 sigma_w=0.5 z_accept=0.8500 w_accept=0.3150 refresh_accept=NaN evals=401 loss=777.353096
+r15_3_cmp=teacher family=202 tau=1028.927912 mean_member_loss=979.931345 best_member=2 member_stops=["cap", "cap", "cap"] importance_temperature=48.996567 kish_ess=1.4132 weights=[0.0002, 0.1776, 0.8222] member_losses=[1234.858131, 890.011883, 814.924021] anchor_loss=814.924021 anchor_in_region=1 plain_in_region=40/40 sub_in_region=40/40
+r15_3_cmp=arm family=202 split=id arm=knee rmse=0.246443 cov90=0.7944 nll=-0.678564
+r15_3_cmp=arm family=202 split=ood arm=knee rmse=0.286496 cov90=0.7444 nll=-0.500434
+r15_3_cmp=arm family=202 split=id arm=knee-swa rmse=1.144608 cov90=0.0389 nll=38.698124
+r15_3_cmp=arm family=202 split=ood arm=knee-swa rmse=1.132478 cov90=0.0556 nll=31.790372
+r15_3_cmp=arm family=202 split=id arm=knee-mean rmse=0.172159 cov90=0.8778 nll=-1.030726
+r15_3_cmp=arm family=202 split=ood arm=knee-mean rmse=0.195619 cov90=0.8833 nll=-0.912564
+r15_3_cmp=arm family=202 split=id arm=importance-knee rmse=0.211710 cov90=0.8222 nll=-0.834791
+r15_3_cmp=arm family=202 split=ood arm=importance-knee rmse=0.242896 cov90=0.8056 nll=-0.705008
+r15_3_cmp=arm family=202 split=id arm=hitrun rmse=0.245048 cov90=0.7778 nll=-0.683224
+r15_3_cmp=arm family=202 split=ood arm=hitrun rmse=0.285431 cov90=0.7278 nll=-0.520102
+r15_3_cmp=arm family=202 split=id arm=sub-hitrun rmse=0.241090 cov90=0.7556 nll=-0.693929
+r15_3_cmp=arm family=202 split=ood arm=sub-hitrun rmse=0.297642 cov90=0.7000 nll=-0.367606
+r15_3_cmp=arm family=202 split=id arm=split-pcn rmse=0.244056 cov90=0.7778 nll=-0.689770
+r15_3_cmp=arm family=202 split=ood arm=split-pcn rmse=0.277382 cov90=0.7389 nll=-0.568650
+r15_3_cmp=arm family=202 split=id arm=split-komega rmse=0.241407 cov90=0.7889 nll=-0.725444
+r15_3_cmp=arm family=202 split=ood arm=split-komega rmse=0.284904 cov90=0.7333 nll=-0.497159
+r15_3_cmp=arm family=202 split=id arm=split-shrink rmse=0.242569 cov90=0.8000 nll=-0.705962
+r15_3_cmp=arm family=202 split=ood arm=split-shrink rmse=0.280030 cov90=0.7278 nll=-0.553150
+r15_3_cmp=basis family=303 rank=2 p=57378 gram_error=5.787e-10 anchor_norm=308.371096
+r15_3_cmp=split family=303 arm=split-pcn beta_w=0.004175 omega=0 sigma_w=1 z_accept=0.8300 w_accept=0.1150 refresh_accept=NaN evals=401 loss=749.161406
+r15_3_cmp=split family=303 arm=split-komega beta_w=0.004175 omega=0.25 sigma_w=1 z_accept=0.6300 w_accept=0.0850 refresh_accept=0.1064 evals=401 loss=759.901400
+r15_3_cmp=split family=303 arm=split-shrink beta_w=0.004175 omega=0 sigma_w=0.5 z_accept=0.8300 w_accept=0.3550 refresh_accept=NaN evals=401 loss=754.259920
+r15_3_cmp=teacher family=303 tau=1101.491442 mean_member_loss=1049.039469 best_member=1 member_stops=["cap", "cap", "cap"] importance_temperature=52.451973 kish_ess=1.0035 weights=[0.0004, 0.9982, 0.0014] member_losses=[1211.928291, 795.290079, 1139.900036] anchor_loss=795.290079 anchor_in_region=1 plain_in_region=40/40 sub_in_region=40/40
+r15_3_cmp=arm family=303 split=id arm=knee rmse=0.193211 cov90=0.8000 nll=-1.060291
+r15_3_cmp=arm family=303 split=ood arm=knee rmse=0.248069 cov90=0.7167 nll=-0.370474
+r15_3_cmp=arm family=303 split=id arm=knee-swa rmse=1.044325 cov90=0.0167 nll=29.264183
+r15_3_cmp=arm family=303 split=ood arm=knee-swa rmse=1.032573 cov90=0.0444 nll=27.451626
+r15_3_cmp=arm family=303 split=id arm=knee-mean rmse=0.138962 cov90=0.9056 nll=-1.302554
+r15_3_cmp=arm family=303 split=ood arm=knee-mean rmse=0.193771 cov90=0.8000 nll=-0.658776
+r15_3_cmp=arm family=303 split=id arm=importance-knee rmse=0.192893 cov90=0.8000 nll=-1.061837
+r15_3_cmp=arm family=303 split=ood arm=importance-knee rmse=0.247786 cov90=0.7167 nll=-0.372061
+r15_3_cmp=arm family=303 split=id arm=hitrun rmse=0.195477 cov90=0.7944 nll=-1.032862
+r15_3_cmp=arm family=303 split=ood arm=hitrun rmse=0.255906 cov90=0.7167 nll=-0.199734
+r15_3_cmp=arm family=303 split=id arm=sub-hitrun rmse=0.194540 cov90=0.8278 nll=-0.960343
+r15_3_cmp=arm family=303 split=ood arm=sub-hitrun rmse=0.258028 cov90=0.7167 nll=-0.316554
+r15_3_cmp=arm family=303 split=id arm=split-pcn rmse=0.182229 cov90=0.8333 nll=-1.161087
+r15_3_cmp=arm family=303 split=ood arm=split-pcn rmse=0.242569 cov90=0.7500 nll=-0.428829
+r15_3_cmp=arm family=303 split=id arm=split-komega rmse=0.189559 cov90=0.8222 nll=-1.070550
+r15_3_cmp=arm family=303 split=ood arm=split-komega rmse=0.248910 cov90=0.7333 nll=-0.371938
+r15_3_cmp=arm family=303 split=id arm=split-shrink rmse=0.187791 cov90=0.8278 nll=-1.116712
+r15_3_cmp=arm family=303 split=ood arm=split-shrink rmse=0.239592 cov90=0.7667 nll=-0.470447
+r15_3_cmp=aggregate split=id arm=hitrun metric=cov90 mean=0.755556 se_across_seeds=0.030932
+r15_3_cmp=aggregate split=id arm=hitrun metric=nll mean=-0.720498 se_across_seeds=0.170604
+r15_3_cmp=aggregate split=id arm=hitrun metric=rmse mean=0.235974 se_across_seeds=0.021252
+r15_3_cmp=aggregate split=ood arm=hitrun metric=cov90 mean=0.701852 se_across_seeds=0.020621
+r15_3_cmp=aggregate split=ood arm=hitrun metric=nll mean=-0.430390 se_across_seeds=0.116272
+r15_3_cmp=aggregate split=ood arm=hitrun metric=rmse mean=0.272799 se_across_seeds=0.008785
+r15_3_cmp=aggregate split=id arm=importance-knee metric=cov90 mean=0.809259 se_across_seeds=0.006677
+r15_3_cmp=aggregate split=id arm=importance-knee metric=nll mean=-0.931893 se_across_seeds=0.067568
+r15_3_cmp=aggregate split=id arm=importance-knee metric=rmse mean=0.203819 se_across_seeds=0.005640
+r15_3_cmp=aggregate split=ood arm=importance-knee metric=cov90 mean=0.785185 se_across_seeds=0.035185
+r15_3_cmp=aggregate split=ood arm=importance-knee metric=nll mean=-0.689360 se_across_seeds=0.178847
+r15_3_cmp=aggregate split=ood arm=importance-knee metric=rmse mean=0.229937 se_across_seeds=0.015468
+r15_3_cmp=aggregate split=id arm=knee metric=cov90 mean=0.777778 se_across_seeds=0.019510
+r15_3_cmp=aggregate split=id arm=knee metric=nll mean=-0.773026 se_across_seeds=0.146411
+r15_3_cmp=aggregate split=id arm=knee metric=rmse mean=0.233600 se_across_seeds=0.020636
+r15_3_cmp=aggregate split=ood arm=knee metric=cov90 mean=0.720370 se_across_seeds=0.012963
+r15_3_cmp=aggregate split=ood arm=knee metric=nll mean=-0.494346 se_across_seeds=0.069827
+r15_3_cmp=aggregate split=ood arm=knee metric=rmse mean=0.271136 se_across_seeds=0.011743
+r15_3_cmp=aggregate split=id arm=knee-mean metric=cov90 mean=0.887037 se_across_seeds=0.009259
+r15_3_cmp=aggregate split=id arm=knee-mean metric=nll mean=-1.141967 se_across_seeds=0.082257
+r15_3_cmp=aggregate split=id arm=knee-mean metric=rmse mean=0.158182 se_across_seeds=0.009935
+r15_3_cmp=aggregate split=ood arm=knee-mean metric=cov90 mean=0.851852 se_across_seeds=0.026124
+r15_3_cmp=aggregate split=ood arm=knee-mean metric=nll mean=-0.909664 se_across_seeds=0.144021
+r15_3_cmp=aggregate split=ood arm=knee-mean metric=rmse mean=0.181735 se_across_seeds=0.012971
+r15_3_cmp=aggregate split=id arm=knee-swa metric=cov90 mean=0.024074 se_across_seeds=0.007407
+r15_3_cmp=aggregate split=id arm=knee-swa metric=nll mean=35.886474 se_across_seeds=3.323680
+r15_3_cmp=aggregate split=id arm=knee-swa metric=rmse mean=1.074748 se_across_seeds=0.035027
+r15_3_cmp=aggregate split=ood arm=knee-swa metric=cov90 mean=0.038889 se_across_seeds=0.011565
+r15_3_cmp=aggregate split=ood arm=knee-swa metric=nll mean=28.499797 se_across_seeds=1.681018
+r15_3_cmp=aggregate split=ood arm=knee-swa metric=rmse mean=1.032819 se_across_seeds=0.057468
+r15_3_cmp=aggregate split=id arm=split-komega metric=cov90 mean=0.790741 se_across_seeds=0.017666
+r15_3_cmp=aggregate split=id arm=split-komega metric=nll mean=-0.802931 se_across_seeds=0.137704
+r15_3_cmp=aggregate split=id arm=split-komega metric=rmse mean=0.229643 se_across_seeds=0.020604
+r15_3_cmp=aggregate split=ood arm=split-komega metric=cov90 mean=0.727778 se_across_seeds=0.005556
+r15_3_cmp=aggregate split=ood arm=split-komega metric=nll mean=-0.497444 se_across_seeds=0.072544
+r15_3_cmp=aggregate split=ood arm=split-komega metric=rmse mean=0.270244 se_across_seeds=0.010913
+r15_3_cmp=aggregate split=id arm=split-pcn metric=cov90 mean=0.785185 se_across_seeds=0.025926
+r15_3_cmp=aggregate split=id arm=split-pcn metric=nll mean=-0.811810 se_across_seeds=0.177259
+r15_3_cmp=aggregate split=id arm=split-pcn metric=rmse mean=0.228906 se_across_seeds=0.023812
+r15_3_cmp=aggregate split=ood arm=split-pcn metric=cov90 mean=0.724074 se_across_seeds=0.020621
+r15_3_cmp=aggregate split=ood arm=split-pcn metric=nll mean=-0.544882 se_across_seeds=0.061305
+r15_3_cmp=aggregate split=ood arm=split-pcn metric=rmse mean=0.265349 se_across_seeds=0.011396
+r15_3_cmp=aggregate split=id arm=split-shrink metric=cov90 mean=0.788889 se_across_seeds=0.026255
+r15_3_cmp=aggregate split=id arm=split-shrink metric=nll mean=-0.802314 se_across_seeds=0.161077
+r15_3_cmp=aggregate split=id arm=split-shrink metric=rmse mean=0.229793 se_across_seeds=0.021531
+r15_3_cmp=aggregate split=ood arm=split-shrink metric=cov90 mean=0.737037 se_across_seeds=0.015158
+r15_3_cmp=aggregate split=ood arm=split-shrink metric=nll mean=-0.542906 se_across_seeds=0.039213
+r15_3_cmp=aggregate split=ood arm=split-shrink metric=rmse mean=0.266671 se_across_seeds=0.013540
+r15_3_cmp=aggregate split=id arm=sub-hitrun metric=cov90 mean=0.762963 se_across_seeds=0.035476
+r15_3_cmp=aggregate split=id arm=sub-hitrun metric=nll mean=-0.715301 se_across_seeds=0.135727
+r15_3_cmp=aggregate split=id arm=sub-hitrun metric=rmse mean=0.232276 se_across_seeds=0.019740
+r15_3_cmp=aggregate split=ood arm=sub-hitrun metric=cov90 mean=0.698148 se_across_seeds=0.011264
+r15_3_cmp=aggregate split=ood arm=sub-hitrun metric=nll mean=-0.418883 se_across_seeds=0.078204
+r15_3_cmp=aggregate split=ood arm=sub-hitrun metric=rmse mean=0.278662 se_across_seeds=0.011466
+runtime_ok
+compare_exit=0

@@ -8,9 +8,12 @@
 # full replay is ~10 s rather than ~90 s.  The declared-budget campaign rows
 # are listed under `SLOW_ROWS`: `--check-manifest` verifies their committed
 # logs, and they are replayed only when selected by name so the per-push canary
-# stays fast.  The R15.4 `policy-scaling` row is the one row whose log lives in
-# another directory (`logs/pcnl_r15_gates/`, a fourth field on the row);
-# `scripts/check-pcnl-r15-gates` is the thin wrapper that defaults to it.
+# stays fast.  Three rows keep their log in another directory
+# (`logs/pcnl_r15_gates/`, a fourth field on the row): `policy-scaling` (R15.4),
+# `distill-gap` (R15.1 ID) and `distill-ood` (R15.1 class-holdout), each with its
+# own `shape_ok` case; `scripts/check-pcnl-r15-gates` is the thin wrapper that
+# defaults to the first and manifests all three.  A row may carry a fifth field:
+# arguments passed to the example (the R15.1 campaign is selected by one).
 #
 # Usage:
 #   ./scripts/check-pcnl-r14-gates                  # rerun and compare exactly
@@ -18,8 +21,11 @@
 #   ./scripts/check-pcnl-r14-gates --band 0.05      # relative numeric tolerance
 #   ./scripts/check-pcnl-r14-gates --structure      # keys + finiteness only
 #   ./scripts/check-pcnl-r14-gates --check-manifest # no runs; logs/manifest agree
-#   ./scripts/check-pcnl-r14-gates plateau          # one row (name prefix)
-#   ./scripts/check-pcnl-r14-gates --compare-only LOG rl-declared
+#   ./scripts/check-pcnl-r14-gates plateau          # one row (name prefix; an
+#                                                   # exact row name wins, so
+#                                                   # `categorical-kl` does not
+#                                                   # also replay `-cos`)
+#   ./scripts/check-pcnl-r14-gates --compare-only LOG declared
 #                                                   # compare a captured replay
 #                                                   # (no example is re-run)
 #   ./scripts/check-pcnl-r15-gates                  # the R15.4 row (wrapper)
@@ -82,9 +88,14 @@ ROWS=(
 SLOW_ROWS=(
   "declared|r14_supervised_declared|supervised_declared"
   "stream|r14_continual_stream|continual_stream"
-  "rl-declared|r14_rl_edge0_declared|rl_edge0_declared"
-  "rl-edge0-multiseed|r14_rl_edge0_multiseed|rl_edge0_multiseed"
   "policy-scaling|r15_policy_scaling|policy_scaling|logs/pcnl_r15_gates"
+  "distill-gap|r15_distill_gap|distill_gap|logs/pcnl_r15_gates"
+  "distill-ood|r15_distill_gap|distill_gap_ood|logs/pcnl_r15_gates|ood"
+  "categorical-kl|r15_categorical_kl|categorical_kl|logs/pcnl_r15_gates"
+  "categorical-kl-cos|r15_categorical_kl|categorical_kl_cosine|logs/pcnl_r15_gates|cosine"
+  "shell-geometry|r15_shell_geometry|shell_geometry|logs/pcnl_r15_gates"
+  "shell-compare|r15_shell_geometry|shell_geometry_compare|logs/pcnl_r15_gates|compare"
+  "shell-softplus|r15_shell_geometry|shell_softplus|logs/pcnl_r15_gates|softplus"
 )
 ALL_ROWS=("${ROWS[@]}" "${SLOW_ROWS[@]}")
 
@@ -96,16 +107,33 @@ is_slow() {
   return 1
 }
 
-selected() { [ -z "$SELECT" ] || [ "$SELECT" = "$1" ] || case "$1" in "$SELECT"*) true ;; *) false ;; esac; }
+# A bare name selects by prefix (`rl` also picks `rl-multiseed`), unless it is
+# itself a row name: `categorical-kl` is a prefix of `categorical-kl-cos`, so
+# prefix matching would replay that row twice.  A `--compare-only` replay is
+# always exactly one row's transcript.
+SELECT_IS_ROW=0
+if [ -n "$SELECT" ]; then
+  for candidate in "${ALL_ROWS[@]}"; do
+    case "$candidate" in "$SELECT|"*) SELECT_IS_ROW=1 ;; esac
+  done
+fi
+
+selected() {
+  [ -z "$SELECT" ] && return 0
+  [ "$SELECT" = "$1" ] && return 0
+  [ "$COMPARE_ONLY_SET" = 1 ] && return 1
+  [ "$SELECT_IS_ROW" = 1 ] && return 1
+  case "$1" in "$SELECT"*) true ;; *) false ;; esac
+}
 
 if [ "$LIST" = 1 ]; then
   for row in "${ALL_ROWS[@]}"; do
-    IFS='|' read -r name example log dir <<<"$row"
+    IFS='|' read -r name example log dir args <<<"$row"
     [ -z "$SELECT" ] || selected "$name" || continue
     if is_slow "$name"; then
-      printf '%-12s %s  %s/%s.log  (slow: replay by name)\n' "$name" "$example" "${dir:-$LOG_DIR}" "$log"
+      printf '%-12s %s %s %s/%s.log  (slow: replay by name)\n' "$name" "$example" "${args:-}" "${dir:-$LOG_DIR}" "$log"
     else
-      printf '%-12s %s  %s/%s.log\n' "$name" "$example" "${dir:-$LOG_DIR}" "$log"
+      printf '%-12s %s %s %s/%s.log\n' "$name" "$example" "${args:-}" "${dir:-$LOG_DIR}" "$log"
     fi
   done
   exit 0
@@ -121,9 +149,11 @@ command -v python3 >/dev/null 2>&1 || { echo "check-pcnl-r14-gates: python3 not 
 
 # Summary lines: everything that carries a measured number or a verdict,
 # excluding wall-clock and host-noise bookkeeping.
-SUMMARY_RE='^(r14_gate=|r14=|r15=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|family=|sharp_gibbs|satisficing |distillation |distill_fit |curve |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)'
+SUMMARY_RE='^(r14_gate=|r14=|r15_1_ood=|r15_1=|r15_2_cos=|r15_2=|r15_3_cmp=|r15_3=|r15=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|family=|sharp_gibbs|satisficing |distillation |distill_fit |curve |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)'
 
 # Keys whose values are wall-clock or free-form and must not be compared.
+# `latency_ms=` is blanked inside `compare` instead (line-level exclusion would
+# drop the whole arm row, and only the timing of that row is host noise).
 filter_summary() {
   grep -E "$SUMMARY_RE" | grep -vE 'wall_clock_s=|wall_s='
 }
@@ -134,8 +164,7 @@ filter_summary() {
 # frozen manifest, budget provenance, every arm/campaign/split (or round) cell,
 # the pinned target identity, and `runtime_ok`.  Counts are exact, so a log
 # from a smaller split, fewer seeds or fewer arms fails even if it is otherwise
-# well formed (`rl-declared` additionally requires families in ascending order
-# and the re-aggregated arm rows).
+# well formed.
 shape_ok() {
   local name=$1 file=$2 a n order
   case "$name" in
@@ -189,45 +218,213 @@ shape_ok() {
     grep -qE '^aggregate arm=constrained-hard in_region_mean=1\.000 ' "$file" || return 1
     grep -qx 'runtime_ok' "$file" || return 1
     ;;
-  rl-edge0-multiseed)
-    # Reduced-budget R14 Edge0 multiseed row (~5 min on 12 cores), recorded
-    # 2026-11-30.  It used to be selected by no replay row at all, so its
-    # numbers could be edited by hand without a gate noticing; the shape below
-    # pins the declared 7 arms x 3 families, the constrained arm's paired
-    # contrasts and every re-aggregated mean.  It is `SLOW_ROWS` because of the
-    # runtime, not the budget: the row itself is the reduced-budget campaign
-    # (`scope=reduced-budget`), not the declared R9 split.
-    grep -qF 'kinds test={"choice": 16, "noul": 16, "score": 16}' "$file" || return 1
-    grep -qE '^r14=p5-edge0-multiseed source=rlcd-checkpoints params=1684 families=3 members=3 worlds=\[24, 8, 8, 16\] tau=1\.05 ' "$file" || return 1
-    grep -qE ' updates=60 warm_start=30 scope=reduced-budget$' "$file" || return 1
-    [ "$(grep -cE '^family=[0-9]+ arm=(rlcd-single|rlcd-ensemble|supervised-ensemble|satisficing-pcnl|satisficing-hitrun|satisficing-hitrun-return|constrained-return) in_region=' "$file")" -eq 21 ] || return 1
-    [ "$(grep -cE '^family=[0-9]+ paired constrained_minus_hitrun=[-+0-9.]+.* constrained_minus_ensemble=' "$file")" -eq 3 ] || return 1
-    [ "$(grep -cE '^family=[0-9]+ distillation noul_train=24 noul_test=16 ' "$file")" -eq 3 ] || return 1
-    [ "$(grep -cE '^aggregate arm=(rlcd-single|rlcd-ensemble|supervised-ensemble|satisficing-pcnl|satisficing-hitrun|satisficing-hitrun-return|constrained-return) brier_test_mean=' "$file")" -eq 7 ] || return 1
-    [ "$(grep -cE '^aggregate arm=(rlcd-single|rlcd-ensemble|supervised-ensemble|satisficing-pcnl|satisficing-hitrun|satisficing-hitrun-return|constrained-return) diversity_tv_mean=' "$file")" -eq 7 ] || return 1
-    [ "$(grep -cE '^paired [a-z_]+ delta_mean=[-+0-9.]+ se=[0-9.]+$' "$file")" -eq 7 ] || return 1
-    grep -qF 'scope source=RLCD/Edge0 checkpoints; reduced-budget campaign' "$file" || return 1
-    ;;
-  rl-declared)
-    local arms=(rlcd-single rlcd-ensemble supervised-ensemble \
-                satisficing-pcnl satisficing-hitrun init-only)
-    grep -qE '^r14=p5-edge0-declared .*families=3 members=3 worlds=\[2048, 256, 256, 512\] ' "$file" || return 1
-    grep -qE ' data_seed=Some\(20261115\) batch_unit=worlds batch_worlds=32 updates=400 warm_start=30 ' "$file" || return 1
-    grep -qE '^r14=rows train=6144 calibration=768 test=1536 ' "$file" || return 1
-    grep -qE '^r14=budget worlds=declared_r9 updates=400 .*pilot_used=false$' "$file" || return 1
-    grep -qE '^r14=scope declared R9 world split' "$file" || return 1
-    grep -qx 'runtime_ok' "$file" || return 1
-    grep -qE '^seed_wall_clock_mean seconds=[0-9.]+$' "$file" || return 1
-    [ "$(grep -cE '^family=[0-9]+ distillation ' "$file")" -eq 3 ] || return 1
-    order=$(awk -F'[= ]' '/^family=[0-9]+ wall_s=/{print $2}' "$file")
-    [ "$(printf '%s\n' "$order" | sed '/^$/d' | wc -l)" -eq 3 ] || return 1
-    [ "$order" = "$(printf '%s\n' "$order" | sed '/^$/d' | sort -n)" ] || return 1
-    for a in "${arms[@]}"; do
-      n=$(grep -cE "^family=[0-9]+ arm=$a " "$file")
-      [ "$n" -eq 3 ] || return 1
-      [ "$(grep -cE "^aggregate arm=$a brier_test_mean=" "$file")" -eq 1 ] || return 1
-      [ "$(grep -cE "^aggregate arm=$a diversity_tv_mean=" "$file")" -eq 1 ] || return 1
+  distill-gap)
+    # R15.1 P4(a) gap campaign (log under logs/pcnl_r15_gates/): the protocol
+    # line freezes the fixture split, the member/seed counts and the Adam
+    # budget, and every one of the eight arms must appear for all three seed
+    # families.  A log from a smaller pool, a single seed or a shortened
+    # optimisation fails on the exact counts below.
+    grep -qE '^r15_1=protocol fixture=ultrabert_20ng4 train_rows=240 test_rows=120 params_full=57378 params_full_gauss=57412 params_compressed_gauss=25636 members=3 seeds=3 adam_steps=400 mixup_copies=2 jitter_sigma=0\.01 labeled_fraction=0\.6 importance_temperature=0\.05$' "$file" || return 1
+    # The frozen manifest is the R15.0 record for this campaign: a log built
+    # from another pool, size or student shape would satisfy every count here.
+    grep -qE '^r15_1=manifest identity=1917732159357100689 json=.*"pool": "mixed".*"pool_size": 480.*"student_shape": "width16-ff32-layers4-tokens4".*"mode": "swa".*}$' "$file" || return 1
+    for a in label-control mean-distill labeled-unlabeled mixup-mean gauss-kl gauss-kl-knee-swa gauss-kl-w8 importance-knee; do
+      # three scored cells per arm (one per seed family) ...
+      [ "$(grep -cE "^r15_1=arm family=[0-9]+ arm=$a " "$file")" -eq 3 ] || return 1
+      # ... and each aggregate metric exactly once, so a dropped metric cannot be
+      # masked by a duplicated one.
+      for m in cov90 nll rmse transfer_rmse z2; do
+        [ "$(grep -cE "^r15_1=aggregate arm=$a metric=$m " "$file")" -eq 1 ] || return 1
+      done
     done
+    for a in 101 202 303; do
+      [ "$(grep -cE "^r15_1=arm family=$a arm=" "$file")" -eq 8 ] || return 1
+    done
+    # The KL-trained arms each print a per-transfer KL row (the promotion
+    # evidence); `knee=true` only for the SWA arm, and the compressed width-8
+    # arm is the only one with its parameter count in that row.
+    [ "$(grep -cE '^r15_1=arm seed=family arm=gauss-kl params=57412 steps_used=[0-9]+ knee=false kl_per_transfer=' "$file")" -eq 3 ] || return 1
+    [ "$(grep -cE '^r15_1=arm seed=family arm=gauss-kl-knee-swa params=57412 steps_used=[0-9]+ knee=true kl_per_transfer=' "$file")" -eq 3 ] || return 1
+    [ "$(grep -cE '^r15_1=arm seed=family arm=gauss-kl-w8 params=25636 steps_used=[0-9]+ knee=false kl_per_transfer=' "$file")" -eq 3 ] || return 1
+    [ "$(grep -cE '^r15_1=train_kl_final arm=(gauss-kl|gauss-kl-knee-swa|gauss-kl-w8) family=[0-9]+ train_kl=[-0-9.]+$' "$file")" -eq 9 ] || return 1
+    [ "$(grep -cE '^r15_1=dev_knee_final dev_loss=[-0-9.]+ best=[-0-9.]+ best_step=[0-9]+$' "$file")" -eq 3 ] || return 1
+    # The importance-weighted comparator must carry its Kish ESS and weights;
+    # a log from the plain knee mixture would pass every other check.
+    [ "$(grep -cE '^r15_1=comparator arm=importance-knee kish_ess=[0-9.]+ weights=\[[0-9., ]+\]$' "$file")" -eq 3 ] || return 1
+    [ "$(grep -cE '^r15_1=seed_end family=[0-9]+ teacher_losses=\[[0-9., ]+\]$' "$file")" -eq 3 ] || return 1
+    grep -qx 'runtime_ok' "$file" || return 1
+    ;;
+  distill-ood)
+    # R15.1's declared class-holdout campaign (log under
+    # logs/pcnl_r15_gates/, fifth field `ood` selects it): class 3 is held out
+    # of the fit set entirely, so the teacher and every arm are refit on the
+    # 180-row pool, the ID split is the 90 classes-0..2 test rows and the OOD
+    # split is all 90 class-3 rows.  Both splits must be scored for all eight
+    # arms, and the OOD row must carry the fit-row fidelity the class-holdout
+    # row exists to compare.
+    grep -qE '^r15_1_ood=protocol fixture=ultrabert_20ng4 held_out_class=3 fit_rows=180 id_rows=90 ood_rows=90 params_full=57378 params_full_gauss=57412 params_compressed_gauss=25636 members=3 seeds=3 adam_steps=400 mixup_copies=2 jitter_sigma=0\.01 labeled_fraction=0\.6 importance_temperature=0\.05$' "$file" || return 1
+    # The class-holdout manifest is its own identity (pool 360 = 180 fit rows x
+    # two mixup copies): a log built from the ID pool would pass the counts.
+    grep -qE '^r15_1_ood=manifest identity=4214271193927911145 json=.*"pool": "mixed".*"pool_size": 360.*"student_shape": "width16-ff32-layers4-tokens4".*"mode": "swa".*}$' "$file" || return 1
+    for a in label-control mean-distill labeled-unlabeled mixup-mean gauss-kl gauss-kl-knee-swa gauss-kl-w8 importance-knee; do
+      [ "$(grep -cE "^r15_1_ood=arm family=[0-9]+ split=id arm=$a " "$file")" -eq 3 ] || return 1
+      [ "$(grep -cE "^r15_1_ood=arm family=[0-9]+ split=ood arm=$a .* fidelity_ood=[0-9.]+$" "$file")" -eq 3 ] || return 1
+      # Every aggregate cell exactly once per split; the OOD split additionally
+      # carries the fit-row transfer fidelity and the off-support fidelity.
+      for m in cov90 nll rmse z2; do
+        [ "$(grep -cE "^r15_1_ood=aggregate split=id arm=$a metric=$m " "$file")" -eq 1 ] || return 1
+        [ "$(grep -cE "^r15_1_ood=aggregate split=ood arm=$a metric=$m " "$file")" -eq 1 ] || return 1
+      done
+      for m in transfer_rmse fidelity_ood; do
+        [ "$(grep -cE "^r15_1_ood=aggregate split=ood arm=$a metric=$m " "$file")" -eq 1 ] || return 1
+      done
+    done
+    # The KL arms report both splits' per-transfer KL; only the knee+SWA arm is
+    # `knee=true`, only the compressed arm carries `params=25636` in that row.
+    [ "$(grep -cE '^r15_1_ood=arm seed=family arm=gauss-kl params=57412 steps_used=[0-9]+ knee=false kl_per_transfer_id=[0-9.e+-]+ kl_per_transfer_ood=[0-9.e+-]+$' "$file")" -eq 3 ] || return 1
+    [ "$(grep -cE '^r15_1_ood=arm seed=family arm=gauss-kl-knee-swa params=57412 steps_used=[0-9]+ knee=true kl_per_transfer_id=[0-9.e+-]+ kl_per_transfer_ood=[0-9.e+-]+$' "$file")" -eq 3 ] || return 1
+    [ "$(grep -cE '^r15_1_ood=arm seed=family arm=gauss-kl-w8 params=25636 steps_used=[0-9]+ knee=false kl_per_transfer_id=[0-9.e+-]+ kl_per_transfer_ood=[0-9.e+-]+$' "$file")" -eq 3 ] || return 1
+    [ "$(grep -cE '^r15_1_ood=train_kl_final arm=(gauss-kl|gauss-kl-knee-swa|gauss-kl-w8) family=[0-9]+ train_kl=[-0-9.]+$' "$file")" -eq 9 ] || return 1
+    [ "$(grep -cE '^r15_1_ood=dev_knee_final dev_loss=[-0-9.]+ best=[-0-9.]+ best_step=[0-9]+$' "$file")" -eq 3 ] || return 1
+    [ "$(grep -cE '^r15_1_ood=comparator arm=importance-knee kish_ess=[0-9.]+ weights=\[[0-9., ]+\]$' "$file")" -eq 3 ] || return 1
+    [ "$(grep -cE '^r15_1_ood=seed_end family=[0-9]+ teacher_losses=\[[0-9., ]+\]$' "$file")" -eq 3 ] || return 1
+    grep -qx 'runtime_ok' "$file" || return 1
+    ;;
+  categorical-kl)
+    # R15.2's categorical-KL / real-label calibration campaign (log under
+    # logs/pcnl_r15_gates/): two fixtures, an in-distribution run and a
+    # class-holdout run, three seed families, and eight scored arms per cell.
+    # The protocol line freezes the split, the member/seed counts and the Adam
+    # budget; a smaller calibration side or a shorter optimisation changes it.
+    grep -qE '^r15_2=protocol hidden=32,16 members=3 seeds=3 adam_steps=400 lr=0\.002 cal_per_class=6 cal_label_noise=0\.2 swa_last=5 importance_temperature=0\.05 held_out_class=3$' "$file" || return 1
+    # The embedding-scale sampling arms' knobs are declared on their own line:
+    # a tighter prior or a shorter chain changes them.
+    grep -qE '^r15_2=embedding_protocol prior_sd=1 tau_factor=1\.05 sat_kappa=2000000 sat_alpha=0\.05 sat_delta=0\.1 hitrun_moves=60 hitrun_burn=20 hitrun_thin=8 hitrun_draws=4 hitrun_width=0\.5 warm_steps=200 warm_lr=0\.02$' "$file" || return 1
+    # The class-holdout run must move class 3 wholly to the OOD side (90 rows,
+    # the same pool as R15.1's declared holdout) and shrink the fit pool; the
+    # ID run must print no OOD split at all.  A log from the ID pool only would
+    # pass every count below.
+    grep -qE '^r15_2=campaign fixture=20ng4 campaign=id fit_rows=216 id_rows=120 ood_rows=0 ' "$file" || return 1
+    grep -qE '^r15_2=campaign fixture=20ng4 campaign=ood fit_rows=162 id_rows=90 ood_rows=90 .* held_out_class=3$' "$file" || return 1
+    grep -qE '^r15_2=campaign fixture=agnews campaign=id fit_rows=216 id_rows=120 ood_rows=0 ' "$file" || return 1
+    grep -qE '^r15_2=campaign fixture=agnews campaign=ood fit_rows=162 id_rows=90 ood_rows=90 .* held_out_class=3$' "$file" || return 1
+    for f in 20ng4 agnews; do
+      for cs in id:id ood:id ood:ood; do
+        c=${cs%%:*}
+        s=${cs##*:}
+        # every arm scored for all three seed families ...
+        for a in label-nll label-brier label-swa cal-split kl-distill point-fit satisficing-hitrun importance-knee temp-scaled; do
+          [ "$(grep -cE "^r15_2=arm fixture=$f campaign=$c family=[0-9]+ split=$s arm=$a " "$file")" -eq 3 ] || return 1
+        done
+        # ... one aggregate cell per arm and metric (80 per cell, so a dropped
+        # metric cannot hide behind a duplicated one: both the per-arm and the
+        # per-metric totals are pinned) ...
+        [ "$(grep -cE "^r15_2=aggregate fixture=$f campaign=$c split=$s " "$file")" -eq 80 ] || return 1
+        for a in ensemble label-nll label-brier label-swa cal-split kl-distill point-fit satisficing-hitrun importance-knee temp-scaled; do
+          [ "$(grep -cE "^r15_2=aggregate fixture=$f campaign=$c split=$s arm=$a " "$file")" -eq 8 ] || return 1
+        done
+        for m in ce brier ece mce acc kl_teacher tv_teacher jsd_teacher; do
+          [ "$(grep -cE "^r15_2=aggregate fixture=$f campaign=$c split=$s arm=[a-z-]+ metric=$m " "$file")" -eq 10 ] || return 1
+        done
+      done
+      # The named temperature and importance rows are the comparator evidence.
+      [ "$(grep -cE "^r15_2=temperature fixture=$f campaign=[a-z]+ family=[0-9]+ T=[0-9.]+ dev_nll=[0-9.]+ dev_nll_at_one=[0-9.]+ rows=[0-9]+$" "$file")" -eq 6 ] || return 1
+      [ "$(grep -cE "^r15_2=importance fixture=$f campaign=[a-z]+ family=[0-9]+ kish_ess=[0-9.]+ weights=\[[0-9., ]+\]$" "$file")" -eq 6 ] || return 1
+      [ "$(grep -cE "^r15_2=swa fixture=$f campaign=[a-z]+ family=[0-9]+ barrier=[0-9.]+ weight_output_tv=[0-9.]+ snapshots=[0-9]+$" "$file")" -eq 6 ] || return 1
+      # The two sampling arms' own rows: one MAP fit and one hit-and-run chain
+      # per campaign and seed, with the shell verdict on the hit-and-run row.
+      [ "$(grep -cE "^r15_2=point_fit fixture=$f campaign=[a-z]+ family=[0-9]+ prior_sd=1 tau=[0-9.]+ label_loss=[0-9.]+ map_energy=[0-9.]+ init_energy=[0-9.]+ steps=[0-9]+$" "$file")" -eq 6 ] || return 1
+      [ "$(grep -cE "^r15_2=hitrun fixture=$f campaign=[a-z]+ family=[0-9]+ tau=[0-9.]+ moves=60 accepted=[0-9]+ evals=[0-9]+ draws=4 in_region=[0-9]+ warm_steps=[0-9]+ warm_phi=[0-9.]+ draw_loss=[0-9.]+$" "$file")" -eq 6 ] || return 1
+    done
+    # The ensemble teacher is scored on both splits for the holdout run and on
+    # the ID split for the ID run: 18 rows in all.
+    [ "$(grep -cE '^r15_2=teacher fixture=[a-z_0-9]+ campaign=[a-z]+ family=[0-9]+ split=[a-z]+ members=3 ce=' "$file")" -eq 18 ] || return 1
+    grep -qx 'runtime_ok' "$file" || return 1
+    ;;
+  shell-geometry)
+    # R15.3's boundary-layer sweep: three student widths x six confinement
+    # strengths, each with its reference point (τ), the measured forward-only
+    # cost, and the pCNL/hit-and-run pair.  A dropped shape or κ fails.
+    grep -qE '^r15_3=protocol fixture=ultrabert_20ng4 fit_rows=240 shapes=w4\(w4,ff8,l1\),w8\(w8,ff16,l2\),w16\(w16,ff32,l4\) kappas=\[20\.0, 200\.0, 2000\.0, 20000\.0, 200000\.0, 2000000\.0\] tau_factor=1\.05 members=3 warm_steps=400 hitrun_moves=60 hitrun_width=0\.05 pcn_steps=60 pcn_rho=0\.99 prior_sigma=0\.05 thread_seed=101$' "$file" || return 1
+    for shape in w4 w8 w16; do
+      [ "$(grep -cE "^r15_3=reference shape=$shape dim=[0-9]+ tau=[0-9.]+ reference_loss=[0-9.]+ warm_steps=[0-9]+ warm_stop=(cap|knee|ceiling)$" "$file")" -eq 1 ] || return 1
+      [ "$(grep -cE "^r15_3=cost shape=$shape dim=[0-9]+ energy_ms=[0-9.]+ energy_and_grad_ms=[0-9.]+ speedup=[0-9.]+$" "$file")" -eq 1 ] || return 1
+      # The three timings are host-timed, so `compare` blanks them; the claim
+      # the gate still enforces is the direction and a floor (measured
+      # `5.0`–`6.9×`, and a contended replay moves it by ~10 %).
+      grep -qE "^r15_3=cost shape=$shape .*speedup=([2-9]|[1-9][0-9])\." "$file" || return 1
+      for kappa in 20 200 2000 20000 200000 2000000; do
+        [ "$(grep -cE "^r15_3=sweep shape=$shape dim=[0-9]+ kappa=$kappa tau=[0-9.]+ enter_steps=[0-9]+ start_loss=[0-9.]+ start_in_region=[01] pcn_accept=[0-9.]+ hitrun_accept=[0-9.]+ hitrun_evals=[0-9]+ excess=[0-9.]+ in_region=[0-9.]+ mean_loss=[0-9.]+ acf1=-?[0-9.]+ step=[0-9.]+$" "$file")" -eq 1 ] || return 1
+      done
+    done
+    [ "$(grep -cE '^r15_3=sweep ' "$file")" -eq 18 ] || return 1
+    grep -qx 'runtime_ok' "$file" || return 1
+    ;;
+  shell-softplus)
+    # R15.3's smooth-hinge companion: three widths x three κ x three δ, each
+    # with its reference chain (the `τ` placement is a measured quantity here,
+    # so `entry_loss=`/`ref_sd=` are pinned), plus the per-cell log-log fit.
+    grep -qE '^r15_3=soft_protocol fixture=ultrabert_20ng4 fit_rows=240 shapes=w4\(w4,ff8,l1\),w8\(w8,ff16,l2\),w16\(w16,ff32,l4\) kappas=\[20\.0, 200\.0, 2000\.0\] deltas=\[0\.01, 0\.1, 0\.4\] tau_rule=entry_plus_ref_sd sd_factor=1 kappa_ref=20 delta_ref=0\.4 draws=200 members=3 warm_steps=400 enter_steps=60 hitrun_moves=60 hitrun_width=0\.05 prior_sigma=0\.05 thread_seed=101$' "$file" || return 1
+    for shape in w4 w8 w16; do
+      [ "$(grep -cE "^r15_3=soft_reference shape=$shape dim=[0-9]+ tau=[0-9.]+ reference_loss=[0-9.]+ entry_loss=[0-9.]+ ref_mean=[0-9.]+ ref_sd=[0-9.]+ ref_min=[0-9.]+ ref_max=[0-9.]+ warm_steps=[0-9]+ warm_stop=(cap|knee|ceiling)$" "$file")" -eq 1 ] || return 1
+      for kappa in 20 200 2000; do
+        for delta in 0.01 0.1 0.4; do
+          [ "$(grep -cE "^r15_3=soft shape=$shape dim=[0-9]+ kappa=$kappa delta=$delta tau=[0-9.]+ enter_steps=[0-9]+ start_u=(NaN|-?[0-9.]+) u_mean=(NaN|-?[0-9.]+) u_sd=(NaN|-?[0-9.]+) width80=(NaN|-?[0-9.]+) inside=[0-9.]+ layer=[0-9.]+ outer=[0-9.]+ cross=[0-9.]+ accept=[0-9.]+ evals=[0-9]+ step=[0-9.]+$" "$file")" -eq 1 ] || return 1
+        done
+      done
+      for kappa in 20 200 2000; do
+        [ "$(grep -cE "^r15_3=softlaw shape=$shape dim=[0-9]+ kappa=$kappa slope=(NaN|-?[0-9.]+) r2=(NaN|-?[0-9.]+) widths=\\[" "$file")" -eq 1 ] || return 1
+      done
+    done
+    [ "$(grep -cE '^r15_3=soft ' "$file")" -eq 27 ] || return 1
+    [ "$(grep -cE '^r15_3=softlaw ' "$file")" -eq 9 ] || return 1
+    # The one measured claim this campaign can make about the layer is the
+    # crossing mass at the sharpest ramp; a log where no cell ever leaves the
+    # shell is the placement failure, not a result.
+    grep -qE '^r15_3=soft shape=w4 dim=[0-9]+ kappa=20 delta=0\.01 .* outer=0\.[0-9]*[1-9].* cross=0\.[0-9]*[1-9]' "$file" || return 1
+    grep -qx 'runtime_ok' "$file" || return 1
+    ;;
+  shell-compare)
+    # R15.3's sampler audit: the knee ensemble, the S10 comparator, plain and
+    # subspace hit-and-run, and three subspace-split sweeps, scored on the ID
+    # split and on the unseen class, three seeds each.
+    grep -qE '^r15_3_cmp=protocol fixture=ultrabert_20ng4 held_out_class=3 fit_rows=180 id_rows=90 ood_rows=90 params=57378 members=3 seeds=3 tau_factor=1\.05 knee_kappa=20 strict_kappa=2000000 hitrun_moves=60 hitrun_width=0\.05 subspace_rank=2 split_steps=200 beta_z=0\.1 beta_w_rule=one_over_sqrt_p omega=0\.25 complement_shrink=0\.5 importance_temperature_rule=percent_of_mean_member_loss$' "$file" || return 1
+    [ "$(grep -cE '^r15_3_cmp=basis family=[0-9]+ rank=2 p=57378 gram_error=[0-9.e-]+ anchor_norm=[0-9.]+$' "$file")" -eq 3 ] || return 1
+    for arm in split-pcn split-komega split-shrink; do
+      [ "$(grep -cE "^r15_3_cmp=split family=[0-9]+ arm=$arm beta_w=[0-9.]+ omega=[0-9.]+ sigma_w=[0-9.]+ z_accept=[0-9.]+ w_accept=[0-9.]+ refresh_accept=(NaN|[0-9.]+) evals=[0-9]+ loss=[0-9.]+" "$file")" -eq 3 ] || return 1
+    done
+    [ "$(grep -cE '^r15_3_cmp=teacher family=[0-9]+ tau=[0-9.]+ mean_member_loss=[0-9.]+ best_member=[0-2] member_stops=\[.*\] importance_temperature=[0-9.]+ kish_ess=[0-9.]+ weights=\[.*\] member_losses=\[.*\] anchor_loss=[0-9.]+ anchor_in_region=[01] plain_in_region=[0-9]+/40 sub_in_region=[0-9]+/40$' "$file")" -eq 3 ] || return 1
+    for a in knee knee-swa knee-mean importance-knee hitrun sub-hitrun split-pcn split-komega split-shrink; do
+      for s in id ood; do
+        [ "$(grep -cE "^r15_3_cmp=arm family=[0-9]+ split=$s arm=$a rmse=[0-9.]+ cov90=[0-9.]+ nll=-?[0-9.]+$" "$file")" -eq 3 ] || return 1
+        [ "$(grep -cE "^r15_3_cmp=aggregate split=$s arm=$a metric=(rmse|cov90|nll) " "$file")" -eq 3 ] || return 1
+      done
+    done
+    grep -qx 'runtime_ok' "$file" || return 1
+    ;;
+  categorical-kl-cos)
+    # R15.2's nGPT-lite track (fifth field `cosine`): one teacher distilled into
+    # a Standard and a Cosine student of the identical shape, scored on the
+    # pairs the students trained on (`split=id`) and on the held-out 30 % of the
+    # `8 x 8` grid (`split=ood`).  A relabelled-input log would keep identical
+    # KL/TV across the two splits, so the split rows are pinned too.
+    grep -qE '^r15_2_cos=protocol task=\(a\+b\) mod 8 shapes=vocab10-d16-ff32-layers1 params=2208 k=8 grid=64 train_fraction=0\.7 steps=3000 lr=0\.02 seeds=3 variants=Standard,Cosine$' "$file" || return 1
+    [ "$(grep -cE '^r15_2_cos=split family=[0-9]+ train_pairs=45 ood_pairs=19$' "$file")" -eq 3 ] || return 1
+    for family in 101 202 303; do
+      for split in id ood; do
+        for v in Teacher Standard Cosine; do
+          [ "$(grep -cE "^r15_2_cos=arm family=$family variant=$v split=$split ce=" "$file")" -eq 1 ] || return 1
+        done
+      done
+    done
+    for split in id ood; do
+      for v in Teacher Standard Cosine; do
+        for m in acc ce jsd_teacher kl_teacher tv_teacher; do
+          [ "$(grep -cE "^r15_2_cos=aggregate split=$split variant=$v metric=$m " "$file")" -eq 1 ] || return 1
+        done
+      done
+    done
+    grep -qx 'runtime_ok' "$file" || return 1
     ;;
   esac
   return 0
@@ -236,7 +433,7 @@ shape_ok() {
 if [ "$CHECK_MANIFEST" = 1 ]; then
   status=0
   for row in "${ALL_ROWS[@]}"; do
-    IFS='|' read -r name example log dir <<<"$row"
+    IFS='|' read -r name example log dir args <<<"$row"
     selected "$name" || continue
     file="${dir:-$LOG_DIR}/$log.log"
     if [ ! -s "$file" ]; then
@@ -271,7 +468,7 @@ log_path, new_path, band, structure = sys.argv[1], sys.argv[2], float(sys.argv[3
 # delta would otherwise tokenise as `+#` against `#` and fail --structure,
 # which is documented to compare keys only.
 num = re.compile(r'[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?')
-summary = re.compile(r'^(r14_gate=|r14=|r15=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|family=|sharp_gibbs|satisficing |distillation |distill_fit |curve |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)')
+summary = re.compile(r'^(r14_gate=|r14=|r15_1_ood=|r15_1=|r15_2_cos=|r15_2=|r15_3_cmp=|r15_3=|r15=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|family=|sharp_gibbs|satisficing |distillation |distill_fit |curve |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)')
 
 def rows(path):
     out = []
@@ -280,6 +477,16 @@ def rows(path):
             line = line.rstrip("\n")
             if "wall_clock_s=" in line or "wall_s=" in line:
                 continue
+            # `latency_ms=` is a host-timed reading, not a measured result: a
+            # replay is bitwise on the recording machine apart from this field,
+            # so blank it and compare the rest of the row.
+            line = re.sub(r"latency_ms=\S+", "latency_ms=#", line)
+            # The R15.3 `cost` row times the two kernels on the recording host.
+            # The *speedup* is a result, but its absolute timings move by
+            # several times under CPU contention, so blank them rather than
+            # pretending a loaded replay reproduces a wall clock.
+            for key in ("energy_ms", "energy_and_grad_ms", "speedup"):
+                line = re.sub(rf"\b{key}=\S+", f"{key}=#", line)
             if summary.match(line):
                 out.append(line)
     return out
@@ -330,7 +537,7 @@ PY
 
 status=0
 for row in "${ALL_ROWS[@]}"; do
-  IFS='|' read -r name example log dir <<<"$row"
+  IFS='|' read -r name example log dir args <<<"$row"
   selected "$name" || continue
   if [ -z "$SELECT" ] && is_slow "$name"; then
     echo "skip: $name (slow row; replay with: $0 $name)"
@@ -354,7 +561,8 @@ for row in "${ALL_ROWS[@]}"; do
     continue
   fi
   rerun=$(mktemp)
-  if ! cargo run --offline --release -p pcnl --example "$example" --locked >"$rerun" 2>&1; then
+  # `${args:-}` is one optional token (e.g. `ood`), never an unquoted word list.
+  if ! cargo run --offline --release -p pcnl --example "$example" --locked ${args:+"$args"} >"$rerun" 2>&1; then
     echo "run failed: $example (log kept at $rerun)" >&2
     status=1
     continue

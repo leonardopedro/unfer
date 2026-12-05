@@ -9247,3 +9247,940 @@ cargo run --offline --release -p pcnl --example r14_serving_bench
 cargo run --offline --release -p pcnl --example r14_heterogeneous
 ./scripts/check-pcnl-p6-gate --check
 ```
+
+## R15.0 — Lean `S0–S6` parity and the transfer manifest (2026-12-04)
+
+**Executed in this repository; no Lean was compiled.** `pcnl/tests/r15_parity.rs`
+pins the landed packets against the library surface that carries each one, and
+`pcnl/src/manifest.rs` gains the transfer record. Measured: 18 checks pass in
+both `cargo test -p pcnl --test r15_parity` and `cargo test --release -p pcnl
+--test r15_parity`; `cargo test -p pcnl --lib manifest` passes 8 (including
+`experiment::tests::manifest_identifies_the_run`); `cargo check -p pcnl
+--tests --examples` is clean.
+
+What each test pins, and against what: `S0` the Huberized plateau being
+*identically* flat (`ψ = ψ′ = 0` for `L ≤ τ`, so the weight is exactly `α`) and
+the softplus plateau floor `κδ ln 2`; `S1` the product gap `min(γ_r, 1 − ρ)`
+and its independence from `n`; `S2` the `(2 − γ̂)/(K γ̂)` variance allowance
+measured on a deterministic AR(1) series through `RunningAverage`, plus the
+straight-line barrier on a convex segment (`≤ 0`) and a two-basin ridge (`1`);
+`S3` the Gibbs form of `kl_bernoulli` and `KL(mixture) ≤ mixture KL`; `S4` the
+one-sided Pinsker bound, the dark-knowledge gap as an entropy difference and
+the squared-error ambiguity identity; `S5` the `½·R_span·H(H+1)·δ` horizon
+factor — the one R15.4 Phase 1 omitted — and its `(H+1)/2` ratio to the naive
+per-step count; `S6` the Hoeffding allowance `sqrt(ln(1/δ)/(2m))`; `S10` the
+self-normalized seed ratio and the Kish ESS bounds.
+
+Two statements have no library counterpart and are therefore computed inline
+from their definitions rather than through an invented API: the `S1` mixture
+kernel (checked on a two-state reversible chain, where contraction `(1−ω)|λ|`
+must respect the Doeblin bound `1 − ωc`) and the `S6` reset-kernel TV recursion
+(checked as the prefix-plus-tail arithmetic, not as a re-added total). That is
+weaker than a kernel-level test, and it is recorded as such.
+
+The manifest half: `RunManifest` gains `satisficing_target_id: Option<u64>` and
+`distill: Option<DistillManifest>` (pool kind, pool size/seed, student shape and
+parameter count, training mode, versioned `identity()`), appended after the
+R0–R13 keys so positional readers still find them; the parity test checks the
+identity moves for every field and that no existing key moved.
+
+**Not executed by this entry:** `R15.1`–`R15.3`, `R15.4` Phase 2, `R15.5` and
+`R15.6` (RLCD/Edge0 removal), and the `S7–S11` Lean packets — no campaign, no
+serving re-measurement, no `timepiece` build.
+
+## R15.6 — RLCD/Edge0 decoupling, CI row removal and the legacy-code deletion (2026-12-04)
+
+**Executed.** The R9/Edge0-RLCD track is removed from the crate, not merely
+unused. Nothing in this entry claims the R9 numbers are wrong; they are retired
+and archived (`pcnl/EDGE0_RLCD_PLAN.md`, `logs/pcnl_r9_gates/`,
+`logs/pcnl_r14_gates/rl_edge0_*.log` stay as history).
+
+*Decoupling first (shared non-RLCD code the deletion would otherwise take with
+it):*
+
+- `NLL_FLOOR` moved from `src/edge0_potential.rs` to
+  `src/evidence_enclosure.rs`, whose D-track enclosure is its remaining
+  consumer; `src/chart_lipschitz.rs` (also deleted) was the other reader.
+- `CALIB_BINS`, `CalibBin` and `reliability` moved from `src/r9_report.rs` into
+  `src/ensemble_diag.rs` with three fixture tests (single-bin ECE, the
+  hand-computed two-bin fixture, and empty-bin/non-finite handling). This is
+  what `R15.2` needs; the migration is done before the removal, not after.
+- `tests/d_track.rs` no longer imports any `edge0_*` module. Its three E5
+  checks now run on the live `text_head` MLP potential: an exact MH-pCN chain on
+  a one-coordinate affine chart, the certificate arithmetic `c = ω Z_lo/M`
+  (including the honest "numerically zero prior mass still contracts in
+  principle and is useless in practice" record), and the chain's posterior
+  predictive against an independent 4000-point grid quadrature. The chart's
+  reference state is non-zero on purpose — an all-zero head has softmax exactly
+  `1/2`, which made the first version of the check degenerate.
+- RLCD/Edge0 references removed from the doc comments of `src/constrained.rs`,
+  `src/readout.rs`, `src/text_head.rs` (`LossKind::Brier` is named as the plain
+  Brier proper score) and `src/lib.rs`; the `edge0_*` module bullets are gone.
+
+*CI and gate rows:* `--example r14_rl_edge0_multiseed` is out of
+`pcnl-quick-gates`'s build list in `.github/workflows/ci.yml`;
+`rl-edge0-multiseed` and `rl-declared` are out of `SLOW_ROWS` and `shape_ok` in
+`scripts/check-pcnl-r14-gates` and out of `.github/workflows/pcnl-gates.yml`
+(dispatch description, default `declared stream`, row case lists, example maps;
+the byte-exact job's timeout drops `360 → 200` min because the two 135/5-min
+rows are gone). `./scripts/check-pcnl-r14-gates --list` now prints
+`declared`, `stream`, `policy-scaling` as the slow rows and
+`--check-manifest` passes for all eight remaining rows.
+
+*Deleted:* `src/{edge0_world,edge0_model,edge0_rlcd,edge0_campaign,edge0_potential,r9_report,chart_lipschitz}.rs`,
+`tests/edge0_rlcd.rs`, and
+`examples/{edge0_campaign,r9_campaign,r9_secondary,r14_rl_edge0_multiseed,r14_rl_edge0_declared}.rs`,
+plus their `pub mod` exports. `cargo check -p pcnl --tests --examples` is clean
+after the removal.
+
+*Verification actually run:* `cargo test -p pcnl --test d_track` — 11 pass,
+including the three repointed E5 checks; `cargo test -p pcnl --lib
+ensemble_diag` — 3 new calibration tests pass;
+`cargo test -p pcnl --test r15_parity` — 18 pass (unchanged);
+`cargo check -p pcnl --tests --examples` — clean;
+`scripts/check-pcnl-gates --check-manifest`,
+`scripts/check-pcnl-r14-gates --check-manifest`,
+`scripts/check-pcnl-r15-gates --check-manifest` and
+`scripts/check-pcnl-p6-gate --check` — rc 0.
+
+*Per-push wiring for `R15.0`:* `pcnl-quick-gates` gained a
+`cargo test -p pcnl --test r15_parity` step, so the parity file listed above is
+now a per-push gate rather than only a local check.
+## R15.1 — P4(a) distillation generalisation gap: measured arms (2026-12-04)
+
+**Executed; the pre-declared promotion gate FAILS on the RMSE criterion.** New
+example `pcnl/examples/r15_distill_gap.rs`, log
+`logs/pcnl_r15_gates/distill_gap.log`, `runtime_ok` + `rc=0`. Protocol:
+the full 240-train / 120-test 20ng fixture split, `VectorShapes::new(768, 2)`
+(57,378 params), the R14 declared teacher (satisficing-hit-run ensemble,
+`M = 3`, τ 0.75, κ 2e6, α 0.05, δ 0.1, huberized hinge, prior 0.05, 200 moves,
+20 draws, seeds `family + 11k`), three seed families (101, 202, 303), Adam 400
+steps at `2e-3` for every student. Transfer pools are built from **train rows
+only** (`mixup_jitter_pool` / `labeled_unlabeled_pool` in `src/distill.rs`, with
+the provenance string and a `labeled` flag stored as data).
+
+**Protocol check against R14.** The unchanged mean-only distillation arm
+reproduces R14's published numbers exactly: test RMSE `0.387652 ± 0.000912` and
+transfer fidelity `0.005657 ± 0.000144`. The teacher comparator (S10
+self-normalised importance-weighted knee mixture, Kish ESS
+`2.717 / 2.400 / 2.386` by family) scores `0.093053 ± 0.004906` RMSE and
+`0.879167 ± 0.013394` 90 % coverage, matching R14's `0.090` teacher.
+
+Mean ± SE across the three seed families (ID campaign, 120 test rows):
+
+| arm | params | RMSE | 90 % coverage | NLL | z² | transfer RMSE | latency (120 rows) |
+|---|---|---|---|---|---|---|---|
+| label-control | 57,378 | 0.390559 ± 0.000000 | 0.372222 ± 0.009108 | 8.171628 ± 1.090262 | 14.264554 ± 1.235312 | 0.028480 ± 0.000226 | 2.92 ms |
+| mean-distill (R14) | 57,378 | 0.387652 ± 0.000912 | 0.381944 ± 0.005556 | 8.037717 ± 1.089691 | 14.078487 ± 1.243291 | 0.005657 ± 0.000144 | 2.99 ms |
+| labeled-unlabeled | 57,378 | 0.378777 ± 0.000725 | 0.394444 ± 0.011867 | 7.483610 ± 0.965367 | 13.383749 ± 1.099331 | 0.015122 ± 0.000191 | 3.01 ms |
+| mixup-mean | 57,378 | 0.302933 ± 0.006006 | 0.505556 ± 0.017067 | 3.651356 ± 0.188145 | 8.202268 ± 0.211757 | 0.185756 ± 0.001701 | 3.04 ms |
+| gauss-kl | 57,412 | 0.247743 ± 0.004461 | 0.638889 ± 0.009108 | 0.227583 ± 0.046333 | 3.720060 ± 0.052238 | 0.168666 ± 0.002304 | 3.03 ms |
+| gauss-kl-knee-swa | 57,412 | 0.253649 ± 0.004197 | 0.687500 ± 0.009623 | −0.064060 ± 0.044243 | 3.141432 ± 0.061989 | 0.171810 ± 0.002263 | 3.06 ms |
+| gauss-kl-w8 | 25,636 | 0.228762 ± 0.006707 | 0.851389 ± 0.002778 | −1.280514 ± 0.015462 | 1.283315 ± 0.043571 | 0.116328 ± 0.008505 | 1.04 ms |
+| importance-knee (S10) | 57,378 | 0.093053 ± 0.004906 | 0.879167 ± 0.013394 | 0.481835 ± 0.026450 | 1.156248 ± 0.075407 | 0.028700 ± 0.005354 | — |
+
+What moved: the transfer-pool substitution is the single biggest effect
+(mean-only distillation `0.388 → 0.303` on the mixup pool, `→ 0.379` on the
+labelled/unlabelled partition), and the joint mean+log-variance head adds the
+rest except for the last gap (`→ 0.248` full, `→ 0.229` compressed). The
+compressed `width-8, 2 layers, ff-16` head is both the most accurate student
+and the best calibrated one (`0.851` 90 % coverage, `z² = 1.28`), and at
+`1.04 ms` per 120-row batch against `3.03 ms` for the full head it preserves
+`2.92×` of the serving speedup (`≥ 2.5×` required). Latencies are host-timed
+(median of 15 batches) and are quoted from the committed log.
+
+**Gate verdict (pre-declared, applied as written): FAIL on RMSE.**
+`0.228762` on ID is `+0.139` above the teacher's `0.093`, not within `+0.025`;
+90 % coverage `0.851 ≥ 0.80` passes; out-of-sample NLL `−1.281` beats the
+equal-budget label control (`8.172`) and the R14 mean student (`8.038`);
+speedup `2.92× ≥ 2.5×` passes. The head's own out-of-sample Gaussian KL per
+transfer row is `1.372 / 1.361 / 1.225` (full), `1.207 / 1.115 / 1.073`
+(knee+SWA, stopped at steps `200 / 200 / 190` by the dev-split knee, best step
+`160 / 160 / 150`) and `0.451 / 0.450 / 0.477` (compressed) — the compressed
+head is the best out-of-sample KL of the trained arms, and still far from the
+importance-weighted mixture, which is not trained at all.
+
+Two honest caveats. (i) The point-fit arms carry **no variance of their own**;
+their NLL/coverage borrow the teacher's predictive variance `v_t`, which is
+available at serving time without labels. Only the `gauss-kl*` rows report a
+variance the student actually predicts. (ii) RMSE, not KL, is what the gate
+measures; the Gaussian-KL arms fit the *distribution* and are allowed to be
+worse in mean squared error than the posterior mixture they are compressing —
+which is exactly what the `importance-knee` row shows.
+
+*Gate wiring (2026-12-04).* `scripts/check-pcnl-r14-gates` gained two R15.1
+rows — `distill-gap` (`r15_distill_gap` → `logs/pcnl_r15_gates/distill_gap.log`)
+and `distill-ood` (same example, fifth row field = the `ood` argument →
+`logs/pcnl_r15_gates/distill_gap_ood.log`) — both `SLOW_ROWS` entries like the
+other declared campaigns. Their `shape_ok` cases assert the frozen protocol
+line, the pinned manifest identity, both/each split's cells for all eight arms
+with every aggregate metric present exactly once (a dropped metric cannot be
+masked by a duplicate), the per-transfer KL rows (`knee=true` only for the
+knee+SWA arm, `params=25636` only for the compressed one), the Kish ESS/weights
+comparator, the per-family teacher losses and `runtime_ok`. `r15_1=` and
+`r15_1_ood=` were added to the compared summary prefixes (both the shell filter
+and the python comparator), so the ID log's `93` measured lines plus
+`runtime_ok` compare as `94` summary lines and the OOD log's as `158`.
+`latency_ms=` is now blanked by the comparator (it is a host-timed reading; a
+line-level exclusion would have dropped a whole arm row), so an exact replay is
+a claim about the measured numbers only.
+`scripts/check-pcnl-r15-gates` manifests all three R15 rows and still defaults
+its replay to `policy-scaling`; `./scripts/check-pcnl-r15-gates distill-ood`
+replays a row (a full campaign, not a per-push row). Both `--check-manifest`
+invocations (`ci.yml`, `pcnl-gates.yml`) pick the rows up with no workflow
+change. Negative checks were run against mutated copies of both committed logs:
+a dropped aggregate row, a dropped or duplicated metric, a dropped seed family,
+a truncated transcript, a `240 → 120` split, a wrong compressed width and a
+wrong held-out class each exit 1; the restored logs exit 0 and `--compare-only`
+against themselves reports `ok (94)` / `ok (158)`.
+
+**Re-recorded, not re-measured.** `distill_gap.log` was regenerated by the
+replay that introduced the class-holdout campaign (2026-12-04, `1024 s` on 12
+cores). Every measured value is identical to the first capture — verified by
+diffing both transcripts with `latency_ms` masked — the only differences being
+the `dev_knee_final` line's position and the host-timed latencies (hence the
+`2.92 ms`/`3.03 ms`/`1.04 ms` and `2.92×` figures above, which replace
+`3.53`/`3.31`/`1.11` and `2.95×`).
+
+### R15.1a — declared class-holdout OOD campaign (2026-12-04)
+
+**Executed; the Gaussian-KL head holds up qualitatively but not relative to the
+teacher.** Same example, `ood` argument: class `3` is held out of the fit set
+entirely, the teacher and all seven trained arms are **refit** on the `180`
+classes-0..2 train rows, the ID split is the `90` classes-0..2 test rows, and
+the OOD split is all `90` class-3 rows (60 train + 30 test) no arm ever saw.
+Log `logs/pcnl_r15_gates/distill_gap_ood.log`, `runtime_ok`, `776 s` on 12
+cores; manifest identity `4214271193927911145` (pool `mixed`, size `360`, seed
+`424242`, mode `swa`). Every arm additionally carries its fit-row
+`transfer_rmse` and a `fidelity_ood` (student mean against the ensemble mean on
+the held-out class), so "fitted the teacher on-support" is separated from
+"tracks the teacher off-support".
+
+Mean ± SE across the three seed families, **OOD split** (90 class-3 rows):
+
+| arm | params | OOD RMSE | OOD 90 % cov | OOD NLL | OOD z² | fidelity (fit rows) | fidelity (OOD) |
+|---|---|---|---|---|---|---|---|
+| label-control | 57,378 | 0.501294 ± 0.000000 | 0.357407 ± 0.032128 | 11.467281 ± 2.376240 | 19.274006 ± 2.778826 | 0.025986 | 0.496112 |
+| mean-distill (R14) | 57,378 | 0.500910 ± 0.001481 | 0.370370 ± 0.029104 | 11.483001 ± 2.308776 | 19.291756 ± 2.675383 | 0.001090 | 0.495462 |
+| labeled-unlabeled | 57,378 | 0.497658 ± 0.001330 | 0.366667 ± 0.022453 | 11.112738 ± 2.192405 | 18.855541 ± 2.531239 | 0.010203 | 0.493737 |
+| mixup-mean | 57,378 | 0.501105 ± 0.006025 | 0.379630 ± 0.014463 | 12.512056 ± 1.455683 | 20.437197 ± 1.707291 | 0.263317 | 0.496239 |
+| gauss-kl | 57,412 | 0.350556 ± 0.003844 | 0.600000 ± 0.003208 | 2.852954 ± 0.347693 | 7.312816 ± 0.363774 | 0.203136 | 0.324320 |
+| gauss-kl-knee-swa | 57,412 | 0.439429 ± 0.020379 | 0.637037 ± 0.009799 | 2.229383 ± 0.140978 | 6.419061 ± 0.211318 | 0.259076 | 0.417383 |
+| gauss-kl-w8 | 25,636 | 0.275841 ± 0.016219 | 0.848148 ± 0.027279 | −1.156448 ± 0.039855 | 1.338172 ± 0.085196 | 0.127080 | 0.259815 |
+| importance-knee (S10) | 57,378 | 0.122174 ± 0.011577 | 0.835185 ± 0.017666 | 1.965796 ± 1.739673 | 1.541674 ± 0.104477 | 0.010501 | 0.041635 |
+
+On the ID split of the *same* run the ordering is the ID campaign's: mean-only
+arms `0.395`–`0.415`, `gauss-kl` `0.2864 ± 0.0064`, `gauss-kl-w8`
+`0.2869 ± 0.0003`, teacher `0.1045 ± 0.0111`. Per-transfer Gaussian KL
+(`id / ood`) is `1.241 / 2.750`, `1.245 / 2.335`, `1.406 / 2.100` for
+`gauss-kl`; `1.077 / 2.218`, `1.031 / 1.736`, `1.191 / 2.070` for knee+SWA
+(stopped at steps `120 / 100 / 110`, dev best at `80 / 60 / 70`); and
+`0.416 / 0.479`, `0.520 / 0.554`, `0.421 / 0.469` for the compressed head.
+
+**What the numbers say.**
+
+1. *The head does not fall apart.* Every mean-only student lands at the same
+   `0.50` RMSE with NLL `11.1`–`12.5` and 90 % coverage `0.36`–`0.38` — it is
+   predicting noise off-support. The Gaussian-KL family stays at `0.351`
+   (full) / `0.276` (compressed) RMSE with NLL `2.85` / `−1.16` and coverage
+   `0.600` / `0.848`. This is the qualitative result: the joint mean/variance
+   objective is what survives a class boundary, holding the pool fixed
+   (`mixup-mean` is on the same pool and lands at `0.50`).
+2. *The compressed head shows no OOD cost at all.* `gauss-kl-w8` is slightly
+   **better** on the held-out class than on its own ID split (`0.2758` vs
+   `0.2869` RMSE, NLL `−1.156` vs `−1.320`, coverage `0.848` vs `0.881`,
+   `z² 1.34` vs `1.13`, KL `0.501` vs `0.452`), and it keeps `2.85×` of the
+   serving speedup (`0.876 ms` vs `2.494 ms` per 120 rows) — so the `2.5×`
+   requirement holds off-support too.
+3. *It does not hold up against the teacher.* OOD RMSE `0.276` (best student)
+   vs `0.122` for the untrained importance-weighted mixture — a `+0.154` gap,
+   wider than the ID `+0.139`; the full head's OOD 90 % coverage is `0.600 <
+   0.80` with `z² 7.31`, i.e. its predicted variance is far narrower than its
+   own error off-support (the compressed head's `1.34` is the calibrated one).
+4. *Calibrated but not faithful.* The head's mean is `0.324` (`0.260`
+   compressed) from the teacher's mean on the held-out class against `0.203`
+   (`0.127`) on the fit rows, i.e. it does not track the teacher's *function*
+   off-support; the low OOD NLL comes from a predictive variance wide enough to
+   cover the miss, not from matching the teacher.
+5. *The knee rule hurts OOD.* `gauss-kl-knee-swa` is worse off-support than the
+   unstopped head (`0.439` vs `0.351` RMSE, fidelity `0.417` vs `0.324`): the
+   dev split is the last 20 % of a mixup pool built from classes 0..2, so early
+   stopping selects for in-class fit and the knee fires earlier (`100`–`120`
+   steps vs `190`–`200` on the full split).
+
+**Gate verdict.** The pre-declared ID gate still fails on RMSE, and this
+campaign does not rescue it on OOD: `0.276` vs the teacher's `0.122`. Coverage
+`≥ 0.80` is met only by the compressed head (`0.848`, teacher `0.835`), NLL
+beats the equal-budget label control by a wide margin (`−1.156` vs `11.467`,
+better in all three seed families) and is better than the teacher comparator's
+own OOD NLL in all three families (`−1.10 / −1.13 / −1.24` vs
+`0.43 / 0.03 / 5.44`), and the `≥ 2.5×` speedup holds. The teacher's OOD NLL
+is itself badly calibrated in family `303`, which is why that comparison is
+reported per family rather than as a margin.
+
+**Caveats.** (i) The targets are synthetic functions of the 768-d ultrabert
+embedding, so this is a **class holdout in feature space**, not a corpus shift:
+class-3 rows are the same 20 Newsgroups domain. (ii) The teacher is refit on the
+180-row fit pool, so the comparison measures distillation's OOD behaviour and
+not the ID teacher extrapolated. (iii) The point-fit rows again borrow the
+teacher's predictive variance; only the `gauss-kl*` rows predict their own.
+(iv) `fidelity` for `importance-knee` is its distance from the uniform ensemble
+mean (it *is* a reweighting of the teacher), so its `0.042` is self-consistency,
+not agreement with an independent predictor.
+
+**Not executed by this entry:** `R15.3`–`R15.5`; the ID manifest identity
+(`1917732159357100689`, pool `mixed`, size `480`, seed `424242`, mode `swa`) is
+the R15.0 record for the ID campaign, not a new experiment. The
+`Variant::Cosine` vs `Standard` comparison and temperature scaling were deferred
+to `R15.2` (§R15.2 below).
+
+## R15.2 — P4(b) categorical KL and real-label calibration (2026-12-04)
+
+**Executed; distillation reproduces the teacher on the fit distribution but does
+not beat the strictly-proper label control, and the cosine student is the more
+stable of the two off-support.** One example, two campaigns:
+`pcnl/examples/r15_categorical_kl.rs` with no argument runs the real-label
+categorical-KL campaign (`logs/pcnl_r15_gates/categorical_kl.log`), and with
+`cosine` runs the nGPT-lite `Standard` vs `Cosine` student comparison
+(`logs/pcnl_r15_gates/categorical_kl_cosine.log`, `60 s`). Both end
+`runtime_ok` and replay byte-identically on this host (`--compare-only`: `727`
+and `53` summary lines).
+
+The campaign was extended after its first recording with two additions, both
+measured in the same transcripts: a **per-student Jensen–Shannon row** on every
+arm (§R15.2c) and two **embedding-scale sampling arms** — a MAP `point-fit` and
+a `satisficing-hitrun` shell sampler (§R15.2d). The eight arms of §R15.2a are
+unchanged, and every table below is regenerated from the same log.
+
+### R15.2 library additions (tested)
+
+- `text_head::mlp_logits` + `text_head::KlHeadPotential` — the neural categorical
+  KL (`Σ_j t_j log(t_j/s_j)`, i.e. cross-entropy minus the teacher entropy, which
+  is a constant), with a finite-difference gradient-parity test.
+- `distill::{temperature_probs, temperature_nll, fit_temperature}` — pure
+  temperature scaling on a `241`-point log-`T` grid spanning `e^{-2.5}`–`e^{2.5}`
+  (`T=1` is a grid point, which is why family `303` of the `agnews` holdout run
+  reports `T = 1.000000` exactly), fitted on the dev side only.
+- `ensemble_diag::ece_multiclass` — the ECE/MCE binning used by every arm row.
+- `text_head::calibration_split` no longer panics on a declared-but-absent class
+  (the class-holdout campaign needs it); a *present* class with `≤ per_class`
+  rows still errors, and `calibration_split_skips_a_class_that_is_absent` pins it.
+
+### R15.2a real-label campaign: eight arms, both committed fixtures
+
+`VectorShapes::new(768, 4)`, `576` train + `120` test rows per fixture, MLP head
+`32,16` (`25,204` parameters), `3` seed families × `3` members, `400` Adam steps
+at `lr = 0.002`, calibration side `6` rows per class with `20 %` label noise,
+SWA over the last `5` snapshots, importance temperature `0.05`. Two runs per
+fixture: `campaign=id` (fit on all four classes, `216` pool rows, scored on the
+`120` test rows) and `campaign=ood` (class `3` held out of the fit set — `162`
+fit rows, ID split = the `90` classes-0..2 test rows, OOD split = all `90`
+class-3 rows, the same pool as §R15.1a). Mean ± SE across the three families;
+`acc` and `KL/TV` are the teacher-agreement and dark-knowledge columns.
+
+**20ng4, `campaign=id`, split=`id`** (teacher `ce 0.3029 ± 0.0068`, `ece 0.0655 ±
+0.0031`, `acc 0.9028`):
+
+| arm | CE | Brier | ECE | MCE | acc | KL→teacher | TV→teacher |
+|---|---|---|---|---|---|---|---|
+| kl-distill | 0.2922 ± 0.0080 | 0.1468 | 0.0670 ± 0.0037 | 0.7120 | 0.8972 | 0.0044 | 0.0130 |
+| label-brier | **0.2713 ± 0.0080** | **0.1369** | **0.0556 ± 0.0043** | 0.6380 | 0.8944 | 0.0151 | 0.0309 |
+| label-nll | 0.3101 ± 0.0098 | 0.1515 | 0.0709 ± 0.0056 | 0.7157 | 0.8944 | 0.0055 | 0.0127 |
+| label-swa | 0.3063 ± 0.0096 | 0.1504 | 0.0693 ± 0.0035 | 0.7315 | 0.8944 | 0.0053 | 0.0124 |
+| cal-split | 0.3262 ± 0.0197 | 0.1561 | 0.0710 ± 0.0044 | 0.7635 | 0.9028 | 0.0247 | 0.0279 |
+| temp-scaled | 0.2927 ± 0.0101 | 0.1466 | 0.0583 ± 0.0036 | 0.7261 | 0.8944 | 0.0056 | 0.0150 |
+| importance-knee | 0.3028 ± 0.0067 | 0.1453 | 0.0625 ± 0.0011 | 0.7569 | 0.9028 | 0.0000 | 0.0002 |
+
+**agnews, `campaign=id`, split=`id`** (teacher `ce 0.4361 ± 0.0093`, `ece 0.0831 ±
+0.0038`, `acc 0.8722`):
+
+| arm | CE | Brier | ECE | MCE | acc | KL→teacher | TV→teacher |
+|---|---|---|---|---|---|---|---|
+| kl-distill | 0.4154 ± 0.0133 | 0.2041 | 0.0850 ± 0.0032 | 0.4467 | 0.8750 | 0.0248 | 0.0358 |
+| label-brier | **0.3722 ± 0.0103** | **0.1930** | **0.0669 ± 0.0043** | 0.5715 | 0.8778 | 0.0353 | 0.0582 |
+| label-nll | 0.4353 ± 0.0143 | 0.2072 | 0.0878 ± 0.0012 | 0.5252 | 0.8778 | 0.0278 | 0.0340 |
+| label-swa | 0.4299 ± 0.0141 | 0.2065 | 0.0865 ± 0.0028 | 0.6750 | 0.8778 | 0.0275 | 0.0347 |
+| cal-split | 0.4370 ± 0.0172 | 0.2076 | 0.0939 ± 0.0033 | 0.5774 | 0.8722 | 0.0376 | 0.0395 |
+| temp-scaled | 0.4046 ± 0.0016 | 0.2016 | 0.0765 ± 0.0087 | 0.5411 | 0.8778 | 0.0609 | 0.0825 |
+| importance-knee | 0.4364 ± 0.0096 | 0.2033 | 0.0832 ± 0.0039 | 0.5768 | 0.8722 | 0.0000 | 0.0005 |
+
+**Class-holdout runs** (`campaign=ood`), ID split = classes 0..2, OOD split =
+class 3 (`90` rows, never in any fit pool):
+
+| fixture / split | teacher CE, ECE | kl-distill CE, ECE | label-brier CE, ECE | label-nll CE, ECE | temp-scaled CE, ECE |
+|---|---|---|---|---|---|
+| 20ng4 / id | 0.2000 ± 0.0079, 0.0577 | 0.1862 ± 0.0117, 0.0593 | **0.1812 ± 0.0092**, 0.0699 | 0.1851 ± 0.0132, 0.0571 | 0.2019 ± 0.0077, 0.0707 |
+| 20ng4 / ood | 5.2391 ± 0.1289, 0.9001 | 4.8181 ± 0.0331, 0.8930 | **3.9473 ± 0.0381**, **0.8377** | 5.1610 ± 0.0478, 0.9048 | 5.4443 ± 1.4702, 0.8889 |
+| agnews / id | 0.1410 ± 0.0194, 0.0239 | 0.1240 ± 0.0106, 0.0281 | 0.1371 ± 0.0056, 0.0544 | **0.1221 ± 0.0090**, 0.0234 | 0.1525 ± 0.0261, 0.0717 |
+| agnews / ood | 5.6231 ± 0.1052, 0.9425 | 5.2551 ± 0.0544, 0.9296 | 4.3604 ± 0.0463, 0.8916 | 5.7179 ± 0.0132, 0.9429 | **4.3198 ± 0.7242**, **0.8816** |
+
+Every arm's `acc` on the OOD split is `0.000000` (class `3` was never trained),
+so only the CE/Brier/ECE columns are informative there. The full per-arm rows for
+all six (fixture, campaign, split) cells, including MCE, KL/TV and `cal-split`,
+are in the log.
+
+**What the numbers say.**
+
+Paired across the three seed families (same family, same rows, difference of the
+two arms' CE — the acceptance's paired interval), a `+` means the first arm is
+worse:
+
+| cell | kl-distill − label-nll | kl-distill − label-brier | temp-scaled − label-nll | label-brier − ensemble | kl-distill − ensemble |
+|---|---|---|---|---|---|
+| 20ng4 / id | −0.0179 ± 0.0019 | +0.0209 ± 0.0004 | −0.0174 ± 0.0008 | −0.0316 ± 0.0012 | −0.0108 ± 0.0012 |
+| 20ng4 / holdout-id | +0.0011 ± 0.0016 | +0.0050 ± 0.0025 | +0.0168 ± 0.0182 | −0.0189 ± 0.0134 | −0.0138 ± 0.0157 |
+| 20ng4 / ood | −0.3429 ± 0.0322 | +0.8708 ± 0.0332 | +0.2834 ± 1.5164 | −1.2918 ± 0.1592 | −0.4210 ± 0.1288 |
+| agnews / id | −0.0199 ± 0.0018 | +0.0431 ± 0.0032 | −0.0307 ± 0.0127 | −0.0638 ± 0.0178 | −0.0207 ± 0.0210 |
+| agnews / holdout-id | +0.0019 ± 0.0022 | −0.0131 ± 0.0050 | +0.0304 ± 0.0178 | −0.0040 ± 0.0146 | −0.0171 ± 0.0110 |
+| agnews / ood | −0.4628 ± 0.0414 | +0.8947 ± 0.0767 | −1.3981 ± 0.7251 | −1.2627 ± 0.0936 | −0.3680 ± 0.0693 |
+
+1. *Distillation reproduces the teacher and nothing more.* `kl-distill` is
+   `−0.018` (`20ng4`) and `−0.020` (`agnews`) CE *below* the ensemble on the ID
+   splits with the sign consistent in all three families — i.e. it is as good as
+   the teacher whose labels it was fitted to, not better — and its KL-to-teacher
+   is the lowest of any *trained* arm on both ID campaigns (`0.0044` / `0.0248`
+   against `label-nll`'s `0.0055` / `0.0278`, a small margin, not a decisive one).
+2. *The label control matches and beats it.* `label-brier` beats `kl-distill` by
+   `0.0209 ± 0.0004` (`20ng4`) and `0.0431 ± 0.0032` (`agnews`) CE on the ID
+   splits, in every family, and wins CE, Brier and ECE in those cells; it also
+   beats the ensemble by `0.0316 ± 0.0012` / `0.0638 ± 0.0178` CE and `0.0099 ±
+   0.0012` / `0.0163 ± 0.0072` ECE on those splits (ECE figures from the same
+   paired computation, per family). This is the regime the plan asks to report explicitly: at this
+   embedding scale a strictly proper label objective is a better calibration
+   teacher than the teacher's soft labels, which are themselves only `0.065`–
+   `0.083` ECE. The one cell where distillation wins is `agnews` holdout-ID
+   (`−0.0131 ± 0.0050`, all three families).
+3. *Temperature scaling matches the label control, and matches `label-nll`
+   exactly when the fitted `T` is `1`.* Against its own backbone `temp-scaled`
+   gains `−0.0174 ± 0.0008` CE (`20ng4` ID) and `−0.0307 ± 0.0127` (`agnews` ID)
+   with ECE `0.0709 → 0.0583` and `0.0878 → 0.0765`; on `20ng4` its ECE (`0.0583`)
+   is the best of any trained arm, better than `kl-distill`'s `0.0670`. On both
+   holdout ID splits it *hurts* (`+0.0168`, `+0.0304`), where the `18`-row dev
+   side fits `T = 0.59` (`20ng4` family `101`) — temperature scaling is only as
+   good as its dev split. Fitted temperatures run `1.11`–`1.87` ID and `0.59`–
+   `1.83` under the class holdout, and `agnews` family `303` fits `T = 1.000000`
+   (`dev_nll 0.195467` at both `T` and `1.0`), at which point `temp-scaled` is
+   row-for-row identical to `label-nll` — a direct instance of the "controls
+   match distillation" case.
+4. *The fit-side calibration split hurts.* `cal-split` is the worst or
+   second-worst arm on CE in every cell (`0.3262` / `0.4370` ID, `0.2093`
+   holdout-ID): with `6` rows per class and `20 %` label noise the calibration
+   side is too small to serve as a selection set, and its KL-to-teacher is the
+   largest of the trained arms (`0.0247` / `0.0376`).
+5. *Off-support the ordering changes.* On the held-out class the teacher is the
+   most over-confident arm (`ECE 0.900` / `0.9425`, CE `5.24` / `5.62`) and
+   `label-brier` the least (`ECE 0.838` / `0.892`, CE `3.95` / `4.36`), with
+   `kl-distill` in between (`4.82` / `5.26`). Paired, `label-brier` is
+   `−1.29 ± 0.16` / `−1.26 ± 0.09` CE off the ensemble's own predictions (all
+   three families), so the Brier objective buys off-support calmness and
+   distillation does not; on `agnews` `temp-scaled` ties it
+   (`4.3198 ± 0.7242` vs `4.3604 ± 0.0463`, `17×` larger SE, unresolved at three
+   families).
+6. *SWA is a no-op here.* Every `swa` row reports `barrier = 0.000000` and
+   `weight_output_tv` between `1.2e-5` and `1.1e-4`, i.e. the last five Adam
+   snapshots sit in one basin; `label-swa` accordingly differs from `label-nll`
+   only in the fourth decimal. The R15.1 knee+SWA effect is a property of the
+   `57k`-dim point-fit geometry, not of this head.
+7. *The one-sided Pinsker check holds everywhere.* Every arm row prints
+   `pinsker = TV / √(KL/2)`; the largest of the `144` printed ratios is `0.814`
+   (`Cosine` student, family `101`, ID split), so `tvFin_le_sqrt_half_kl` is
+   satisfied on every measured pair, most of them with a large margin.
+
+### R15.2b nGPT-lite: `Variant::Cosine` vs `Variant::Standard` under distillation
+
+One teacher (`Shapes { vocab: 10, d: 16, ff: 32, layers: 1 }`, `2,208`
+parameters, `Variant::Standard`) trained `3,000` Adam steps at `lr = 0.02` on
+`(a+b) mod 8`, then KL-distilled into a `Standard` and a `Cosine` student of the
+identical shape. The campaign builds the `8 × 8` pair grid itself and holds out
+a seeded `30 %` (so `45` fit / `19` held-out pairs per family): `split=id` scores
+the pairs the students were fitted on, `split=ood` the pairs they never saw.
+`Dataset` samples with replacement, so the crate's usual `192`/`64` split covers
+the whole grid — a held-out *input* slice is the only way to ask this question at
+all, and the first version of this campaign (relabelled copies of the same
+inputs, `(2a+b) mod 8`) was discarded because the KL/TV columns were then
+identical across splits by construction.
+
+Mean ± SE across `101 / 202 / 303`:
+
+| split | variant | CE | acc | KL→teacher | TV→teacher |
+|---|---|---|---|---|---|
+| id | Teacher | 0.5464 ± 0.0476 | 0.6963 ± 0.0196 | 0 | 0 |
+| id | Standard | 1.1251 ± 0.0570 | 0.4296 ± 0.0267 | 0.5760 ± 0.1045 | 0.3361 ± 0.0528 |
+| id | Cosine | 1.5607 ± 0.0247 | 0.3407 ± 0.0412 | 1.0190 ± 0.0402 | 0.5761 ± 0.0143 |
+| ood | Teacher | 15.4750 ± 0.3501 | 0.0000 | 0 | 0 |
+| ood | Standard | 12.2081 ± 0.7442 | 0.0000 | 4.2981 ± 0.3271 | 0.5992 ± 0.0349 |
+| ood | Cosine | **3.7854 ± 0.3381** | 0.0351 ± 0.0175 | **1.9966 ± 0.0674** | 0.7143 ± 0.0137 |
+
+**Verdict on the `S8`/`GlobalLipschitz` question.** Off-support the cosine
+student is the stable one on every measure that matters: KL to the teacher
+`1.997` against `4.298` (paired `Standard − Cosine = +2.301 ± 0.262`, with the
+sign in all three families `+2.12 / +2.82 / +1.97`) and the standard student's CE
+`12.21` against `3.79` (paired `+8.42 ± 0.57`, families `+9.16 / +8.81 /
++7.29`), while on the fit pairs it is *worse* on both (KL `1.019` vs `0.576`,
+paired `−0.443 ± 0.064`; CE `1.561` vs `1.125`, paired `−0.436 ± 0.079`). That
+is the trade the sphere-normalised weights buy: a flatter function that cannot
+follow the teacher on-support but does not blow up where it has no evidence.
+`TV` moves the other way (`0.714` vs `0.599`, paired `−0.115 ± 0.042`) because
+the standard student's KL is dominated by over-confident tails that TV partly
+cancels.
+
+**Caveats, reported verbatim.** (i) The teacher itself does not generalise on
+this grid: `acc 0.000` and CE `15.5` on held-out pairs, so the OOD comparison is
+between two students, not against a competent reference — the numbers measure
+*distillation stability* (agreement with the teacher where the inputs are new),
+not task accuracy. (ii) A `d = 8`, `600`-step pilot (the first declared budget)
+left every arm at chance even on the fit pairs, so capacity and steps were
+raised before the recorded run; the pilot is not otherwise reported. (iii)
+`19` held-out pairs per family are few, and the held-out slice is a global
+`30 %` of the grid rather than a structured extrapolation, so this is a weaker
+OOD construction than the class holdout above.
+
+### R15.2c per-student Jensen–Shannon dark-knowledge rows
+
+Every arm now carries `jsd_teacher = mean_rows JS(teacher_row ‖ student_row)`,
+the symmetric bounded counterpart of the KL column. It is not the ensemble's own
+`jsd=` (that one is `H(mean) − mean H(member)` over the three teacher members and
+stays on the `teacher` lines); this one measures one student's distance from the
+soft target, which is the dark-knowledge quantity the plan asks for. The
+function is the same `ensemble_diag::js_dark_knowledge_gap`, applied to the pair
+`[teacher, student]`, where it reduces exactly to `JS(teacher ‖ student)`.
+
+`JS` (mean over families, all three families agree on the ordering):
+
+| cell | kl-distill | label-nll | label-brier | temp-scaled | point-fit | satisficing-hitrun |
+|---|---|---|---|---|---|---|
+| 20ng4 / id | 0.00107 | 0.00125 | 0.00437 | 0.00144 | 0.01606 | 0.01270 |
+| 20ng4 / holdout-id | 0.00199 | 0.00251 | 0.00710 | 0.00718 | 0.01685 | 0.01563 |
+| 20ng4 / ood | 0.00490 | 0.00673 | 0.01253 | 0.01283 | 0.03544 | 0.04045 |
+| agnews / id | 0.00583 | 0.00602 | 0.00984 | 0.01801 | 0.03766 | 0.02330 |
+| agnews / holdout-id | 0.00136 | 0.00160 | 0.00666 | 0.01270 | 0.02876 | 0.01137 |
+| agnews / ood | 0.00270 | 0.00291 | 0.00948 | 0.01541 | 0.04838 | 0.02186 |
+
+`std` on the OOD cells is `0.0015`–`0.0082` (`satisficing-hitrun` largest); on the
+ID cells it is `≤ 0.0024`. Three readings:
+
+1. *Bounded, and far from the bound.* The largest JSD anywhere is `0.0484 ≪
+   ln 2 = 0.693`, so the OOD gap that in KL looks catastrophic (`label-nll` 5.16
+   against `kl-distill` 4.82) is a few hundredths of a nat in the symmetric
+   measure. Both are the same fact; the JSD column is the one that does not
+   weight the teacher's tails.
+2. *It mostly reproduces the KL ranking.* The JSD order equals the KL order in
+   five of the six cells. The exception is `agnews / id`, where KL ranks
+   `point-fit` (`0.1290`) below `satisficing-hitrun` (`0.1438`) but JSD reverses
+   them (`0.0377` versus `0.0233`): the shell sampler is *furthest* in KL because
+   of a few over-confident rows, while its typical row is closer. That is exactly
+   the distinction the symmetric row is for, and it is reported rather than
+   resolved in favour of either metric.
+3. *The comparisons that showed distillation ≠ teacher also show in JSD.*
+   `kl-distill` is the closest trained head on every ID cell
+   (`0.00107` / `0.00583`) while `label-brier` is `4×` further on `20ng4` — the
+   same arm that beats it on CE. Dark-knowledge proximity and coding length are
+   different objectives, and this column makes the trade explicit.
+
+### R15.2d embedding-scale sampling arms: MAP `point-fit` and `satisficing-hitrun`
+
+Both arms run on the same 768-d embeddings, the same `32,16` head (`25,204`
+parameters), the same fit rows and the same `400`-step budget as §R15.2a. They
+share one declared diagonal prior on the head coordinates (`sd = 1.0`, pinned on
+`r15_2=embedding_protocol`) and one declared shell rule, `τ = 1.05 × L` where
+`L` is the summed NLL of the `label-nll` arm:
+
+- `point-fit` — Adam on the **sampled** potential `U(θ) + ½θᵀC⁻¹θ`
+  (`adam_fit_energy`), i.e. the MAP point instead of the unpenalised MLE that
+  `label-nll` reaches;
+- `satisficing-hitrun` — `Φ_{τ,κ,α}` with `κ = 2·10⁶`, `α = 0.05`, Huberized
+  hinge, entered by a `200`-step knee-stopped warm start and then moved by
+  `60` exact hit-and-run slice moves (`run_hit_and_run`, forward-only
+  evaluations), `4` draws after `20` burn-in; the last draw inside `{L ≤ τ}` is
+  scored.
+
+| cell | point-fit CE / ECE / acc | satisficing-hitrun CE / ECE / acc | teacher CE |
+|---|---|---|---|
+| 20ng4 / id | **0.2563 ± 0.0102** / 0.0846 / 0.9000 | 0.4352 ± 0.0154 / 0.0807 / 0.9028 | 0.3029 |
+| 20ng4 / holdout-id | **0.1790 ± 0.0052** / 0.0777 / 0.9556 | 0.2956 ± 0.0126 / 0.0509 / 0.9370 | 0.2000 |
+| 20ng4 / ood | 3.9636 ± 0.0218 / 0.7613 / 0.0000 | 5.1609 ± 0.1959 / 0.8705 / 0.0000 | 5.2391 |
+| agnews / id | 0.4000 ± 0.0030 / 0.0815 / 0.8639 | 0.5385 ± 0.0489 / 0.1156 / 0.8583 | 0.4361 |
+| agnews / holdout-id | 0.1710 ± 0.0028 / 0.0949 / 0.9630 | 0.1939 ± 0.0073 / 0.0497 / 0.9444 | 0.1410 |
+| agnews / ood | **3.9516 ± 0.0293** / 0.7990 / 0.0000 | 6.7230 ± 0.0068 / 0.9560 / 0.0000 | 5.6231 |
+
+Paired across the three families (same family, same rows):
+
+| cell | point-fit − label-nll | point-fit − label-brier | point-fit − ensemble | hitrun − label-nll | hitrun − point-fit |
+|---|---|---|---|---|---|
+| 20ng4 / id | −0.0538 ± 0.0005 | −0.0150 ± 0.0023 | −0.0466 ± 0.0035 | +0.1252 ± 0.0083 | +0.1789 ± 0.0084 |
+| 20ng4 / holdout-id | −0.0061 ± 0.0080 | −0.0022 ± 0.0041 | −0.0211 ± 0.0106 | +0.1105 ± 0.0041 | +0.1166 ± 0.0080 |
+| 20ng4 / ood | −1.1974 ± 0.0589 | +0.0163 ± 0.0463 | −1.2755 ± 0.1426 | −0.0001 ± 0.2084 | +1.1973 ± 0.1746 |
+| agnews / id | −0.0353 ± 0.0157 | +0.0278 ± 0.0113 | −0.0361 ± 0.0068 | +0.1032 ± 0.0480 | +0.1385 ± 0.0518 |
+| agnews / holdout-id | +0.0489 ± 0.0111 | +0.0339 ± 0.0075 | +0.0299 ± 0.0200 | +0.0718 ± 0.0036 | +0.0229 ± 0.0087 |
+| agnews / ood | −1.7663 ± 0.0255 | −0.4088 ± 0.0258 | −1.6715 ± 0.0820 | +1.0051 ± 0.0190 | +2.7714 ± 0.0292 |
+
+**What the numbers say.**
+
+1. *The MAP point fit is the best single head on coding length in five of six
+   cells, and it is the calibration trade again:* it beats `label-nll` by
+   `0.054 ± 0.001` / `0.035 ± 0.016` CE on the ID splits and by `1.20 ± 0.06` /
+   `1.77 ± 0.03` off-support, with the same sign in every family; it beats the
+   teacher ensemble in five cells. It does **not** beat `label-brier` off-support
+   on `20ng4` (`+0.016 ± 0.046`, unresolved) and loses to it on both `agnews`
+   splits (`+0.028 ± 0.011`, `+0.034 ± 0.008`, `−0.409 ± 0.026` on the holdout),
+   so the honest summary is: a weak diagonal prior is worth about as much as the
+   proper label score, and which one wins is fixture-dependent.
+2. *The shell sampler does not compete on coding length here.* `satisficing-hitrun`
+   is `+0.10` to `+0.13` CE above `label-nll` on the ID splits, ties it on the
+   `20ng4` holdout-OOD split (`−0.0001 ± 0.2084`, i.e. unresolved at three
+   families), and is `+1.01` worse on `agnews` holdout-OOD. Its ECE is not
+   uniformly better either (`0.0509` on `20ng4` holdout-ID is the best of any
+   single-head arm, `0.1156` on `agnews` ID is the worst). What it is, at this
+   scale, is a *diagnostic*: a 25k-parameter head whose chain sits in the
+   declared shell keeps `11/12` `20ng4` draws inside `{L ≤ τ}` and `12/12` on the
+   `agnews` holdout run, but only `1/12` on the `agnews` ID run, where the
+   `200`-step warm entry hits its cap above `τ` and the slice moves never bring
+   the chain back in. The `r15_2=hitrun` rows print `accepted`, `evals`,
+   `in_region`, `warm_steps`, `warm_phi` and the scored `draw_loss` verbatim.
+3. *The prior sd is a calibration choice, and a tight one is a bug in disguise.*
+   The first recorded pass used `sd = 0.08` (the initialiser's own scale). Every
+   `point-fit` then reported `CE = 1.386294 = ln 4` and `acc = 0.25`: with `25,204`
+   parameters over `216` rows the summed likelihood's curvature is far below the
+   prior precision `1/0.08² = 156` per coordinate, so the MAP *is* the prior's
+   mode — every weight `0`, every logit `0`, exactly uniform predictions. The
+   declared prior is therefore `sd = 1.0` and the pin lives on
+   `r15_2=embedding_protocol`; the near-uniform pass is not reported as a result.
+   At this embedding scale the `57k`-dim shell story of §R15.1 does not reproduce
+   as a *quality* claim — only as the in-region bookkeeping above.
+
+### R15.2 gate wiring
+
+`scripts/check-pcnl-r14-gates` gained the two `SLOW_ROWS` entries
+`categorical-kl` (no argument) and `categorical-kl-cos` (`cosine`), both
+pointing at `logs/pcnl_r15_gates/`; the summary regexes (bash and python) now
+carry `r15_2=` and `r15_2_cos=`. `--check-manifest` asserts the frozen protocol
+lines (including `r15_2=embedding_protocol`, which pins the prior sd, the `τ`
+rule and the hit-and-run budget), all four `campaign=` rows (including
+`ood_rows=0` for the ID campaigns and `162/90/90` for the holdouts), every arm
+scored for all three families in each of the six cells, `80` aggregate cells per
+cell with both the per-arm (`8`, now including `jsd_teacher`) and per-metric
+(`10`) totals pinned, the temperature/importance/SWA rows, the `12`
+`point_fit` and `12` `hitrun` rows, `18` teacher rows, the three
+`train_pairs=45 ood_pairs=19` split rows, the cosine arm/aggregate grid (now
+`5` metrics per variant and split), and `runtime_ok`. Negative tests: dropping
+one aggregate row, duplicating one on an intact log, dropping every `split=ood`
+arm row, relabelling the holdout to an ID-only campaign, truncating at `300`
+lines, and changing a `train_pairs` value each exit `1`; the restored logs exit
+`0` and `--compare-only` reports `ok (727)` / `ok (53)` on fresh replays.
+
+One comparator change was needed: `--compare-only` selected rows by prefix, so
+`categorical-kl` also swept in `categorical-kl-cos` and failed on the wrong log.
+`selected()` now takes an exact name in `--compare-only` mode (the prefix match
+is unchanged everywhere else, including `--check-manifest` and `--list`).
+
+**Test evidence.** `cargo test --offline --release -p pcnl` now passes in full —
+`262` lib tests plus `104` across the nine integration binaries (`r14`,
+`r15_parity`, `text_head`, `comparators`, `numerics`, `r8_certificates`,
+`d_track`, `rotation_cli`, `formal_claims`), `0` failed; `cargo check -p pcnl
+--tests --examples` is clean. The five new kernel tests are among the lib ones:
+`forward_only_energy_equals_the_gradient_path`,
+`hit_and_run_reproduces_the_recorded_r14_kernel_bit_for_bit` (`120` draws),
+`subspace_hit_and_run_mixes_rays_and_stays_exact`,
+`tangent_only_rays_leave_the_complement_at_its_start`, and
+`satisficing_energy_matches_the_gradient_path_in_and_out_of_the_hinge`.
+
+**Not executed by this entry:** the R14 radical single/deep point-fit arms and
+the `57k`-dim `gauss-kl` arms at this embedding scale (they live in
+§R15.1/§R15.1a), and `R15.4` Phase 2 / `R15.5`. `R15.3` is in its own section.
+The `T → 0` memorisation question is untouched: no arm was trained to
+convergence on a repeated corpus.
+
+## R15.3 — curved-shell boundary-layer scaling and subspace hit-and-run (2026-12-05)
+
+**Executed; the shell's entry threshold rises with dimension, forward-only slice
+evaluation is 5–7× cheaper per evaluation, and every sampler still trails the
+knee ensemble mean on both splits — with the subspace-split pCN the least bad
+of the single-draw kernels.** One example, three campaigns:
+`pcnl/examples/r15_shell_geometry.rs` with no argument runs the `κ`×width sweep
+(`logs/pcnl_r15_gates/shell_geometry.log`), with `compare` runs the ID /
+class-holdout sampler audit (`logs/pcnl_r15_gates/shell_geometry_compare.log`),
+and with `softplus` runs the smooth-hinge layer campaign
+(`logs/pcnl_r15_gates/shell_softplus.log`, §R15.3c).  All end `runtime_ok`; the
+sweep is ~4 min, the audit ~10 min and the smooth-hinge campaign ~11 min on this
+12-core host.
+
+### R15.3 library additions (tested)
+
+- **`EnergyTarget::energy`** — a forward-only value method whose default
+  delegates to `energy_and_grad` (costing a discarded backward pass) and which
+  `VectorRegression`, `ReadoutTarget` and `satisficing::Satisficing` override.
+  `run_hit_and_run`'s slice evaluations now call it (plus the prior term) and
+  never build a graph. `forward_only_energy_equals_the_gradient_path` and
+  `satisficing_energy_matches_the_gradient_path_in_and_out_of_the_hinge` pin the
+  value to the gradient path's.
+- **A shared slice kernel.** `run_hit_and_run` is now
+  `run_slice_chain(.., RayFamily::isotropic(..))`, and the ray family is the only
+  thing that differs between the isotropic and the new subspace kernel. The
+  isotropic family is transcribed R14 arithmetic (Euclidean-normalised ray,
+  `energy_and_grad`-equivalent values, one re-evaluation of the accepted point),
+  and `hit_and_run_reproduces_the_recorded_r14_kernel_bit_for_bit` reimplements
+  the old loop in the test module and compares 120 draws exactly — the committed
+  R13 transcripts replay it, so a silent change here would break a gate.
+- **`run_subspace_hit_and_run`** — the same exact 1-D slice moves, with each ray
+  drawn in the informed tangent span `B` (`tangent_prob`, default `0.5` in this
+  campaign) or in the prior-whitened complement `I − QQᵀ`, where `Q` is the
+  Gram–Schmidt-orthonormalised image of `B` under `D^{-1/2}` (the ambient `Basis`
+  is orthonormal, its whitened image is not). Rays are unit in the **prior-
+  whitened** norm, so `width = 1` is one prior sd — the convention R14's
+  Euclidean normalisation did not actually implement. Both families are drawn
+  independently of `θ`, so the mixture is `π`-invariant for the same target.
+  Tests: `subspace_hit_and_run_mixes_rays_and_stays_exact` (the same correlated
+  Gaussian comes back with `tangent_prob = 0.5`) and
+  `tangent_only_rays_leave_the_complement_at_its_start` (with
+  `tangent_prob = 1` the complement coordinates cannot move at all).
+- **Subspace-split pCN and `K_ω`** reuse the existing exact kernels
+  (`target::{mh_pcn_z_full, mh_pcn_w_full}` over `FullPotential`); the example
+  supplies `ShellSplit`, the chart `θ = θ_ref + √c ⊙ (Bz + σ_w w)` with
+  `z, w ~ N(0, I)`, so the lifted prior is the model's own diagonal prior on the
+  tangent block and `σ_w` is the complement-prior shrinkage.
+- **Two measured, declared numbers replaced guesses.** The complement pCN scale
+  is `β_w = 1/√p` (a dimension-free `β = 0.2` accepted `0/240` complement moves
+  at `p = 57,378` — one pCN proposal moves every coordinate, so its cost is
+  `O(β²p)`), and the S10 temperature is 5 % of the mean member loss rather than a
+  fixed `0.05`, which is one-hot at these summed-NLL scales (`ESS = 1.0000`).
+
+### R15.3a boundary-layer thickness against `κ` and width
+
+768-d embeddings, the R14 synthetic two-target teacher, `240` fit rows, three
+student shapes (`w4` 12,426, `w8` 25,618, `w16` 57,378 parameters), `τ = 1.05 × L`
+at the weak-confinement (`κ = 20`) knee stop of a `400`-step warm entry (which
+stops at its cap on all three shapes — the `57k` model never reaches its knee).
+Each `κ` starts from that same reference point (`enter_steps = 0`: the knee rule
+halts immediately, so the ℓ-axis is the only variable), then `60` proposals of
+R14's local pCNL (`ρ = 0.99`) and `60` hit-and-run slice moves (`width = 0.05`,
+`40` draws).
+
+`in_region` is the fraction of hit-and-run draws with `L ≤ τ`; `excess` is
+`E[max(0, L − τ)]`. `pcn_accept = 0.0000` and `hitrun_accept = 1.0000` in
+**every** row, so they are not repeated per row:
+
+| shape (dim) | κ | in_region | excess | acf1 | mean loss |
+|---|---|---|---|---|---|
+| w4 (12,426) | 20 | 0.9500 | 0.007012 | 0.7179 | 310.20 |
+| w4 | 200 | 1.0000 | 0.000000 | 0.7120 | 310.02 |
+| w4 | 2·10³ | 1.0000 | 0.000000 | 0.7159 | 309.99 |
+| w4 | 2·10⁴ | 1.0000 | 0.000000 | 0.7633 | 310.74 |
+| w4 | 2·10⁵ | 1.0000 | 0.000000 | 0.7829 | 310.80 |
+| w4 | 2·10⁶ | 1.0000 | 0.000000 | 0.7829 | 310.80 |
+| w8 (25,618) | 20 | 0.9750 | 0.001192 | 0.6431 | 615.92 |
+| w8 | 200 | 1.0000 | 0.000000 | 0.6555 | 615.75 |
+| w8 | 2·10³ | 1.0000 | 0.000000 | 0.6509 | 615.67 |
+| w8 | ≥ 2·10⁴ | 1.0000 | 0.000000 | 0.6509 | 615.67 |
+| w16 (57,378) | 20 | 0.9250 | 0.023003 | 0.7658 | 833.69 |
+| w16 | 200 | 0.9750 | 0.002337 | 0.7706 | 833.48 |
+| w16 | 2·10³ | 1.0000 | 0.000000 | 0.7670 | 833.26 |
+| w16 | ≥ 2·10⁴ | 1.0000 | 0.000000 | 0.7729 | 833.18 |
+
+`τ` is `313.582678` / `621.396332` / `849.529324` for `w4`/`w8`/`w16`, and every
+row's start is inside the shell (`start_in_region=1`).
+
+1. *The pCNL stall reproduces at every cell.* `0/60` accepted, at all three
+   dimensions and all six `κ` — R14 recorded `0/1800` for one cell; this says it
+   is the kernel, not the cell: with `ρ = 0.99` the proposal is `≈0.14` prior sd
+   wide in 12k–57k dimensions and every proposal is rejected.
+2. *Hit-and-run never rejects.* `60/60` in all 18 rows, at `1,816`–`2,065`
+   potential evaluations per chain — the exact slice kernel moves where the
+   `0/60` gradient kernel does not move at all.
+3. *The confinement threshold rises with dimension.* At `κ = 20` the chain loses
+   the shell in proportion to `d`: `in_region 0.950 / 0.975 / 0.925` and excess
+   `0.0070 / 0.0012 / 0.0230` for `w4 / w8 / w16`. Full confinement (`in_region =
+   1.000`) is reached by `κ = 200` at 12k and 25k parameters but only by `κ =
+   2·10³` at 57k, and the `w16` excess falls `0.0230 → 0.0023 → 0` over
+   `20 → 200 → 2·10³`. That is the S7 boundary-layer statement as this target
+   measures it: a *fixed* `κ` confines a thinner absolute shell as `d` grows, so
+   the kernel needs a larger `κ` at larger `d`.
+4. *Above the threshold `κ` stops mattering — exactly.* For `w8` every `κ ≥
+   2·10⁴` and for `w16` every `κ ≥ 2·10⁴` produce **bit-identical** draw series
+   (`619.670870`, `0.6509` repeated in the log), because the Huberized hinge is
+   identically zero inside the shell and the target there is just `αL`. The
+   sweep therefore measures the *entry* into the confined regime, not a smooth
+   thickness law; a smooth law would need a hinge that is active inside the
+   shell (the `Softplus` family), which is not what R14 declared.
+5. *Draws are strongly autocorrelated.* The lag-1 autocorrelation of the
+   draw-loss series is `0.64–0.78` at `thin = 1`, so the `40` draws are far from
+   `40` independent samples — the arm-level numbers below are single draws, not
+   posterior expectations.
+6. *Forward-only is `5.0–6.9×` cheaper per evaluation* (measured on this host,
+   `20` repeats each): `1.14` vs `5.86` ms (`w4`), `2.56` vs `12.85` ms (`w8`),
+   `7.15` vs `49.59` ms (`w16`). Hit-and-run needs none of those gradients.
+
+### R15.3b ID / class-holdout OOD audit of six samplers
+
+20ng fixture, class `3` held out of the fit set (`180` fit / `90` ID / `90` OOD
+rows), the `57,378`-parameter student, three seed families. `τ = 1.05 × mean_m
+L_m` over the three knee members; `κ = 2·10⁶` for the sampler arms; every
+sampler starts from the ensemble's **best** member (all three member fits stop at
+their `400`-step cap, so `τ` is defined against the ensemble, not one member).
+The informed basis is `pca_basis` over the two member differences (`rank 2`,
+`gram_error ≈ 6·10⁻¹⁰`), the split chart is `θ = θ_ref + √c ⊙ (Bz + w)`, `z`/`w`
+pCN with `β_z = 0.1`, `β_w = 1/√p = 0.004175`, `200` sweeps.
+
+Paired across the three families (`±SE`), with the arm means:
+
+| arm | RMSE id | RMSE ood | cov90 id / ood | paired vs `knee-mean` (id / ood) |
+|---|---|---|---|---|
+| knee-mean | **0.1582 ± 0.0099** | **0.1817 ± 0.0130** | **0.887 / 0.852** | — |
+| importance-knee | 0.2038 ± 0.0056 | 0.2299 ± 0.0155 | 0.809 / 0.785 | +0.0456 ± 0.0043 / +0.0482 ± 0.0031 |
+| split-pcn | 0.2289 ± 0.0238 | 0.2653 ± 0.0114 | 0.785 / 0.724 | +0.0707 ± 0.0155 / +0.0836 ± 0.0207 |
+| split-komega | 0.2296 ± 0.0206 | 0.2702 ± 0.0109 | 0.791 / 0.728 | +0.0715 ± 0.0127 / +0.0885 ± 0.0190 |
+| split-shrink | 0.2298 ± 0.0215 | 0.2667 ± 0.0135 | 0.789 / 0.737 | +0.0716 ± 0.0135 / +0.0849 ± 0.0227 |
+| knee (one member) | 0.2336 ± 0.0206 | 0.2711 ± 0.0117 | 0.778 / 0.720 | +0.0754 ± 0.0126 / +0.0894 ± 0.0199 |
+| sub-hitrun | 0.2323 ± 0.0197 | 0.2787 ± 0.0115 | 0.763 / 0.698 | +0.0741 ± 0.0125 / +0.0969 ± 0.0176 |
+| hitrun | 0.2360 ± 0.0213 | 0.2728 ± 0.0088 | 0.756 / 0.702 | +0.0778 ± 0.0139 / +0.0911 ± 0.0171 |
+| knee-swa | 1.0747 ± 0.0350 | 1.0328 ± 0.0575 | 0.024 / 0.039 | +0.9166 ± 0.0296 / +0.8511 ± 0.0464 |
+
+1. *The knee ensemble mean wins, and no sampler closes the gap.* `knee-mean` is
+   `+0.046` (best sampler, `importance-knee`) to `+0.093` RMSE better than any
+   single draw on OOD. This is the same ordering R14 reported (`+0.001978` on
+   the real-label class holdout) at a different target and scale; the two
+   numbers are not comparable, only the ordering is.
+2. *The subspace kernels do help the sampler, by a little and mostly on ID.*
+   Paired against plain hit-and-run: split pCN `−0.0071 ± 0.0035` (ID) and
+   `−0.0075 ± 0.0036` (OOD) RMSE, with matched NLL gains (`−0.0913 ± 0.0425`,
+   `−0.1145 ± 0.0575`); the `K_ω = 0.25` refresh mixture `−0.0063 ± 0.0017` /
+   `−0.0026 ± 0.0022`; complement shrinkage `−0.0062 ± 0.0019` / `−0.0061 ±
+   0.0057`. `sub-hitrun` is the exception in the other direction: `−0.0037 ±
+   0.0015` on ID but `+0.0059 ± 0.0032` on OOD — tangent slice rays buy fit-row
+   accuracy and cost off-support accuracy, the opposite of what they were added
+   for.
+3. *Complement prior shrinkage does not explain the OOD deficit.* `split-shrink`
+   (`σ_w = 0.5`) against `split-pcn` (`σ_w = 1`) is `+0.0009 ± 0.0023` (ID) and
+   `+0.0013 ± 0.0022` (OOD) RMSE — indistinguishable from zero at three families,
+   and it *raises* OOD NLL by `+0.0020 ± 0.0223`. Halving the prior width along
+   the unconstrained directions moves neither split, so the sampler's distance to
+   the ensemble is not prior pull in the complement.
+4. *Complement-move acceptance is low and dimension-driven.* `w_accept` is
+   `0.035–0.355` at `β_w = 1/√p` (the `σ_w = 0.5` runs accept `0.31–0.355`, i.e.
+   shrinking the prior also widens the effective step). The `z` stage accepts
+   `0.63–0.97`. Reporting these separately is why the split was two stages.
+5. *S10's weighted mixture is the best single-vector arm and is still a
+   mixture.* `ESS` is `1.00–1.91` on losses of `483–1234`, weights
+   `[0.388, 0.612, 0.0005]` / `[0.0002, 0.1776, 0.8222]` / `[0.0004, 0.9982,
+   0.0014]`; its RMSE sits between the ensemble mean and the single draws
+   because it *is* a two-member mixture, not a point estimate.
+6. *Weight-space SWA across members is not an ensemble.* `knee-swa` (the straight
+   average of the three fitted weight vectors) has RMSE `1.07` / `1.03` and
+   `cov90 0.024` / `0.039` — the members sit in different basins and their
+   average predicts neither. This is the honest limit of the "knee + SWA"
+   baseline named in the plan: SWA is meaningful *within* one Adam trajectory
+   (§R15.2a measured it as a no-op there), not across members.
+7. *Every single-draw arm under-covers.* `cov90` is `0.70–0.79` where the
+   ensemble mean is `0.85–0.89`; the samplers borrow the ensemble's predictive
+   variance, so this is a property of their means, not of their own variance.
+8. *The shell is not the binding constraint.* Plain and subspace hit-and-run
+   placed `40/40` draws inside `{L ≤ τ}` in every family (`plain_in_region=40/40`,
+   `sub_in_region=40/40`), and each anchor starts inside it. The samplers' deficit
+   is therefore a *location* effect within the shell, not an escape from it.
+
+### R15.3c — the `Softplus` hinge: where the layer is measurable (2026-12-05)
+
+The Huberized hinge makes the shell a hard set (`ψ ≡ 0` inside, `κ∧` outside),
+so §R15.3a could measure only *where* the confined regime begins.  `Hinge::Softplus`
+replaces the kink with a ramp `ψ_δ(u) = δ·log(1 + e^{u/δ})` of width `δ`; the new
+`softplus` campaign in the same example measures three widths × `κ ∈ {20, 200,
+2·10³}` × `δ ∈ {0.01, 0.1, 0.4}`, `200` draws per cell from the same seed, and
+fits `ln width80` against `ln δ` per `(shape, κ)`.  No exponent was declared in
+advance; the tables are what the run produced.
+
+**Placing the boundary is most of the measurement.**  A shell has to sit where
+the draws are, and the natural placements do not: three were measured and
+rejected before the one used (`tau_rule=entry_plus_ref_sd`):
+
+| `τ` rule | measured `u_mean` | `inside` | why it fails |
+|---|---|---|---|
+| `1.05 ×` knee loss (§R15.3a's shell) | `−18.8 … −29.9` | `1.0000` in all `27` cells | the boundary is `4–9` sd outside the draws, where every hinge is numerically zero |
+| median of a separately started free chain (`κ = 1`, `δ = 0.4`) | `−9.14` | `1.0000` | a `60`-move local chain never leaves the basin it started in, so the placement does not transfer |
+| median of a reference chain started in the same basin (`κ = 20`, `δ = 0.4`) | `−3.80 … −4.86` | `1.0000` | the descent entry stops at the loss minimum, a full bulk width below any median |
+| **`L(entry) + 1·sd(reference chain)`** | `−0.40 … −1.82` | `0.900 – 1.000` | used — the boundary is inside the draws |
+
+With the boundary placed there, `κ = 20` is the only strength where anything
+leaves the shell, and only at the sharpest ramp:
+
+| shape | `δ` | `u_mean` | `width80` | `inside` | `layer` | `outer` | `cross` |
+|---|---|---|---|---|---|---|---|
+| w4 | `0.01` | `−0.396` | `0.768` | `0.9500` | `0` | `0.0500` | `0.0513` |
+| w4 | `0.1` | `−1.824` | `2.983` | `1.0000` | `0` | `0` | `0` |
+| w4 | `0.4` | `−1.256` | `1.178` | `1.0000` | `0` | `0` | `0` |
+| w8 | `0.01` | `−3.230` | `6.440` | `0.9750` | `0.0250` | `0` | `0.0513` |
+| w8 | `0.1` | `−3.278` | `6.411` | `1.0000` | `0` | `0` | `0` |
+| w8 | `0.4` | `−4.224` | `6.922` | `1.0000` | `0` | `0` | `0` |
+| w16 | `0.01` | `−7.609` | `21.167` | `0.9000` | `0` | `0.1000` | `0.0513` |
+| w16 | `0.1` | `−7.258` | `19.432` | `1.0000` | `0` | `0` | `0` |
+| w16 | `0.4` | `−8.894` | `21.962` | `1.0000` | `0` | `0` | `0` |
+
+At `κ = 200` and `2·10³` every cell is `inside = 1.0000`, `outer = 0`, `cross =
+0`; the slice kernel accepted `1.0000` of its moves in all `27` cells (`1,524`–
+`2,065` potential evaluations each), and every other per-cell number is in
+`logs/pcnl_r15_gates/shell_softplus.log` verbatim.
+
+Measured findings:
+
+1. *An `inside = 1` sweep is a placement artifact, not a result.*  Three
+   defensible `τ` rules put the boundary outside the sampled support and
+   returned the same null; the placement has to be derived from the chain's own
+   bulk (`entry + 1 sd`) before `δ` means anything.
+2. *Softening the hinge does not widen the sampled layer — it narrows it.*
+   `outer` and `cross` are non-zero only at `δ = 0.01` (`0.05` / `0.10` and
+   `10/195` moves per cell), and vanish for `δ ≥ 0.1`.  The reason is structural:
+   `ψ_δ(u) > 0` for *every* `u` and `ψ_δ(0) = δ·log 2`, so a blunter ramp adds
+   potential **inside** the nominal shell; the effective confinement grows with
+   `δ`.
+3. *There is no `δ` power law over this ladder.*  The fitted slopes are `+0.164`,
+   `−0.086`, `+0.208` (w4), `+0.017`, `+0.023`, `+0.031` (w8) and `+0.005`,
+   `+0.005`, `−0.038` (w16) with `r² 0.024 – 0.869`; the sign is not stable, and
+   `width80` tracks the shape's posterior curvature (`0.77` at w4 vs `21.2` at
+   w16) rather than `δ`.
+4. *The in-layer mass is empty.*  `layer = P(0 < u ≤ δ)` is `0` in `26` of the
+   `27` cells (`0.0250` for w8 at `δ = 0.01`), because the draws sit just
+   *inside* the boundary (`u_mean −0.40 … −1.82` at w4) instead of on the ramp.
+   A thickness law from draws would need the equilibrium itself at the boundary,
+   which this potential family (`α(κψ + L)` minimised at `L = 0`) cannot produce
+   at `α = 0.05`.
+
+**What this does and does not say.**  Single chain per cell (seed `101`, `200`
+draws, autocorrelated), one host, and the `w16` bulk is wide enough (`sd 7.0–
+7.4`) that its cell estimates carry real noise; the `10/195` crossing count is a
+count, not a rate estimate.  It does say the smooth-hinge sweep is *measurable*
+and that its measured direction is opposite to the naive "wider ramp, wider
+layer" expectation, and it records the three placements that would have
+produced a vacuous `inside = 1.0000` table.
+
+### R15.3 gate wiring
+
+`scripts/check-pcnl-r14-gates` gained the `SLOW_ROWS` entries `shell-geometry`
+(no argument), `shell-compare` (`compare`) and `shell-softplus` (`softplus`),
+all with `logs/pcnl_r15_gates/` as their directory; the summary regex carries `r15_3=` and `r15_3_cmp=`, the R15
+wrapper selects all three rows, and `--check-manifest` asserts: the three frozen
+protocol lines; three `reference` rows and three `cost` rows (one per width);
+three `soft_reference` rows carrying `entry_loss=`/`ref_sd=` (the `τ` placement
+is a measured quantity), all `27` `soft` cells at their exact `(shape, κ, δ)`
+with every field present, nine `softlaw` fits, and at least one cell that
+actually leaves the shell (a log where no draw crosses is the placement
+failure);
+all `18` sweep rows at their exact `κ`; three `basis` rows with `rank=2` and
+`p=57378`; three rows per split arm; the `teacher` rows with the shell verdict
+(`plain_in_region`/`sub_in_region` over `40`); nine arms × two splits × three
+seeds of `arm` rows; `54` aggregate rows; and `runtime_ok`. The `cost` row's
+three timings are host-timed, so `compare` blanks `energy_ms`,
+`energy_and_grad_ms` and `speedup` (the `latency_ms` convention), while the
+shape check pins the direction and a `2×` floor — measured `5.14` / `5.02` /
+`6.94×`, and a replay sharing the machine with `cargo test` dropped the first
+row's margin to `6.34×` without changing any sweep row. The committed replays
+report `ok (26)` (sweep), `ok (125)` (audit) and `ok (41)` (soft hinge) summary
+lines.
+
+The kernels under all three rows are covered by the crate-wide test run recorded
+in §R15.2 gate wiring (**Test evidence**): `366` tests, `0` failed, including the
+`120`-draw bit-for-bit isotropic replay and the subspace/tangent exactness
+checks.
+
+**Not executed by this entry:** the low/medium-dim `K_ω` contraction
+*diagnostic* (only the mixture kernel is measured), the R15.1-style
+`gauss-kl`/mixup students under these samplers, and `R15.4` Phase 2 / `R15.5`.
+The `57k`-dim student is still fitted by point Adam at a `400`-step cap, so `τ`
+is defined at a capped loss rather than at a converged one.

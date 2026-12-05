@@ -1,0 +1,27 @@
+r15_3=protocol fixture=ultrabert_20ng4 fit_rows=240 shapes=w4(w4,ff8,l1),w8(w8,ff16,l2),w16(w16,ff32,l4) kappas=[20.0, 200.0, 2000.0, 20000.0, 200000.0, 2000000.0] tau_factor=1.05 members=3 warm_steps=400 hitrun_moves=60 hitrun_width=0.05 pcn_steps=60 pcn_rho=0.99 prior_sigma=0.05 thread_seed=101
+r15_3=reference shape=w4 dim=12426 tau=313.582678 reference_loss=298.650169 warm_steps=400 warm_stop=cap
+r15_3=cost shape=w4 dim=12426 energy_ms=1.1398 energy_and_grad_ms=5.8645 speedup=5.145
+r15_3=sweep shape=w4 dim=12426 kappa=20 tau=313.582678 enter_steps=0 start_loss=298.650169 start_in_region=1 pcn_accept=0.0000 hitrun_accept=1.0000 hitrun_evals=1891 excess=0.007012 in_region=0.9500 mean_loss=310.201374 acf1=0.7179 step=10.809676
+r15_3=sweep shape=w4 dim=12426 kappa=200 tau=313.582678 enter_steps=0 start_loss=298.650169 start_in_region=1 pcn_accept=0.0000 hitrun_accept=1.0000 hitrun_evals=1897 excess=0.000000 in_region=1.0000 mean_loss=310.015920 acf1=0.7120 step=10.783301
+r15_3=sweep shape=w4 dim=12426 kappa=2000 tau=313.582678 enter_steps=0 start_loss=298.650169 start_in_region=1 pcn_accept=0.0000 hitrun_accept=1.0000 hitrun_evals=1894 excess=0.000000 in_region=1.0000 mean_loss=309.990962 acf1=0.7159 step=10.810830
+r15_3=sweep shape=w4 dim=12426 kappa=20000 tau=313.582678 enter_steps=0 start_loss=298.650169 start_in_region=1 pcn_accept=0.0000 hitrun_accept=1.0000 hitrun_evals=1832 excess=0.000000 in_region=1.0000 mean_loss=310.742710 acf1=0.7633 step=9.562383
+r15_3=sweep shape=w4 dim=12426 kappa=200000 tau=313.582678 enter_steps=0 start_loss=298.650169 start_in_region=1 pcn_accept=0.0000 hitrun_accept=1.0000 hitrun_evals=1816 excess=0.000000 in_region=1.0000 mean_loss=310.799234 acf1=0.7829 step=9.737340
+r15_3=sweep shape=w4 dim=12426 kappa=2000000 tau=313.582678 enter_steps=0 start_loss=298.650169 start_in_region=1 pcn_accept=0.0000 hitrun_accept=1.0000 hitrun_evals=1816 excess=0.000000 in_region=1.0000 mean_loss=310.799234 acf1=0.7829 step=9.737340
+r15_3=reference shape=w8 dim=25618 tau=621.396332 reference_loss=591.806030 warm_steps=400 warm_stop=cap
+r15_3=cost shape=w8 dim=25618 energy_ms=2.5573 energy_and_grad_ms=12.8457 speedup=5.023
+r15_3=sweep shape=w8 dim=25618 kappa=20 tau=621.396332 enter_steps=0 start_loss=591.806030 start_in_region=1 pcn_accept=0.0000 hitrun_accept=1.0000 hitrun_evals=2064 excess=0.001192 in_region=0.9750 mean_loss=615.922531 acf1=0.6431 step=11.285222
+r15_3=sweep shape=w8 dim=25618 kappa=200 tau=621.396332 enter_steps=0 start_loss=591.806030 start_in_region=1 pcn_accept=0.0000 hitrun_accept=1.0000 hitrun_evals=2065 excess=0.000000 in_region=1.0000 mean_loss=615.754420 acf1=0.6555 step=11.280893
+r15_3=sweep shape=w8 dim=25618 kappa=2000 tau=621.396332 enter_steps=0 start_loss=591.806030 start_in_region=1 pcn_accept=0.0000 hitrun_accept=1.0000 hitrun_evals=2065 excess=0.000000 in_region=1.0000 mean_loss=615.670870 acf1=0.6509 step=11.304936
+r15_3=sweep shape=w8 dim=25618 kappa=20000 tau=621.396332 enter_steps=0 start_loss=591.806030 start_in_region=1 pcn_accept=0.0000 hitrun_accept=1.0000 hitrun_evals=2065 excess=0.000000 in_region=1.0000 mean_loss=615.670870 acf1=0.6509 step=11.304936
+r15_3=sweep shape=w8 dim=25618 kappa=200000 tau=621.396332 enter_steps=0 start_loss=591.806030 start_in_region=1 pcn_accept=0.0000 hitrun_accept=1.0000 hitrun_evals=2065 excess=0.000000 in_region=1.0000 mean_loss=615.670870 acf1=0.6509 step=11.304936
+r15_3=sweep shape=w8 dim=25618 kappa=2000000 tau=621.396332 enter_steps=0 start_loss=591.806030 start_in_region=1 pcn_accept=0.0000 hitrun_accept=1.0000 hitrun_evals=2065 excess=0.000000 in_region=1.0000 mean_loss=615.670870 acf1=0.6509 step=11.304936
+r15_3=reference shape=w16 dim=57378 tau=849.529324 reference_loss=809.075546 warm_steps=400 warm_stop=cap
+r15_3=cost shape=w16 dim=57378 energy_ms=7.1471 energy_and_grad_ms=49.5938 speedup=6.939
+r15_3=sweep shape=w16 dim=57378 kappa=20 tau=849.529324 enter_steps=0 start_loss=809.075546 start_in_region=1 pcn_accept=0.0000 hitrun_accept=1.0000 hitrun_evals=1967 excess=0.023003 in_region=0.9250 mean_loss=833.686380 acf1=0.7658 step=12.058770
+r15_3=sweep shape=w16 dim=57378 kappa=200 tau=849.529324 enter_steps=0 start_loss=809.075546 start_in_region=1 pcn_accept=0.0000 hitrun_accept=1.0000 hitrun_evals=1966 excess=0.002337 in_region=0.9750 mean_loss=833.477700 acf1=0.7706 step=12.003526
+r15_3=sweep shape=w16 dim=57378 kappa=2000 tau=849.529324 enter_steps=0 start_loss=809.075546 start_in_region=1 pcn_accept=0.0000 hitrun_accept=1.0000 hitrun_evals=1966 excess=0.000000 in_region=1.0000 mean_loss=833.261993 acf1=0.7670 step=12.026353
+r15_3=sweep shape=w16 dim=57378 kappa=20000 tau=849.529324 enter_steps=0 start_loss=809.075546 start_in_region=1 pcn_accept=0.0000 hitrun_accept=1.0000 hitrun_evals=1966 excess=0.000000 in_region=1.0000 mean_loss=833.177254 acf1=0.7729 step=12.009686
+r15_3=sweep shape=w16 dim=57378 kappa=200000 tau=849.529324 enter_steps=0 start_loss=809.075546 start_in_region=1 pcn_accept=0.0000 hitrun_accept=1.0000 hitrun_evals=1966 excess=0.000000 in_region=1.0000 mean_loss=833.177254 acf1=0.7729 step=12.009686
+r15_3=sweep shape=w16 dim=57378 kappa=2000000 tau=849.529324 enter_steps=0 start_loss=809.075546 start_in_region=1 pcn_accept=0.0000 hitrun_accept=1.0000 hitrun_evals=1966 excess=0.000000 in_region=1.0000 mean_loss=833.177254 acf1=0.7729 step=12.009686
+runtime_ok
+sweep_exit=0

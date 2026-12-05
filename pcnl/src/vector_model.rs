@@ -630,6 +630,22 @@ impl VectorSamplerConfig {
 pub trait EnergyTarget {
     fn dim(&self) -> usize;
     fn energy_and_grad(&self, theta: &[f32]) -> Option<(f64, Vec<f32>)>;
+
+    /// The likelihood energy `U(θ)` **alone**, or `None` where the target is
+    /// not finite.
+    ///
+    /// The slice sampler in [`run_hit_and_run`] and
+    /// [`run_subspace_hit_and_run`] only ever needs the value, so a target that
+    /// takes this default pays for a backward pass it never reads.  Every
+    /// target here with a cheap forward pass overrides it
+    /// ([`VectorRegression`], [`ReadoutTarget`], [`crate::satisficing::Satisficing`],
+    /// and the per-row wrapper in `examples/r15_shell_geometry.rs`), which is
+    /// what removes the discarded backward passes R14 measured.  The default
+    /// keeps every third-party target exact: it is the same number, only
+    /// computed the expensive way.
+    fn energy(&self, theta: &[f32]) -> Option<f64> {
+        self.energy_and_grad(theta).map(|(u, _)| u)
+    }
 }
 
 /// A shared reference to a target is a target.  This is what lets the
@@ -641,6 +657,10 @@ impl<T: EnergyTarget + ?Sized> EnergyTarget for &T {
 
     fn energy_and_grad(&self, theta: &[f32]) -> Option<(f64, Vec<f32>)> {
         (**self).energy_and_grad(theta)
+    }
+
+    fn energy(&self, theta: &[f32]) -> Option<f64> {
+        (**self).energy(theta)
     }
 }
 
@@ -762,6 +782,20 @@ impl EnergyTarget for VectorRegression {
         self.shapes.flat_size()
     }
 
+    /// Forward pass only: `λ n · mean_loss(θ)` with no `Var` and no backward.
+    fn energy(&self, theta: &[f32]) -> Option<f64> {
+        if theta.len() != self.shapes.flat_size() {
+            return None;
+        }
+        let t = Tensor::from_vec(theta.to_vec(), theta.len(), &Device::Cpu).ok()?;
+        let mean = Potential::mean_loss(self, &t);
+        if !mean.is_finite() {
+            return None;
+        }
+        let u = mean * self.lambda * self.n as f64;
+        u.is_finite().then_some(u)
+    }
+
     fn energy_and_grad(&self, theta: &[f32]) -> Option<(f64, Vec<f32>)> {
         let t = Tensor::from_vec(theta.to_vec(), theta.len(), &Device::Cpu).ok()?;
         let (mean, grad) = self.mean_loss_and_grad(&t)?;
@@ -829,6 +863,21 @@ impl ReadoutTarget {
 impl EnergyTarget for ReadoutTarget {
     fn dim(&self) -> usize {
         self.range.len()
+    }
+
+    /// The readout slice of the frozen backbone, forward only.
+    fn energy(&self, theta: &[f32]) -> Option<f64> {
+        if theta.len() != self.range.len() {
+            return None;
+        }
+        let full = self.expand(theta);
+        let t = Tensor::from_vec(full, self.backbone.len(), &Device::Cpu).ok()?;
+        let mean = Potential::mean_loss(&self.base, &t);
+        if !mean.is_finite() {
+            return None;
+        }
+        let u = mean * self.base.lambda * self.base.n as f64;
+        u.is_finite().then_some(u)
     }
 
     fn energy_and_grad(&self, theta: &[f32]) -> Option<(f64, Vec<f32>)> {
@@ -2456,22 +2505,283 @@ impl HitRunConfig {
     }
 }
 
-/// Hit-and-run with slice sampling: a *global* move that does not depend on
-/// gradient scale.
-///
-/// Each move draws a random unit direction in prior-whitened coordinates, so a
-/// step of `t = 1` is one prior sd, and samples the exact conditional of the
-/// target along that ray with Neal's stepping-out/shrinkage slice sampler.  The
-/// move is exact (`π`-invariant), it needs no gradient, and — unlike HMC — a
-/// slice that spans a barrier can cross it in one step, which is what a
-/// multimodal target needs.  The trade-off is that one move costs tens of
-/// potential evaluations instead of `leapfrog + 1`.
-///
-/// Draws are recorded after `burn`; `step_size` reports the mean `|t|` moved and
-/// `grad_evals` the number of potential evaluations spent.
-pub fn run_hit_and_run<T: EnergyTarget>(
+/// Prior-inclusive potential value only — the quantity a slice evaluation
+/// needs.  A hit-and-run move never reads the gradient, so asking
+/// `energy_and_grad` for it pays for a backward pass that is thrown away.  This
+/// is the forward-only value; `EnergyTarget::energy` is what makes it cheap.
+fn total_energy_value<T: EnergyTarget>(
     target: &T,
     prior_c: &[f64],
+    theta: &[f32],
+) -> Option<f64> {
+    if theta.len() != prior_c.len() {
+        return None;
+    }
+    let u = target.energy(theta)?;
+    if !u.is_finite() {
+        return None;
+    }
+    let mut pu = 0.0f64;
+    for (&t, &c) in theta.iter().zip(prior_c) {
+        if !c.is_finite() || c <= 0.0 {
+            return None;
+        }
+        let t = f64::from(t);
+        pu += 0.5 * t * t / c;
+    }
+    let total = u + pu;
+    total.is_finite().then_some(total)
+}
+
+/// `θ + t·dir` into a reusable buffer.
+fn point_on_ray(theta: &[f32], dir: &[f64], t: f64, out: &mut [f32]) {
+    for (o, (&th, &d)) in out.iter_mut().zip(theta.iter().zip(dir)) {
+        *o = (f64::from(th) + t * d) as f32;
+    }
+}
+
+/// The family of slice directions a chain may draw from.
+///
+/// Directions are unit vectors in **prior-whitened** coordinates: with
+/// `y_i = θ_i/√c_i` a step of `t = 1` is one prior standard deviation in every
+/// coordinate at once.  R14's kernel scaled `sqrt(c) ⊙ z` and then normalised in
+/// the Euclidean norm, which made a coordinate with a large prior sd contribute
+/// more than one prior sd per unit `t`; the whitened unit is the convention the
+/// slice width parameter actually means.
+///
+/// Every family member is drawn independently of `θ`, which is what keeps the
+/// slice move exact: the kernel is a mixture of exact 1-D slice moves over rays,
+/// so the mixture is `π`-invariant for any mixing weight.
+struct RayFamily {
+    dim: usize,
+    sqrt_c: Vec<f64>,
+    /// Orthonormal tangent basis in whitened coordinates, `p × r` row-major.
+    tangent: Vec<f64>,
+    r: usize,
+    tangent_prob: f64,
+    /// `true` normalises the ray in the prior-whitened norm, `false` in the
+    /// Euclidean norm.  The isotropic kernel keeps R14's Euclidean convention
+    /// because its committed gate transcripts (`logs/pcnl_r13_gates/hitrun-*.log`)
+    /// replay it byte-exactly; the subspace kernel is new and uses the
+    /// whitened unit, which is what the `width` parameter claims to mean.
+    whiten: bool,
+}
+
+impl RayFamily {
+    /// Isotropic rays: the R14/`run_hit_and_run` family (Euclidean unit).
+    fn isotropic(prior_c: &[f64]) -> Self {
+        Self {
+            dim: prior_c.len(),
+            sqrt_c: prior_c.iter().map(|c| c.sqrt()).collect(),
+            tangent: Vec::new(),
+            r: 0,
+            tangent_prob: 0.0,
+            whiten: false,
+        }
+    }
+
+    /// Tangent rays from the informed span `B` mixed with rays drawn in the
+    /// prior-whitened complement `I − QQᵀ`, where `Q` is the whitened image of
+    /// `B` orthonormalised (`B` is orthonormal in the ambient metric, but its
+    /// image under `D^{-1/2}` is not).
+    fn with_basis(
+        prior_c: &[f64],
+        basis: &crate::subspace::Basis,
+        tangent_prob: f64,
+    ) -> candle_core::Result<Self> {
+        let p = prior_c.len();
+        if basis.p() != p {
+            return Err(candle_core::Error::Msg(format!(
+                "basis has p={} but the prior has {p} coordinates",
+                basis.p()
+            )));
+        }
+        if !(0.0..=1.0).contains(&tangent_prob) || !tangent_prob.is_finite() {
+            return Err(candle_core::Error::Msg(
+                "tangent_prob must lie in [0, 1]".into(),
+            ));
+        }
+        let sqrt_c: Vec<f64> = prior_c.iter().map(|c| c.sqrt()).collect();
+        let want = basis.dim();
+        let mut tangent = vec![0.0f64; p * want];
+        let mut r = 0usize;
+        for j in 0..want {
+            let col = basis.col(j);
+            let mut v: Vec<f64> = (0..p).map(|i| f64::from(col[i]) / sqrt_c[i]).collect();
+            // Modified Gram–Schmidt against the accepted columns; a column that
+            // is numerically a combination of earlier ones is dropped rather
+            // than renormalised into noise.
+            for k in 0..r {
+                let mut dot = 0.0f64;
+                for i in 0..p {
+                    dot += v[i] * tangent[i * want + k];
+                }
+                if dot != 0.0 {
+                    for i in 0..p {
+                        v[i] -= dot * tangent[i * want + k];
+                    }
+                }
+            }
+            let norm = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+            if !norm.is_finite() || norm <= 1e-8 {
+                continue;
+            }
+            for i in 0..p {
+                tangent[i * want + r] = v[i] / norm;
+            }
+            r += 1;
+        }
+        Ok(Self {
+            dim: p,
+            sqrt_c,
+            tangent,
+            r,
+            tangent_prob,
+            whiten: true,
+        })
+    }
+
+    fn dim(&self) -> usize {
+        self.dim
+    }
+
+    /// A direction in `θ`-space, or `None` when the draw degenerated (a
+    /// numerical reject, not a move).
+    fn draw(&self, rng: &mut StdRng, out: &mut [f64]) -> Option<()> {
+        let p = self.dim;
+        let r = self.r;
+        if !self.whiten {
+            // R14's convention, kept op-for-op so the committed hit-and-run
+            // transcripts replay: draw `sqrt(c) ⊙ z`, normalise by its
+            // Euclidean norm.
+            let mut norm2 = 0.0f64;
+            for (o, sc) in out.iter_mut().zip(&self.sqrt_c) {
+                let z: f64 = rng.sample(StandardNormal);
+                *o = sc * z;
+                norm2 += *o * *o;
+            }
+            if norm2 <= 0.0 || norm2.is_nan() {
+                return None;
+            }
+            let inv = 1.0 / norm2.sqrt();
+            for o in out.iter_mut() {
+                *o *= inv;
+            }
+            return Some(());
+        }
+        let mut u = vec![0.0f64; p];
+        if r > 0 && rng.random::<f64>() < self.tangent_prob {
+            for j in 0..r {
+                let c: f64 = rng.sample(StandardNormal);
+                if c == 0.0 {
+                    continue;
+                }
+                for i in 0..p {
+                    u[i] += c * self.tangent[i * r + j];
+                }
+            }
+        } else {
+            for u_i in u.iter_mut() {
+                *u_i = rng.sample(StandardNormal);
+            }
+            if r > 0 {
+                for j in 0..r {
+                    let mut dot = 0.0f64;
+                    for i in 0..p {
+                        dot += u[i] * self.tangent[i * r + j];
+                    }
+                    if dot != 0.0 {
+                        for i in 0..p {
+                            u[i] -= dot * self.tangent[i * r + j];
+                        }
+                    }
+                }
+            }
+        }
+        let norm = u.iter().map(|x| x * x).sum::<f64>().sqrt();
+        if !norm.is_finite() || norm <= 1e-12 {
+            return None;
+        }
+        for i in 0..p {
+            out[i] = self.sqrt_c[i] * u[i] / norm;
+        }
+        Some(())
+    }
+}
+
+/// One exact 1-D slice move along `dir`.  Returns `Some(|t|/width)` when the
+/// move landed and `None` when shrinkage hit its cap.
+#[allow(clippy::too_many_arguments)]
+fn slice_move<T: EnergyTarget>(
+    target: &T,
+    prior_c: &[f64],
+    dir: &[f64],
+    theta: &mut [f32],
+    current_u: &mut f64,
+    config: &HitRunConfig,
+    rng: &mut StdRng,
+    evals: &mut usize,
+    point: &mut [f32],
+) -> Option<f64> {
+    let width = config.width;
+    let log_slice = -*current_u + rng.random::<f64>().ln();
+    let mut left = -width * rng.random::<f64>();
+    let mut right = left + width;
+    let mut expansions = 0usize;
+    while expansions < config.max_expand {
+        point_on_ray(theta, dir, left, point);
+        *evals += 1;
+        match total_energy_value(target, prior_c, point) {
+            Some(u) if -u > log_slice => left -= width,
+            _ => break,
+        }
+        expansions += 1;
+    }
+    while expansions < config.max_expand {
+        point_on_ray(theta, dir, right, point);
+        *evals += 1;
+        match total_energy_value(target, prior_c, point) {
+            Some(u) if -u > log_slice => right += width,
+            _ => break,
+        }
+        expansions += 1;
+    }
+    let mut t = left + (right - left) * rng.random::<f64>();
+    let mut shrinks = 0usize;
+    loop {
+        point_on_ray(theta, dir, t, point);
+        *evals += 1;
+        match total_energy_value(target, prior_c, point) {
+            Some(u) if -u >= log_slice => {
+                theta.copy_from_slice(point);
+                // One re-evaluation of the accepted point, which is the
+                // historical accounting (it used to cost a backward pass).
+                *evals += 1;
+                *current_u = total_energy_value(target, prior_c, theta).unwrap_or(u);
+                return Some(t / width);
+            }
+            _ => {
+                if t < 0.0 {
+                    left = t;
+                } else {
+                    right = t;
+                }
+                t = left + (right - left) * rng.random::<f64>();
+                shrinks += 1;
+                if shrinks >= config.max_shrink {
+                    return None;
+                }
+            }
+        }
+    }
+}
+
+/// The slice-sampling loop shared by the isotropic and subspace-preconditioned
+/// kernels; only the ray family differs.
+fn run_slice_chain<T: EnergyTarget>(
+    target: &T,
+    prior_c: &[f64],
+    rays: &RayFamily,
     config: HitRunConfig,
     theta0: Vec<f32>,
     seed: u64,
@@ -2488,93 +2798,41 @@ pub fn run_hit_and_run<T: EnergyTarget>(
             "hit-and-run theta0 must be target-sized".into(),
         ));
     }
+    if rays.dim() != dim {
+        return Err(candle_core::Error::Msg(
+            "ray family must be target-sized".into(),
+        ));
+    }
     let mut rng = StdRng::seed_from_u64(seed);
     let mut theta = theta0;
-    let mut current = total_energy(target, prior_c, &theta)
+    let mut current_u = total_energy_value(target, prior_c, &theta)
         .ok_or_else(|| candle_core::Error::Msg("initial vector has no finite objective".into()))?;
     let mut evals = 1usize;
     let mut draws = Vec::with_capacity(config.draws);
     let mut moved = 0usize;
     let mut step_sum = 0.0f64;
-    let sqrt_c: Vec<f64> = prior_c.iter().map(|c| c.sqrt()).collect();
+    let mut dir = vec![0.0f64; dim];
     let mut point = vec![0.0f32; dim];
     for move_index in 0..config.moves {
-        // Random direction, unit in prior-whitened coordinates.
-        let mut dir = vec![0.0f64; dim];
-        let mut norm2 = 0.0f64;
-        for (d, sc) in dir.iter_mut().zip(&sqrt_c) {
-            let z = rng.sample::<f64, _>(StandardNormal);
-            *d = sc * z;
-            norm2 += *d * *d;
-        }
-        if norm2 <= 0.0 || norm2.is_nan() {
+        if rays.draw(&mut rng, &mut dir).is_none() {
             continue;
         }
-        let inv = 1.0 / norm2.sqrt();
-        for d in dir.iter_mut() {
-            *d *= inv;
-        }
-
-        let eval = |t: f64, point: &mut Vec<f32>, evals: &mut usize| -> Option<f64> {
-            *evals += 1;
-            for i in 0..dim {
-                point[i] = (f64::from(theta[i]) + t * dir[i]) as f32;
+        match slice_move(
+            target,
+            prior_c,
+            &dir,
+            &mut theta,
+            &mut current_u,
+            &config,
+            &mut rng,
+            &mut evals,
+            &mut point,
+        ) {
+            Some(step) => {
+                moved += 1;
+                step_sum += step.abs();
             }
-            total_energy(target, prior_c, point).map(|e| e.u)
-        };
-
-        let log_slice = -current.u + rng.random::<f64>().ln();
-        let width = config.width;
-        let mut left = -width * rng.random::<f64>();
-        let mut right = left + width;
-        let mut expansions = 0;
-        while expansions < config.max_expand {
-            match eval(left, &mut point, &mut evals) {
-                Some(u) if -u > log_slice => left -= width,
-                _ => break,
-            }
-            expansions += 1;
-        }
-        while expansions < config.max_expand {
-            match eval(right, &mut point, &mut evals) {
-                Some(u) if -u > log_slice => right += width,
-                _ => break,
-            }
-            expansions += 1;
-        }
-
-        let mut t = left + (right - left) * rng.random::<f64>();
-        let mut accepted = false;
-        let mut shrinks = 0;
-        loop {
-            let u = eval(t, &mut point, &mut evals);
-            match u {
-                Some(u) if -u >= log_slice => {
-                    let ev = total_energy(target, prior_c, &point)
-                        .expect("the accepted point is finite");
-                    evals += 1;
-                    theta = point.clone();
-                    current = ev;
-                    accepted = true;
-                    break;
-                }
-                _ => {
-                    if t < 0.0 {
-                        left = t;
-                    } else {
-                        right = t;
-                    }
-                    t = left + (right - left) * rng.random::<f64>();
-                    shrinks += 1;
-                    if shrinks >= config.max_shrink {
-                        break;
-                    }
-                }
-            }
-        }
-        if accepted {
-            moved += 1;
-            step_sum += (t / width).abs();
+            None => {}
         }
         if move_index >= config.burn
             && (move_index - config.burn).is_multiple_of(config.thin)
@@ -2592,6 +2850,63 @@ pub fn run_hit_and_run<T: EnergyTarget>(
         step_size: step_sum / moved.max(1) as f64,
         mean_accept: moved as f64 / config.moves as f64,
     })
+}
+
+/// Hit-and-run with slice sampling: a *global* move that does not depend on
+/// gradient scale.
+///
+/// Each move draws a random unit direction in prior-whitened coordinates, so a
+/// step of `t = 1` is one prior sd, and samples the exact conditional of the
+/// target along that ray with Neal's stepping-out/shrinkage slice sampler.  The
+/// move is exact (`π`-invariant), it needs no gradient, and — unlike HMC — a
+/// slice that spans a barrier can cross it in one step, which is what a
+/// multimodal target needs.  The trade-off is that one move costs tens of
+/// potential evaluations instead of `leapfrog + 1`.
+///
+/// Those evaluations are value-only (`EnergyTarget::energy`, prior added here),
+/// so no graph is built and no backward pass is discarded.  R14's version called
+/// `energy_and_grad` for every slice evaluation; the R15.3 report quotes the
+/// measured cost of that change.
+///
+/// Draws are recorded after `burn`; `step_size` reports the mean `|t|` moved and
+/// `grad_evals` the number of potential evaluations spent.
+pub fn run_hit_and_run<T: EnergyTarget>(
+    target: &T,
+    prior_c: &[f64],
+    config: HitRunConfig,
+    theta0: Vec<f32>,
+    seed: u64,
+) -> candle_core::Result<HmcChain> {
+    let rays = RayFamily::isotropic(prior_c);
+    run_slice_chain(target, prior_c, &rays, config, theta0, seed)
+}
+
+/// **Subspace-preconditioned hit-and-run**: the same exact slice moves, with
+/// each ray drawn either in the informed tangent span `B` (`tangent_prob`) or in
+/// the prior-whitened complement of `B`.
+///
+/// R14's hit-and-run drew every ray isotropically in 57,378 dimensions, so the
+/// directions that actually carry the teacher fit were hit with probability
+/// `≈ 0` and the chain random-walked in the complement while the informed
+/// directions were left to the kernel's slow mixing.  Mixing tangent rays in is
+/// the `S7` `HitAndRunSlice` proposal: both ray families are independent of `θ`,
+/// so each move is still an exact 1-D slice move and the mixture is invariant
+/// for the same target — preconditioning here changes only which directions are
+/// proposed, never the stationary distribution.
+///
+/// `B` must be orthonormal (`Basis` guarantees it); the complement is taken
+/// after whitening, because `D^{-1/2}B` is not orthogonal even when `B` is.
+pub fn run_subspace_hit_and_run<T: EnergyTarget>(
+    target: &T,
+    prior_c: &[f64],
+    basis: &crate::subspace::Basis,
+    tangent_prob: f64,
+    config: HitRunConfig,
+    theta0: Vec<f32>,
+    seed: u64,
+) -> candle_core::Result<HmcChain> {
+    let rays = RayFamily::with_basis(prior_c, basis, tangent_prob)?;
+    run_slice_chain(target, prior_c, &rays, config, theta0, seed)
 }
 
 #[cfg(test)]
@@ -2725,6 +3040,231 @@ mod tests {
             out.mean_accept
         );
         quadratic_draws_agree(&out.draws, &[0.0; 3], &cov, 0.12);
+    }
+
+    /// R14's slice kernel, transcribed verbatim: `energy_and_grad` on every
+    /// slice evaluation, rays normalised in the **Euclidean** norm, and the
+    /// accepted point re-evaluated once (which used to cost a backward pass).
+    /// Keeping it here is what pins [`run_hit_and_run`] to the numbers the
+    /// committed R13 transcripts replay.
+    fn legacy_hit_and_run<T: EnergyTarget>(
+        target: &T,
+        prior_c: &[f64],
+        config: HitRunConfig,
+        theta0: Vec<f32>,
+        seed: u64,
+    ) -> Vec<Vec<f32>> {
+        let dim = target.dim();
+        let mut rng = StdRng::seed_from_u64(seed);
+        let mut theta = theta0;
+        let total = |t: &[f32]| -> Option<f64> {
+            let (u, _) = target.energy_and_grad(t)?;
+            let mut pu = 0.0f64;
+            for (&th, &c) in t.iter().zip(prior_c) {
+                let th = f64::from(th);
+                pu += 0.5 * th * th / c;
+            }
+            Some(u + pu)
+        };
+        let mut current = total(&theta).expect("legacy start");
+        let sqrt_c: Vec<f64> = prior_c.iter().map(|c| c.sqrt()).collect();
+        let mut draws = Vec::new();
+        let mut point = vec![0.0f32; dim];
+        for move_index in 0..config.moves {
+            let mut dir = vec![0.0f64; dim];
+            let mut norm2 = 0.0f64;
+            for (d, sc) in dir.iter_mut().zip(&sqrt_c) {
+                let z: f64 = rng.sample(StandardNormal);
+                *d = sc * z;
+                norm2 += *d * *d;
+            }
+            if norm2 <= 0.0 || norm2.is_nan() {
+                continue;
+            }
+            let inv = 1.0 / norm2.sqrt();
+            for d in dir.iter_mut() {
+                *d *= inv;
+            }
+            let eval = |t: f64, point: &mut Vec<f32>| -> Option<f64> {
+                for i in 0..dim {
+                    point[i] = (f64::from(theta[i]) + t * dir[i]) as f32;
+                }
+                total(point)
+            };
+            let log_slice = -current + rng.random::<f64>().ln();
+            let width = config.width;
+            let mut left = -width * rng.random::<f64>();
+            let mut right = left + width;
+            let mut expansions = 0;
+            while expansions < config.max_expand {
+                match eval(left, &mut point) {
+                    Some(u) if -u > log_slice => left -= width,
+                    _ => break,
+                }
+                expansions += 1;
+            }
+            while expansions < config.max_expand {
+                match eval(right, &mut point) {
+                    Some(u) if -u > log_slice => right += width,
+                    _ => break,
+                }
+                expansions += 1;
+            }
+            let mut t = left + (right - left) * rng.random::<f64>();
+            let mut shrinks = 0;
+            loop {
+                match eval(t, &mut point) {
+                    Some(u) if -u >= log_slice => {
+                        let ev = total(&point).expect("accepted point is finite");
+                        theta = point.clone();
+                        current = ev;
+                        break;
+                    }
+                    _ => {
+                        if t < 0.0 {
+                            left = t;
+                        } else {
+                            right = t;
+                        }
+                        t = left + (right - left) * rng.random::<f64>();
+                        shrinks += 1;
+                        if shrinks >= config.max_shrink {
+                            break;
+                        }
+                    }
+                }
+            }
+            if move_index >= config.burn
+                && (move_index - config.burn).is_multiple_of(config.thin)
+                && draws.len() < config.draws
+            {
+                draws.push(theta.clone());
+            }
+        }
+        draws
+    }
+
+    #[test]
+    fn hit_and_run_reproduces_the_recorded_r14_kernel_bit_for_bit() {
+        // The isotropic kernel must stay numerically identical to R14's: its
+        // transcripts are committed gate logs.  The forward-only path changes
+        // *how* the value is obtained, not which value it is.
+        let cov = vec![2.0, 1.2, 0.0, 1.2, 1.5, 0.3, 0.0, 0.3, 0.8];
+        let target = Quadratic {
+            a: invert3(&cov),
+            dim: 3,
+        };
+        let prior_c = vec![3.0, 1.5, 0.25];
+        let start = vec![0.4f32, -0.3, 0.9];
+        let cfg = HitRunConfig {
+            moves: 400,
+            burn: 40,
+            thin: 1,
+            draws: 120,
+            width: 0.7,
+            max_expand: 8,
+            max_shrink: 8,
+        };
+        let new = run_hit_and_run(&target, &prior_c, cfg.clone(), start.clone(), 23).unwrap();
+        let old = legacy_hit_and_run(&target, &prior_c, cfg, start, 23);
+        assert_eq!(new.draws.len(), old.len());
+        assert!(!old.is_empty());
+        for (i, (a, b)) in new.draws.iter().zip(&old).enumerate() {
+            assert_eq!(a, b, "draw {i} moved");
+        }
+    }
+
+    #[test]
+    fn forward_only_energy_equals_the_gradient_path() {
+        // A target can answer `energy` without building a graph; the number must
+        // be the one the gradient path reports, or the slice sampler moves on a
+        // different potential than the one `Φ` describes.
+        let shapes = VectorShapes::with_width(6, 2, 3, 5, 2, 3).unwrap();
+        let teacher = SyntheticTeacher::new(shapes.input, shapes.output, 11);
+        let x: Vec<f32> = (0..24).map(|i| (i as f32 * 0.37) - 4.0).collect();
+        let y = teacher.targets(&x, 0.05, 11);
+        let target = VectorRegression::new(shapes, x, y, 0.05, 1.0).unwrap();
+        let theta = init_flat(&shapes, 0.1, 5).to_vec1::<f32>().unwrap();
+        let forward = EnergyTarget::energy(&target, &theta).unwrap();
+        let (paired, grad) = EnergyTarget::energy_and_grad(&target, &theta).unwrap();
+        assert_eq!(grad.len(), theta.len());
+        assert!(
+            (forward - paired).abs() <= 1e-4 * paired.abs().max(1.0),
+            "forward-only energy {forward} vs gradient path {paired}"
+        );
+    }
+
+    #[test]
+    fn subspace_hit_and_run_mixes_rays_and_stays_exact() {
+        // The mixture is over rays drawn independently of θ, so tangent rays
+        // must not change the stationary distribution: the same Gaussian must
+        // come back with a rank-1 informed basis in play.
+        let cov = vec![2.0, 1.2, 0.0, 1.2, 1.5, 0.3, 0.0, 0.3, 0.8];
+        let target = Quadratic {
+            a: invert3(&cov),
+            dim: 3,
+        };
+        let basis = crate::subspace::Basis::new(vec![1.0, 0.0, 0.0], 3, 1).unwrap();
+        let cfg = HitRunConfig {
+            moves: 6_000,
+            burn: 1_000,
+            thin: 2,
+            draws: 2_500,
+            width: 1.0,
+            max_expand: 32,
+            max_shrink: 32,
+        };
+        let out = run_subspace_hit_and_run(
+            &target,
+            &[1e6; 3],
+            &basis,
+            0.5,
+            HitRunConfig {
+                width: 0.002, // two raw units: the posterior sd here is O(1)
+                ..cfg
+            },
+            vec![2.0, 2.0, 2.0],
+            17,
+        )
+        .unwrap();
+        assert_eq!(out.draws.len(), 2_500);
+        assert!(out.mean_accept > 0.99, "{} accepted", out.mean_accept);
+        quadratic_draws_agree(&out.draws, &[0.0; 3], &cov, 0.15);
+    }
+
+    #[test]
+    fn tangent_only_rays_leave_the_complement_at_its_start() {
+        // With `tangent_prob = 1` every ray lies in span(B), so the coordinates
+        // outside that span cannot move at all — the direct check that the
+        // whitened basis is really being projected, not merged into noise.
+        let cov = vec![2.0, 0.4, 0.0, 0.4, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let target = Quadratic {
+            a: invert3(&cov),
+            dim: 3,
+        };
+        let basis = crate::subspace::Basis::new(vec![1.0, 0.0, 0.0], 3, 1).unwrap();
+        let cfg = HitRunConfig {
+            moves: 400,
+            burn: 0,
+            thin: 1,
+            draws: 40,
+            width: 1.0,
+            max_expand: 16,
+            max_shrink: 16,
+        };
+        let start = vec![0.5f32, -0.25, 0.75];
+        let out = run_subspace_hit_and_run(&target, &[1e6; 3], &basis, 1.0, cfg, start, 3).unwrap();
+        assert!(out.mean_accept > 0.9, "{} accepted", out.mean_accept);
+        for draw in &out.draws {
+            assert!((draw[1] + 0.25).abs() < 1e-6, "y moved: {}", draw[1]);
+            assert!((draw[2] - 0.75).abs() < 1e-6, "z moved: {}", draw[2]);
+        }
+        let spread = out
+            .draws
+            .iter()
+            .map(|d| (f64::from(d[0]) - 0.5).abs())
+            .fold(0.0f64, f64::max);
+        assert!(spread > 0.01, "the tangent coordinate did not move: {spread}");
     }
 
     #[test]

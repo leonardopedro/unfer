@@ -1,0 +1,728 @@
+r15_2=protocol hidden=32,16 members=3 seeds=3 adam_steps=400 lr=0.002 cal_per_class=6 cal_label_noise=0.2 swa_last=5 importance_temperature=0.05 held_out_class=3
+r15_2=embedding_protocol prior_sd=1 tau_factor=1.05 sat_kappa=2000000 sat_alpha=0.05 sat_delta=0.1 hitrun_moves=60 hitrun_burn=20 hitrun_thin=8 hitrun_draws=4 hitrun_width=0.5 warm_steps=200 warm_lr=0.02
+r15_2=teacher fixture=20ng4 campaign=id family=101 split=id members=3 ce=0.292009 brier=0.137046 ece=0.060681 acc=0.908333 jsd=0.005643
+r15_2=swa fixture=20ng4 campaign=id family=101 barrier=0.000000 weight_output_tv=0.000015 snapshots=11
+r15_2=point_fit fixture=20ng4 campaign=id family=101 prior_sd=1 tau=1.141434 label_loss=1.087080 map_energy=43.942363 init_energy=326.320200 steps=400
+r15_2=hitrun fixture=20ng4 campaign=id family=101 tau=1.141434 moves=60 accepted=60 evals=902 draws=4 in_region=3 warm_steps=200 warm_phi=1123293.122609 draw_loss=0.989256
+r15_2=temperature fixture=20ng4 campaign=id family=101 T=1.157003 dev_nll=0.212670 dev_nll_at_one=0.216615 rows=24
+r15_2=importance fixture=20ng4 campaign=id family=101 kish_ess=2.9996 weights=[0.328, 0.3356, 0.3364]
+r15_2=arm fixture=20ng4 campaign=id family=101 split=id arm=label-nll params=25204 ce=0.293784 brier=0.142331 ece=0.059825 mce=0.750945 acc=0.900000 kl_teacher=0.005912 tv_teacher=0.012606 jsd_teacher=0.001356 pinsker=0.231845
+r15_2=arm fixture=20ng4 campaign=id family=101 split=id arm=label-brier params=25204 ce=0.258112 brier=0.128560 ece=0.049138 mce=0.685597 acc=0.900000 kl_teacher=0.016906 tv_teacher=0.031225 jsd_teacher=0.005001 pinsker=0.339622
+r15_2=arm fixture=20ng4 campaign=id family=101 split=id arm=label-swa params=25204 ce=0.290435 brier=0.141405 ece=0.063200 mce=0.636292 acc=0.900000 kl_teacher=0.005830 tv_teacher=0.012663 jsd_teacher=0.001360 pinsker=0.234529
+r15_2=arm fixture=20ng4 campaign=id family=101 split=id arm=cal-split params=25204 ce=0.323007 brier=0.153435 ece=0.066123 mce=0.728311 acc=0.900000 kl_teacher=0.016686 tv_teacher=0.021456 jsd_teacher=0.003614 pinsker=0.234909
+r15_2=arm fixture=20ng4 campaign=id family=101 split=id arm=kl-distill params=25204 ce=0.279427 brier=0.138273 ece=0.068858 mce=0.676431 acc=0.900000 kl_teacher=0.004713 tv_teacher=0.013274 jsd_teacher=0.001173 pinsker=0.273447
+r15_2=arm fixture=20ng4 campaign=id family=101 split=id arm=point-fit params=25204 ce=0.238992 brier=0.122247 ece=0.075807 mce=0.513861 acc=0.908333 kl_teacher=0.049699 tv_teacher=0.066311 jsd_teacher=0.014888 pinsker=0.420654
+r15_2=arm fixture=20ng4 campaign=id family=101 split=id arm=satisficing-hitrun params=25204 ce=0.421307 brier=0.157757 ece=0.072721 mce=0.793746 acc=0.908333 kl_teacher=0.092820 tv_teacher=0.041412 jsd_teacher=0.012804 pinsker=0.192228
+r15_2=arm fixture=20ng4 campaign=id family=101 split=id arm=importance-knee params=25204 ce=0.291968 brier=0.137073 ece=0.060726 mce=0.768718 acc=0.908333 kl_teacher=0.000001 tv_teacher=0.000136 jsd_teacher=0.000000 pinsker=0.245526
+r15_2=arm fixture=20ng4 campaign=id family=101 split=id arm=temp-scaled params=25204 ce=0.275069 brier=0.136587 ece=0.051223 mce=0.525223 acc=0.900000 kl_teacher=0.007219 tv_teacher=0.016974 jsd_teacher=0.001964 pinsker=0.282513
+r15_2=teacher fixture=20ng4 campaign=id family=202 split=id members=3 ce=0.301415 brier=0.148226 ece=0.064513 acc=0.900000 jsd=0.005771
+r15_2=swa fixture=20ng4 campaign=id family=202 barrier=0.000000 weight_output_tv=0.000021 snapshots=11
+r15_2=point_fit fixture=20ng4 campaign=id family=202 prior_sd=1 tau=1.128010 label_loss=1.074295 map_energy=44.482488 init_energy=326.337426 steps=400
+r15_2=hitrun fixture=20ng4 campaign=id family=202 tau=1.128010 moves=60 accepted=60 evals=722 draws=4 in_region=4 warm_steps=200 warm_phi=1284111.713272 draw_loss=1.097543
+r15_2=temperature fixture=20ng4 campaign=id family=202 T=1.109785 dev_nll=0.153157 dev_nll_at_one=0.154813 rows=24
+r15_2=importance fixture=20ng4 campaign=id family=202 kish_ess=3.0000 weights=[0.3325, 0.3324, 0.335]
+r15_2=arm fixture=20ng4 campaign=id family=202 split=id arm=label-nll params=25204 ce=0.308745 brier=0.151596 ece=0.078168 mce=0.774390 acc=0.891667 kl_teacher=0.002894 tv_teacher=0.009717 jsd_teacher=0.000683 pinsker=0.255417
+r15_2=arm fixture=20ng4 campaign=id family=202 split=id arm=label-brier params=25204 ce=0.270148 brier=0.136138 ece=0.053917 mce=0.643700 acc=0.891667 kl_teacher=0.014562 tv_teacher=0.031210 jsd_teacher=0.004218 pinsker=0.365759
+r15_2=arm fixture=20ng4 campaign=id family=202 split=id arm=label-swa params=25204 ce=0.304856 brier=0.150332 ece=0.075269 mce=0.765437 acc=0.891667 kl_teacher=0.002699 tv_teacher=0.009437 jsd_teacher=0.000645 pinsker=0.256893
+r15_2=arm fixture=20ng4 campaign=id family=202 split=id arm=cal-split params=25204 ce=0.293866 brier=0.142429 ece=0.067074 mce=0.722199 acc=0.908333 kl_teacher=0.033628 tv_teacher=0.037622 jsd_teacher=0.007681 pinsker=0.290135
+r15_2=arm fixture=20ng4 campaign=id family=202 split=id arm=kl-distill params=25204 ce=0.290175 brier=0.145550 ece=0.072186 mce=0.551803 acc=0.900000 kl_teacher=0.002330 tv_teacher=0.010599 jsd_teacher=0.000596 pinsker=0.310506
+r15_2=arm fixture=20ng4 campaign=id family=202 split=id arm=point-fit params=25204 ce=0.255566 brier=0.133005 ece=0.093624 mce=0.696223 acc=0.900000 kl_teacher=0.053633 tv_teacher=0.069789 jsd_teacher=0.015871 pinsker=0.426169
+r15_2=arm fixture=20ng4 campaign=id family=202 split=id arm=satisficing-hitrun params=25204 ce=0.418499 brier=0.143742 ece=0.071471 mce=0.942529 acc=0.916667 kl_teacher=0.065370 tv_teacher=0.042661 jsd_teacher=0.011275 pinsker=0.235973
+r15_2=arm fixture=20ng4 campaign=id family=202 split=id arm=importance-knee params=25204 ce=0.301390 brier=0.148219 ece=0.064511 mce=0.603479 acc=0.900000 kl_teacher=0.000000 tv_teacher=0.000020 jsd_teacher=0.000000 pinsker=0.232171
+r15_2=arm fixture=20ng4 campaign=id family=202 split=id arm=temp-scaled params=25204 ce=0.292924 brier=0.147172 ece=0.061415 mce=0.744356 acc=0.891667 kl_teacher=0.003602 tv_teacher=0.013227 jsd_teacher=0.000932 pinsker=0.311681
+r15_2=teacher fixture=20ng4 campaign=id family=303 split=id members=3 ce=0.315350 brier=0.150895 ece=0.071282 acc=0.900000 jsd=0.018198
+r15_2=swa fixture=20ng4 campaign=id family=303 barrier=0.000000 weight_output_tv=0.000016 snapshots=11
+r15_2=point_fit fixture=20ng4 campaign=id family=303 prior_sd=1 tau=1.119048 label_loss=1.065760 map_energy=44.198435 init_energy=326.328414 steps=400
+r15_2=hitrun fixture=20ng4 campaign=id family=303 tau=1.119048 moves=60 accepted=60 evals=794 draws=4 in_region=4 warm_steps=200 warm_phi=1072087.513514 draw_loss=0.916940
+r15_2=temperature fixture=20ng4 campaign=id family=303 T=1.109785 dev_nll=0.130448 dev_nll_at_one=0.132561 rows=24
+r15_2=importance fixture=20ng4 campaign=id family=303 kish_ess=2.9977 weights=[0.3222, 0.3448, 0.3331]
+r15_2=arm fixture=20ng4 campaign=id family=303 split=id arm=label-nll params=25204 ce=0.327739 brier=0.160575 ece=0.074858 mce=0.621846 acc=0.891667 kl_teacher=0.007724 tv_teacher=0.015661 jsd_teacher=0.001706 pinsker=0.252004
+r15_2=arm fixture=20ng4 campaign=id family=303 split=id arm=label-brier params=25204 ce=0.285593 brier=0.145921 ece=0.063644 mce=0.584662 acc=0.891667 kl_teacher=0.013847 tv_teacher=0.030395 jsd_teacher=0.003886 pinsker=0.365288
+r15_2=arm fixture=20ng4 campaign=id family=303 split=id arm=label-swa params=25204 ce=0.323756 brier=0.159516 ece=0.069537 mce=0.792652 acc=0.891667 kl_teacher=0.007339 tv_teacher=0.015136 jsd_teacher=0.001634 pinsker=0.249865
+r15_2=arm fixture=20ng4 campaign=id family=303 split=id arm=cal-split params=25204 ce=0.361867 brier=0.172557 ece=0.079705 mce=0.839985 acc=0.900000 kl_teacher=0.023714 tv_teacher=0.024704 jsd_teacher=0.004647 pinsker=0.226877
+r15_2=arm fixture=20ng4 campaign=id family=303 split=id arm=kl-distill params=25204 ce=0.306888 brier=0.156472 ece=0.059911 mce=0.907666 acc=0.891667 kl_teacher=0.006061 tv_teacher=0.015088 jsd_teacher=0.001450 pinsker=0.274088
+r15_2=arm fixture=20ng4 campaign=id family=303 split=id arm=point-fit params=25204 ce=0.274418 brier=0.142729 ece=0.084277 mce=0.562723 acc=0.891667 kl_teacher=0.062591 tv_teacher=0.077005 jsd_teacher=0.017416 pinsker=0.435290
+r15_2=arm fixture=20ng4 campaign=id family=303 split=id arm=satisficing-hitrun params=25204 ce=0.465915 brier=0.192813 ece=0.097781 mce=0.810758 acc=0.883333 kl_teacher=0.106578 tv_teacher=0.044556 jsd_teacher=0.014018 pinsker=0.193013
+r15_2=arm fixture=20ng4 campaign=id family=303 split=id arm=importance-knee params=25204 ce=0.314926 brier=0.150642 ece=0.062180 mce=0.898504 acc=0.900000 kl_teacher=0.000007 tv_teacher=0.000555 jsd_teacher=0.000002 pinsker=0.302819
+r15_2=arm fixture=20ng4 campaign=id family=303 split=id arm=temp-scaled params=25204 ce=0.310125 brier=0.155965 ece=0.062285 mce=0.908624 acc=0.891667 kl_teacher=0.005894 tv_teacher=0.014677 jsd_teacher=0.001420 pinsker=0.270352
+r15_2=campaign fixture=20ng4 campaign=id fit_rows=216 id_rows=120 ood_rows=0 flipped=3 held_out_class=none
+r15_2=teacher fixture=20ng4 campaign=ood family=101 split=id members=3 ce=0.210554 brier=0.103986 ece=0.056859 acc=0.911111 jsd=0.010411
+r15_2=teacher fixture=20ng4 campaign=ood family=101 split=ood members=3 ce=5.434992 brier=1.816276 ece=0.884609 acc=0.000000 jsd=0.028027
+r15_2=swa fixture=20ng4 campaign=ood family=101 barrier=0.000000 weight_output_tv=0.000012 snapshots=11
+r15_2=point_fit fixture=20ng4 campaign=ood family=101 prior_sd=1 tau=0.802411 label_loss=0.764201 map_energy=29.900003 init_energy=251.242775 steps=400
+r15_2=hitrun fixture=20ng4 campaign=ood family=101 tau=0.802411 moves=60 accepted=60 evals=593 draws=4 in_region=4 warm_steps=50 warm_phi=0.039093 draw_loss=0.654944
+r15_2=temperature fixture=20ng4 campaign=ood family=101 T=0.594025 dev_nll=0.076122 dev_nll_at_one=0.088833 rows=18
+r15_2=importance fixture=20ng4 campaign=ood family=101 kish_ess=2.9976 weights=[0.3212, 0.3349, 0.3439]
+r15_2=arm fixture=20ng4 campaign=ood family=101 split=id arm=label-nll params=25204 ce=0.160885 brier=0.088522 ece=0.046781 mce=0.704729 acc=0.933333 kl_teacher=0.019677 tv_teacher=0.026179 jsd_teacher=0.004613 pinsker=0.263925
+r15_2=arm fixture=20ng4 campaign=ood family=101 split=ood arm=label-nll params=25204 ce=5.068535 brier=1.827864 ece=0.893030 mce=0.982853 acc=0.000000 kl_teacher=0.059328 tv_teacher=0.071802 jsd_teacher=0.012580 pinsker=0.416888
+r15_2=arm fixture=20ng4 campaign=ood family=101 split=id arm=label-brier params=25204 ce=0.165010 brier=0.081386 ece=0.057843 mce=0.416037 acc=0.933333 kl_teacher=0.030693 tv_teacher=0.046183 jsd_teacher=0.008548 pinsker=0.372803
+r15_2=arm fixture=20ng4 campaign=ood family=101 split=ood arm=label-brier params=25204 ce=3.871063 brier=1.691230 ece=0.820267 mce=0.963303 acc=0.000000 kl_teacher=0.064388 tv_teacher=0.099894 jsd_teacher=0.017319 pinsker=0.556739
+r15_2=arm fixture=20ng4 campaign=ood family=101 split=id arm=label-swa params=25204 ce=0.159978 brier=0.087847 ece=0.046803 mce=0.695562 acc=0.933333 kl_teacher=0.019402 tv_teacher=0.025911 jsd_teacher=0.004583 pinsker=0.263070
+r15_2=arm fixture=20ng4 campaign=ood family=101 split=ood arm=label-swa params=25204 ce=5.006715 brier=1.823606 ece=0.890653 mce=0.983337 acc=0.000000 kl_teacher=0.057906 tv_teacher=0.071624 jsd_teacher=0.012418 pinsker=0.420934
+r15_2=arm fixture=20ng4 campaign=ood family=101 split=id arm=cal-split params=25204 ce=0.172434 brier=0.093543 ece=0.058294 mce=0.809887 acc=0.933333 kl_teacher=0.019866 tv_teacher=0.021018 jsd_teacher=0.004221 pinsker=0.210885
+r15_2=arm fixture=20ng4 campaign=ood family=101 split=ood arm=cal-split params=25204 ce=5.181578 brier=1.836461 ece=0.897870 mce=0.986372 acc=0.000000 kl_teacher=0.075882 tv_teacher=0.074439 jsd_teacher=0.015475 pinsker=0.382160
+r15_2=arm fixture=20ng4 campaign=ood family=101 split=id arm=kl-distill params=25204 ce=0.165266 brier=0.087242 ece=0.056373 mce=0.561420 acc=0.922222 kl_teacher=0.011808 tv_teacher=0.021215 jsd_teacher=0.002962 pinsker=0.276102
+r15_2=arm fixture=20ng4 campaign=ood family=101 split=ood arm=kl-distill params=25204 ce=4.781947 brier=1.804200 ece=0.879414 mce=0.980758 acc=0.000000 kl_teacher=0.038082 tv_teacher=0.060692 jsd_teacher=0.008751 pinsker=0.439833
+r15_2=arm fixture=20ng4 campaign=ood family=101 split=id arm=point-fit params=25204 ce=0.169620 brier=0.078646 ece=0.063663 mce=0.527500 acc=0.955556 kl_teacher=0.061367 tv_teacher=0.075306 jsd_teacher=0.017958 pinsker=0.429912
+r15_2=arm fixture=20ng4 campaign=ood family=101 split=ood arm=point-fit params=25204 ce=3.967687 brier=1.598103 ece=0.750688 mce=0.962605 acc=0.000000 kl_teacher=0.122270 tv_teacher=0.160391 jsd_teacher=0.035733 pinsker=0.648689
+r15_2=arm fixture=20ng4 campaign=ood family=101 split=id arm=satisficing-hitrun params=25204 ce=0.270429 brier=0.103660 ece=0.051189 mce=0.816867 acc=0.933333 kl_teacher=0.109714 tv_teacher=0.048751 jsd_teacher=0.017681 pinsker=0.208148
+r15_2=arm fixture=20ng4 campaign=ood family=101 split=ood arm=satisficing-hitrun params=25204 ce=5.118387 brier=1.786195 ece=0.871845 mce=0.985738 acc=0.000000 kl_teacher=0.180909 tv_teacher=0.119095 jsd_teacher=0.032225 pinsker=0.395983
+r15_2=arm fixture=20ng4 campaign=ood family=101 split=id arm=importance-knee params=25204 ce=0.209801 brier=0.103607 ece=0.056714 mce=0.764937 acc=0.911111 kl_teacher=0.000006 tv_teacher=0.000496 jsd_teacher=0.000002 pinsker=0.276773
+r15_2=arm fixture=20ng4 campaign=ood family=101 split=ood arm=importance-knee params=25204 ce=5.421849 brier=1.816167 ece=0.884544 mce=0.981973 acc=0.000000 kl_teacher=0.000016 tv_teacher=0.001348 jsd_teacher=0.000004 pinsker=0.478054
+r15_2=arm fixture=20ng4 campaign=ood family=101 split=id arm=temp-scaled params=25204 ce=0.214024 brier=0.103726 ece=0.049407 mce=0.932292 acc=0.933333 kl_teacher=0.058969 tv_teacher=0.034755 jsd_teacher=0.008852 pinsker=0.202404
+r15_2=arm fixture=20ng4 campaign=ood family=101 split=ood arm=temp-scaled params=25204 ce=8.384710 brier=1.911547 ece=0.938304 mce=0.996039 acc=0.000000 kl_teacher=0.167206 tv_teacher=0.093909 jsd_teacher=0.023489 pinsker=0.324787
+r15_2=teacher fixture=20ng4 campaign=ood family=202 split=id members=3 ce=0.184557 brier=0.096869 ece=0.052079 acc=0.933333 jsd=0.003006
+r15_2=teacher fixture=20ng4 campaign=ood family=202 split=ood members=3 ce=4.996032 brier=1.849866 ece=0.919428 acc=0.000000 jsd=0.007778
+r15_2=swa fixture=20ng4 campaign=ood family=202 barrier=0.000000 weight_output_tv=0.000013 snapshots=11
+r15_2=point_fit fixture=20ng4 campaign=ood family=202 prior_sd=1 tau=0.798885 label_loss=0.760843 map_energy=29.899919 init_energy=251.251717 steps=400
+r15_2=hitrun fixture=20ng4 campaign=ood family=202 tau=0.798885 moves=60 accepted=60 evals=521 draws=4 in_region=4 warm_steps=100 warm_phi=0.039856 draw_loss=0.783754
+r15_2=temperature fixture=20ng4 campaign=ood family=202 T=1.338657 dev_nll=0.196666 dev_nll_at_one=0.219332 rows=18
+r15_2=importance fixture=20ng4 campaign=ood family=202 kish_ess=2.9999 weights=[0.3337, 0.3314, 0.3349]
+r15_2=arm fixture=20ng4 campaign=ood family=202 split=id arm=label-nll params=25204 ce=0.188036 brier=0.098915 ece=0.067077 mce=0.880911 acc=0.933333 kl_teacher=0.003539 tv_teacher=0.009514 jsd_teacher=0.000912 pinsker=0.226160
+r15_2=arm fixture=20ng4 campaign=ood family=202 split=ood arm=label-nll params=25204 ce=5.186185 brier=1.854791 ece=0.913871 mce=0.986791 acc=0.000000 kl_teacher=0.008091 tv_teacher=0.024919 jsd_teacher=0.002050 pinsker=0.391782
+r15_2=arm fixture=20ng4 campaign=ood family=202 split=id arm=label-brier params=25204 ce=0.181512 brier=0.091207 ece=0.082446 mce=0.716518 acc=0.933333 kl_teacher=0.019197 tv_teacher=0.034789 jsd_teacher=0.005696 pinsker=0.355095
+r15_2=arm fixture=20ng4 campaign=ood family=202 split=ood arm=label-brier params=25204 ce=3.983311 brier=1.723698 ece=0.845656 mce=0.967435 acc=0.000000 kl_teacher=0.037191 tv_teacher=0.073865 jsd_teacher=0.010534 pinsker=0.541665
+r15_2=arm fixture=20ng4 campaign=ood family=202 split=id arm=label-swa params=25204 ce=0.186658 brier=0.098257 ece=0.067223 mce=0.874738 acc=0.933333 kl_teacher=0.003482 tv_teacher=0.009564 jsd_teacher=0.000913 pinsker=0.229205
+r15_2=arm fixture=20ng4 campaign=ood family=202 split=ood arm=label-swa params=25204 ce=5.122717 brier=1.850538 ece=0.911666 mce=0.986419 acc=0.000000 kl_teacher=0.007951 tv_teacher=0.024846 jsd_teacher=0.002034 pinsker=0.394057
+r15_2=arm fixture=20ng4 campaign=ood family=202 split=id arm=cal-split params=25204 ce=0.197547 brier=0.102242 ece=0.056395 mce=0.575335 acc=0.933333 kl_teacher=0.013108 tv_teacher=0.018618 jsd_teacher=0.003761 pinsker=0.229981
+r15_2=arm fixture=20ng4 campaign=ood family=202 split=ood arm=cal-split params=25204 ce=5.061529 brier=1.839212 ece=0.905530 mce=0.986624 acc=0.000000 kl_teacher=0.021368 tv_teacher=0.039184 jsd_teacher=0.005393 pinsker=0.379094
+r15_2=arm fixture=20ng4 campaign=ood family=202 split=id arm=kl-distill params=25204 ce=0.187647 brier=0.100164 ece=0.053521 mce=0.565755 acc=0.933333 kl_teacher=0.003908 tv_teacher=0.011939 jsd_teacher=0.001080 pinsker=0.270096
+r15_2=arm fixture=20ng4 campaign=ood family=202 split=ood arm=kl-distill params=25204 ce=4.788095 brier=1.827053 ece=0.902290 mce=0.982010 acc=0.000000 kl_teacher=0.006243 tv_teacher=0.024000 jsd_teacher=0.001642 pinsker=0.429573
+r15_2=arm fixture=20ng4 campaign=ood family=202 split=id arm=point-fit params=25204 ce=0.179900 brier=0.086416 ece=0.092119 mce=0.612686 acc=0.955556 kl_teacher=0.052339 tv_teacher=0.069559 jsd_teacher=0.015444 pinsker=0.429990
+r15_2=arm fixture=20ng4 campaign=ood family=202 split=ood arm=point-fit params=25204 ce=3.999179 brier=1.618554 ece=0.766525 mce=0.964989 acc=0.000000 kl_teacher=0.127160 tv_teacher=0.162443 jsd_teacher=0.037784 pinsker=0.644229
+r15_2=arm fixture=20ng4 campaign=ood family=202 split=id arm=satisficing-hitrun params=25204 ce=0.306117 brier=0.105449 ece=0.053972 mce=0.420703 acc=0.944444 kl_teacher=0.094523 tv_teacher=0.039688 jsd_teacher=0.013498 pinsker=0.182559
+r15_2=arm fixture=20ng4 campaign=ood family=202 split=ood arm=satisficing-hitrun params=25204 ce=5.519551 brier=1.801980 ece=0.869488 mce=0.985764 acc=0.000000 kl_teacher=0.235489 tv_teacher=0.145238 jsd_teacher=0.046868 pinsker=0.423264
+r15_2=arm fixture=20ng4 campaign=ood family=202 split=id arm=importance-knee params=25204 ce=0.184560 brier=0.096860 ece=0.052082 mce=0.753680 acc=0.933333 kl_teacher=0.000000 tv_teacher=0.000037 jsd_teacher=0.000000 pinsker=0.263523
+r15_2=arm fixture=20ng4 campaign=ood family=202 split=ood arm=importance-knee params=25204 ce=4.997938 brier=1.849942 ece=0.919444 mce=0.985967 acc=0.000000 kl_teacher=0.000000 tv_teacher=0.000074 jsd_teacher=0.000000 pinsker=0.336725
+r15_2=arm fixture=20ng4 campaign=ood family=202 split=id arm=temp-scaled params=25204 ce=0.187466 brier=0.093176 ece=0.086916 mce=0.783767 acc=0.933333 kl_teacher=0.018835 tv_teacher=0.033248 jsd_teacher=0.005631 pinsker=0.342602
+r15_2=arm fixture=20ng4 campaign=ood family=202 split=ood arm=temp-scaled params=25204 ce=3.959672 brier=1.747004 ece=0.865002 mce=0.968054 acc=0.000000 kl_teacher=0.024956 tv_teacher=0.058079 jsd_teacher=0.006996 pinsker=0.519932
+r15_2=teacher fixture=20ng4 campaign=ood family=303 split=id members=3 ce=0.205013 brier=0.105103 ece=0.064275 acc=0.933333 jsd=0.010051
+r15_2=teacher fixture=20ng4 campaign=ood family=303 split=ood members=3 ce=5.286161 brier=1.836279 ece=0.896241 acc=0.000000 jsd=0.030891
+r15_2=swa fixture=20ng4 campaign=ood family=303 barrier=0.000000 weight_output_tv=0.000013 snapshots=11
+r15_2=point_fit fixture=20ng4 campaign=ood family=303 prior_sd=1 tau=0.858857 label_loss=0.817959 map_energy=30.007341 init_energy=251.248704 steps=400
+r15_2=hitrun fixture=20ng4 campaign=ood family=303 tau=0.858857 moves=60 accepted=60 evals=531 draws=4 in_region=4 warm_steps=50 warm_phi=0.036989 draw_loss=0.749962
+r15_2=temperature fixture=20ng4 campaign=ood family=303 T=1.338657 dev_nll=0.168574 dev_nll_at_one=0.189883 rows=18
+r15_2=importance fixture=20ng4 campaign=ood family=303 kish_ess=2.9983 weights=[0.3397, 0.3381, 0.3223]
+r15_2=arm fixture=20ng4 campaign=ood family=303 split=id arm=label-nll params=25204 ce=0.206266 brier=0.099893 ece=0.057381 mce=0.870701 acc=0.933333 kl_teacher=0.008137 tv_teacher=0.016783 jsd_teacher=0.002019 pinsker=0.263122
+r15_2=arm fixture=20ng4 campaign=ood family=303 split=ood arm=label-nll params=25204 ce=5.228221 brier=1.854224 ece=0.907563 mce=0.985897 acc=0.000000 kl_teacher=0.026096 tv_teacher=0.039749 jsd_teacher=0.005574 pinsker=0.347978
+r15_2=arm fixture=20ng4 campaign=ood family=303 split=id arm=label-brier params=25204 ce=0.197038 brier=0.093435 ece=0.069280 mce=0.774301 acc=0.944444 kl_teacher=0.024230 tv_teacher=0.042267 jsd_teacher=0.007043 pinsker=0.384010
+r15_2=arm fixture=20ng4 campaign=ood family=303 split=ood arm=label-brier params=25204 ce=3.987557 brier=1.733575 ece=0.847314 mce=0.966904 acc=0.000000 kl_teacher=0.035585 tv_teacher=0.069330 jsd_teacher=0.009740 pinsker=0.519756
+r15_2=arm fixture=20ng4 campaign=ood family=303 split=id arm=label-swa params=25204 ce=0.204948 brier=0.099435 ece=0.057728 mce=0.865671 acc=0.933333 kl_teacher=0.008139 tv_teacher=0.017042 jsd_teacher=0.002044 pinsker=0.267140
+r15_2=arm fixture=20ng4 campaign=ood family=303 split=ood arm=label-swa params=25204 ce=5.162078 brier=1.850391 ece=0.905577 mce=0.984828 acc=0.000000 kl_teacher=0.025076 tv_teacher=0.039365 jsd_teacher=0.005415 pinsker=0.351558
+r15_2=arm fixture=20ng4 campaign=ood family=303 split=id arm=cal-split params=25204 ce=0.257824 brier=0.120610 ece=0.056134 mce=0.765281 acc=0.922222 kl_teacher=0.035717 tv_teacher=0.033495 jsd_teacher=0.008133 pinsker=0.250642
+r15_2=arm fixture=20ng4 campaign=ood family=303 split=ood arm=cal-split params=25204 ce=5.805705 brier=1.865790 ece=0.917066 mce=0.984835 acc=0.000000 kl_teacher=0.076923 tv_teacher=0.078957 jsd_teacher=0.016163 pinsker=0.402604
+r15_2=arm fixture=20ng4 campaign=ood family=303 split=id arm=kl-distill params=25204 ce=0.205664 brier=0.104143 ece=0.068067 mce=0.877512 acc=0.922222 kl_teacher=0.007273 tv_teacher=0.017659 jsd_teacher=0.001927 pinsker=0.292833
+r15_2=arm fixture=20ng4 campaign=ood family=303 split=ood arm=kl-distill params=25204 ce=4.884199 brier=1.835334 ece=0.897434 mce=0.980998 acc=0.000000 kl_teacher=0.019549 tv_teacher=0.037316 jsd_teacher=0.004303 pinsker=0.377436
+r15_2=arm fixture=20ng4 campaign=ood family=303 split=id arm=point-fit params=25204 ce=0.187414 brier=0.089614 ece=0.077182 mce=0.714745 acc=0.955556 kl_teacher=0.059313 tv_teacher=0.074315 jsd_teacher=0.017149 pinsker=0.431538
+r15_2=arm fixture=20ng4 campaign=ood family=303 split=ood arm=point-fit params=25204 ce=3.923965 brier=1.616127 ece=0.766592 mce=0.961171 acc=0.000000 kl_teacher=0.110920 tv_teacher=0.149652 jsd_teacher=0.032803 pinsker=0.635466
+r15_2=arm fixture=20ng4 campaign=ood family=303 split=id arm=satisficing-hitrun params=25204 ce=0.310223 brier=0.108907 ece=0.047555 mce=0.758617 acc=0.933333 kl_teacher=0.079376 tv_teacher=0.049467 jsd_teacher=0.015710 pinsker=0.248305
+r15_2=arm fixture=20ng4 campaign=ood family=303 split=ood arm=satisficing-hitrun params=25204 ce=4.844828 brier=1.772578 ece=0.870256 mce=0.985144 acc=0.000000 kl_teacher=0.212872 tv_teacher=0.144459 jsd_teacher=0.042256 pinsker=0.442793
+r15_2=arm fixture=20ng4 campaign=ood family=303 split=id arm=importance-knee params=25204 ce=0.204361 brier=0.104847 ece=0.064153 mce=0.725148 acc=0.933333 kl_teacher=0.000005 tv_teacher=0.000439 jsd_teacher=0.000001 pinsker=0.281504
+r15_2=arm fixture=20ng4 campaign=ood family=303 split=ood arm=importance-knee params=25204 ce=5.275989 brier=1.836293 ece=0.896214 mce=0.983976 acc=0.000000 kl_teacher=0.000015 tv_teacher=0.001279 jsd_teacher=0.000004 pinsker=0.470486
+r15_2=arm fixture=20ng4 campaign=ood family=303 split=id arm=temp-scaled params=25204 ce=0.204111 brier=0.096601 ece=0.075821 mce=0.776380 acc=0.933333 kl_teacher=0.024301 tv_teacher=0.041752 jsd_teacher=0.007070 pinsker=0.378776
+r15_2=arm fixture=20ng4 campaign=ood family=303 split=ood arm=temp-scaled params=25204 ce=3.988635 brier=1.755396 ece=0.863447 mce=0.967434 acc=0.000000 kl_teacher=0.030172 tv_teacher=0.058729 jsd_teacher=0.007993 pinsker=0.478154
+r15_2=campaign fixture=20ng4 campaign=ood fit_rows=162 id_rows=90 ood_rows=90 flipped=4 held_out_class=3
+r15_2=teacher fixture=agnews campaign=id family=101 split=id members=3 ce=0.454663 brier=0.210870 ece=0.088782 acc=0.866667 jsd=0.006831
+r15_2=swa fixture=agnews campaign=id family=101 barrier=0.000000 weight_output_tv=0.000077 snapshots=11
+r15_2=point_fit fixture=agnews campaign=id family=101 prior_sd=1 tau=1.789548 label_loss=1.704331 map_energy=49.490317 init_energy=326.354009 steps=400
+r15_2=hitrun fixture=agnews campaign=id family=101 tau=1.789548 moves=60 accepted=60 evals=1104 draws=4 in_region=1 warm_steps=200 warm_phi=6995439.817887 draw_loss=1.693235
+r15_2=temperature fixture=agnews campaign=id family=101 T=1.868246 dev_nll=0.527770 dev_nll_at_one=0.700731 rows=24
+r15_2=importance fixture=agnews campaign=id family=101 kish_ess=2.9975 weights=[0.3425, 0.3374, 0.3201]
+r15_2=arm fixture=agnews campaign=id family=101 split=id arm=label-nll params=25204 ce=0.411624 brier=0.195026 ece=0.090176 mce=0.648433 acc=0.891667 kl_teacher=0.021348 tv_teacher=0.033169 jsd_teacher=0.005201 pinsker=0.321049
+r15_2=arm fixture=agnews campaign=id family=101 split=id arm=label-brier params=25204 ce=0.357850 brier=0.183788 ece=0.058476 mce=0.490239 acc=0.883333 kl_teacher=0.036156 tv_teacher=0.060856 jsd_teacher=0.010258 pinsker=0.452620
+r15_2=arm fixture=agnews campaign=id family=101 split=id arm=label-swa params=25204 ce=0.407505 brier=0.194914 ece=0.087962 mce=0.644082 acc=0.891667 kl_teacher=0.022509 tv_teacher=0.035180 jsd_teacher=0.005580 pinsker=0.331609
+r15_2=arm fixture=agnews campaign=id family=101 split=id arm=cal-split params=25204 ce=0.432412 brier=0.199794 ece=0.088325 mce=0.428028 acc=0.875000 kl_teacher=0.026360 tv_teacher=0.032124 jsd_teacher=0.006283 pinsker=0.279817
+r15_2=arm fixture=agnews campaign=id family=101 split=id arm=kl-distill params=25204 ce=0.395075 brier=0.192837 ece=0.082358 mce=0.482706 acc=0.891667 kl_teacher=0.020819 tv_teacher=0.036413 jsd_teacher=0.005341 pinsker=0.356891
+r15_2=arm fixture=agnews campaign=id family=101 split=id arm=point-fit params=25204 ce=0.405056 brier=0.219629 ece=0.081043 mce=0.513260 acc=0.850000 kl_teacher=0.136425 tv_teacher=0.143325 jsd_teacher=0.040349 pinsker=0.548770
+r15_2=arm fixture=agnews campaign=id family=101 split=id arm=satisficing-hitrun params=25204 ce=0.467816 brier=0.226852 ece=0.110915 mce=0.670605 acc=0.866667 kl_teacher=0.122955 tv_teacher=0.064256 jsd_teacher=0.019776 pinsker=0.259151
+r15_2=arm fixture=agnews campaign=id family=101 split=id arm=importance-knee params=25204 ce=0.455600 brier=0.211094 ece=0.088899 mce=0.704339 acc=0.866667 kl_teacher=0.000004 tv_teacher=0.000446 jsd_teacher=0.000001 pinsker=0.315537
+r15_2=arm fixture=agnews campaign=id family=101 split=id arm=temp-scaled params=25204 ce=0.401845 brier=0.196811 ece=0.091405 mce=0.484199 acc=0.891667 kl_teacher=0.108750 tv_teacher=0.135855 jsd_teacher=0.033309 pinsker=0.582607
+r15_2=teacher fixture=agnews campaign=id family=202 split=id members=3 ce=0.427918 brier=0.200189 ece=0.084769 acc=0.875000 jsd=0.052717
+r15_2=swa fixture=agnews campaign=id family=202 barrier=0.000000 weight_output_tv=0.000037 snapshots=11
+r15_2=point_fit fixture=agnews campaign=id family=202 prior_sd=1 tau=1.252761 label_loss=1.193106 map_energy=49.042298 init_energy=326.362841 steps=400
+r15_2=hitrun fixture=agnews campaign=id family=202 tau=1.252761 moves=60 accepted=60 evals=1235 draws=4 in_region=0 warm_steps=200 warm_phi=6877596.856386 draw_loss=1.333801
+r15_2=temperature fixture=agnews campaign=id family=202 T=1.548830 dev_nll=0.473845 dev_nll_at_one=0.543883 rows=24
+r15_2=importance fixture=agnews campaign=id family=202 kish_ess=2.9964 weights=[0.3287, 0.3221, 0.3491]
+r15_2=arm fixture=agnews campaign=id family=202 split=id arm=label-nll params=25204 ce=0.461030 brier=0.223110 ece=0.086829 mce=0.528397 acc=0.866667 kl_teacher=0.051789 tv_teacher=0.046814 jsd_teacher=0.010348 pinsker=0.290920
+r15_2=arm fixture=agnews campaign=id family=202 split=id arm=label-brier params=25204 ce=0.392127 brier=0.205216 ece=0.072413 mce=0.727460 acc=0.883333 kl_teacher=0.039920 tv_teacher=0.059185 jsd_teacher=0.010643 pinsker=0.418920
+r15_2=arm fixture=agnews campaign=id family=202 split=id arm=label-swa params=25204 ce=0.455862 brier=0.222670 ece=0.090478 mce=0.539097 acc=0.866667 kl_teacher=0.050200 tv_teacher=0.046385 jsd_teacher=0.010174 pinsker=0.292782
+r15_2=arm fixture=agnews campaign=id family=202 split=id arm=cal-split params=25204 ce=0.409837 brier=0.202649 ece=0.093517 mce=0.782112 acc=0.875000 kl_teacher=0.063993 tv_teacher=0.055766 jsd_teacher=0.012567 pinsker=0.311760
+r15_2=arm fixture=agnews campaign=id family=202 split=id arm=kl-distill params=25204 ce=0.440511 brier=0.219604 ece=0.081248 mce=0.473127 acc=0.858333 kl_teacher=0.043017 tv_teacher=0.045766 jsd_teacher=0.009387 pinsker=0.312061
+r15_2=arm fixture=agnews campaign=id family=202 split=id arm=point-fit params=25204 ce=0.400265 brier=0.215467 ece=0.091080 mce=0.590091 acc=0.875000 kl_teacher=0.116425 tv_teacher=0.133396 jsd_teacher=0.032848 pinsker=0.552885
+r15_2=arm fixture=agnews campaign=id family=202 split=id arm=satisficing-hitrun params=25204 ce=0.515318 brier=0.208666 ece=0.098708 mce=0.560911 acc=0.875000 kl_teacher=0.160538 tv_teacher=0.082115 jsd_teacher=0.024469 pinsker=0.289834
+r15_2=arm fixture=agnews campaign=id family=202 split=id arm=importance-knee params=25204 ce=0.427874 brier=0.200103 ece=0.084787 mce=0.405177 acc=0.875000 kl_teacher=0.000015 tv_teacher=0.001027 jsd_teacher=0.000004 pinsker=0.369673
+r15_2=arm fixture=agnews campaign=id family=202 split=id arm=temp-scaled params=25204 ce=0.407497 brier=0.208583 ece=0.061267 mce=0.579703 acc=0.866667 kl_teacher=0.060501 tv_teacher=0.081562 jsd_teacher=0.017070 pinsker=0.468945
+r15_2=teacher fixture=agnews campaign=id family=303 split=id members=3 ce=0.425654 brier=0.198579 ece=0.075863 acc=0.875000 jsd=0.011537
+r15_2=swa fixture=agnews campaign=id family=303 barrier=0.000000 weight_output_tv=0.000112 snapshots=11
+r15_2=point_fit fixture=agnews campaign=id family=303 prior_sd=1 tau=1.325058 label_loss=1.261960 map_energy=49.363239 init_energy=326.369046 steps=400
+r15_2=hitrun fixture=agnews campaign=id family=303 tau=1.325058 moves=60 accepted=60 evals=1205 draws=4 in_region=0 warm_steps=200 warm_phi=8079584.662362 draw_loss=1.697296
+r15_2=temperature fixture=agnews campaign=id family=303 T=1.157003 dev_nll=0.305559 dev_nll_at_one=0.311225 rows=24
+r15_2=importance fixture=agnews campaign=id family=303 kish_ess=2.9998 weights=[0.3295, 0.3351, 0.3354]
+r15_2=arm fixture=agnews campaign=id family=303 split=id arm=label-nll params=25204 ce=0.433258 brier=0.203314 ece=0.086260 mce=0.398709 acc=0.875000 kl_teacher=0.010115 tv_teacher=0.022035 jsd_teacher=0.002517 pinsker=0.309843
+r15_2=arm fixture=agnews campaign=id family=303 split=id arm=label-brier params=25204 ce=0.366711 brier=0.189895 ece=0.069686 mce=0.496664 acc=0.866667 kl_teacher=0.029749 tv_teacher=0.054636 jsd_teacher=0.008619 pinsker=0.447974
+r15_2=arm fixture=agnews campaign=id family=303 split=id arm=label-swa params=25204 ce=0.426454 brier=0.202042 ece=0.081099 mce=0.841888 acc=0.875000 kl_teacher=0.009857 tv_teacher=0.022388 jsd_teacher=0.002494 pinsker=0.318896
+r15_2=arm fixture=agnews campaign=id family=303 split=id arm=cal-split params=25204 ce=0.468742 brier=0.220225 ece=0.099895 mce=0.522128 acc=0.866667 kl_teacher=0.022481 tv_teacher=0.030709 jsd_teacher=0.005008 pinsker=0.289653
+r15_2=arm fixture=agnews campaign=id family=303 split=id arm=kl-distill params=25204 ce=0.410521 brier=0.199962 ece=0.091426 mce=0.384397 acc=0.875000 kl_teacher=0.010418 tv_teacher=0.025136 jsd_teacher=0.002752 pinsker=0.348269
+r15_2=arm fixture=agnews campaign=id family=303 split=id arm=point-fit params=25204 ce=0.394734 brier=0.210807 ece=0.072510 mce=0.365017 acc=0.866667 kl_teacher=0.134243 tv_teacher=0.142596 jsd_teacher=0.039790 pinsker=0.550397
+r15_2=arm fixture=agnews campaign=id family=303 split=id arm=satisficing-hitrun params=25204 ce=0.632445 brier=0.259230 ece=0.137309 mce=0.832257 acc=0.833333 kl_teacher=0.147909 tv_teacher=0.075389 jsd_teacher=0.025652 pinsker=0.277220
+r15_2=arm fixture=agnews campaign=id family=303 split=id arm=importance-knee params=25204 ce=0.425674 brier=0.198595 ece=0.075853 mce=0.621009 acc=0.875000 kl_teacher=0.000000 tv_teacher=0.000106 jsd_teacher=0.000000 pinsker=0.302677
+r15_2=arm fixture=agnews campaign=id family=303 split=id arm=temp-scaled params=25204 ce=0.404338 brier=0.199468 ece=0.076856 mce=0.559289 acc=0.875000 kl_teacher=0.013384 tv_teacher=0.030217 jsd_teacher=0.003635 pinsker=0.369376
+r15_2=campaign fixture=agnews campaign=id fit_rows=216 id_rows=120 ood_rows=0 flipped=3 held_out_class=none
+r15_2=teacher fixture=agnews campaign=ood family=101 split=id members=3 ce=0.172920 brier=0.072160 ece=0.024613 acc=0.955556 jsd=0.005595
+r15_2=teacher fixture=agnews campaign=ood family=101 split=ood members=3 ce=5.828446 brier=1.908153 ece=0.948547 acc=0.000000 jsd=0.011755
+r15_2=swa fixture=agnews campaign=ood family=101 barrier=0.000000 weight_output_tv=0.000014 snapshots=11
+r15_2=point_fit fixture=agnews campaign=ood family=101 prior_sd=1 tau=0.804314 label_loss=0.766014 map_energy=34.131013 init_energy=251.240361 steps=400
+r15_2=hitrun fixture=agnews campaign=ood family=101 tau=0.804314 moves=60 accepted=60 evals=635 draws=4 in_region=4 warm_steps=200 warm_phi=79753.633880 draw_loss=0.756965
+r15_2=temperature fixture=agnews campaign=ood family=101 T=1.829727 dev_nll=0.466509 dev_nll_at_one=0.638449 rows=18
+r15_2=importance fixture=agnews campaign=ood family=101 kish_ess=2.9970 weights=[0.3183, 0.3404, 0.3413]
+r15_2=arm fixture=agnews campaign=ood family=101 split=id arm=label-nll params=25204 ce=0.140188 brier=0.063945 ece=0.021514 mce=0.860196 acc=0.955556 kl_teacher=0.008266 tv_teacher=0.012253 jsd_teacher=0.001887 pinsker=0.190588
+r15_2=arm fixture=agnews campaign=ood family=101 split=ood arm=label-nll params=25204 ce=5.737786 brier=1.903802 ece=0.945661 mce=0.988175 acc=0.000000 kl_teacher=0.016420 tv_teacher=0.025219 jsd_teacher=0.004007 pinsker=0.278333
+r15_2=arm fixture=agnews campaign=ood family=101 split=id arm=label-brier params=25204 ce=0.148173 brier=0.063443 ece=0.052623 mce=0.743542 acc=0.955556 kl_teacher=0.021952 tv_teacher=0.036040 jsd_teacher=0.006394 pinsker=0.344007
+r15_2=arm fixture=agnews campaign=ood family=101 split=ood arm=label-brier params=25204 ce=4.419742 brier=1.804103 ece=0.895118 mce=0.970231 acc=0.000000 kl_teacher=0.036256 tv_teacher=0.060332 jsd_teacher=0.010394 pinsker=0.448097
+r15_2=arm fixture=agnews campaign=ood family=101 split=id arm=label-swa params=25204 ce=0.139647 brier=0.063812 ece=0.018607 mce=0.377173 acc=0.955556 kl_teacher=0.008079 tv_teacher=0.012070 jsd_teacher=0.001870 pinsker=0.189915
+r15_2=arm fixture=agnews campaign=ood family=101 split=ood arm=label-swa params=25204 ce=5.667674 brier=1.900692 ece=0.944087 mce=0.987840 acc=0.000000 kl_teacher=0.016281 tv_teacher=0.025224 jsd_teacher=0.004005 pinsker=0.279570
+r15_2=arm fixture=agnews campaign=ood family=101 split=id arm=cal-split params=25204 ce=0.136048 brier=0.059170 ece=0.026350 mce=0.423870 acc=0.966667 kl_teacher=0.027177 tv_teacher=0.023073 jsd_teacher=0.005844 pinsker=0.197935
+r15_2=arm fixture=agnews campaign=ood family=101 split=ood arm=cal-split params=25204 ce=5.712691 brier=1.892310 ece=0.932240 mce=0.989321 acc=0.000000 kl_teacher=0.099871 tv_teacher=0.074306 jsd_teacher=0.021404 pinsker=0.332519
+r15_2=arm fixture=agnews campaign=ood family=101 split=id arm=kl-distill params=25204 ce=0.144933 brier=0.066304 ece=0.028448 mce=0.675850 acc=0.955556 kl_teacher=0.005675 tv_teacher=0.011663 jsd_teacher=0.001423 pinsker=0.218946
+r15_2=arm fixture=agnews campaign=ood family=101 split=ood arm=kl-distill params=25204 ce=5.326539 brier=1.878129 ece=0.931896 mce=0.984155 acc=0.000000 kl_teacher=0.013015 tv_teacher=0.025763 jsd_teacher=0.003478 pinsker=0.319364
+r15_2=arm fixture=agnews campaign=ood family=101 split=id arm=point-fit params=25204 ce=0.167229 brier=0.067855 ece=0.090432 mce=0.479420 acc=0.966667 kl_teacher=0.111762 tv_teacher=0.108581 jsd_teacher=0.033148 pinsker=0.459326
+r15_2=arm fixture=agnews campaign=ood family=101 split=ood arm=point-fit params=25204 ce=4.006765 brier=1.656339 ece=0.800030 mce=0.974405 acc=0.000000 kl_teacher=0.190365 tv_teacher=0.182357 jsd_teacher=0.056581 pinsker=0.591076
+r15_2=arm fixture=agnews campaign=ood family=101 split=id arm=satisficing-hitrun params=25204 ce=0.207468 brier=0.087700 ece=0.058738 mce=0.770349 acc=0.933333 kl_teacher=0.061610 tv_teacher=0.045364 jsd_teacher=0.013809 pinsker=0.258463
+r15_2=arm fixture=agnews campaign=ood family=101 split=ood arm=satisficing-hitrun params=25204 ce=6.720122 brier=1.934330 ece=0.961169 mce=0.994473 acc=0.000000 kl_teacher=0.174404 tv_teacher=0.083263 jsd_teacher=0.029615 pinsker=0.281961
+r15_2=arm fixture=agnews campaign=ood family=101 split=id arm=importance-knee params=25204 ce=0.172235 brier=0.071957 ece=0.024653 mce=0.851052 acc=0.955556 kl_teacher=0.000004 tv_teacher=0.000303 jsd_teacher=0.000001 pinsker=0.212068
+r15_2=arm fixture=agnews campaign=ood family=101 split=ood arm=importance-knee params=25204 ce=5.817365 brier=1.908142 ece=0.948614 mce=0.988538 acc=0.000000 kl_teacher=0.000009 tv_teacher=0.000688 jsd_teacher=0.000002 pinsker=0.320422
+r15_2=arm fixture=agnews campaign=ood family=101 split=id arm=temp-scaled params=25204 ce=0.201794 brier=0.071367 ece=0.114149 mce=0.652355 acc=0.955556 kl_teacher=0.080787 tv_teacher=0.100921 jsd_teacher=0.025250 pinsker=0.502138
+r15_2=arm fixture=agnews campaign=ood family=101 split=ood arm=temp-scaled params=25204 ce=3.306772 brier=1.642733 ece=0.826607 mce=0.915251 acc=0.000000 kl_teacher=0.100301 tv_teacher=0.127624 jsd_teacher=0.030485 pinsker=0.569896
+r15_2=teacher fixture=agnews campaign=ood family=202 split=id members=3 ce=0.105969 brier=0.050348 ece=0.024473 acc=0.966667 jsd=0.003708
+r15_2=teacher fixture=agnews campaign=ood family=202 split=ood members=3 ce=5.480395 brier=1.901099 ece=0.944611 acc=0.000000 jsd=0.004402
+r15_2=swa fixture=agnews campaign=ood family=202 barrier=0.000000 weight_output_tv=0.000014 snapshots=11
+r15_2=point_fit fixture=agnews campaign=ood family=202 prior_sd=1 tau=0.804043 label_loss=0.765756 map_energy=33.645573 init_energy=251.240728 steps=400
+r15_2=hitrun fixture=agnews campaign=ood family=202 tau=0.804043 moves=60 accepted=60 evals=641 draws=4 in_region=4 warm_steps=200 warm_phi=53806.300492 draw_loss=0.731049
+r15_2=temperature fixture=agnews campaign=ood family=202 T=1.485622 dev_nll=0.336662 dev_nll_at_one=0.396229 rows=18
+r15_2=importance fixture=agnews campaign=ood family=202 kish_ess=2.9991 weights=[0.3316, 0.3272, 0.3412]
+r15_2=arm fixture=agnews campaign=ood family=202 split=id arm=label-nll params=25204 ce=0.113185 brier=0.054373 ece=0.019166 mce=0.782199 acc=0.966667 kl_teacher=0.007188 tv_teacher=0.011431 jsd_teacher=0.001799 pinsker=0.190687
+r15_2=arm fixture=agnews campaign=ood family=202 split=ood arm=label-nll params=25204 ce=5.692987 brier=1.900766 ece=0.943346 mce=0.989197 acc=0.000000 kl_teacher=0.008724 tv_teacher=0.017732 jsd_teacher=0.002254 pinsker=0.268486
+r15_2=arm fixture=agnews campaign=ood family=202 split=id arm=label-brier params=25204 ce=0.130057 brier=0.055251 ece=0.056194 mce=0.570012 acc=0.966667 kl_teacher=0.028091 tv_teacher=0.043133 jsd_teacher=0.008256 pinsker=0.363952
+r15_2=arm fixture=agnews campaign=ood family=202 split=ood arm=label-brier params=25204 ce=4.392227 brier=1.797415 ece=0.891043 mce=0.970779 acc=0.000000 kl_teacher=0.034538 tv_teacher=0.057279 jsd_teacher=0.010179 pinsker=0.435873
+r15_2=arm fixture=agnews campaign=ood family=202 split=id arm=label-swa params=25204 ce=0.113075 brier=0.054300 ece=0.019793 mce=0.776866 acc=0.966667 kl_teacher=0.007258 tv_teacher=0.011731 jsd_teacher=0.001837 pinsker=0.194741
+r15_2=arm fixture=agnews campaign=ood family=202 split=ood arm=label-swa params=25204 ce=5.624303 brier=1.897627 ece=0.941786 mce=0.988365 acc=0.000000 kl_teacher=0.008809 tv_teacher=0.017827 jsd_teacher=0.002313 pinsker=0.268615
+r15_2=arm fixture=agnews campaign=ood family=202 split=id arm=cal-split params=25204 ce=0.111259 brier=0.047081 ece=0.020999 mce=0.471759 acc=0.977778 kl_teacher=0.014722 tv_teacher=0.017189 jsd_teacher=0.003723 pinsker=0.200353
+r15_2=arm fixture=agnews campaign=ood family=202 split=ood arm=cal-split params=25204 ce=5.649020 brier=1.892937 ece=0.938561 mce=0.990871 acc=0.000000 kl_teacher=0.016467 tv_teacher=0.028467 jsd_teacher=0.004159 pinsker=0.313731
+r15_2=arm fixture=agnews campaign=ood family=202 split=id arm=kl-distill params=25204 ce=0.110784 brier=0.052963 ece=0.026488 mce=0.545781 acc=0.966667 kl_teacher=0.005924 tv_teacher=0.013020 jsd_teacher=0.001584 pinsker=0.239234
+r15_2=arm fixture=agnews campaign=ood family=202 split=ood arm=kl-distill params=25204 ce=5.148338 brier=1.872139 ece=0.928710 mce=0.983083 acc=0.000000 kl_teacher=0.008509 tv_teacher=0.022159 jsd_teacher=0.002345 pinsker=0.339722
+r15_2=arm fixture=agnews campaign=ood family=202 split=id arm=point-fit params=25204 ce=0.169327 brier=0.068640 ece=0.097822 mce=0.553113 acc=0.966667 kl_teacher=0.088910 tv_teacher=0.101841 jsd_teacher=0.027221 pinsker=0.483018
+r15_2=arm fixture=agnews campaign=ood family=202 split=ood arm=point-fit params=25204 ce=3.940945 brier=1.644701 ece=0.791087 mce=0.973231 acc=0.000000 kl_teacher=0.154591 tv_teacher=0.169798 jsd_teacher=0.046040 pinsker=0.610738
+r15_2=arm fixture=agnews campaign=ood family=202 split=id arm=satisficing-hitrun params=25204 ce=0.182466 brier=0.069606 ece=0.040693 mce=0.734014 acc=0.955556 kl_teacher=0.039539 tv_teacher=0.025875 jsd_teacher=0.006616 pinsker=0.184028
+r15_2=arm fixture=agnews campaign=ood family=202 split=ood arm=satisficing-hitrun params=25204 ce=6.735904 brier=1.936571 ece=0.962305 mce=0.994449 acc=0.000000 kl_teacher=0.112098 tv_teacher=0.057430 jsd_teacher=0.017861 pinsker=0.242579
+r15_2=arm fixture=agnews campaign=ood family=202 split=id arm=importance-knee params=25204 ce=0.106103 brier=0.050455 ece=0.024530 mce=0.488341 acc=0.966667 kl_teacher=0.000001 tv_teacher=0.000150 jsd_teacher=0.000000 pinsker=0.215685
+r15_2=arm fixture=agnews campaign=ood family=202 split=ood arm=importance-knee params=25204 ce=5.485459 brier=1.901267 ece=0.944687 mce=0.987217 acc=0.000000 kl_teacher=0.000001 tv_teacher=0.000199 jsd_teacher=0.000000 pinsker=0.282019
+r15_2=arm fixture=agnews campaign=ood family=202 split=id arm=temp-scaled params=25204 ce=0.142923 brier=0.056151 ece=0.071343 mce=0.662302 acc=0.966667 kl_teacher=0.038725 tv_teacher=0.056052 jsd_teacher=0.011715 pinsker=0.402824
+r15_2=arm fixture=agnews campaign=ood family=202 split=ood arm=temp-scaled params=25204 ce=3.929739 brier=1.759651 ece=0.878690 mce=0.960333 acc=0.000000 kl_teacher=0.044051 tv_teacher=0.068283 jsd_teacher=0.013261 pinsker=0.460094
+r15_2=teacher fixture=agnews campaign=ood family=303 split=id members=3 ce=0.144241 brier=0.061251 ece=0.022738 acc=0.955556 jsd=0.011320
+r15_2=teacher fixture=agnews campaign=ood family=303 split=ood members=3 ce=5.560427 brier=1.887624 ece=0.934423 acc=0.000000 jsd=0.023638
+r15_2=swa fixture=agnews campaign=ood family=303 barrier=0.000000 weight_output_tv=0.000014 snapshots=11
+r15_2=point_fit fixture=agnews campaign=ood family=303 prior_sd=1 tau=0.801920 label_loss=0.763733 map_energy=32.811702 init_energy=251.251871 steps=400
+r15_2=hitrun fixture=agnews campaign=ood family=303 tau=0.801920 moves=60 accepted=60 evals=604 draws=4 in_region=4 warm_steps=200 warm_phi=84057.629894 draw_loss=0.702481
+r15_2=temperature fixture=agnews campaign=ood family=303 T=1.000000 dev_nll=0.195467 dev_nll_at_one=0.195467 rows=18
+r15_2=importance fixture=agnews campaign=ood family=303 kish_ess=2.9974 weights=[0.3416, 0.3388, 0.3196]
+r15_2=arm fixture=agnews campaign=ood family=303 split=id arm=label-nll params=25204 ce=0.112917 brier=0.050588 ece=0.029628 mce=0.727931 acc=0.966667 kl_teacher=0.005114 tv_teacher=0.009343 jsd_teacher=0.001122 pinsker=0.184773
+r15_2=arm fixture=agnews campaign=ood family=303 split=ood arm=label-nll params=25204 ce=5.722829 brier=1.896943 ece=0.939609 mce=0.989192 acc=0.000000 kl_teacher=0.011193 tv_teacher=0.021341 jsd_teacher=0.002474 pinsker=0.285273
+r15_2=arm fixture=agnews campaign=ood family=303 split=id arm=label-brier params=25204 ce=0.133027 brier=0.053196 ece=0.054316 mce=0.576321 acc=0.966667 kl_teacher=0.018375 tv_teacher=0.035072 jsd_teacher=0.005338 pinsker=0.365900
+r15_2=arm fixture=agnews campaign=ood family=303 split=ood arm=label-brier params=25204 ce=4.269282 brier=1.792567 ece=0.888721 mce=0.971359 acc=0.000000 kl_teacher=0.027505 tv_teacher=0.052750 jsd_teacher=0.007856 pinsker=0.449808
+r15_2=arm fixture=agnews campaign=ood family=303 split=id arm=label-swa params=25204 ce=0.112789 brier=0.050546 ece=0.029240 mce=0.721815 acc=0.966667 kl_teacher=0.004906 tv_teacher=0.009116 jsd_teacher=0.001090 pinsker=0.184060
+r15_2=arm fixture=agnews campaign=ood family=303 split=ood arm=label-swa params=25204 ce=5.654147 brier=1.893836 ece=0.938039 mce=0.988979 acc=0.000000 kl_teacher=0.010906 tv_teacher=0.021183 jsd_teacher=0.002436 pinsker=0.286867
+r15_2=arm fixture=agnews campaign=ood family=303 split=id arm=cal-split params=25204 ce=0.119172 brier=0.054096 ece=0.016283 mce=0.400094 acc=0.955556 kl_teacher=0.018646 tv_teacher=0.024255 jsd_teacher=0.004813 pinsker=0.251199
+r15_2=arm fixture=agnews campaign=ood family=303 split=ood arm=cal-split params=25204 ce=5.342536 brier=1.877130 ece=0.930584 mce=0.987008 acc=0.000000 kl_teacher=0.034213 tv_teacher=0.044859 jsd_teacher=0.008358 pinsker=0.342976
+r15_2=arm fixture=agnews campaign=ood family=303 split=id arm=kl-distill params=25204 ce=0.116157 brier=0.050868 ece=0.029405 mce=0.663958 acc=0.966667 kl_teacher=0.004478 tv_teacher=0.010765 jsd_teacher=0.001087 pinsker=0.227499
+r15_2=arm fixture=agnews campaign=ood family=303 split=ood arm=kl-distill params=25204 ce=5.290413 brier=1.874149 ece=0.928068 mce=0.985659 acc=0.000000 kl_teacher=0.009323 tv_teacher=0.022023 jsd_teacher=0.002289 pinsker=0.322563
+r15_2=arm fixture=agnews campaign=ood family=303 split=id arm=point-fit params=25204 ce=0.176420 brier=0.072470 ece=0.096410 mce=0.519730 acc=0.955556 kl_teacher=0.084794 tv_teacher=0.096463 jsd_teacher=0.025924 pinsker=0.468483
+r15_2=arm fixture=agnews campaign=ood family=303 split=ood arm=point-fit params=25204 ce=3.907068 brier=1.654455 ece=0.805735 mce=0.974668 acc=0.000000 kl_teacher=0.141793 tv_teacher=0.155641 jsd_teacher=0.042508 pinsker=0.584538
+r15_2=arm fixture=agnews campaign=ood family=303 split=id arm=satisficing-hitrun params=25204 ce=0.191751 brier=0.081460 ece=0.049811 mce=0.743648 acc=0.944444 kl_teacher=0.086286 tv_teacher=0.042961 jsd_teacher=0.013700 pinsker=0.206832
+r15_2=arm fixture=agnews campaign=ood family=303 split=ood arm=satisficing-hitrun params=25204 ce=6.712933 brier=1.910976 ece=0.944529 mce=0.994647 acc=0.000000 kl_teacher=0.119431 tv_teacher=0.065971 jsd_teacher=0.018095 pinsker=0.269967
+r15_2=arm fixture=agnews campaign=ood family=303 split=id arm=importance-knee params=25204 ce=0.143627 brier=0.061144 ece=0.022780 mce=0.629372 acc=0.955556 kl_teacher=0.000007 tv_teacher=0.000442 jsd_teacher=0.000002 pinsker=0.230230
+r15_2=arm fixture=agnews campaign=ood family=303 split=ood arm=importance-knee params=25204 ce=5.548903 brier=1.887486 ece=0.934401 mce=0.989300 acc=0.000000 kl_teacher=0.000017 tv_teacher=0.001022 jsd_teacher=0.000004 pinsker=0.353002
+r15_2=arm fixture=agnews campaign=ood family=303 split=id arm=temp-scaled params=25204 ce=0.112917 brier=0.050588 ece=0.029628 mce=0.727931 acc=0.966667 kl_teacher=0.005114 tv_teacher=0.009343 jsd_teacher=0.001122 pinsker=0.184773
+r15_2=arm fixture=agnews campaign=ood family=303 split=ood arm=temp-scaled params=25204 ce=5.722829 brier=1.896943 ece=0.939609 mce=0.989192 acc=0.000000 kl_teacher=0.011193 tv_teacher=0.021341 jsd_teacher=0.002474 pinsker=0.285273
+r15_2=campaign fixture=agnews campaign=ood fit_rows=162 id_rows=90 ood_rows=90 flipped=4 held_out_class=3
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=cal-split metric=acc n=3 mean=0.902778 se_across_seeds=0.002778
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=cal-split metric=brier n=3 mean=0.156140 se_across_seeds=0.008802
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=cal-split metric=ce n=3 mean=0.326247 se_across_seeds=0.019697
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=cal-split metric=ece n=3 mean=0.070968 se_across_seeds=0.004377
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=cal-split metric=jsd_teacher n=3 mean=0.005314 se_across_seeds=0.001220
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=cal-split metric=kl_teacher n=3 mean=0.024676 se_across_seeds=0.004914
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=cal-split metric=mce n=3 mean=0.763498 se_across_seeds=0.038284
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=cal-split metric=tv_teacher n=3 mean=0.027928 se_across_seeds=0.004937
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=ensemble metric=acc n=3 mean=0.902778 se_across_seeds=0.002778
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=ensemble metric=brier n=3 mean=0.145389 se_across_seeds=0.004242
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=ensemble metric=ce n=3 mean=0.302925 se_across_seeds=0.006780
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=ensemble metric=ece n=3 mean=0.065492 se_across_seeds=0.003099
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=ensemble metric=jsd_teacher n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=ensemble metric=kl_teacher n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=ensemble metric=mce n=3 mean=0.757068 se_across_seeds=0.085723
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=ensemble metric=tv_teacher n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=importance-knee metric=acc n=3 mean=0.902778 se_across_seeds=0.002778
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=importance-knee metric=brier n=3 mean=0.145311 se_across_seeds=0.004178
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=importance-knee metric=ce n=3 mean=0.302761 se_across_seeds=0.006663
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=importance-knee metric=ece n=3 mean=0.062473 se_across_seeds=0.001102
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=importance-knee metric=jsd_teacher n=3 mean=0.000001 se_across_seeds=0.000001
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=importance-knee metric=kl_teacher n=3 mean=0.000002 se_across_seeds=0.000002
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=importance-knee metric=mce n=3 mean=0.756900 se_across_seeds=0.085371
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=importance-knee metric=tv_teacher n=3 mean=0.000237 se_across_seeds=0.000163
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=kl-distill metric=acc n=3 mean=0.897222 se_across_seeds=0.002778
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=kl-distill metric=brier n=3 mean=0.146765 se_across_seeds=0.005288
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=kl-distill metric=ce n=3 mean=0.292163 se_across_seeds=0.007989
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=kl-distill metric=ece n=3 mean=0.066985 se_across_seeds=0.003665
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=kl-distill metric=jsd_teacher n=3 mean=0.001073 se_across_seeds=0.000252
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=kl-distill metric=kl_teacher n=3 mean=0.004368 se_across_seeds=0.001091
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=kl-distill metric=mce n=3 mean=0.711967 se_across_seeds=0.104254
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=kl-distill metric=tv_teacher n=3 mean=0.012987 se_across_seeds=0.001304
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-brier metric=acc n=3 mean=0.894444 se_across_seeds=0.002778
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-brier metric=brier n=3 mean=0.136873 se_across_seeds=0.005025
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-brier metric=ce n=3 mean=0.271284 se_across_seeds=0.007954
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-brier metric=ece n=3 mean=0.055566 se_across_seeds=0.004268
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-brier metric=jsd_teacher n=3 mean=0.004368 se_across_seeds=0.000330
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-brier metric=kl_teacher n=3 mean=0.015105 se_across_seeds=0.000924
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-brier metric=mce n=3 mean=0.637986 se_across_seeds=0.029277
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-brier metric=tv_teacher n=3 mean=0.030943 se_across_seeds=0.000274
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-nll metric=acc n=3 mean=0.894444 se_across_seeds=0.002778
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-nll metric=brier n=3 mean=0.151501 se_across_seeds=0.005267
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-nll metric=ce n=3 mean=0.310089 se_across_seeds=0.009825
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-nll metric=ece n=3 mean=0.070950 se_across_seeds=0.005644
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-nll metric=jsd_teacher n=3 mean=0.001248 se_across_seeds=0.000300
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-nll metric=kl_teacher n=3 mean=0.005510 se_across_seeds=0.001409
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-nll metric=mce n=3 mean=0.715727 se_across_seeds=0.047426
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-nll metric=tv_teacher n=3 mean=0.012661 se_across_seeds=0.001716
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-swa metric=acc n=3 mean=0.894444 se_across_seeds=0.002778
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-swa metric=brier n=3 mean=0.150418 se_across_seeds=0.005228
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-swa metric=ce n=3 mean=0.306349 se_across_seeds=0.009648
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-swa metric=ece n=3 mean=0.069335 se_across_seeds=0.003486
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-swa metric=jsd_teacher n=3 mean=0.001213 se_across_seeds=0.000295
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-swa metric=kl_teacher n=3 mean=0.005289 se_across_seeds=0.001367
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-swa metric=mce n=3 mean=0.731460 se_across_seeds=0.048228
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=label-swa metric=tv_teacher n=3 mean=0.012412 se_across_seeds=0.001650
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=point-fit metric=acc n=3 mean=0.900000 se_across_seeds=0.004811
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=point-fit metric=brier n=3 mean=0.132661 se_across_seeds=0.005915
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=point-fit metric=ce n=3 mean=0.256325 se_across_seeds=0.010234
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=point-fit metric=ece n=3 mean=0.084569 se_across_seeds=0.005146
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=point-fit metric=jsd_teacher n=3 mean=0.016058 se_across_seeds=0.000736
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=point-fit metric=kl_teacher n=3 mean=0.055308 se_across_seeds=0.003815
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=point-fit metric=mce n=3 mean=0.590936 se_across_seeds=0.054501
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=point-fit metric=tv_teacher n=3 mean=0.071035 se_across_seeds=0.003149
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=satisficing-hitrun metric=acc n=3 mean=0.902778 se_across_seeds=0.010015
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=satisficing-hitrun metric=brier n=3 mean=0.164771 se_across_seeds=0.014593
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=satisficing-hitrun metric=ce n=3 mean=0.435240 se_across_seeds=0.015359
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=satisficing-hitrun metric=ece n=3 mean=0.080658 se_across_seeds=0.008569
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=satisficing-hitrun metric=jsd_teacher n=3 mean=0.012699 se_across_seeds=0.000794
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=satisficing-hitrun metric=kl_teacher n=3 mean=0.088256 se_across_seeds=0.012113
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=satisficing-hitrun metric=mce n=3 mean=0.849011 se_across_seeds=0.047016
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=satisficing-hitrun metric=tv_teacher n=3 mean=0.042876 se_across_seeds=0.000914
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=temp-scaled metric=acc n=3 mean=0.894444 se_across_seeds=0.002778
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=temp-scaled metric=brier n=3 mean=0.146574 se_across_seeds=0.005602
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=temp-scaled metric=ce n=3 mean=0.292706 se_across_seeds=0.010120
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=temp-scaled metric=ece n=3 mean=0.058308 se_across_seeds=0.003551
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=temp-scaled metric=jsd_teacher n=3 mean=0.001438 se_across_seeds=0.000298
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=temp-scaled metric=kl_teacher n=3 mean=0.005572 se_across_seeds=0.001057
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=temp-scaled metric=mce n=3 mean=0.726067 se_across_seeds=0.111055
+r15_2=aggregate fixture=20ng4 campaign=id split=id arm=temp-scaled metric=tv_teacher n=3 mean=0.014959 se_across_seeds=0.001091
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=cal-split metric=acc n=3 mean=0.929630 se_across_seeds=0.003704
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=cal-split metric=brier n=3 mean=0.105465 se_across_seeds=0.007978
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=cal-split metric=ce n=3 mean=0.209268 se_across_seeds=0.025337
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=cal-split metric=ece n=3 mean=0.056941 se_across_seeds=0.000681
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=cal-split metric=jsd_teacher n=3 mean=0.005372 se_across_seeds=0.001387
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=cal-split metric=kl_teacher n=3 mean=0.022897 se_across_seeds=0.006700
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=cal-split metric=mce n=3 mean=0.716834 se_across_seeds=0.071912
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=cal-split metric=tv_teacher n=3 mean=0.024377 se_across_seeds=0.004611
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=ensemble metric=acc n=3 mean=0.925926 se_across_seeds=0.007407
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=ensemble metric=brier n=3 mean=0.101986 se_across_seeds=0.002579
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=ensemble metric=ce n=3 mean=0.200041 se_across_seeds=0.007906
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=ensemble metric=ece n=3 mean=0.057738 se_across_seeds=0.003548
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=ensemble metric=jsd_teacher n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=ensemble metric=kl_teacher n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=ensemble metric=mce n=3 mean=0.748333 se_across_seeds=0.012526
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=ensemble metric=tv_teacher n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=importance-knee metric=acc n=3 mean=0.925926 se_across_seeds=0.007407
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=importance-knee metric=brier n=3 mean=0.101772 se_across_seeds=0.002482
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=importance-knee metric=ce n=3 mean=0.199574 se_across_seeds=0.007670
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=importance-knee metric=ece n=3 mean=0.057650 se_across_seeds=0.003516
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=importance-knee metric=jsd_teacher n=3 mean=0.000001 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=importance-knee metric=kl_teacher n=3 mean=0.000004 se_across_seeds=0.000002
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=importance-knee metric=mce n=3 mean=0.747922 se_across_seeds=0.011842
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=importance-knee metric=tv_teacher n=3 mean=0.000324 se_across_seeds=0.000144
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=kl-distill metric=acc n=3 mean=0.925926 se_across_seeds=0.003704
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=kl-distill metric=brier n=3 mean=0.097183 se_across_seeds=0.005101
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=kl-distill metric=ce n=3 mean=0.186192 se_across_seeds=0.011685
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=kl-distill metric=ece n=3 mean=0.059320 se_across_seeds=0.004450
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=kl-distill metric=jsd_teacher n=3 mean=0.001990 se_across_seeds=0.000544
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=kl-distill metric=kl_teacher n=3 mean=0.007663 se_across_seeds=0.002289
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=kl-distill metric=mce n=3 mean=0.668229 se_across_seeds=0.104649
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=kl-distill metric=tv_teacher n=3 mean=0.016938 se_across_seeds=0.002702
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-brier metric=acc n=3 mean=0.937037 se_across_seeds=0.003704
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-brier metric=brier n=3 mean=0.088676 se_across_seeds=0.003701
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-brier metric=ce n=3 mean=0.181186 se_across_seeds=0.009247
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-brier metric=ece n=3 mean=0.069856 se_across_seeds=0.007108
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-brier metric=jsd_teacher n=3 mean=0.007096 se_across_seeds=0.000824
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-brier metric=kl_teacher n=3 mean=0.024706 se_across_seeds=0.003327
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-brier metric=mce n=3 mean=0.635619 se_across_seeds=0.111051
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-brier metric=tv_teacher n=3 mean=0.041080 se_across_seeds=0.003342
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-nll metric=acc n=3 mean=0.933333 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-nll metric=brier n=3 mean=0.095777 se_across_seeds=0.003638
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-nll metric=ce n=3 mean=0.185062 se_across_seeds=0.013185
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-nll metric=ece n=3 mean=0.057080 se_across_seeds=0.005861
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-nll metric=jsd_teacher n=3 mean=0.002515 se_across_seeds=0.001097
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-nll metric=kl_teacher n=3 mean=0.010451 se_across_seeds=0.004800
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-nll metric=mce n=3 mean=0.818780 se_across_seeds=0.057102
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-nll metric=tv_teacher n=3 mean=0.017492 se_across_seeds=0.004824
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-swa metric=acc n=3 mean=0.933333 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-swa metric=brier n=3 mean=0.095180 se_across_seeds=0.003682
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-swa metric=ce n=3 mean=0.183861 se_across_seeds=0.013057
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-swa metric=ece n=3 mean=0.057252 se_across_seeds=0.005900
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-swa metric=jsd_teacher n=3 mean=0.002513 se_across_seeds=0.001085
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-swa metric=kl_teacher n=3 mean=0.010341 se_across_seeds=0.004726
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-swa metric=mce n=3 mean=0.811990 se_across_seeds=0.058273
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=label-swa metric=tv_teacher n=3 mean=0.017506 se_across_seeds=0.004725
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=point-fit metric=acc n=3 mean=0.955556 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=point-fit metric=brier n=3 mean=0.084892 se_across_seeds=0.003257
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=point-fit metric=ce n=3 mean=0.178978 se_across_seeds=0.005157
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=point-fit metric=ece n=3 mean=0.077655 se_across_seeds=0.008218
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=point-fit metric=jsd_teacher n=3 mean=0.016851 se_across_seeds=0.000741
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=point-fit metric=kl_teacher n=3 mean=0.057673 se_across_seeds=0.002732
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=point-fit metric=mce n=3 mean=0.618310 se_across_seeds=0.054126
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=point-fit metric=tv_teacher n=3 mean=0.073060 se_across_seeds=0.001774
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=satisficing-hitrun metric=acc n=3 mean=0.937037 se_across_seeds=0.003704
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=satisficing-hitrun metric=brier n=3 mean=0.106005 se_across_seeds=0.001540
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=satisficing-hitrun metric=ce n=3 mean=0.295589 se_across_seeds=0.012636
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=satisficing-hitrun metric=ece n=3 mean=0.050905 se_across_seeds=0.001858
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=satisficing-hitrun metric=jsd_teacher n=3 mean=0.015630 se_across_seeds=0.001208
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=satisficing-hitrun metric=kl_teacher n=3 mean=0.094538 se_across_seeds=0.008758
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=satisficing-hitrun metric=mce n=3 mean=0.665396 se_across_seeds=0.123497
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=satisficing-hitrun metric=tv_teacher n=3 mean=0.045969 se_across_seeds=0.003147
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=temp-scaled metric=acc n=3 mean=0.933333 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=temp-scaled metric=brier n=3 mean=0.097834 se_across_seeds=0.003107
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=temp-scaled metric=ce n=3 mean=0.201867 se_across_seeds=0.007748
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=temp-scaled metric=ece n=3 mean=0.070715 se_across_seeds=0.011125
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=temp-scaled metric=jsd_teacher n=3 mean=0.007184 se_across_seeds=0.000932
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=temp-scaled metric=kl_teacher n=3 mean=0.034035 se_across_seeds=0.012566
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=temp-scaled metric=mce n=3 mean=0.830813 se_across_seeds=0.050784
+r15_2=aggregate fixture=20ng4 campaign=ood split=id arm=temp-scaled metric=tv_teacher n=3 mean=0.036585 se_across_seeds=0.002620
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=cal-split metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=cal-split metric=brier n=3 mean=1.847154 se_across_seeds=0.009352
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=cal-split metric=ce n=3 mean=5.349604 se_across_seeds=0.230669
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=cal-split metric=ece n=3 mean=0.906822 se_across_seeds=0.005579
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=cal-split metric=jsd_teacher n=3 mean=0.012344 se_across_seeds=0.003481
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=cal-split metric=kl_teacher n=3 mean=0.058058 se_across_seeds=0.018347
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=cal-split metric=mce n=3 mean=0.985944 se_across_seeds=0.000559
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=cal-split metric=tv_teacher n=3 mean=0.064193 se_across_seeds=0.012572
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=ensemble metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=ensemble metric=brier n=3 mean=1.834140 se_across_seeds=0.009756
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=ensemble metric=ce n=3 mean=5.239062 se_across_seeds=0.128887
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=ensemble metric=ece n=3 mean=0.900093 se_across_seeds=0.010234
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=ensemble metric=jsd_teacher n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=ensemble metric=kl_teacher n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=ensemble metric=mce n=3 mean=0.983903 se_across_seeds=0.001179
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=ensemble metric=tv_teacher n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=importance-knee metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=importance-knee metric=brier n=3 mean=1.834134 se_across_seeds=0.009810
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=importance-knee metric=ce n=3 mean=5.231925 se_across_seeds=0.124340
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=importance-knee metric=ece n=3 mean=0.900068 se_across_seeds=0.010257
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=importance-knee metric=jsd_teacher n=3 mean=0.000003 se_across_seeds=0.000001
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=importance-knee metric=kl_teacher n=3 mean=0.000010 se_across_seeds=0.000005
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=importance-knee metric=mce n=3 mean=0.983972 se_across_seeds=0.001153
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=importance-knee metric=tv_teacher n=3 mean=0.000900 se_across_seeds=0.000414
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=kl-distill metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=kl-distill metric=brier n=3 mean=1.822195 se_across_seeds=0.009310
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=kl-distill metric=ce n=3 mean=4.818080 se_across_seeds=0.033107
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=kl-distill metric=ece n=3 mean=0.893046 se_across_seeds=0.006958
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=kl-distill metric=jsd_teacher n=3 mean=0.004899 se_across_seeds=0.002074
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=kl-distill metric=kl_teacher n=3 mean=0.021291 se_across_seeds=0.009232
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=kl-distill metric=mce n=3 mean=0.981255 se_across_seeds=0.000383
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=kl-distill metric=tv_teacher n=3 mean=0.040669 se_across_seeds=0.010724
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-brier metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-brier metric=brier n=3 mean=1.716168 se_across_seeds=0.012791
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-brier metric=ce n=3 mean=3.947310 se_across_seeds=0.038143
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-brier metric=ece n=3 mean=0.837746 se_across_seeds=0.008752
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-brier metric=jsd_teacher n=3 mean=0.012531 se_across_seeds=0.002405
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-brier metric=kl_teacher n=3 mean=0.045722 se_across_seeds=0.009345
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-brier metric=mce n=3 mean=0.965881 se_across_seeds=0.001298
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-brier metric=tv_teacher n=3 mean=0.081029 se_across_seeds=0.009523
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-nll metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-nll metric=brier n=3 mean=1.845626 se_across_seeds=0.008883
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-nll metric=ce n=3 mean=5.160980 se_across_seeds=0.047789
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-nll metric=ece n=3 mean=0.904822 se_across_seeds=0.006171
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-nll metric=jsd_teacher n=3 mean=0.006735 se_across_seeds=0.003094
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-nll metric=kl_teacher n=3 mean=0.031172 se_across_seeds=0.015007
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-nll metric=mce n=3 mean=0.985181 se_across_seeds=0.001192
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-nll metric=tv_teacher n=3 mean=0.045490 se_across_seeds=0.013835
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-swa metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-swa metric=brier n=3 mean=1.841512 se_across_seeds=0.008953
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-swa metric=ce n=3 mean=5.097170 se_across_seeds=0.046633
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-swa metric=ece n=3 mean=0.902632 se_across_seeds=0.006242
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-swa metric=jsd_teacher n=3 mean=0.006623 se_across_seeds=0.003058
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-swa metric=kl_teacher n=3 mean=0.030311 se_across_seeds=0.014656
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-swa metric=mce n=3 mean=0.984861 se_across_seeds=0.000890
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=label-swa metric=tv_teacher n=3 mean=0.045278 se_across_seeds=0.013824
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=point-fit metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=point-fit metric=brier n=3 mean=1.610928 se_across_seeds=0.006451
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=point-fit metric=ce n=3 mean=3.963611 se_across_seeds=0.021808
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=point-fit metric=ece n=3 mean=0.761269 se_across_seeds=0.005290
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=point-fit metric=jsd_teacher n=3 mean=0.035440 se_across_seeds=0.001445
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=point-fit metric=kl_teacher n=3 mean=0.120117 se_across_seeds=0.004810
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=point-fit metric=mce n=3 mean=0.962922 se_across_seeds=0.001113
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=point-fit metric=tv_teacher n=3 mean=0.157495 se_across_seeds=0.003966
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=satisficing-hitrun metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=satisficing-hitrun metric=brier n=3 mean=1.786918 se_across_seeds=0.008495
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=satisficing-hitrun metric=ce n=3 mean=5.160922 se_across_seeds=0.195933
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=satisficing-hitrun metric=ece n=3 mean=0.870529 se_across_seeds=0.000694
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=satisficing-hitrun metric=jsd_teacher n=3 mean=0.040450 se_across_seeds=0.004323
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=satisficing-hitrun metric=kl_teacher n=3 mean=0.209757 se_across_seeds=0.015833
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=satisficing-hitrun metric=mce n=3 mean=0.985549 se_across_seeds=0.000202
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=satisficing-hitrun metric=tv_teacher n=3 mean=0.136264 se_across_seeds=0.008588
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=temp-scaled metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=temp-scaled metric=brier n=3 mean=1.804649 se_across_seeds=0.053504
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=temp-scaled metric=ce n=3 mean=5.444339 se_across_seeds=1.470209
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=temp-scaled metric=ece n=3 mean=0.888917 se_across_seeds=0.024697
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=temp-scaled metric=jsd_teacher n=3 mean=0.012826 se_across_seeds=0.005339
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=temp-scaled metric=kl_teacher n=3 mean=0.074111 se_across_seeds=0.046572
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=temp-scaled metric=mce n=3 mean=0.977176 se_across_seeds=0.009433
+r15_2=aggregate fixture=20ng4 campaign=ood split=ood arm=temp-scaled metric=tv_teacher n=3 mean=0.070239 se_across_seeds=0.011837
+r15_2=aggregate fixture=agnews campaign=id split=id arm=cal-split metric=acc n=3 mean=0.872222 se_across_seeds=0.002778
+r15_2=aggregate fixture=agnews campaign=id split=id arm=cal-split metric=brier n=3 mean=0.207556 se_across_seeds=0.006388
+r15_2=aggregate fixture=agnews campaign=id split=id arm=cal-split metric=ce n=3 mean=0.436997 se_across_seeds=0.017158
+r15_2=aggregate fixture=agnews campaign=id split=id arm=cal-split metric=ece n=3 mean=0.093912 se_across_seeds=0.003346
+r15_2=aggregate fixture=agnews campaign=id split=id arm=cal-split metric=jsd_teacher n=3 mean=0.007953 se_across_seeds=0.002336
+r15_2=aggregate fixture=agnews campaign=id split=id arm=cal-split metric=kl_teacher n=3 mean=0.037611 se_across_seeds=0.013239
+r15_2=aggregate fixture=agnews campaign=id split=id arm=cal-split metric=mce n=3 mean=0.577423 se_across_seeds=0.105889
+r15_2=aggregate fixture=agnews campaign=id split=id arm=cal-split metric=tv_teacher n=3 mean=0.039533 se_across_seeds=0.008127
+r15_2=aggregate fixture=agnews campaign=id split=id arm=ensemble metric=acc n=3 mean=0.872222 se_across_seeds=0.002778
+r15_2=aggregate fixture=agnews campaign=id split=id arm=ensemble metric=brier n=3 mean=0.203213 se_across_seeds=0.003857
+r15_2=aggregate fixture=agnews campaign=id split=id arm=ensemble metric=ce n=3 mean=0.436078 se_across_seeds=0.009315
+r15_2=aggregate fixture=agnews campaign=id split=id arm=ensemble metric=ece n=3 mean=0.083138 se_across_seeds=0.003818
+r15_2=aggregate fixture=agnews campaign=id split=id arm=ensemble metric=jsd_teacher n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=id split=id arm=ensemble metric=kl_teacher n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=id split=id arm=ensemble metric=mce n=3 mean=0.578545 se_across_seeds=0.088121
+r15_2=aggregate fixture=agnews campaign=id split=id arm=ensemble metric=tv_teacher n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=id split=id arm=importance-knee metric=acc n=3 mean=0.872222 se_across_seeds=0.002778
+r15_2=aggregate fixture=agnews campaign=id split=id arm=importance-knee metric=brier n=3 mean=0.203264 se_across_seeds=0.003939
+r15_2=aggregate fixture=agnews campaign=id split=id arm=importance-knee metric=ce n=3 mean=0.436382 se_across_seeds=0.009630
+r15_2=aggregate fixture=agnews campaign=id split=id arm=importance-knee metric=ece n=3 mean=0.083180 se_across_seeds=0.003851
+r15_2=aggregate fixture=agnews campaign=id split=id arm=importance-knee metric=jsd_teacher n=3 mean=0.000002 se_across_seeds=0.000001
+r15_2=aggregate fixture=agnews campaign=id split=id arm=importance-knee metric=kl_teacher n=3 mean=0.000007 se_across_seeds=0.000005
+r15_2=aggregate fixture=agnews campaign=id split=id arm=importance-knee metric=mce n=3 mean=0.576842 se_across_seeds=0.089140
+r15_2=aggregate fixture=agnews campaign=id split=id arm=importance-knee metric=tv_teacher n=3 mean=0.000526 se_across_seeds=0.000269
+r15_2=aggregate fixture=agnews campaign=id split=id arm=kl-distill metric=acc n=3 mean=0.875000 se_across_seeds=0.009623
+r15_2=aggregate fixture=agnews campaign=id split=id arm=kl-distill metric=brier n=3 mean=0.204134 se_across_seeds=0.008003
+r15_2=aggregate fixture=agnews campaign=id split=id arm=kl-distill metric=ce n=3 mean=0.415369 se_across_seeds=0.013339
+r15_2=aggregate fixture=agnews campaign=id split=id arm=kl-distill metric=ece n=3 mean=0.085011 se_across_seeds=0.003224
+r15_2=aggregate fixture=agnews campaign=id split=id arm=kl-distill metric=jsd_teacher n=3 mean=0.005827 se_across_seeds=0.001931
+r15_2=aggregate fixture=agnews campaign=id split=id arm=kl-distill metric=kl_teacher n=3 mean=0.024751 se_across_seeds=0.009614
+r15_2=aggregate fixture=agnews campaign=id split=id arm=kl-distill metric=mce n=3 mean=0.446743 se_across_seeds=0.031296
+r15_2=aggregate fixture=agnews campaign=id split=id arm=kl-distill metric=tv_teacher n=3 mean=0.035771 se_across_seeds=0.005964
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-brier metric=acc n=3 mean=0.877778 se_across_seeds=0.005556
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-brier metric=brier n=3 mean=0.192967 se_across_seeds=0.006373
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-brier metric=ce n=3 mean=0.372229 se_across_seeds=0.010272
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-brier metric=ece n=3 mean=0.066858 se_across_seeds=0.004265
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-brier metric=jsd_teacher n=3 mean=0.009840 se_across_seeds=0.000621
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-brier metric=kl_teacher n=3 mean=0.035275 se_across_seeds=0.002969
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-brier metric=mce n=3 mean=0.571454 se_across_seeds=0.078025
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-brier metric=tv_teacher n=3 mean=0.058226 se_across_seeds=0.001859
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-nll metric=acc n=3 mean=0.877778 se_across_seeds=0.007349
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-nll metric=brier n=3 mean=0.207150 se_across_seeds=0.008331
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-nll metric=ce n=3 mean=0.435304 se_across_seeds=0.014299
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-nll metric=ece n=3 mean=0.087755 se_across_seeds=0.001221
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-nll metric=jsd_teacher n=3 mean=0.006022 se_across_seeds=0.002298
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-nll metric=kl_teacher n=3 mean=0.027751 se_across_seeds=0.012449
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-nll metric=mce n=3 mean=0.525180 se_across_seeds=0.072107
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-nll metric=tv_teacher n=3 mean=0.034006 se_across_seeds=0.007165
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-swa metric=acc n=3 mean=0.877778 se_across_seeds=0.007349
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-swa metric=brier n=3 mean=0.206542 se_across_seeds=0.008323
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-swa metric=ce n=3 mean=0.429941 se_across_seeds=0.014068
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-swa metric=ece n=3 mean=0.086513 se_across_seeds=0.002803
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-swa metric=jsd_teacher n=3 mean=0.006083 se_across_seeds=0.002231
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-swa metric=kl_teacher n=3 mean=0.027522 se_across_seeds=0.011913
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-swa metric=mce n=3 mean=0.675022 se_across_seeds=0.088766
+r15_2=aggregate fixture=agnews campaign=id split=id arm=label-swa metric=tv_teacher n=3 mean=0.034651 se_across_seeds=0.006933
+r15_2=aggregate fixture=agnews campaign=id split=id arm=point-fit metric=acc n=3 mean=0.863889 se_across_seeds=0.007349
+r15_2=aggregate fixture=agnews campaign=id split=id arm=point-fit metric=brier n=3 mean=0.215301 se_across_seeds=0.002548
+r15_2=aggregate fixture=agnews campaign=id split=id arm=point-fit metric=ce n=3 mean=0.400019 se_across_seeds=0.002982
+r15_2=aggregate fixture=agnews campaign=id split=id arm=point-fit metric=ece n=3 mean=0.081544 se_across_seeds=0.005367
+r15_2=aggregate fixture=agnews campaign=id split=id arm=point-fit metric=jsd_teacher n=3 mean=0.037662 se_across_seeds=0.002412
+r15_2=aggregate fixture=agnews campaign=id split=id arm=point-fit metric=kl_teacher n=3 mean=0.129031 se_across_seeds=0.006335
+r15_2=aggregate fixture=agnews campaign=id split=id arm=point-fit metric=mce n=3 mean=0.489456 se_across_seeds=0.066055
+r15_2=aggregate fixture=agnews campaign=id split=id arm=point-fit metric=tv_teacher n=3 mean=0.139772 se_across_seeds=0.003195
+r15_2=aggregate fixture=agnews campaign=id split=id arm=satisficing-hitrun metric=acc n=3 mean=0.858333 se_across_seeds=0.012729
+r15_2=aggregate fixture=agnews campaign=id split=id arm=satisficing-hitrun metric=brier n=3 mean=0.231583 se_across_seeds=0.014787
+r15_2=aggregate fixture=agnews campaign=id split=id arm=satisficing-hitrun metric=ce n=3 mean=0.538526 se_across_seeds=0.048920
+r15_2=aggregate fixture=agnews campaign=id split=id arm=satisficing-hitrun metric=ece n=3 mean=0.115644 se_across_seeds=0.011391
+r15_2=aggregate fixture=agnews campaign=id split=id arm=satisficing-hitrun metric=jsd_teacher n=3 mean=0.023299 se_across_seeds=0.001794
+r15_2=aggregate fixture=agnews campaign=id split=id arm=satisficing-hitrun metric=kl_teacher n=3 mean=0.143801 se_across_seeds=0.011042
+r15_2=aggregate fixture=agnews campaign=id split=id arm=satisficing-hitrun metric=mce n=3 mean=0.687924 se_across_seeds=0.078808
+r15_2=aggregate fixture=agnews campaign=id split=id arm=satisficing-hitrun metric=tv_teacher n=3 mean=0.073920 se_across_seeds=0.005208
+r15_2=aggregate fixture=agnews campaign=id split=id arm=temp-scaled metric=acc n=3 mean=0.877778 se_across_seeds=0.007349
+r15_2=aggregate fixture=agnews campaign=id split=id arm=temp-scaled metric=brier n=3 mean=0.201620 se_across_seeds=0.003565
+r15_2=aggregate fixture=agnews campaign=id split=id arm=temp-scaled metric=ce n=3 mean=0.404560 se_across_seeds=0.001635
+r15_2=aggregate fixture=agnews campaign=id split=id arm=temp-scaled metric=ece n=3 mean=0.076509 se_across_seeds=0.008702
+r15_2=aggregate fixture=agnews campaign=id split=id arm=temp-scaled metric=jsd_teacher n=3 mean=0.018005 se_across_seeds=0.008579
+r15_2=aggregate fixture=agnews campaign=id split=id arm=temp-scaled metric=kl_teacher n=3 mean=0.060878 se_across_seeds=0.027531
+r15_2=aggregate fixture=agnews campaign=id split=id arm=temp-scaled metric=mce n=3 mean=0.541064 se_across_seeds=0.029036
+r15_2=aggregate fixture=agnews campaign=id split=id arm=temp-scaled metric=tv_teacher n=3 mean=0.082545 se_across_seeds=0.030499
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=cal-split metric=acc n=3 mean=0.966667 se_across_seeds=0.006415
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=cal-split metric=brier n=3 mean=0.053449 se_across_seeds=0.003505
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=cal-split metric=ce n=3 mean=0.122160 se_across_seeds=0.007310
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=cal-split metric=ece n=3 mean=0.021211 se_across_seeds=0.002908
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=cal-split metric=jsd_teacher n=3 mean=0.004793 se_across_seeds=0.000612
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=cal-split metric=kl_teacher n=3 mean=0.020182 se_across_seeds=0.003677
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=cal-split metric=mce n=3 mean=0.431908 se_across_seeds=0.021075
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=cal-split metric=tv_teacher n=3 mean=0.021506 se_across_seeds=0.002185
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=ensemble metric=acc n=3 mean=0.959259 se_across_seeds=0.003704
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=ensemble metric=brier n=3 mean=0.061253 se_across_seeds=0.006296
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=ensemble metric=ce n=3 mean=0.141044 se_across_seeds=0.019393
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=ensemble metric=ece n=3 mean=0.023941 se_across_seeds=0.000603
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=ensemble metric=jsd_teacher n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=ensemble metric=kl_teacher n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=ensemble metric=mce n=3 mean=0.658421 se_across_seeds=0.107037
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=ensemble metric=tv_teacher n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=importance-knee metric=acc n=3 mean=0.959259 se_across_seeds=0.003704
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=importance-knee metric=brier n=3 mean=0.061185 se_across_seeds=0.006207
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=importance-knee metric=ce n=3 mean=0.140655 se_across_seeds=0.019148
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=importance-knee metric=ece n=3 mean=0.023988 se_across_seeds=0.000605
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=importance-knee metric=jsd_teacher n=3 mean=0.000001 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=importance-knee metric=kl_teacher n=3 mean=0.000004 se_across_seeds=0.000002
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=importance-knee metric=mce n=3 mean=0.656255 se_across_seeds=0.105565
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=importance-knee metric=tv_teacher n=3 mean=0.000298 se_across_seeds=0.000084
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=kl-distill metric=acc n=3 mean=0.962963 se_across_seeds=0.003704
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=kl-distill metric=brier n=3 mean=0.056712 se_across_seeds=0.004834
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=kl-distill metric=ce n=3 mean=0.123958 se_across_seeds=0.010602
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=kl-distill metric=ece n=3 mean=0.028114 se_across_seeds=0.000859
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=kl-distill metric=jsd_teacher n=3 mean=0.001365 se_across_seeds=0.000146
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=kl-distill metric=kl_teacher n=3 mean=0.005359 se_across_seeds=0.000446
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=kl-distill metric=mce n=3 mean=0.628530 se_across_seeds=0.041516
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=kl-distill metric=tv_teacher n=3 mean=0.011816 se_across_seeds=0.000655
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-brier metric=acc n=3 mean=0.962963 se_across_seeds=0.003704
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-brier metric=brier n=3 mean=0.057296 se_across_seeds=0.003130
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-brier metric=ce n=3 mean=0.137086 se_across_seeds=0.005610
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-brier metric=ece n=3 mean=0.054377 se_across_seeds=0.001031
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-brier metric=jsd_teacher n=3 mean=0.006663 se_across_seeds=0.000853
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-brier metric=kl_teacher n=3 mean=0.022806 se_across_seeds=0.002837
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-brier metric=mce n=3 mean=0.629958 se_across_seeds=0.056821
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-brier metric=tv_teacher n=3 mean=0.038082 se_across_seeds=0.002541
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-nll metric=acc n=3 mean=0.962963 se_across_seeds=0.003704
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-nll metric=brier n=3 mean=0.056302 se_across_seeds=0.003975
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-nll metric=ce n=3 mean=0.122097 se_across_seeds=0.009046
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-nll metric=ece n=3 mean=0.023436 se_across_seeds=0.003169
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-nll metric=jsd_teacher n=3 mean=0.001603 se_across_seeds=0.000242
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-nll metric=kl_teacher n=3 mean=0.006856 se_across_seeds=0.000925
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-nll metric=mce n=3 mean=0.790109 se_across_seeds=0.038386
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-nll metric=tv_teacher n=3 mean=0.011009 se_across_seeds=0.000866
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-swa metric=acc n=3 mean=0.962963 se_across_seeds=0.003704
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-swa metric=brier n=3 mean=0.056220 se_across_seeds=0.003948
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-swa metric=ce n=3 mean=0.121837 se_across_seeds=0.008906
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-swa metric=ece n=3 mean=0.022547 se_across_seeds=0.003364
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-swa metric=jsd_teacher n=3 mean=0.001599 se_across_seeds=0.000255
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-swa metric=kl_teacher n=3 mean=0.006748 se_across_seeds=0.000951
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-swa metric=mce n=3 mean=0.625285 se_across_seeds=0.125070
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=label-swa metric=tv_teacher n=3 mean=0.010973 se_across_seeds=0.000933
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=point-fit metric=acc n=3 mean=0.962963 se_across_seeds=0.003704
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=point-fit metric=brier n=3 mean=0.069655 se_across_seeds=0.001426
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=point-fit metric=ce n=3 mean=0.170992 se_across_seeds=0.002781
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=point-fit metric=ece n=3 mean=0.094888 se_across_seeds=0.002265
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=point-fit metric=jsd_teacher n=3 mean=0.028765 se_across_seeds=0.002224
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=point-fit metric=kl_teacher n=3 mean=0.095155 se_across_seeds=0.008388
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=point-fit metric=mce n=3 mean=0.517421 se_across_seeds=0.021305
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=point-fit metric=tv_teacher n=3 mean=0.102295 se_across_seeds=0.003505
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=satisficing-hitrun metric=acc n=3 mean=0.944444 se_across_seeds=0.006415
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=satisficing-hitrun metric=brier n=3 mean=0.079589 se_across_seeds=0.005306
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=satisficing-hitrun metric=ce n=3 mean=0.193895 se_across_seeds=0.007297
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=satisficing-hitrun metric=ece n=3 mean=0.049748 se_across_seeds=0.005209
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=satisficing-hitrun metric=jsd_teacher n=3 mean=0.011375 se_across_seeds=0.002380
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=satisficing-hitrun metric=kl_teacher n=3 mean=0.062478 se_across_seeds=0.013502
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=satisficing-hitrun metric=mce n=3 mean=0.749337 se_across_seeds=0.010868
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=satisficing-hitrun metric=tv_teacher n=3 mean=0.038067 se_across_seeds=0.006135
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=temp-scaled metric=acc n=3 mean=0.962963 se_across_seeds=0.003704
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=temp-scaled metric=brier n=3 mean=0.059369 se_across_seeds=0.006210
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=temp-scaled metric=ce n=3 mean=0.152545 se_across_seeds=0.026103
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=temp-scaled metric=ece n=3 mean=0.071706 se_across_seeds=0.024400
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=temp-scaled metric=jsd_teacher n=3 mean=0.012696 se_across_seeds=0.006982
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=temp-scaled metric=kl_teacher n=3 mean=0.041542 se_across_seeds=0.021890
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=temp-scaled metric=mce n=3 mean=0.680863 se_across_seeds=0.023709
+r15_2=aggregate fixture=agnews campaign=ood split=id arm=temp-scaled metric=tv_teacher n=3 mean=0.055439 se_across_seeds=0.026438
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=cal-split metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=cal-split metric=brier n=3 mean=1.887459 se_across_seeds=0.005168
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=cal-split metric=ce n=3 mean=5.568082 se_across_seeds=0.114261
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=cal-split metric=ece n=3 mean=0.933795 se_across_seeds=0.002430
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=cal-split metric=jsd_teacher n=3 mean=0.011307 se_across_seeds=0.005192
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=cal-split metric=kl_teacher n=3 mean=0.050183 se_across_seeds=0.025366
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=cal-split metric=mce n=3 mean=0.989067 se_across_seeds=0.001122
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=cal-split metric=tv_teacher n=3 mean=0.049210 se_across_seeds=0.013410
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=ensemble metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=ensemble metric=brier n=3 mean=1.898959 se_across_seeds=0.006022
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=ensemble metric=ce n=3 mean=5.623089 se_across_seeds=0.105245
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=ensemble metric=ece n=3 mean=0.942527 se_across_seeds=0.004208
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=ensemble metric=jsd_teacher n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=ensemble metric=kl_teacher n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=ensemble metric=mce n=3 mean=0.988320 se_across_seeds=0.000611
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=ensemble metric=tv_teacher n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=importance-knee metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=importance-knee metric=brier n=3 mean=1.898965 se_across_seeds=0.006073
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=importance-knee metric=ce n=3 mean=5.617242 se_across_seeds=0.101724
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=importance-knee metric=ece n=3 mean=0.942567 se_across_seeds=0.004238
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=importance-knee metric=jsd_teacher n=3 mean=0.000002 se_across_seeds=0.000001
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=importance-knee metric=kl_teacher n=3 mean=0.000009 se_across_seeds=0.000005
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=importance-knee metric=mce n=3 mean=0.988351 se_across_seeds=0.000608
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=importance-knee metric=tv_teacher n=3 mean=0.000636 se_across_seeds=0.000239
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=kl-distill metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=kl-distill metric=brier n=3 mean=1.874806 se_across_seeds=0.001760
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=kl-distill metric=ce n=3 mean=5.255097 se_across_seeds=0.054389
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=kl-distill metric=ece n=3 mean=0.929558 se_across_seeds=0.001183
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=kl-distill metric=jsd_teacher n=3 mean=0.002704 se_across_seeds=0.000387
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=kl-distill metric=kl_teacher n=3 mean=0.010283 se_across_seeds=0.001386
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=kl-distill metric=mce n=3 mean=0.984299 se_across_seeds=0.000747
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=kl-distill metric=tv_teacher n=3 mean=0.023315 se_across_seeds=0.001225
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-brier metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-brier metric=brier n=3 mean=1.798028 se_across_seeds=0.003344
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-brier metric=ce n=3 mean=4.360417 se_across_seeds=0.046254
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-brier metric=ece n=3 mean=0.891627 se_across_seeds=0.001870
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-brier metric=jsd_teacher n=3 mean=0.009476 se_across_seeds=0.000812
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-brier metric=kl_teacher n=3 mean=0.032766 se_across_seeds=0.002677
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-brier metric=mce n=3 mean=0.970790 se_across_seeds=0.000326
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-brier metric=tv_teacher n=3 mean=0.056787 se_across_seeds=0.002202
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-nll metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-nll metric=brier n=3 mean=1.900504 se_across_seeds=0.001984
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-nll metric=ce n=3 mean=5.717867 se_across_seeds=0.013168
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-nll metric=ece n=3 mean=0.942872 se_across_seeds=0.001763
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-nll metric=jsd_teacher n=3 mean=0.002911 se_across_seeds=0.000552
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-nll metric=kl_teacher n=3 mean=0.012112 se_across_seeds=0.002269
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-nll metric=mce n=3 mean=0.988855 se_across_seeds=0.000340
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-nll metric=tv_teacher n=3 mean=0.021431 se_across_seeds=0.002162
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-swa metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-swa metric=brier n=3 mean=1.897385 se_across_seeds=0.001983
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-swa metric=ce n=3 mean=5.648708 se_across_seeds=0.012812
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-swa metric=ece n=3 mean=0.941304 se_across_seeds=0.001763
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-swa metric=jsd_teacher n=3 mean=0.002918 se_across_seeds=0.000545
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-swa metric=kl_teacher n=3 mean=0.011998 se_across_seeds=0.002225
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-swa metric=mce n=3 mean=0.988394 se_across_seeds=0.000329
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=label-swa metric=tv_teacher n=3 mean=0.021411 se_across_seeds=0.002138
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=point-fit metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=point-fit metric=brier n=3 mean=1.651831 se_across_seeds=0.003607
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=point-fit metric=ce n=3 mean=3.951593 se_across_seeds=0.029268
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=point-fit metric=ece n=3 mean=0.798950 se_across_seeds=0.004263
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=point-fit metric=jsd_teacher n=3 mean=0.048376 se_across_seeds=0.004227
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=point-fit metric=kl_teacher n=3 mean=0.162250 se_across_seeds=0.014535
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=point-fit metric=mce n=3 mean=0.974101 se_across_seeds=0.000442
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=point-fit metric=tv_teacher n=3 mean=0.169265 se_across_seeds=0.007717
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=satisficing-hitrun metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=satisficing-hitrun metric=brier n=3 mean=1.927292 se_across_seeds=0.008184
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=satisficing-hitrun metric=ce n=3 mean=6.722987 se_across_seeds=0.006784
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=satisficing-hitrun metric=ece n=3 mean=0.956001 se_across_seeds=0.005746
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=satisficing-hitrun metric=jsd_teacher n=3 mean=0.021857 se_across_seeds=0.003879
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=satisficing-hitrun metric=kl_teacher n=3 mean=0.135311 se_across_seeds=0.019661
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=satisficing-hitrun metric=mce n=3 mean=0.994523 se_across_seeds=0.000062
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=satisficing-hitrun metric=tv_teacher n=3 mean=0.068888 se_across_seeds=0.007599
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=temp-scaled metric=acc n=3 mean=0.000000 se_across_seeds=0.000000
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=temp-scaled metric=brier n=3 mean=1.766443 se_across_seeds=0.073463
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=temp-scaled metric=ce n=3 mean=4.319780 se_across_seeds=0.724208
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=temp-scaled metric=ece n=3 mean=0.881635 se_across_seeds=0.032654
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=temp-scaled metric=jsd_teacher n=3 mean=0.015406 se_across_seeds=0.008157
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=temp-scaled metric=kl_teacher n=3 mean=0.051848 se_across_seeds=0.026017
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=temp-scaled metric=mce n=3 mean=0.954925 se_across_seeds=0.021515
+r15_2=aggregate fixture=agnews campaign=ood split=ood arm=temp-scaled metric=tv_teacher n=3 mean=0.072416 se_across_seeds=0.030751
+runtime_ok
+exit=0

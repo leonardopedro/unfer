@@ -6,15 +6,93 @@ first campaign; it is not the declared §15.4 campaign.
 
 | log | command | verdict |
 |---|---|---|
+| `distill_gap.log` | `cargo run --offline --release -p pcnl --example r15_distill_gap` | R15.1 P4(a) gap campaign (2026-12-04, ID campaign only): the mean-only R14 arm reproduces its published row exactly (`RMSE 0.387652`, transfer `0.005657`), the mixup/jitter pool alone improves it to `0.302933`, and the joint Gaussian-KL head reaches `0.247743` full / `0.228762` compressed (`25,636` params, `90 %` coverage `0.851`, `2.95×` serving speedup). The pre-declared promotion gate **fails on RMSE** (`+0.139` vs the required `+0.025` of the `0.093` teacher); the untrained S10 importance-weighted knee mixture remains the best predictor at `0.093053`. Shape-gated as the `distill-gap` row of `scripts/check-pcnl-r15-gates`; replay it by name (a full campaign, not a per-push row). Re-recorded 2026-12-04 with the class-holdout refactor: every measured value is identical to the 2026-12-04 first capture, the only differences being the `dev_knee_final` line's position (it now prints when the arm set is fitted, before the per-arm rows) and the host-timed `latency_ms`, which the comparator no longer compares. |
+| `distill_gap_ood.log` | `cargo run --offline --release -p pcnl --example r15_distill_gap -- ood` | R15.1 class-holdout campaign (2026-12-04): class `3` is held out of the fit set, so the teacher and all seven trained arms are refit on the `180` classes-0..2 train rows, scored on the `90` classes-0..2 test rows (ID) and on all `90` class-3 rows (OOD). The Gaussian-KL head degrades far less than the mean-only arms — OOD RMSE `0.3506` full / `0.2758` compressed against `0.50` for every mean-only student, OOD NLL `2.85` / `−1.16` against `11.1`–`12.5` — and the compressed `width-8` head is *better* off-support than on it (`0.2758` vs `0.2869`, 90 % coverage `0.848` vs `0.881`, `z² 1.34` vs `1.13`). It does not close the gap to the teacher: OOD RMSE `0.2758` vs the importance-weighted mixture's `0.1222`, the full head's OOD 90 % coverage is `0.600` with `z² 7.31` (over-confident), and its fidelity to the teacher's mean off-support is `0.324` (`0.260` compressed) against `0.203` (`0.127`) on the fit rows. All reported verbatim; the pre-declared promotion gate is not met on OOD either (see `docs/PCNL_STATUS.md` §R15.1). |
+| `categorical_kl.log` | `cargo run --offline --release -p pcnl --example r15_categorical_kl` | R15.2 real-label part (recorded 2026-12-04, re-recorded 2026-12-05 with nine arms and a per-student JSD column): ten scored heads over both committed 240/120 fixtures (MLP head `32,16`, `25,204` params, 3 seed families × 3 members, 400 Adam steps), each run twice — `campaign=id` and a class-3 holdout. **Distillation reproduces the teacher but does not beat the strictly-proper label control**: `kl-distill` is `−0.018` / `−0.020` CE below the ensemble on the ID splits (paired, all families) while `label-brier` is `−0.0209 ± 0.0004` / `−0.0431 ± 0.0032` below `kl-distill` and `0.0316` / `0.0638` below the ensemble; off the held-out class the teacher is the most over-confident arm (`ECE 0.900` / `0.9425`, CE `5.24` / `5.62`) and `label-brier` the least (`0.838` / `0.892`, CE `3.95` / `4.36`, paired `−1.29 ± 0.16` / `−1.26 ± 0.09`), with `kl-distill` between (`4.82` / `5.26`). Temperature scaling gains `−0.0174 ± 0.0008` / `−0.0307 ± 0.0127` CE over its own backbone on the ID splits but *hurts* on both holdout ID splits, and `agnews` family `303` fits `T = 1.000000`, where it is row-for-row identical to `label-nll`. `cal-split` is the worst arm everywhere the calibration side is small; every `swa` row is a no-op (`barrier 0`, `weight_output_tv ≤ 1.1e-4`); all printed Pinsker ratios are `≤ 0.814`. The 2026-12-05 extension adds the MAP `point-fit` (weak unit prior, `adam_fit_energy`) and the `satisficing-hitrun` shell sampler: the MAP fit is `−0.0538 ± 0.0005` / `−0.0353 ± 0.0157` CE below `label-nll` on the ID splits and `−1.20` / `−1.77` off the held-out class, while the shell sampler is `+0.10`–`+0.13` CE *worse* on ID and only ties `label-nll` on one OOD split; its `r15_2=hitrun` rows record `in_region` (`11/12` draws on `20ng4`, `12/12` on the `agnews` holdout, `1/12` on `agnews` ID) and every arm row now carries `jsd_teacher = JS(teacher‖student)` (`≤ 0.0484 ≪ ln 2`). Full tables in `docs/PCNL_STATUS.md` §R15.2a–d. |
+| `categorical_kl_cosine.log` | `cargo run --offline --release -p pcnl --example r15_categorical_kl -- cosine` | R15.2 nGPT-lite part (2026-12-04, `60 s`): one `2,208`-parameter teacher on `(a+b) mod 8` distilled into `Standard` and `Cosine` students of the identical shape, scored on the pairs they were fitted on (`45` per family) and on the held-out `30 %` of the `8 × 8` grid (`19`). On the fit pairs `Standard` is closer to the teacher (KL `0.576` vs `1.019`, CE `1.125` vs `1.561`, both paired and consistent); off-support `Cosine` is `+2.301 ± 0.262` KL and `+8.42 ± 0.57` CE *better* in every family, and every student row now also carries the bounded `jsd_teacher` (largest `0.403`) beside the KL/TV pair. The teacher itself does not generalise here (held-out `acc 0.000`, CE `15.5`), so this measures distillation stability off-support, not task accuracy. |
+| `shell_geometry.log` | `cargo run --offline --release -p pcnl --example r15_shell_geometry` | R15.3 boundary-layer sweep (2026-12-05, `~4 min` on 12 cores): three student widths (`12,426` / `25,618` / `57,378` parameters) × six `κ` (`20` … `2·10⁶`) on the R14 satisficing potential at `τ = 1.05 ×` the weak-confinement knee loss. R14's local pCNL accepts **`0/60` in all 18 cells** (the `0/1800` stall is the kernel, not the cell), exact hit-and-run accepts `60/60` everywhere, and the fraction of draws inside `{L ≤ τ}` rises with `κ` — reaching `1.000` at `κ = 200` for 12k/25k parameters but only at `κ = 2·10³` for 57k, with excess loss `0.0230 → 0.0023 → 0` — i.e. a fixed `κ` confines a thinner shell as `d` grows. Above the threshold the Huberized hinge is identically zero inside the shell, so those rows are bit-identical and the sweep measures the confined regime's entry, not a smooth thickness law. Forward-only slice evaluation is measured at `5.0–6.9×` cheaper per evaluation than the gradient path. Full table in `docs/PCNL_STATUS.md` §R15.3a. |
+| `shell_geometry_compare.log` | `cargo run --offline --release -p pcnl --example r15_shell_geometry -- compare` | R15.3 sampler audit (2026-12-05, `~10 min`): class-3 holdout on 20ng (`180`/`90`/`90` rows), the `57,378`-parameter student, three seed families, nine arms. The knee ensemble mean is still the best predictor (RMSE `0.1582` ID / `0.1817` OOD, `cov90 0.887` / `0.852`); every sampler trails it, best of them the S10 importance mixture (`0.2038` / `0.2299`). Among single draws the subspace-split pCN is the best: paired against plain hit-and-run `−0.0071 ± 0.0035` RMSE (ID) and `−0.0075 ± 0.0036` (OOD), with `−0.0913 ± 0.0425` / `−0.1145 ± 0.0575` NLL; the `K_ω = 0.25` refresh mixture and complement prior shrinkage (`σ_w = 0.5`) both leave the splits unchanged (`+0.0009 ± 0.0023` / `+0.0013 ± 0.0022`), so the OOD deficit is **not** prior pull along the unconstrained directions. Subspace-preconditioned *slice* hit-and-run helps ID (`−0.0037 ± 0.0015`) and hurts OOD (`+0.0059 ± 0.0032`), and weight-space SWA across members is not an ensemble (`RMSE 1.07`). Full table in `docs/PCNL_STATUS.md` §R15.3b. |
+| `shell_softplus.log` | `cargo run --offline --release -p pcnl --example r15_shell_geometry -- softplus` | R15.3 smooth-hinge layer (2026-12-05, `~11 min`): three widths × `κ ∈ {20, 200, 2·10³}` × `δ ∈ {0.01, 0.1, 0.4}`, `200` draws per cell, with `τ` placed at `L(entry) + 1·sd(reference chain)` so the boundary sits inside the draws. Three other placements were measured and rejected first (the §R15.3a shell, a separately started free chain, and a same-basin reference median) — each returned `inside = 1.0000` in every cell, which is a placement artifact, not a result. With the boundary in the bulk, mass leaves the shell **only** at `δ = 0.01`, `κ = 20` (`outer 0.05` w4 / `0.10` w16, `10/195` crossing moves) and is `0` in the other `18` cells: a blunter ramp adds potential *inside* the nominal shell (`ψ_δ(0) = δ·log 2`), so softening narrows the sampled layer. No `δ` power law: slopes `−0.086 … +0.208`, `r² 0.024 – 0.869`, sign unstable; `width80` tracks posterior curvature (`0.77` w4 → `21.2` w16). Full tables in `docs/PCNL_STATUS.md` §R15.3c. |
 | `policy_scaling.log` | `cargo run --offline --release -p pcnl --example r15_policy_scaling` | first transformer-policy campaign: the softened RL tier reaches `in_region = 0.500` while pCNL stalls (`0/80`, identical to its starts); the hard-constrained arm is feasible by construction (`in_region = 1.000`, `feasible_all = true`, `80/80` accepted) but buys no return (`−0.0071 ± 0.0079` / `−0.0018 ± 0.0056`) and keeps only `TV 0.0437` of the knee arm's `0.1309` diversity while `heldout_nll` rises to `2.04`; distillation onto the teacher's visited states reaches `KL 0.002756` (visitation-weighted) / `0.068018` (uniform) with Pinsker-scaled bounds `3.10` / `15.51` return units, far below R14's vacuous uniform `55.58`, but the students route worse (`−0.1650 ± 0.0771` paired); the `κ_R × H` descent curve is non-monotone — all reported verbatim as **negative** results |
 
 Replay-gated by `scripts/check-pcnl-r15-gates` (a thin wrapper over the R14
-comparator; the row carries this directory as a fourth field):
-`--check-manifest` asserts the shape — four arms × two families, four
-constrained members each carrying `jittered_start_nll=` and `member_rhat=`, two
-feasible campaigns, four distillation rows, eight curve cells, `runtime_ok` —
-and the default run replays and compares exactly (`50` summary lines, `~3.2 min`
-on 12 cores).
+comparator; each row carries this directory as a fourth field, and the R15.1,
+R15.2 and R15.3 groups each share one example, selected by a fifth field).
+Eight rows live here:
+
+- `policy-scaling` (R15.4) — `--check-manifest` asserts the shape: four arms ×
+  two families, four constrained members each carrying `jittered_start_nll=`
+  and `member_rhat=`, two feasible campaigns, four distillation rows, eight
+  curve cells, `runtime_ok`; the default run replays and compares exactly (`50`
+  summary lines, `~3.2 min` on 12 cores).
+- `distill-gap` (R15.1) — `--check-manifest` asserts the frozen protocol line
+  (240/120 split, three members, three seed families, 400 Adam steps), the
+  pinned manifest identity, all eight arms scored in each of the three families,
+  the five aggregate metrics per arm, the three per-transfer KL rows
+  (`knee=true` only for the SWA arm, `params=25636` only for the compressed
+  one), the Kish ESS/weights comparator, the per-family teacher losses and
+  `runtime_ok`; `--compare-only` compares its `94` summary lines. Replay it with
+  `./scripts/check-pcnl-r15-gates distill-gap` — a full campaign, so it is a
+  `SLOW_ROWS` entry, not a per-push row.
+- `distill-ood` (R15.1 class-holdout, same example with the `ood` argument) —
+  `--check-manifest` asserts the frozen class-holdout protocol line (held-out
+  class `3`, `180`/`90`/`90` rows), its own manifest identity (`pool_size 360`,
+  so an ID-pool log cannot satisfy it), both splits scored for all eight arms
+  with the OOD row carrying `fidelity_ood=`, each aggregate metric exactly once
+  per split (OOD also `transfer_rmse` and `fidelity_ood`), the two-split KL rows
+  and `runtime_ok`; `--compare-only` compares its `158` summary lines. Replay
+  with `./scripts/check-pcnl-r15-gates distill-ood` (`~13 min` on 12 cores).
+- `categorical-kl` (R15.2, no argument) — `--check-manifest` asserts the frozen
+  protocol line *and* the `r15_2=embedding_protocol` line (prior sd, `τ` rule,
+  hit-and-run budget), all four `campaign=` rows (`ood_rows=0` for the ID
+  campaigns, `162/90/90` for the holdouts), all nine scored arms (the seven
+  fitted + `point-fit` + `satisficing-hitrun`) for all three families in each of
+  the six cells, `80` aggregate cells per cell with both the per-arm (`8`, now
+  including `jsd_teacher`) and per-metric (`10`) totals pinned, the
+  temperature/importance/SWA rows, the `12` `point_fit` and `12` `hitrun` rows,
+  the `18` teacher rows and `runtime_ok`; `--compare-only` compares its `727`
+  summary lines. Replay with `./scripts/check-pcnl-r15-gates categorical-kl`.
+- `categorical-kl-cos` (R15.2, fifth field `cosine`) — `--check-manifest`
+  asserts the frozen protocol line, the three `train_pairs=45 ood_pairs=19`
+  split rows (a relabelled-input log keeps the two splits' KL/TV identical, so
+  these are pinned), the `3 × 2 × 3` arm grid and `5 × 2 × 3` aggregate grid
+  (`jsd_teacher` is the fifth metric), and `runtime_ok`; `--compare-only`
+  compares its `53` summary lines. Replay with
+  `./scripts/check-pcnl-r15-gates categorical-kl-cos` (`~60 s`).
+- `shell-geometry` (R15.3, no argument) — `--check-manifest` asserts the frozen
+  protocol line (fit rows, the three declared widths, the exact `κ` ladder,
+  `τ` rule, warm/hit-and-run/pCN budgets), one `reference` and one `cost` row
+  per width with `warm_stop=` recorded, all `18` sweep rows at their exact `κ`
+  (`pcn_accept`, `hitrun_accept`, `evals`, `excess`, `in_region`, `acf1`, `step`
+  all present) and `runtime_ok`; `--compare-only` compares its `26` summary
+  lines. The `r15_3=cost` row's three timings are host-timed and blanked by the
+  comparator; the shape check instead pins a `speedup` floor of `2×` (measured
+  `5.14` / `5.02` / `6.94×` — a replay under CPU load moved them to `~6.3×`). Replay with `./scripts/check-pcnl-r15-gates shell-geometry` (`~4 min`).
+- `shell-compare` (R15.3, fifth field `compare`) — `--check-manifest` asserts the
+  frozen protocol line (`180`/`90`/`90` rows, `params=57378`, `rank=2`,
+  `split_steps=200`, `β_z`, the `β_w = 1/√p` rule, `ω`, `σ_w`, the relative S10
+  temperature rule), three `basis` rows with `gram_error`, three rows for each
+  of the three split arms, the `teacher` rows carrying the shell verdict
+  (`plain_in_region`/`sub_in_region` over `40`), nine arms × two splits × three
+  seeds of `arm` rows, `54` aggregate rows and `runtime_ok`; `--compare-only`
+  compares its `125` summary lines. Replay with
+  `./scripts/check-pcnl-r15-gates shell-compare` (`~10 min`).
+- `shell-softplus` (R15.3, fifth field `softplus`) — `--check-manifest` asserts
+  the frozen protocol line (`τ` rule, `κ`/`δ` ladders, `200` draws), three
+  `soft_reference` rows carrying `entry_loss=`/`ref_sd=`, all `27` `soft` cells
+  at their exact `(shape, κ, δ)` with every field, nine `softlaw` fits, and at
+  least one cell that actually leaves the shell; `--compare-only` compares its
+  `41` summary lines. Replay with `./scripts/check-pcnl-r15-gates
+  shell-softplus` (`~11 min`).
+
+`--compare-only` matches the row name exactly (the prefix match used elsewhere
+would sweep `categorical-kl` into `categorical-kl-cos`); `--check-manifest` and
+`--list` still accept prefixes.
+
+`latency_ms` is host-timed and is blanked by the comparator (like the
+`wall_clock_s` lines), as are the R15.3 `cost` row's `energy_ms`,
+`energy_and_grad_ms` and `speedup`, so an exact replay is a claim about every
+measured number and not about the timer.
 
 Recorded 2026-11-30 on `x86_64` (rustc 1.99.0, 12 cores); the leading `#` lines
 are provenance and are not compared by anything. Two consecutive replays of the
