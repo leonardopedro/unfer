@@ -52,7 +52,7 @@ The operator keeps the full nonnegative square including `λv⁴/4`, forms the
 
 | file | SHA-256 |
 |---|---|
-| `docs/phi4_momentum_nested.cdb` | `7e55bb5890b617b56ecaf073873d9fbfce05224a1974c8753b34b73d3869297f` |
+| `docs/phi4_momentum_nested.cdb` | `88e1a5dd69c53a9fe494195985cec2c7b18b34cd321c5980652788785b408ef4` |
 | `docs/fixtures/phi4_localized_wall.json` | `9ede665e2a613d220afdad9495d83082e0a024d0bce27ec1157bf795aeb57d16` |
 | `docs/fixtures/phi4_momentum_mehler.json` | `9b1e9c15ccbb53c876a4818f8d2898d8faec5f26c54d0664406cbcc9912d15bb` |
 | `docs/fixtures/phi4_momentum_convolution.json` | `16628297941667b9411fdf55ac868cd78ad67df20e8380351e06c9615336af4a` |
@@ -108,10 +108,13 @@ while the absolute defect stays at rounding noise.
 ## 3. Replay
 
 ```bash
-# symbolic half (needs cadabra2-cli; PYTHONHOME is required on this host)
-env PYTHONHOME=<python-in-cadabra-closure> \
-  nix shell nixpkgs#cadabra2 --command \
-  bash scripts/verify_cdb_modules.sh --strict
+# symbolic half: Cadabra2 from the flake (subprocess only, GPL-3.0), GC-rooted
+./scripts/nix-tool-roots                     # .nix-roots/cadabra
+export CADABRA_CLI="$PWD/.nix-roots/cadabra/bin/cadabra2-cli"
+bash scripts/verify_cdb_modules.sh --strict  # PASS 27  FAIL 0  UNAVAILABLE 0  NOTE 4
+# No PYTHONHOME: the flake's wrapper already points PYTHONPATH at its own 3.14
+# site-packages; forcing a python3 home onto the host's 3.12 interpreter is what
+# produced `ModuleNotFoundError: encodings` / `_struct`.
 
 # on a host without the engine the gate still reports a *recorded*, narrower
 # verdict for the sections that are plain sympy (§2b, §7, §7b), by running
@@ -1797,15 +1800,19 @@ the suite's ten tests pass unchanged.
    no `null` stands in for a measurement. These counts carry about one step of
    rounding sensitivity to the least-squares path (§5.11); they are diagnostics,
    not the contract — the contract is the full-action residual.
-5. **`cadabra2-cli` and a C compiler are Nix-only on this host**; the CDB gate
-   needs `PYTHONHOME` from the Cadabra2 closure to avoid
-   `ModuleNotFoundError: _struct`.
-6. The two pre-existing `.cdb` failures in §3 are unrelated to this suite and
-   remain open.
+5. **`cadabra2-cli` and a C compiler are Nix-only on this host**; Cadabra2 is
+   pinned from the flake (`scripts/nix-tool-roots`) and needs **no** `PYTHONHOME`
+   — the wrapper sets its own `PYTHONPATH`, and forcing the host's python3 home
+   onto it is what produced `ModuleNotFoundError: encodings`.
+6. The two defects the engine-free path could not reach — `sstr` was called by
+   §2b before its definition, and section 2's `for k in range(2)` rebound the
+   momentum-symbol tuple `k` that §4 iterates — are fixed in
+   `docs/phi4_momentum_nested.cdb`; the whole module now runs on the engine
+   (§8.9).
 
 ## 7. Honesty summary
 
-* Symbolic (`cadabra`/`.cdb`): all 32 λφ⁴ zero-intent checks reduce to `0`;
+* Symbolic (`cadabra`/`.cdb`): all 64 λφ⁴ zero-intent checks reduce to `0`;
   the fixture is cross-checked against the live operator.
 * Window reference: exact evolution of each declared window — a Hermitian-Lanczos
   seed column of `exp(-i t H_window)` with a `1e-13` convergence check on the column
@@ -2032,12 +2039,12 @@ This section records the work order items in
 Replay:
 
 ```bash
-# symbolic half: 55 zero checks in phi4_momentum_nested (the convolution and
+# symbolic half: 64 zero checks in phi4_momentum_nested (the convolution and
 # overlap-Gram section emits 21, up from 7), and the whole gate
-CADABRA_CLI=<cadabra2-cli> bash scripts/verify_cdb_modules.sh --strict
-# last run: PASS 27  FAIL 0  UNAVAILABLE 0  NOTE 4
-# section 7 was last executed under plain sympy 1.13.3 (scripts/gen-phi4-fixtures);
-# the whole-module PASS was recorded before the section 7b extension
+CADABRA_CLI="$PWD/.nix-roots/cadabra/bin/cadabra2-cli" \
+  bash scripts/verify_cdb_modules.sh --strict
+# last run: PASS 27  FAIL 0  UNAVAILABLE 0  NOTE 4 — the whole module, §7/§7b/§2b
+# included, under the flake's cadabra2 2.5.14 (2026-12-05)
 
 cargo test -p nested_fock_algebra --lib phi4_momentum
 cargo test -p fock_sirk --release --test phi4_momentum_sirk   # 19 tests, ~33 s test time
@@ -2714,20 +2721,19 @@ asserts five pairs (was three) and `continuous_mehler_convolution_matches_numeri
 adds the `(0,1)` pair to its Simpson cross-check. `cargo test -p nested_fock_algebra --lib
 phi4_momentum` is `14 passed` (was 12 at the start of `R6a`); counts elsewhere are unchanged.
 
-**Provenance caveat.** `cadabra2-cli` is not installed on the host that produced this record,
-and the `.cdb` is plain `sympy` outside the engine calls. §7/§7b were therefore executed by
-`scripts/gen-phi4-fixtures`, which extracts that section from the `.cdb` verbatim and
-runs it under `sympy 1.13.3`, printing the same `CHECK … (0 = ok): 0` rows (21 in this
-section, up from 7). The fixture digest is
-`16628297941667b9411fdf55ac868cd78ad67df20e8380351e06c9615336af4a`. The whole-module
-`scripts/verify_cdb_modules.sh --strict` PASS recorded above predates §7b and has not been
-re-run here; it stays the gate on a Cadabra2 host. What the gate *does* record here is its
-engine-free verdict: without `cadabra2-cli` it runs `scripts/gen-phi4-fixtures --check` from
-its `ENGINE_FREE_MODULES` table and reports
-`[ENGINE-FREE] phi4_momentum_nested`, `PASS 0  FAIL 0  ENGINE-FREE 1  UNAVAILABLE 1`
-(2026-12-05). That certifies this section's `CHECK … (0 = ok)` rows and requires the fixture
-byte-identical — a stale fixture or broken check is a `FAIL` and exit 1 — but it is narrower
-than a Cadabra PASS and is not counted as one; `--strict` still exits 1.
+**Provenance.** `cadabra2-cli` is now installed from the flake's `nixpkgs-unstable` pin
+(`./scripts/nix-tool-roots`, 2.5.14-p1) and the whole module was re-run under it on
+2026-12-05: `PASS 27  FAIL 0  UNAVAILABLE 0  NOTE 4`, with this section's
+`CHECK … (0 = ok)` rows (21, up from 7) certified by the engine itself — 64 zero-intent
+checks in the module. The engine run also exposed two defects the engine-free path could
+not reach (a `sstr` call before its definition, and a `for k` loop shadowing the
+momentum-symbol tuple), both fixed in the `.cdb`. The fixture digest is
+`16628297941667b9411fdf55ac868cd78ad67df20e8380351e06c9615336af4a`, unchanged by those
+fixes: `scripts/gen-phi4-fixtures --check` regenerates both fixtures byte-identically. On
+a host without the engine the gate still records the narrower `[ENGINE-FREE]
+phi4_momentum_nested` verdict (`PASS 0  FAIL 0  ENGINE-FREE 1  UNAVAILABLE 1`, 2026-12-05)
+from `scripts/gen-phi4-fixtures --check`; that certifies the same `0 = ok` rows and the
+fixture bytes, but is not counted as a Cadabra PASS and `--strict` still exits 1.
 
 ### 8.10 `R6a` — localized quartic Gram and the completed contrast
 
@@ -2778,10 +2784,10 @@ contrast, binds the three completed/diagonal/bare rows, and checks the `W₀₀,
 identity. `crates`-side counts: `nested_fock_algebra` `14 passed`, `fock_sirk`'s
 `phi4_momentum_sirk` binary `19 tests`.
 
-**Provenance.** Same caveat as §8.9: the `.cdb` section is plain `sympy` and was executed by
-`scripts/gen-phi4-fixtures --only=gram` under `sympy 1.13.3` (no `cadabra2-cli` on this
-host). The fixture is `docs/fixtures/phi4_localized_quartic_gram.json`
-(`f91a19e0e859adafeb900a02e7b7e69c4d049d1c38aec5854c3ab03391cf892e`); the `.cdb` digest is
-`7e55bb5890b617b56ecaf073873d9fbfce05224a1974c8753b34b73d3869297f`. The whole-module
-`verify_cdb_modules.sh --strict` PASS predates both §7b and §2b and has not been re-run here;
-the engine-free verdict of §8.9 covers §2b too, since `--check` regenerates both fixtures.
+**Provenance.** Same engine run as §8.9: §2b is `PASS` under the flake's Cadabra2 2.5.14,
+and `scripts/gen-phi4-fixtures --only=gram` regenerates
+`docs/fixtures/phi4_localized_quartic_gram.json`
+(`f91a19e0e859adafeb900a02e7b7e69c4d049d1c38aec5854c3ab03391cf892e`) byte-identically
+under `sympy 1.13.3`. The `.cdb` digest is
+`88e1a5dd69c53a9fe494195985cec2c7b18b34cd321c5980652788785b408ef4`; the whole-module
+`verify_cdb_modules.sh --strict` run now covers §7b and §2b.

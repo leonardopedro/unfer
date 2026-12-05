@@ -39,6 +39,12 @@ def distinguish(name, correct, mutant, at):
     controls[name] = str(difference)
     print("PHI4_MOM_CONTROL|" + name + "|" + str(difference))
 
+# Named here rather than beside its section 6 use: the localized Gram fixture in
+# section 2 records symbolic entries with it, and running the module for real
+# (cadabra2-cli, not the engine-free fixture path) executes section 2 first.
+def sstr(val):
+    return sp.sstr(sp.simplify(val))
+
 x = sp.Symbol("x", real=True)
 k = sp.symbols("k1:4", real=True)
 gens = [x] + list(k)
@@ -165,9 +171,10 @@ def direct_entry(j, k):
     return lam*sp.integrate(integrand, (xw, -sp.oo, sp.oo), (yw, -sp.oo, sp.oo), (zw, -sp.oo, sp.oo))/4
 
 
+# `kc`, not `k`: `k` is the momentum-symbol tuple sections 4 and 5 iterate.
 for j in range(2):
-    for k in range(2):
-        check("localized-quartic-gram-direct-%d%d" % (j, k), Wq[j, k] - direct_entry(j, k))
+    for kc in range(2):
+        check("localized-quartic-gram-direct-%d%d" % (j, kc), Wq[j, kc] - direct_entry(j, kc))
 
 assert Wq[0, 0] > 0 and Wq.det() > 0
 print("PHI4_MOM_CHECK|localized-quartic-gram-positive-definite|0")
@@ -419,9 +426,6 @@ cross_defect = outer_lift(shift)**2 - outer_lift(shift**2)
 assert cross_defect == sp.diag(0, 0, 2*shift**2)
 print("PHI4_MOM_CHECK|outer-cross-particle-defect-nonzero|0")
 print("CHECK outer-cross-particle-defect-nonzero (0 = ok): 0")
-
-def sstr(val):
-    return sp.sstr(sp.simplify(val))
 
 # ---------------------------------------------------------------------------
 # 7. Continuous Mehler--Hermite momentum convolution (Q4).
