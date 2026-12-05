@@ -66,10 +66,20 @@
 //! `δ`.  Nothing is assumed about the exponent: if the layer is `δ`-driven the
 //! slope is `1`; where it saturates, the slope is the measured plateau instead.
 //!
+//! **`flat`** — the same campaign with [`Hinge::FlatSoftplus`]
+//! (`ψ′ = 0` for `u < 0`, `ψ′ = (1 − e^{−u/δ})²` outside): the softplus's ramp is
+//! still active *inside* the set (`ψ′(0) = ½`), so `κ` enters the descent there
+//! and the boundary acts as a funnel; the flat family has `ψ = ψ′ = 0` inside, so
+//! the descent inside is the bare `α`-tilt, exactly the free chain's, and the
+//! ramp only ever pushes back.  Row prefixes are `r15_3=flat_*`; the fixture,
+//! `τ` rule, `δ` ladder, seeds and draws are the softplus campaign's, so the two
+//! logs are comparable row for row.
+//!
 //! ```text
 //! cargo run --offline --release -p pcnl --example r15_shell_geometry
 //! cargo run --offline --release -p pcnl --example r15_shell_geometry -- compare
 //! cargo run --offline --release -p pcnl --example r15_shell_geometry -- softplus
+//! cargo run --offline --release -p pcnl --example r15_shell_geometry -- flat
 //! ```
 
 use std::cell::Cell;
@@ -178,11 +188,20 @@ const SOFT_TAU_ALPHA: f64 = ALPHA;
 const SOFT_SEEDS: [u64; 3] = SEED_FAMILIES;
 /// The reference chain that places `τ`: R14's knee strength at the bluntest
 /// declared ramp, entered unconstrained.  `τ` is then `L(entry) + sd_factor ×
-/// sd(reference chain)`, i.e. one measured bulk width above the sampler's own
-/// mode — the tightest shell the draws can actually straddle.
+/// sd(reference chain)`, i.e. a measured fraction of a bulk width above the
+/// point the chain actually enters the set at.
+///
+/// The factor was `1.0` for §R15.3c/§R15.3d.  At `1.0` the boundary sat one
+/// measured bulk width above the *entry*, but the free chain's own bulk mean is
+/// `1.4` (w16) to `5.2` (w8) sd above `τ`, so the boundary was below the
+/// unconfined equilibrium and the confined chain had to travel down to reach it.
+/// `0.5` halves the distance from the entry — `start_u = −0.5·sd` instead of
+/// `−1.0·sd` — which raises every `u` by half a bulk width and brings the band
+/// closer to where the chain actually settles.  Both arms are measured at this
+/// value; what it changed is in the R15.3 status entry.
 const SOFT_TAU_KAPPA: f64 = 20.0;
 const SOFT_TAU_DELTA: f64 = 0.4;
-const SOFT_TAU_SD_FACTOR: f64 = 1.0;
+const SOFT_TAU_SD_FACTOR: f64 = 0.5;
 
 /// `(name, width, ff, layers)`; `tokens` is always 4.  The full R14 student is
 /// the third row, so the sweep's top shape is the one R14 measured.
@@ -952,7 +971,7 @@ fn run_compare() {
 }
 
 // ---------------------------------------------------------------------------
-// `softplus`: the boundary layer's thickness against δ, κ and dimension.
+// `softplus` / `flat`: the boundary layer's thickness against δ, κ and dimension.
 // ---------------------------------------------------------------------------
 
 /// Linear-interpolation quantile of an already-sorted series.
@@ -994,7 +1013,12 @@ fn loglog_slope(xs: &[f64], ys: &[f64]) -> (f64, f64) {
     (b, r2)
 }
 
-fn run_softplus() {
+/// The shared layer campaign.  `tag` is the row prefix (`soft` for the softplus
+/// arm, `flat` for the flat-inside arm) and `hinge` is the family both the
+/// measurement cells and the (unconstrained) reference chain use.  Everything
+/// else — fixture, `τ` rule, `δ` ladder, seeds, draws — is identical, so the two
+/// logs differ only by the hinge and are directly comparable row for row.
+fn run_softplus(tag: &str, hinge: Hinge) {
     let fixture = std::path::Path::new("docs/fixtures/ultrabert_20ng4_embeddings.safetensors");
     let table = EmbeddingTable::load(fixture).expect("20ng fixture");
     let input = table.dim();
@@ -1016,7 +1040,7 @@ fn run_softplus() {
     let fit = EvalSplit::new(input, &ladder);
 
     println!(
-        "r15_3=soft_protocol fixture=ultrabert_20ng4 fit_rows={} shapes={} kappas={:?} deltas={:?} alpha={SOFT_ALPHA} tau_alpha={SOFT_TAU_ALPHA} seeds={SOFT_SEEDS:?} tau_rule=entry_plus_ref_sd sd_factor={SOFT_TAU_SD_FACTOR} kappa_ref={SOFT_TAU_KAPPA} delta_ref={SOFT_TAU_DELTA} draws={SOFT_DRAWS} members={MEMBERS} warm_steps={WARM_STEPS} enter_steps={ENTER_STEPS} hitrun_moves={HITRUN_MOVES} hitrun_width={HITRUN_WIDTH} prior_sigma={PRIOR_SIGMA} thread_seed=101",
+        "r15_3={tag}_protocol fixture=ultrabert_20ng4 fit_rows={} shapes={} kappas={:?} deltas={:?} alpha={SOFT_ALPHA} tau_alpha={SOFT_TAU_ALPHA} seeds={SOFT_SEEDS:?} tau_rule=entry_plus_ref_sd sd_factor={SOFT_TAU_SD_FACTOR} kappa_ref={SOFT_TAU_KAPPA} delta_ref={SOFT_TAU_DELTA} draws={SOFT_DRAWS} members={MEMBERS} warm_steps={WARM_STEPS} enter_steps={ENTER_STEPS} hitrun_moves={HITRUN_MOVES} hitrun_width={HITRUN_WIDTH} prior_sigma={PRIOR_SIGMA} thread_seed=101",
         fit.rows,
         SHAPES
             .iter()
@@ -1078,7 +1102,7 @@ fn run_softplus() {
                 kappa: SOFT_TAU_KAPPA,
                 alpha: SOFT_TAU_ALPHA,
                 delta: SOFT_TAU_DELTA,
-                hinge: Hinge::Softplus,
+                hinge,
             },
             "vector-regression",
             "sum",
@@ -1116,7 +1140,7 @@ fn run_softplus() {
             .sqrt();
         let tau = entry_loss + SOFT_TAU_SD_FACTOR * ref_sd;
         println!(
-            "r15_3=soft_reference shape={name} dim={dim} tau={tau:.6} alpha_ref={SOFT_TAU_ALPHA} reference_loss={reference_loss:.6} entry_loss={entry_loss:.6} ref_mean={ref_mean:.6} ref_sd={ref_sd:.6} ref_min={:.6} ref_max={:.6} warm_steps={} warm_stop={}",
+            "r15_3={tag}_reference shape={name} dim={dim} tau={tau:.6} alpha_ref={SOFT_TAU_ALPHA} reference_loss={reference_loss:.6} entry_loss={entry_loss:.6} ref_mean={ref_mean:.6} ref_sd={ref_sd:.6} ref_min={:.6} ref_max={:.6} warm_steps={} warm_stop={}",
             free_losses.first().copied().unwrap_or(f64::NAN),
             free_losses.last().copied().unwrap_or(f64::NAN),
             warm0.steps,
@@ -1138,7 +1162,7 @@ fn run_softplus() {
                         kappa,
                         alpha: SOFT_ALPHA,
                         delta,
-                        hinge: Hinge::Softplus,
+                        hinge,
                     },
                     "vector-regression",
                     "sum",
@@ -1198,7 +1222,7 @@ fn run_softplus() {
                     crosses.push(crossings);
                     u_means.push(u_mean);
                     println!(
-                        "r15_3=soft_seed shape={name} dim={dim} kappa={kappa} delta={delta} seed={seed} enter_steps={} start_u={start_u:.6} u_mean={u_mean:.6} u_sd={u_sd:.6} width80={width80:.6} inside={inside:.4} layer={layer:.4} outer={outer:.4} cross={crossings:.4} accept={:.4} evals={} step={:.6}",
+                        "r15_3={tag}_seed shape={name} dim={dim} kappa={kappa} delta={delta} seed={seed} enter_steps={} start_u={start_u:.6} u_mean={u_mean:.6} u_sd={u_sd:.6} width80={width80:.6} inside={inside:.4} layer={layer:.4} outer={outer:.4} cross={crossings:.4} accept={:.4} evals={} step={:.6}",
                         warm.steps, hit.mean_accept, hit.grad_evals, hit.step_size
                     );
                 }
@@ -1215,7 +1239,7 @@ fn run_softplus() {
                 mean_widths.push(width_mean);
                 mean_insides.push(inside_mean);
                 println!(
-                    "r15_3=soft shape={name} dim={dim} kappa={kappa} delta={delta} tau={tau:.6} alpha={SOFT_ALPHA} seeds={} enter_steps={warm_steps} start_u={start_u:.6} u_mean={u_mean_seed_mean:.6} width80={width_mean:.6} width80_se={width_se:.6} inside={inside_mean:.4} inside_se={inside_se:.4} layer={layer_mean:.4} layer_se={layer_se:.4} layer_max={layer_max:.4} outer={outer_mean:.4} outer_se={outer_se:.4} cross={cross_mean:.4} cross_se={cross_se:.4}",
+                    "r15_3={tag} shape={name} dim={dim} kappa={kappa} delta={delta} tau={tau:.6} alpha={SOFT_ALPHA} seeds={} enter_steps={warm_steps} start_u={start_u:.6} u_mean={u_mean_seed_mean:.6} width80={width_mean:.6} width80_se={width_se:.6} inside={inside_mean:.4} inside_se={inside_se:.4} layer={layer_mean:.4} layer_se={layer_se:.4} layer_max={layer_max:.4} outer={outer_mean:.4} outer_se={outer_se:.4} cross={cross_mean:.4} cross_se={cross_se:.4}",
                     SOFT_SEEDS.len(),
                     warm_steps = warm.steps
                 );
@@ -1227,7 +1251,7 @@ fn run_softplus() {
             let (slope, slope_se) = mean_se(&slopes);
             let (_, r2) = loglog_slope(&SOFT_DELTAS, &mean_widths);
             println!(
-                "r15_3=softlaw shape={name} dim={dim} kappa={kappa} slope={slope:.4} slope_se={slope_se:.4} r2={r2:.4} widths={:?} inside={:?} slopes={:?}",
+                "r15_3={tag}law shape={name} dim={dim} kappa={kappa} slope={slope:.4} slope_se={slope_se:.4} r2={r2:.4} widths={:?} inside={:?} slopes={:?}",
                 mean_widths
                     .iter()
                     .map(|w| format!("{w:.6}"))
@@ -1251,10 +1275,11 @@ fn main() {
     match campaign.as_str() {
         "" | "sweep" => run_sweep(),
         "compare" => run_compare(),
-        "softplus" => run_softplus(),
+        "softplus" => run_softplus("soft", Hinge::Softplus),
+        "flat" => run_softplus("flat", Hinge::FlatSoftplus),
         other => {
             eprintln!(
-                "r15_shell_geometry: unknown campaign '{other}' (expected no argument, 'compare' or 'softplus')"
+                "r15_shell_geometry: unknown campaign '{other}' (expected no argument, 'compare', 'softplus' or 'flat')"
             );
             std::process::exit(2);
         }

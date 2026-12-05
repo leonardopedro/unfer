@@ -5,10 +5,9 @@
 //! gets scored should be the chain's posterior predictive
 //! `p̄ = E_{θ∼posterior}[u(θ)]`, not the readout of one sampled state
 //! `u(θ_i)` (the point readout, which is what a single forward pass or a
-//! single rationale gives you). [OpenJev-RLCD's mixture estimator]
-//! (`../openjev-rlcd/openjev_rlcd/estimators.py`) already Rao–Blackwellizes
-//! over sampled *rationales*; this module does the same over sampled
-//! *chain states*, and pins the two facts the swap depends on:
+//! single rationale gives you). A mixture estimator that Rao–Blackwellizes
+//! over sampled *rationales* does the analogous swap; this module does it over
+//! sampled *chain states*, and pins the two facts the swap depends on:
 //!
 //! 1. **Brier is strictly proper** — its expected loss is minimised
 //!    uniquely at the true distribution, so the readout's target is
@@ -19,8 +18,7 @@
 //!    `E‖u − e_y‖² = ‖p̄ − e_y‖² + tr Cov`, and the finite-m chain
 //!    readout sits `tr Cov / m` above the m → ∞ limit. Both identities
 //!    are exact, and both are checked here by enumerating every
-//!    m-tuple rather than by trusting the algebra — the same bar
-//!    `tests/test_estimators.py` holds its own estimators to.
+//!    m-tuple rather than by trusting the algebra.
 //!
 //! Everything in this module is plain `f64` arithmetic on `[K]`
 //! distributions: no candle, no model, no sampling. The measured
@@ -35,7 +33,7 @@
 /// The strictly proper scoring rules §9.3 compares.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rule {
-    /// `Σ_k (p_k − 1[k=y])²` — the rule OpenJev-RLCD optimises.
+    /// `Σ_k (p_k − 1[k=y])²` — the strictly proper Brier rule.
     Brier,
     /// `−log p_y` — the ordinary NLL.
     Log,
@@ -159,14 +157,13 @@ pub fn loo_brier_gains(states: &[Vec<f64>], y: usize) -> Vec<f64> {
 /// The M4 reward: Brier of the chain readout, negated (higher is better
 /// for a policy-gradient arm). At `m = 1` it is the point readout's
 /// score, which is the honest way to check the arm is a strict
-/// generalisation of what RLCD already optimises.
+/// generalisation of the point score.
 pub fn chain_reward(states: &[Vec<f64>], y: usize) -> f64 {
     -brier(&mean_dist(states), y)
 }
 
-/// A posterior over an *enumerated* latent state space, in the tabular
-/// stand-in style of `../openjev-rlcd/tests/test_estimators.py`:
-/// `weights[z]` and the per-state readout `dists[z]`. Every quantity
+/// A posterior over an *enumerated* latent state space: `weights[z]` and
+/// the per-state readout `dists[z]`, so every quantity
 /// below is exact for this object, which is what makes the bias and
 /// variance claims falsifiable instead of rhetorical.
 #[derive(Clone, Debug)]

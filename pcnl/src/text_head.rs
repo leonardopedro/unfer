@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! p_i  = softmax(W_L tanh(… tanh(W_1 e_i + b_1) …) + b_L)
-//! loss = NLL, or the RLCD proper score Σ_c (p_ic − y_ic)²
+//! loss = NLL, or the strictly proper Brier score Σ_c (p_ic − y_ic)²
 //! ```
 //!
 //! It sits on the `Potential` seam the rest of the crate samples:
@@ -15,8 +15,8 @@
 //! [`crate::subspace::AffineSubspace`] and MH-pCN moves it with the exact
 //! target value, so the head's posterior can be explored without touching
 //! the 150M-parameter encoder.  `LossKind::Brier` is a **generalized Bayes**
-//! target, not a literal likelihood; it is the score the RLCD track optimizes
-//! and is strictly proper.  [`EmbeddingTable::calibration_split`] holds rows out
+//! target, not a literal likelihood; it is a strictly proper score
+//! and is `LossKind::Brier`.  [`EmbeddingTable::calibration_split`] holds rows out
 //! of the fit set and optionally corrupts their labels; [`CalibratedMlpPotential`]
 //! combines NLL on the fit rows with Brier on that held-out calibration side.
 //! Freezing the encoder is a *different* posterior from one that integrates its
@@ -120,8 +120,8 @@ pub enum Split {
 
 /// The head's scalar objective.
 ///
-/// `Nll` is the ordinary categorical likelihood.  `Brier` is the RLCD proper
-/// score `Σ_c (p_c − y_c)²`; using it as the negative log target gives a
+/// `Nll` is the ordinary categorical likelihood.  `Brier` is the plain Brier
+/// proper score `Σ_c (p_c − y_c)²`; using it as the negative log target gives a
 /// **generalized** posterior, not a literal likelihood, and its predictive is
 /// pulled toward calibrated probabilities because the Brier risk is strictly
 /// proper.  The reports label which objective produced a cell.
@@ -483,6 +483,11 @@ impl EmbeddingTable {
     /// still computed on the clean test labels.  Returns
     /// `(fit, calibration, n_flipped)`; `per_class` calibration rows are taken
     /// per class and the fit side keeps the rest.
+    ///
+    /// A class with **no** training rows is skipped: a class-holdout table has
+    /// one by construction, and there are no rows of it to hold out.  A present
+    /// class with `≤ per_class` rows is still an error, because holding it out
+    /// would empty the fit side of it.
     pub fn calibration_split(
         &self,
         per_class: usize,
@@ -506,6 +511,10 @@ impl EmbeddingTable {
             let mut ids: Vec<usize> = (0..n)
                 .filter(|&i| self.train_y[i] as usize == class)
                 .collect();
+            if ids.is_empty() {
+                // Declared but absent (class holdout): nothing to take.
+                continue;
+            }
             if ids.len() <= per_class {
                 return Err(EmbeddingError::Value(format!(
                     "class {class} has {} training rows; need more than {per_class} to keep a fit row",
@@ -824,6 +833,36 @@ pub fn predict_proba_mlp(
         .map_err(|e| EmbeddingError::Candle(e.to_string()))
 }
 
+/// Raw logits of an [`MlpHeadPotential`] on one split, as an `[N, C]` tensor.
+///
+/// Temperature scaling and categorical KL both need the pre-softmax values; the
+/// returned tensor is a fresh `f32` graph node with no dependency on `theta`'s
+/// storage identity, so callers that differentiate must build it from their own
+/// `Var` (see [`KlHeadPotential`]).
+pub fn mlp_logits(
+    table: &EmbeddingTable,
+    theta: &[f32],
+    hidden: &[usize],
+    split: Split,
+) -> Result<Tensor, EmbeddingError> {
+    let n = table.y(split).len();
+    let pot = MlpHeadPotential::new(table, hidden)?;
+    let expected = pot.flat_size();
+    if theta.len() != expected {
+        return Err(EmbeddingError::Shape(format!(
+            "MLP head has {} values, expected {expected}",
+            theta.len()
+        )));
+    }
+    let dev = Device::Cpu;
+    let x = Tensor::from_vec(table.x(split).to_vec(), (n, table.dim), &dev)
+        .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
+    let t = Tensor::from_vec(theta.to_vec(), expected, &dev)
+        .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
+    MlpHeadPotential::logits(&t, &x, hidden, table.dim, table.classes)
+        .map_err(|e| EmbeddingError::Candle(e.to_string()))
+}
+
 /// `(accuracy %, mean NLL, mean Brier)` of an MLP head on one split.
 pub fn metrics_mlp(
     table: &EmbeddingTable,
@@ -912,6 +951,165 @@ impl CalibratedMlpPotential {
 
     pub fn flat_size(&self) -> usize {
         self.fit.flat_size()
+    }
+}
+
+/// Categorical cross-entropy from a fixed teacher distribution to an MLP head:
+/// `mean_i KL(t_i ‖ p_i)` over the table's training rows.
+///
+/// The teacher side is data — row-major probabilities on `table`'s train rows,
+/// each row summing to one — and the student is the same `D → h₁ → … → C` head
+/// as [`MlpHeadPotential`], so a distilled head has the same parameter vector,
+/// same `flat_size`, and same serving cost as a label-trained one.  This is the
+/// target of the neural categorical-KL trainer: any [`Potential`] optimizer or
+/// sampler can move it.  `mean_loss` reports the KL itself (the teacher entropy
+/// is a constant subtracted from the cross-entropy), so the gradient is exactly
+/// that of the cross-entropy.
+#[derive(Clone, Debug)]
+pub struct KlHeadPotential {
+    dim: usize,
+    classes: usize,
+    hidden: Vec<usize>,
+    x: Vec<f32>,
+    t: Vec<f32>,
+    rows: usize,
+    flat: usize,
+    teacher_entropy: f64,
+}
+
+impl KlHeadPotential {
+    pub fn new(
+        table: &EmbeddingTable,
+        hidden: &[usize],
+        teacher_probs: &[f32],
+    ) -> Result<Self, EmbeddingError> {
+        let rows = table.train_y.len();
+        let classes = table.classes;
+        if rows == 0 || classes == 0 {
+            return Err(EmbeddingError::Shape(
+                "KL head needs a non-empty training side".into(),
+            ));
+        }
+        if teacher_probs.len() != rows * classes {
+            return Err(EmbeddingError::Shape(format!(
+                "teacher has {} values, expected {} rows x {classes} classes",
+                teacher_probs.len(),
+                rows
+            )));
+        }
+        let mut entropy = 0.0f64;
+        for (i, row) in teacher_probs.chunks(classes).enumerate() {
+            let sum: f32 = row.iter().sum();
+            for &p in row {
+                if !p.is_finite() || p < 0.0 {
+                    return Err(EmbeddingError::Value(format!(
+                        "teacher row {i} has a negative/non-finite entry"
+                    )));
+                }
+                if p > 0.0 {
+                    let p = f64::from(p);
+                    entropy -= p * p.ln();
+                }
+            }
+            if (sum - 1.0).abs() > 1e-3 {
+                return Err(EmbeddingError::Value(format!(
+                    "teacher row {i} sums to {sum}, not 1"
+                )));
+            }
+        }
+        let head = MlpHeadPotential::new(table, hidden)?;
+        Ok(Self {
+            dim: table.dim,
+            classes,
+            hidden: hidden.to_vec(),
+            x: table.train_x.clone(),
+            t: teacher_probs.to_vec(),
+            rows,
+            flat: head.flat_size(),
+            teacher_entropy: entropy / rows as f64,
+        })
+    }
+
+    pub fn flat_size(&self) -> usize {
+        self.flat
+    }
+
+    /// Independent terms: one per transfer row.
+    pub fn rows(&self) -> usize {
+        self.rows
+    }
+
+    /// The teacher distribution the head is being pulled towards.
+    pub fn teacher(&self) -> &[f32] {
+        &self.t
+    }
+
+    fn tensors(&self) -> Result<(Tensor, Tensor), EmbeddingError> {
+        let dev = Device::Cpu;
+        let x = Tensor::from_vec(self.x.clone(), (self.rows, self.dim), &dev)
+            .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
+        let t = Tensor::from_vec(self.t.clone(), (self.rows, self.classes), &dev)
+            .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
+        Ok((x, t))
+    }
+
+    fn cross_entropy(
+        theta: &Tensor,
+        x: &Tensor,
+        t: &Tensor,
+        hidden: &[usize],
+        dim: usize,
+        classes: usize,
+    ) -> candle_core::Result<Tensor> {
+        let logits = MlpHeadPotential::logits(theta, x, hidden, dim, classes)?;
+        let log_p = candle_nn::ops::softmax(&logits, D::Minus1)?.log()?;
+        let rows = x.dim(0)? as f64;
+        log_p
+            .broadcast_mul(t)?
+            .sum(D::Minus1)?
+            .sum_all()?
+            .affine(-1.0 / rows, 0.0)
+    }
+}
+
+impl Potential for KlHeadPotential {
+    fn n_terms(&self) -> usize {
+        self.rows
+    }
+
+    fn mean_loss(&self, theta: &Tensor) -> f64 {
+        let Ok((x, t)) = self.tensors() else {
+            return f64::INFINITY;
+        };
+        KlHeadPotential::cross_entropy(theta, &x, &t, &self.hidden, self.dim, self.classes)
+            .and_then(|l| l.to_scalar::<f32>())
+            .map(|ce| f64::from(ce) - self.teacher_entropy)
+            .ok()
+            .filter(|l| l.is_finite())
+            .unwrap_or(f64::INFINITY)
+    }
+
+    fn mean_grad_with(&self, theta: &Tensor, _norm: NormGrad) -> Option<Tensor> {
+        let (x, t) = self.tensors().ok()?;
+        let var = Var::from_tensor(theta).ok()?;
+        let loss = KlHeadPotential::cross_entropy(
+            var.as_tensor(),
+            &x,
+            &t,
+            &self.hidden,
+            self.dim,
+            self.classes,
+        )
+        .ok()?;
+        if !loss.to_scalar::<f32>().ok()?.is_finite() {
+            return None;
+        }
+        let grads = loss.backward().ok()?;
+        grads.get(var.as_tensor())?.flatten_all().ok()
+    }
+
+    fn label(&self) -> &'static str {
+        "ultrabert-mlp-head-kl"
     }
 }
 
@@ -1207,6 +1405,33 @@ mod tests {
     }
 
     #[test]
+    fn calibration_split_skips_a_class_that_is_absent() {
+        // Two of three declared classes present: the absent one is skipped and
+        // the present ones are split normally.
+        let t = EmbeddingTable::from_rows(
+            1,
+            3,
+            &[
+                (vec![0.1], 0, false),
+                (vec![0.2], 0, false),
+                (vec![0.3], 1, false),
+                (vec![0.4], 1, false),
+                (vec![0.5], 0, true),
+            ],
+        )
+        .unwrap();
+        let (fit, cal, flipped) = t.calibration_split(1, 7, 0.0).unwrap();
+        assert_eq!(fit.n_train(), 2);
+        assert_eq!(cal.n_train(), 2);
+        assert_eq!(flipped, 0);
+        let mut kept = cal.y(Split::Train).to_vec();
+        kept.sort_unstable();
+        assert_eq!(kept, vec![0, 1]);
+        // A present class with too few rows is still refused.
+        assert!(t.calibration_split(2, 7, 0.0).is_err());
+    }
+
+    #[test]
     fn calibration_split_rejects_an_empty_fit_side() {
         let t = tiny();
         assert!(t.calibration_split(1, 7, 0.0).is_err());
@@ -1231,6 +1456,71 @@ mod tests {
         .unwrap();
         let expected = 0.5 * fit.mean_loss(&theta) + 0.5 * cal.mean_loss(&theta);
         assert!((both.mean_loss(&theta) - expected).abs() < 1e-6);
+    }
+
+    #[test]
+    fn kl_head_is_the_kl_to_the_teacher_and_its_gradient_matches_fd() {
+        let t = tiny();
+        let hidden = [4usize, 3];
+        let head = MlpHeadPotential::new(&t, &hidden).unwrap();
+        let size = head.flat_size();
+        // Three training rows of a valid teacher distribution.
+        let teacher: [f32; 9] = [
+            0.6, 0.3, 0.1, //
+            0.2, 0.5, 0.3, //
+            1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0,
+        ];
+        let kl = KlHeadPotential::new(&t, &hidden, &teacher).unwrap();
+        assert_eq!(kl.flat_size(), size);
+        assert_eq!(kl.n_terms(), 3);
+        assert_eq!(kl.teacher(), &teacher);
+
+        let mut theta = vec![0.0f32; size];
+        for (i, v) in theta.iter_mut().enumerate() {
+            *v = 0.02 * (i as f32 * 0.41).sin();
+        }
+        let tensor = Tensor::from_vec(theta.clone(), &[size], &Device::Cpu).unwrap();
+        let p = predict_proba_mlp(&t, &theta, &hidden, Split::Train).unwrap();
+        let mut want = 0.0f64;
+        for r in 0..3 {
+            for c in 0..3 {
+                let tt = teacher[r * 3 + c] as f64;
+                let pp = p[r * 3 + c] as f64;
+                want += tt * (tt / pp).ln();
+            }
+        }
+        want /= 3.0;
+        assert!((kl.mean_loss(&tensor) - want).abs() < 1e-5, "{} vs {want}", kl.mean_loss(&tensor));
+
+        let g = kl
+            .mean_grad_with(&tensor, NormGrad::Exact)
+            .unwrap()
+            .to_vec1::<f32>()
+            .unwrap();
+        let h = 1e-3f32;
+        for i in [0usize, 5, 20, size - 1] {
+            let mut plus = theta.clone();
+            let mut minus = theta.clone();
+            plus[i] += h;
+            minus[i] -= h;
+            let lp = kl.mean_loss(&Tensor::from_vec(plus, &[size], &Device::Cpu).unwrap());
+            let lm = kl.mean_loss(&Tensor::from_vec(minus, &[size], &Device::Cpu).unwrap());
+            let fd = (lp - lm) / (2.0 * h as f64);
+            assert!(
+                (fd - g[i] as f64).abs() < 3e-4,
+                "coord {i}: finite difference {fd}, gradient {}",
+                g[i]
+            );
+        }
+
+        // Malformed teachers are refused, not renormalised.
+        assert!(KlHeadPotential::new(&t, &hidden, &[0.5, 0.5]).is_err());
+        assert!(KlHeadPotential::new(&t, &hidden, &[0.0; 9]).is_err());
+        // A row that sums to 0.8 is refused (the KL would not be a KL).
+        assert!(
+            KlHeadPotential::new(&t, &hidden, &[0.5, 0.3, 0.0, 0.2, 0.5, 0.3, 1.0, 0.0, 0.0])
+                .is_err()
+        );
     }
 
     #[test]

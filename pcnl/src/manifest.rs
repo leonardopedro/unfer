@@ -258,6 +258,143 @@ impl WorkId {
     }
 }
 
+/// R15.0 — where a distilled student's supervision came from.
+///
+/// The pool kind is part of the student's identity because the same shape
+/// trained on teacher responses to *train* rows and on teacher responses to
+/// unlabeled or synthetic neighbours are different claims; a manifest that
+/// records only "distilled" cannot tell the `0.005657`-fidelity fit from a
+/// transfer-pool fit that never saw those exact inputs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransferPool {
+    /// The labeled train split only.
+    Labeled,
+    /// Unlabeled domain rows (no labels, target-free).
+    Unlabeled,
+    /// Convex combinations of train rows with a retained row's label.
+    Mixup,
+    /// Gaussian-jittered neighbours of train rows.
+    Jitter,
+    /// A declared mixture of more than one of the above.
+    Mixed,
+}
+
+impl TransferPool {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Labeled => "labeled",
+            Self::Unlabeled => "unlabeled",
+            Self::Mixup => "mixup",
+            Self::Jitter => "jitter",
+            Self::Mixed => "mixed",
+        }
+    }
+}
+
+/// R15.0 — how the student was trained. A knee-stopped or SWA student is a
+/// different object from one ground to convergence, and neither is the joint
+/// mean+log-variance NLL/KL head (`R15.1`); the mode is recorded so two
+/// students of one shape are not silently equated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StudentMode {
+    /// Fitted to convergence on the transfer pool (R14's behaviour).
+    PointFit,
+    /// Stopped at the dev slowdown knee.
+    KneeStopped,
+    /// Knee-stopped, then weight-averaged across the flat floor.
+    Swa,
+    /// Joint heteroscedastic Gaussian-KL mean + variance head.
+    JointNllKl,
+}
+
+impl StudentMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::PointFit => "point-fit",
+            Self::KneeStopped => "knee-stopped",
+            Self::Swa => "swa",
+            Self::JointNllKl => "joint-nll-kl",
+        }
+    }
+}
+
+/// R15.0 — the distillation record: transfer-pool provenance, student shape and
+/// training mode, which together decide what a student's test numbers are
+/// evidence about.
+///
+/// `identity()` is the checkable half: it changes whenever the pool kind, pool
+/// size, pool seed, student shape, parameter count or training mode changes, so
+/// a table entry cannot keep its identity while the experiment behind it moves.
+/// It is *not* a substitute for the loss and split record — those stay in
+/// [`DataId`] and the caller's own records.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DistillManifest {
+    pub version: u32,
+    pub pool: TransferPool,
+    pub pool_size: usize,
+    /// Seed of the pool generator (mixup/jitter draws, unlabeled sampling).
+    /// Labeled-only pools record the split seed rather than a fabricated one.
+    pub pool_seed: u64,
+    /// The student's shape, as the constructor spells it
+    /// (`width-8, 2 layers, ff-16`).
+    pub student_shape: String,
+    pub student_params: usize,
+    pub mode: StudentMode,
+}
+
+impl DistillManifest {
+    /// Bumped when a field is added, so an old identity is never reused for a
+    /// new meaning.
+    pub const VERSION: u32 = 1;
+
+    pub fn new(
+        pool: TransferPool,
+        pool_size: usize,
+        pool_seed: u64,
+        student_shape: &str,
+        student_params: usize,
+        mode: StudentMode,
+    ) -> Self {
+        Self {
+            version: Self::VERSION,
+            pool,
+            pool_size,
+            pool_seed,
+            student_shape: student_shape.to_string(),
+            student_params,
+            mode,
+        }
+    }
+
+    /// FNV-1a over the versioned provenance record.
+    pub fn identity(&self) -> u64 {
+        let mut h = Fnv::new();
+        h.write(b"pcnl/r15/distill-manifest/v1");
+        h.write(&self.version.to_le_bytes());
+        h.write(self.pool.label().as_bytes());
+        h.write(&self.pool_size.to_le_bytes());
+        h.write(&self.pool_seed.to_le_bytes());
+        h.write(self.student_shape.as_bytes());
+        h.write(&self.student_params.to_le_bytes());
+        h.write(self.mode.label().as_bytes());
+        h.finish()
+    }
+
+    /// One flat JSON object, same writer as the run manifest.
+    pub fn to_json(&self) -> String {
+        obj(&[
+            ("version", self.version.to_string()),
+            ("pool", q(self.pool.label())),
+            ("pool_size", self.pool_size.to_string()),
+            ("pool_seed", self.pool_seed.to_string()),
+            ("student_shape", q(&self.student_shape)),
+            ("student_params", self.student_params.to_string()),
+            ("mode", q(self.mode.label())),
+            ("identity", self.identity().to_string()),
+        ])
+    }
+}
+
 /// The manifest itself.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RunManifest {
@@ -272,6 +409,12 @@ pub struct RunManifest {
     pub phases: Vec<Phase>,
     pub metric: MetricRecord,
     pub work: WorkId,
+    /// `R15.0` — [`crate::satisficing::target_identity`] of the satisficing
+    /// potential a run sampled, when it sampled one. `None` is "not a
+    /// satisficing run", not "the default potential".
+    pub satisficing_target_id: Option<u64>,
+    /// `R15.0` — set only on runs that produced a distilled student.
+    pub distill: Option<DistillManifest>,
 }
 
 impl RunManifest {
@@ -316,6 +459,8 @@ impl RunManifest {
                 peak_mem_mb: WorkId::peak_rss_mb(),
                 nonfinite_events: 0,
             },
+            satisficing_target_id: None,
+            distill: None,
         }
     }
 
@@ -415,6 +560,19 @@ impl RunManifest {
                     ("peak_mem_mb", opt_f64(self.work.peak_mem_mb)),
                     ("nonfinite_events", self.work.nonfinite_events.to_string()),
                 ]),
+            ),
+            // R15.0 fields are appended, so an R0–R13 reader that looks for the
+            // keys above by position still finds them where they were.
+            (
+                "satisficing_target_id",
+                opt_u64(self.satisficing_target_id),
+            ),
+            (
+                "distill",
+                self.distill
+                    .as_ref()
+                    .map(DistillManifest::to_json)
+                    .unwrap_or_else(|| "null".into()),
             ),
         ])
     }

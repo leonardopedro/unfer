@@ -631,3 +631,188 @@ pub fn pinsker_return_bound(return_span: f64, horizon: usize, tv_step: f64) -> O
     let h = horizon as f64;
     Some(0.5 * return_span * h * (h + 1.0) * tv_step)
 }
+
+// ---------------------------------------------------------------------------
+// Calibration arithmetic (migrated out of the retired R9 report module in
+// R15.6, where it lived beside the Edge0/RLCD campaign it was first written
+// for).  It is plain arithmetic on one `(confidence, correct)` pair per row;
+// nothing here refits, resamples or reads a model.
+// ---------------------------------------------------------------------------
+
+/// Fixed equal-width reliability bins on top-label confidence.
+pub const CALIB_BINS: usize = 20;
+
+/// One reliability bin and its accumulated counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CalibBin {
+    pub lo: f64,
+    pub hi: f64,
+    pub n: usize,
+    pub conf: f64,
+    pub correct: f64,
+}
+
+impl CalibBin {
+    /// Mean confidence in the bin; `NaN` when the bin is empty.
+    pub fn mean_confidence(&self) -> f64 {
+        if self.n == 0 {
+            f64::NAN
+        } else {
+            self.conf / self.n as f64
+        }
+    }
+
+    /// Empirical accuracy in the bin; `NaN` when the bin is empty.
+    pub fn accuracy(&self) -> f64 {
+        if self.n == 0 {
+            f64::NAN
+        } else {
+            self.correct / self.n as f64
+        }
+    }
+}
+
+/// Top-label ECE and MCE of categorical rows, via [`reliability`].
+///
+/// `probs` is row-major (one distribution per row, all the same length) and
+/// `labels` are class indices.  Ties in `argmax` go to the lowest index, matching
+/// the rest of the crate.  `None` on a length/class-count mismatch or a
+/// non-finite probability — a silent clamp here would report calibration for a
+/// model that never produced one.
+pub fn ece_multiclass(probs: &[Vec<f64>], labels: &[usize]) -> Option<(f64, f64)> {
+    if probs.is_empty() || probs.len() != labels.len() {
+        return None;
+    }
+    let classes = probs[0].len();
+    if classes == 0 || probs.iter().any(|p| p.len() != classes) {
+        return None;
+    }
+    let mut conf = Vec::with_capacity(probs.len());
+    let mut correct = Vec::with_capacity(probs.len());
+    for (row, &y) in probs.iter().zip(labels) {
+        if y >= classes || row.iter().any(|p| !p.is_finite()) {
+            return None;
+        }
+        let mut best = 0usize;
+        for (c, &p) in row.iter().enumerate() {
+            if p > row[best] {
+                best = c;
+            }
+        }
+        conf.push(row[best]);
+        correct.push(best == y);
+    }
+    let (_, ece, mce) = reliability(&conf, &correct);
+    Some((ece, mce))
+}
+
+/// Reliability bins, ECE and MCE from one `(confidence, correct)` pair per row.
+///
+/// Bins are twenty fixed equal-width intervals on `[0, 1]`; empty bins are
+/// reported as empty rather than dropped, and ECE/MCE are computed over the
+/// non-empty bins only.  Rows with a non-finite confidence are ignored.
+pub fn reliability(conf: &[f64], correct: &[bool]) -> (Vec<CalibBin>, f64, f64) {
+    debug_assert_eq!(conf.len(), correct.len());
+    let mut bins = vec![CalibBin::default(); CALIB_BINS];
+    for (i, b) in bins.iter_mut().enumerate() {
+        b.lo = i as f64 / CALIB_BINS as f64;
+        b.hi = (i + 1) as f64 / CALIB_BINS as f64;
+    }
+    let mut used = 0usize;
+    for (c, ok) in conf.iter().zip(correct) {
+        if !c.is_finite() {
+            continue;
+        }
+        let idx = ((*c * CALIB_BINS as f64) as usize).min(CALIB_BINS - 1);
+        let b = &mut bins[idx];
+        b.n += 1;
+        b.conf += *c;
+        b.correct += f64::from(*ok);
+        used += 1;
+    }
+    if used == 0 {
+        return (bins, f64::NAN, f64::NAN);
+    }
+    let mut ece = 0.0;
+    let mut mce: f64 = 0.0;
+    for b in &bins {
+        if b.n == 0 {
+            continue;
+        }
+        let gap = (b.accuracy() - b.mean_confidence()).abs();
+        ece += b.n as f64 / used as f64 * gap;
+        mce = mce.max(gap);
+    }
+    (bins, ece, mce)
+}
+
+#[cfg(test)]
+mod calib_tests {
+    use super::*;
+
+    fn pairs(rows: &[(f64, bool)]) -> (Vec<f64>, Vec<bool>) {
+        (
+            rows.iter().map(|r| r.0).collect(),
+            rows.iter().map(|r| r.1).collect(),
+        )
+    }
+
+    #[test]
+    fn single_bin_ece_is_its_confidence_gap() {
+        // All in the [0.9, 0.95) bin and all correct: accuracy 1, mean
+        // confidence 0.92, so ECE = MCE = 0.08.
+        let (conf, correct) = pairs(&[(0.9, true), (0.92, true), (0.94, true)]);
+        let (bins, ece, mce) = reliability(&conf, &correct);
+        let occupied: Vec<&CalibBin> = bins.iter().filter(|b| b.n > 0).collect();
+        assert_eq!(occupied.len(), 1);
+        assert_eq!(occupied[0].n, 3);
+        assert!((occupied[0].mean_confidence() - 0.92).abs() < 1e-12);
+        assert_eq!(occupied[0].accuracy(), 1.0);
+        assert!((ece - 0.08).abs() < 1e-12, "ECE {ece}");
+        assert!((mce - 0.08).abs() < 1e-12, "MCE {mce}");
+    }
+
+    #[test]
+    fn ece_multiclass_is_the_top_label_gap() {
+        // Two rows at confidence 0.9: one right, one wrong → one bin with
+        // accuracy 0.5 and mean confidence 0.9, so the gap is 0.4.
+        let probs = vec![vec![0.9, 0.1], vec![0.9, 0.1]];
+        let (ece, mce) = ece_multiclass(&probs, &[0, 1]).unwrap();
+        assert!((ece - 0.4).abs() < 1e-12, "ECE {ece}");
+        assert!((mce - 0.4).abs() < 1e-12, "MCE {mce}");
+        // A perfectly confident, perfectly right row contributes no gap.
+        let (ece, mce) = ece_multiclass(&[vec![1.0, 0.0]], &[0]).unwrap();
+        assert!(ece.abs() < 1e-12 && mce.abs() < 1e-12);
+        // Refusals, not clamps.
+        assert_eq!(ece_multiclass(&probs, &[0]), None);
+        assert_eq!(ece_multiclass(&probs, &[2, 0]), None);
+        assert_eq!(ece_multiclass(&[vec![f64::NAN, 0.0]], &[0]), None);
+    }
+
+    #[test]
+    fn reliability_matches_a_hand_computed_fixture() {
+        // Two rows in [0.8,0.85) (one right), two in [0.4,0.45) (both wrong).
+        let (conf, correct) = pairs(&[(0.81, true), (0.83, false), (0.41, false), (0.43, false)]);
+        let (bins, ece, mce) = reliability(&conf, &correct);
+        let hi = bins[16]; // 16/20 = 0.80
+        let lo = bins[8]; // 8/20 = 0.40
+        assert_eq!((hi.n, lo.n), (2, 2));
+        assert!((hi.mean_confidence() - 0.82).abs() < 1e-12);
+        assert!((hi.accuracy() - 0.5).abs() < 1e-12);
+        assert!((lo.mean_confidence() - 0.42).abs() < 1e-12);
+        assert_eq!(lo.accuracy(), 0.0);
+        // ECE = (2/4)*|0.5 - 0.82| + (2/4)*|0 - 0.42| = 0.16 + 0.21.
+        assert!((ece - 0.37).abs() < 1e-12, "ECE {ece}");
+        assert!((mce - 0.42).abs() < 1e-12, "MCE {mce}");
+    }
+
+    #[test]
+    fn empty_bins_are_reported_and_non_finite_confidences_are_skipped() {
+        let (conf, correct) = pairs(&[(0.02, false), (f64::NAN, false)]);
+        let (bins, ece, _) = reliability(&conf, &correct);
+        assert_eq!(bins.iter().map(|b| b.n).sum::<usize>(), 1);
+        assert_eq!(bins[19].n, 0);
+        assert!((ece - 0.02).abs() < 1e-12, "ECE {ece}");
+        assert!(bins[19].mean_confidence().is_nan());
+    }
+}

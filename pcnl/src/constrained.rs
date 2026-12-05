@@ -22,8 +22,7 @@
 //! not treat its draws as a posterior sample.
 //!
 //! [`FeasibleReturn`] is the minimal interface; it is implemented for
-//! [`crate::rl_track::RlReturnTarget`] and
-//! [`crate::edge0_potential::EdgeReturnTarget`].
+//! [`crate::rl_track::RlReturnTarget`].
 
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};

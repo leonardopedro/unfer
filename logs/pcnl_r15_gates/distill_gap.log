@@ -1,0 +1,94 @@
+r15_1=protocol fixture=ultrabert_20ng4 train_rows=240 test_rows=120 params_full=57378 params_full_gauss=57412 params_compressed_gauss=25636 members=3 seeds=3 adam_steps=400 mixup_copies=2 jitter_sigma=0.01 labeled_fraction=0.6 importance_temperature=0.05
+r15_1=dev_knee_final dev_loss=0.842185 best=0.829125 best_step=160
+r15_1=arm family=101 arm=label-control params=57378 rmse=0.390559 cov50=0.1500 cov80=0.2583 cov90=0.3542 cov95=0.4083 nll=9.641682 z2=15.8453 transfer_rmse=0.028699 latency_ms=2.8688
+r15_1=arm family=101 arm=mean-distill params=57378 rmse=0.386144 cov50=0.1583 cov80=0.2833 cov90=0.3708 cov95=0.4292 nll=9.436253 z2=15.5710 transfer_rmse=0.005474 latency_ms=2.8581
+r15_1=arm family=101 arm=mixup-mean params=57378 rmse=0.293224 cov50=0.2375 cov80=0.3875 cov90=0.4792 cov95=0.5458 nll=3.784798 z2=8.2645 transfer_rmse=0.182728 latency_ms=2.8556
+r15_1=arm family=101 arm=labeled-unlabeled params=57378 rmse=0.377490 cov50=0.1667 cov80=0.3000 cov90=0.3708 cov95=0.4292 nll=8.831803 z2=14.8174 transfer_rmse=0.015495 latency_ms=2.8298
+r15_1=train_kl_final arm=gauss-kl family=101 train_kl=0.026202
+r15_1=arm seed=family arm=gauss-kl params=57412 steps_used=400 knee=false kl_per_transfer=1.371552e0
+r15_1=arm family=101 arm=gauss-kl params=57412 rmse=0.240673 cov50=0.3000 cov80=0.5250 cov90=0.6500 cov95=0.7625 nll=0.245774 z2=3.7216 transfer_rmse=0.166256 latency_ms=2.7974
+r15_1=train_kl_final arm=gauss-kl-knee-swa family=101 train_kl=0.061071
+r15_1=arm seed=family arm=gauss-kl-knee-swa params=57412 steps_used=200 knee=true kl_per_transfer=1.207435e0
+r15_1=arm family=101 arm=gauss-kl-knee-swa params=57412 rmse=0.246612 cov50=0.3458 cov80=0.5667 cov90=0.7042 cov95=0.7583 nll=0.019006 z2=3.2554 transfer_rmse=0.170290 latency_ms=2.8149
+r15_1=train_kl_final arm=gauss-kl-w8 family=101 train_kl=0.066285
+r15_1=arm seed=family arm=gauss-kl-w8 params=25636 steps_used=400 knee=false kl_per_transfer=4.511014e-1
+r15_1=arm family=101 arm=gauss-kl-w8 params=25636 rmse=0.239465 cov50=0.4000 cov80=0.7542 cov90=0.8458 cov95=0.9083 nll=-1.301300 z2=1.2956 transfer_rmse=0.110194 latency_ms=0.9998
+r15_1=comparator arm=importance-knee kish_ess=2.7171 weights=[0.3632, 0.4476, 0.1892]
+r15_1=arm family=101 arm=importance-knee params=57378 rmse=0.094128 cov50=0.5042 cov80=0.7917 cov90=0.8833 cov95=0.9167 nll=0.472410 z2=1.2234 transfer_rmse=0.018164 latency_ms=NaN
+r15_1=seed_end family=101 teacher_losses=[0.71167, 0.70122, 0.744266]
+r15_1=dev_knee_final dev_loss=1.062995 best=0.991279 best_step=160
+r15_1=arm family=202 arm=label-control params=57378 rmse=0.390559 cov50=0.1708 cov80=0.3125 cov90=0.3792 cov95=0.4583 nll=6.041890 z2=11.8298 transfer_rmse=0.028029 latency_ms=2.8428
+r15_1=arm family=202 arm=mean-distill params=57378 rmse=0.387520 cov50=0.1792 cov80=0.3167 cov90=0.3875 cov95=0.4583 nll=5.890915 z2=11.6098 transfer_rmse=0.005940 latency_ms=2.8484
+r15_1=arm family=202 arm=mixup-mean params=57378 rmse=0.313912 cov50=0.2208 cov80=0.4167 cov90=0.5375 cov95=0.6167 nll=3.279938 z2=7.8083 transfer_rmse=0.188613 latency_ms=2.8380
+r15_1=arm family=202 arm=labeled-unlabeled params=57378 rmse=0.378843 cov50=0.1750 cov80=0.3167 cov90=0.4083 cov95=0.4708 nll=5.612609 z2=11.2233 transfer_rmse=0.014867 latency_ms=2.8175
+r15_1=train_kl_final arm=gauss-kl family=202 train_kl=0.029638
+r15_1=arm seed=family arm=gauss-kl params=57412 steps_used=400 knee=false kl_per_transfer=1.360522e0
+r15_1=arm family=202 arm=gauss-kl params=57412 rmse=0.255990 cov50=0.3250 cov80=0.5375 cov90=0.6208 cov95=0.7125 nll=0.297176 z2=3.8097 transfer_rmse=0.173272 latency_ms=2.8600
+r15_1=train_kl_final arm=gauss-kl-knee-swa family=202 train_kl=0.065595
+r15_1=arm seed=family arm=gauss-kl-knee-swa params=57412 steps_used=200 knee=true kl_per_transfer=1.115290e0
+r15_1=arm family=202 arm=gauss-kl-knee-swa params=57412 rmse=0.261131 cov50=0.3375 cov80=0.5708 cov90=0.6875 cov95=0.7417 nll=-0.079182 z2=3.1268 transfer_rmse=0.176261 latency_ms=3.0205
+r15_1=train_kl_final arm=gauss-kl-w8 family=202 train_kl=0.092158
+r15_1=arm seed=family arm=gauss-kl-w8 params=25636 steps_used=400 knee=false kl_per_transfer=4.502732e-1
+r15_1=arm family=202 arm=gauss-kl-w8 params=25636 rmse=0.230411 cov50=0.4333 cov80=0.7667 cov90=0.8542 cov95=0.9167 nll=-1.289950 z2=1.2025 transfer_rmse=0.133136 latency_ms=1.1105
+r15_1=comparator arm=importance-knee kish_ess=2.3996 weights=[0.2608, 0.1753, 0.5639]
+r15_1=arm family=202 arm=importance-knee params=57378 rmse=0.100963 cov50=0.5125 cov80=0.7667 cov90=0.8542 cov95=0.9167 nll=0.531628 z2=1.2396 transfer_rmse=0.035625 latency_ms=NaN
+r15_1=seed_end family=202 teacher_losses=[0.729011, 0.748884, 0.690457]
+r15_1=dev_knee_final dev_loss=0.999741 best=0.966384 best_step=150
+r15_1=arm family=303 arm=label-control params=57378 rmse=0.390559 cov50=0.1708 cov80=0.3125 cov90=0.3833 cov95=0.4167 nll=8.831312 z2=15.1185 transfer_rmse=0.028713 latency_ms=3.0539
+r15_1=arm family=303 arm=mean-distill params=57378 rmse=0.389294 cov50=0.1625 cov80=0.3208 cov90=0.3875 cov95=0.4250 nll=8.785982 z2=15.0547 transfer_rmse=0.005556 latency_ms=3.2682
+r15_1=arm family=303 arm=mixup-mean params=57378 rmse=0.301663 cov50=0.2167 cov80=0.4292 cov90=0.5000 cov95=0.5833 nll=3.889332 z2=8.5339 transfer_rmse=0.185927 latency_ms=3.4122
+r15_1=arm family=303 arm=labeled-unlabeled params=57378 rmse=0.379998 cov50=0.1667 cov80=0.3250 cov90=0.4042 cov95=0.4417 nll=8.006419 z2=14.1105 transfer_rmse=0.015003 latency_ms=3.3905
+r15_1=train_kl_final arm=gauss-kl family=303 train_kl=0.025480
+r15_1=arm seed=family arm=gauss-kl params=57412 steps_used=400 knee=false kl_per_transfer=1.225455e0
+r15_1=arm family=303 arm=gauss-kl params=57412 rmse=0.246566 cov50=0.3500 cov80=0.5375 cov90=0.6458 cov95=0.7208 nll=0.139798 z2=3.6288 transfer_rmse=0.166470 latency_ms=3.4246
+r15_1=train_kl_final arm=gauss-kl-knee-swa family=303 train_kl=0.064759
+r15_1=arm seed=family arm=gauss-kl-knee-swa params=57412 steps_used=190 knee=true kl_per_transfer=1.072813e0
+r15_1=arm family=303 arm=gauss-kl-knee-swa params=57412 rmse=0.253204 cov50=0.3750 cov80=0.5750 cov90=0.6708 cov95=0.7708 nll=-0.132003 z2=3.0421 transfer_rmse=0.168879 latency_ms=3.3435
+r15_1=train_kl_final arm=gauss-kl-w8 family=303 train_kl=0.081869
+r15_1=arm seed=family arm=gauss-kl-w8 params=25636 steps_used=400 knee=false kl_per_transfer=4.772342e-1
+r15_1=arm family=303 arm=gauss-kl-w8 params=25636 rmse=0.216409 cov50=0.4542 cov80=0.7417 cov90=0.8542 cov95=0.9042 nll=-1.250292 z2=1.3519 transfer_rmse=0.105655 latency_ms=1.0029
+r15_1=comparator arm=importance-knee kish_ess=2.3858 weights=[0.2098, 0.5725, 0.2177]
+r15_1=arm family=303 arm=importance-knee params=57378 rmse=0.084070 cov50=0.5167 cov80=0.8167 cov90=0.9000 cov95=0.9625 nll=0.441467 z2=1.0057 transfer_rmse=0.032312 latency_ms=NaN
+r15_1=seed_end family=303 teacher_losses=[0.749369, 0.69918, 0.747517]
+r15_1=aggregate arm=gauss-kl metric=cov90 mean=0.638889 se_across_seeds=0.009108 params=57412
+r15_1=aggregate arm=gauss-kl metric=nll mean=0.227583 se_across_seeds=0.046333 params=57412
+r15_1=aggregate arm=gauss-kl metric=rmse mean=0.247743 se_across_seeds=0.004461 params=57412
+r15_1=aggregate arm=gauss-kl metric=transfer_rmse mean=0.168666 se_across_seeds=0.002304 params=57412
+r15_1=aggregate arm=gauss-kl metric=z2 mean=3.720060 se_across_seeds=0.052238 params=57412
+r15_1=aggregate arm=gauss-kl-knee-swa metric=cov90 mean=0.687500 se_across_seeds=0.009623 params=57412
+r15_1=aggregate arm=gauss-kl-knee-swa metric=nll mean=-0.064060 se_across_seeds=0.044243 params=57412
+r15_1=aggregate arm=gauss-kl-knee-swa metric=rmse mean=0.253649 se_across_seeds=0.004197 params=57412
+r15_1=aggregate arm=gauss-kl-knee-swa metric=transfer_rmse mean=0.171810 se_across_seeds=0.002263 params=57412
+r15_1=aggregate arm=gauss-kl-knee-swa metric=z2 mean=3.141432 se_across_seeds=0.061989 params=57412
+r15_1=aggregate arm=gauss-kl-w8 metric=cov90 mean=0.851389 se_across_seeds=0.002778 params=25636
+r15_1=aggregate arm=gauss-kl-w8 metric=nll mean=-1.280514 se_across_seeds=0.015462 params=25636
+r15_1=aggregate arm=gauss-kl-w8 metric=rmse mean=0.228762 se_across_seeds=0.006707 params=25636
+r15_1=aggregate arm=gauss-kl-w8 metric=transfer_rmse mean=0.116328 se_across_seeds=0.008505 params=25636
+r15_1=aggregate arm=gauss-kl-w8 metric=z2 mean=1.283315 se_across_seeds=0.043571 params=25636
+r15_1=aggregate arm=importance-knee metric=cov90 mean=0.879167 se_across_seeds=0.013394 params=0
+r15_1=aggregate arm=importance-knee metric=nll mean=0.481835 se_across_seeds=0.026450 params=0
+r15_1=aggregate arm=importance-knee metric=rmse mean=0.093053 se_across_seeds=0.004906 params=0
+r15_1=aggregate arm=importance-knee metric=transfer_rmse mean=0.028700 se_across_seeds=0.005354 params=0
+r15_1=aggregate arm=importance-knee metric=z2 mean=1.156248 se_across_seeds=0.075407 params=0
+r15_1=aggregate arm=label-control metric=cov90 mean=0.372222 se_across_seeds=0.009108 params=57378
+r15_1=aggregate arm=label-control metric=nll mean=8.171628 se_across_seeds=1.090262 params=57378
+r15_1=aggregate arm=label-control metric=rmse mean=0.390559 se_across_seeds=0.000000 params=57378
+r15_1=aggregate arm=label-control metric=transfer_rmse mean=0.028480 se_across_seeds=0.000226 params=57378
+r15_1=aggregate arm=label-control metric=z2 mean=14.264554 se_across_seeds=1.235312 params=57378
+r15_1=aggregate arm=labeled-unlabeled metric=cov90 mean=0.394444 se_across_seeds=0.011867 params=57378
+r15_1=aggregate arm=labeled-unlabeled metric=nll mean=7.483610 se_across_seeds=0.965367 params=57378
+r15_1=aggregate arm=labeled-unlabeled metric=rmse mean=0.378777 se_across_seeds=0.000725 params=57378
+r15_1=aggregate arm=labeled-unlabeled metric=transfer_rmse mean=0.015122 se_across_seeds=0.000191 params=57378
+r15_1=aggregate arm=labeled-unlabeled metric=z2 mean=13.383749 se_across_seeds=1.099331 params=57378
+r15_1=aggregate arm=mean-distill metric=cov90 mean=0.381944 se_across_seeds=0.005556 params=57378
+r15_1=aggregate arm=mean-distill metric=nll mean=8.037717 se_across_seeds=1.089691 params=57378
+r15_1=aggregate arm=mean-distill metric=rmse mean=0.387652 se_across_seeds=0.000912 params=57378
+r15_1=aggregate arm=mean-distill metric=transfer_rmse mean=0.005657 se_across_seeds=0.000144 params=57378
+r15_1=aggregate arm=mean-distill metric=z2 mean=14.078487 se_across_seeds=1.243291 params=57378
+r15_1=aggregate arm=mixup-mean metric=cov90 mean=0.505556 se_across_seeds=0.017067 params=57378
+r15_1=aggregate arm=mixup-mean metric=nll mean=3.651356 se_across_seeds=0.188145 params=57378
+r15_1=aggregate arm=mixup-mean metric=rmse mean=0.302933 se_across_seeds=0.006006 params=57378
+r15_1=aggregate arm=mixup-mean metric=transfer_rmse mean=0.185756 se_across_seeds=0.001701 params=57378
+r15_1=aggregate arm=mixup-mean metric=z2 mean=8.202268 se_across_seeds=0.211757 params=57378
+r15_1=manifest identity=1917732159357100689 json={"version": 1, "pool": "mixed", "pool_size": 480, "pool_seed": 424242, "student_shape": "width16-ff32-layers4-tokens4", "student_params": 57378, "mode": "swa", "identity": 1917732159357100689}
+runtime_ok

@@ -8,12 +8,11 @@
 # full replay is ~10 s rather than ~90 s.  The declared-budget campaign rows
 # are listed under `SLOW_ROWS`: `--check-manifest` verifies their committed
 # logs, and they are replayed only when selected by name so the per-push canary
-# stays fast.  Three rows keep their log in another directory
-# (`logs/pcnl_r15_gates/`, a fourth field on the row): `policy-scaling` (R15.4),
-# `distill-gap` (R15.1 ID) and `distill-ood` (R15.1 class-holdout), each with its
-# own `shape_ok` case; `scripts/check-pcnl-r15-gates` is the thin wrapper that
-# defaults to the first and manifests all three.  A row may carry a fifth field:
-# arguments passed to the example (the R15.1 campaign is selected by one).
+# stays fast.  The R15 rows keep their log in another directory
+# (`logs/pcnl_r15_gates/`, a fourth field on the row), each with its own
+# `shape_ok` case; `scripts/check-pcnl-r15-gates` is the thin wrapper that
+# defaults to the first and manifests all of them.  A row may carry a fifth
+# field: arguments passed to the example (the R15.1 campaign is selected by one).
 #
 # Usage:
 #   ./scripts/check-pcnl-r14-gates                  # rerun and compare exactly
@@ -96,6 +95,7 @@ SLOW_ROWS=(
   "shell-geometry|r15_shell_geometry|shell_geometry|logs/pcnl_r15_gates"
   "shell-compare|r15_shell_geometry|shell_geometry_compare|logs/pcnl_r15_gates|compare"
   "shell-softplus|r15_shell_geometry|shell_softplus|logs/pcnl_r15_gates|softplus"
+  "shell-flat|r15_shell_geometry|shell_flat_hinge|logs/pcnl_r15_gates|flat"
 )
 ALL_ROWS=("${ROWS[@]}" "${SLOW_ROWS[@]}")
 
@@ -373,7 +373,7 @@ shape_ok() {
     # ladder is on the measured u-scale (`2 / 8 / 20`), not R14's smoothing
     # scale (`0.01 / 0.1 / 0.4`), because the narrower band held at most five of
     # `200` draws and could not resolve a layer at all.
-    grep -qE '^r15_3=soft_protocol fixture=ultrabert_20ng4 fit_rows=240 shapes=w4\(w4,ff8,l1\),w8\(w8,ff16,l2\),w16\(w16,ff32,l4\) kappas=\[20\.0, 200\.0, 2000\.0\] deltas=\[2\.0, 8\.0, 20\.0\] alpha=0\.005 tau_alpha=0\.05 seeds=\[101, 202, 303\] tau_rule=entry_plus_ref_sd sd_factor=1 kappa_ref=20 delta_ref=0\.4 draws=200 members=3 warm_steps=400 enter_steps=60 hitrun_moves=60 hitrun_width=0\.05 prior_sigma=0\.05 thread_seed=101$' "$file" || return 1
+    grep -qE '^r15_3=soft_protocol fixture=ultrabert_20ng4 fit_rows=240 shapes=w4\(w4,ff8,l1\),w8\(w8,ff16,l2\),w16\(w16,ff32,l4\) kappas=\[20\.0, 200\.0, 2000\.0\] deltas=\[2\.0, 8\.0, 20\.0\] alpha=0\.005 tau_alpha=0\.05 seeds=\[101, 202, 303\] tau_rule=entry_plus_ref_sd sd_factor=0\.5 kappa_ref=20 delta_ref=0\.4 draws=200 members=3 warm_steps=400 enter_steps=60 hitrun_moves=60 hitrun_width=0\.05 prior_sigma=0\.05 thread_seed=101$' "$file" || return 1
     for shape in w4 w8 w16; do
       [ "$(grep -cE "^r15_3=soft_reference shape=$shape dim=[0-9]+ tau=[0-9.]+ alpha_ref=0\.05 reference_loss=[0-9.]+ entry_loss=[0-9.]+ ref_mean=[0-9.]+ ref_sd=[0-9.]+ ref_min=[0-9.]+ ref_max=[0-9.]+ warm_steps=[0-9]+ warm_stop=(cap|knee|ceiling)$" "$file")" -eq 1 ] || return 1
       for kappa in 20 200 2000; do
@@ -405,6 +405,67 @@ shape_ok() {
     #     `κ >= 200`, and it is *not* the layer: the chain widens because it
     #     slides to the loss minimum.  `w16` at `κ = 200` fits a slope above 1.
     grep -qE '^r15_3=softlaw shape=w16 dim=[0-9]+ kappa=200 slope=1\.[0-9]+ slope_se=[0-9.]+ ' "$file" || return 1
+    grep -qx 'runtime_ok' "$file" || return 1
+    ;;
+  shell-flat)
+    # R15.3d's flat-inside companion to `shell-softplus`: the same fixture, `τ`
+    # rule, `δ` ladder, seed families and draws, with `Hinge::FlatSoftplus`
+    # (`ψ = ψ′ = 0` inside the set).  The structural counts come first; the
+    # measured outcome is pinned at the end of the case.
+    grep -qE '^r15_3=flat_protocol fixture=ultrabert_20ng4 fit_rows=240 shapes=w4\(w4,ff8,l1\),w8\(w8,ff16,l2\),w16\(w16,ff32,l4\) kappas=\[20\.0, 200\.0, 2000\.0\] deltas=\[2\.0, 8\.0, 20\.0\] alpha=0\.005 tau_alpha=0\.05 seeds=\[101, 202, 303\] tau_rule=entry_plus_ref_sd sd_factor=0\.5 kappa_ref=20 delta_ref=0\.4 draws=200 members=3 warm_steps=400 enter_steps=60 hitrun_moves=60 hitrun_width=0\.05 prior_sigma=0\.05 thread_seed=101$' "$file" || return 1
+    for shape in w4 w8 w16; do
+      [ "$(grep -cE "^r15_3=flat_reference shape=$shape dim=[0-9]+ tau=[0-9.]+ alpha_ref=0\.05 reference_loss=[0-9.]+ entry_loss=[0-9.]+ ref_mean=[0-9.]+ ref_sd=[0-9.]+ ref_min=[0-9.]+ ref_max=[0-9.]+ warm_steps=[0-9]+ warm_stop=(cap|knee|ceiling)$" "$file")" -eq 1 ] || return 1
+      for kappa in 20 200 2000; do
+        for delta in 2 8 20; do
+          [ "$(grep -cE "^r15_3=flat_seed shape=$shape dim=[0-9]+ kappa=$kappa delta=$delta seed=(101|202|303) enter_steps=[0-9]+ start_u=(NaN|-?[0-9.]+) u_mean=(NaN|-?[0-9.]+) u_sd=(NaN|-?[0-9.]+) width80=(NaN|-?[0-9.]+) inside=[0-9.]+ layer=[0-9.]+ outer=[0-9.]+ cross=[0-9.]+ accept=[0-9.]+ evals=[0-9]+ step=[0-9.]+$" "$file")" -eq 3 ] || return 1
+          [ "$(grep -cE "^r15_3=flat shape=$shape dim=[0-9]+ kappa=$kappa delta=$delta tau=[0-9.]+ alpha=0\.005 seeds=3 enter_steps=[0-9]+ start_u=(NaN|-?[0-9.]+) u_mean=(NaN|-?[0-9.]+) width80=(NaN|-?[0-9.]+) width80_se=(NaN|[0-9.]+) inside=[0-9.]+ inside_se=[0-9.]+ layer=[0-9.]+ layer_se=[0-9.]+ layer_max=[0-9.]+ outer=[0-9.]+ outer_se=[0-9.]+ cross=[0-9.]+ cross_se=[0-9.]+$" "$file")" -eq 1 ] || return 1
+        done
+      done
+      for kappa in 20 200 2000; do
+        [ "$(grep -cE "^r15_3=flatlaw shape=$shape dim=[0-9]+ kappa=$kappa slope=(NaN|-?[0-9.]+) slope_se=(NaN|[0-9.]+) r2=(NaN|-?[0-9.]+) widths=\\[" "$file")" -eq 1 ] || return 1
+      done
+    done
+    [ "$(grep -cE '^r15_3=flat ' "$file")" -eq 27 ] || return 1
+    [ "$(grep -cE '^r15_3=flat_seed ' "$file")" -eq 81 ] || return 1
+    [ "$(grep -cE '^r15_3=flatlaw ' "$file")" -eq 9 ] || return 1
+    # The measured outcome, pinned.  (1) The hinge does not move the boundary:
+    # these are the same three `τ` values the softplus log carries, because the
+    # reference chain runs unconstrained (`τ = 1e9`, so every hinge is exactly
+    # zero there), which is what isolates the hinge as the only difference.
+    grep -qE '^r15_3=flat_reference shape=w4 .*tau=303\.828888 ' "$file" || return 1
+    grep -qE '^r15_3=flat_reference shape=w8 .*tau=596\.471252 ' "$file" || return 1
+    grep -qE '^r15_3=flat_reference shape=w16 .*tau=825\.685904 ' "$file" || return 1
+    # (2) The entry no longer descends: with `ψ′ = 0` inside the set the entry's
+    #     only descent is the `α = 0.005` tilt, so all 27 cells stop at zero
+    #     steps and start exactly one reference sd below the boundary.  This is
+    #     the mechanism, not a coincidence: it is why the chain has somewhere to
+    #     straddle to.
+    [ "$(grep -cE '^r15_3=flat .* enter_steps=0 ' "$file")" -eq 27 ] || return 1
+    [ "$(grep -cE '^r15_3=flat .* start_u=(-5\.178718|-4\.665221|-16\.610358) ' "$file")" -eq 27 ] || return 1
+    # (3) The layer straddles in every cell and nothing is beyond it: `layer > 0`
+    #     in all 27 (26 in `(0, 1)`, one at exactly `1`), `layer >= 0.5` in 9, and
+    #     `outer = 0` in all 27.  A run where the band empties again — the
+    #     softplus result — fails here.
+    # (`layer` is printed at four decimals, so `layer > 0` is "not the literal
+    # `0.0000` row" rather than a last-digit pattern.)
+    [ "$(grep -E '^r15_3=flat ' "$file" | grep -vc ' layer=0\.0000 ')" -eq 27 ] || return 1
+    [ "$(grep -cE '^r15_3=flat .* outer=0\.0000 outer_se=0\.0000 cross=' "$file")" -eq 27 ] || return 1
+    [ "$(grep -cE '^r15_3=flat .* layer=(0\.[5-9][0-9]*|1\.0000) ' "$file")" -eq 9 ] || return 1
+    # The two ends of the measured band: the softest ramp at the widest δ holds
+    # all of it (`w4`, `κ = 20`, `δ = 20`: `inside = 0`, `layer = 1`), the
+    # stiffest ramp at the narrowest δ holds the least (`w16`, `κ = 2·10³`,
+    # `δ = 2`: `layer = 0.0583 ± 0.0363`, `inside = 0.9417`).
+    grep -qE '^r15_3=flat shape=w4 dim=[0-9]+ kappa=20 delta=20 .* u_mean=4\.034145 .* inside=0\.0000 inside_se=0\.0000 layer=1\.0000 layer_se=0\.0000 layer_max=1\.0000 outer=0\.0000 outer_se=0\.0000 ' "$file" || return 1
+    grep -qE '^r15_3=flat shape=w16 dim=[0-9]+ kappa=2000 delta=2 .* inside=0\.9417 inside_se=0\.0363 layer=0\.0583 layer_se=0\.0363 ' "$file" || return 1
+    # (4) The boundary is traversable now: 26 of 27 cells report crossings (the
+    #     one zero is the `layer = 1` cell, where nothing is left on the far
+    #     side to cross); the softplus log reports `0` in all 27.
+    [ "$(grep -cE '^r15_3=flat .* cross=0\.0000 cross_se=0\.0000$' "$file")" -eq 1 ] || return 1
+    grep -qE '^r15_3=flat shape=w16 dim=[0-9]+ kappa=200 delta=20 .* cross=0\.3419 cross_se=0\.0867$' "$file" || return 1
+    # (5) Filling the band is still not a thickness law: no cell's `ln width80`
+    #     against `ln δ` slope reaches `0.5`, and one is negative with `r² = 1`.
+    ! grep -qE '^r15_3=flatlaw .* slope=-?(0\.[5-9]|[1-9])' "$file" || return 1
+    grep -qE '^r15_3=flatlaw shape=w8 dim=[0-9]+ kappa=2000 slope=-0\.1581 slope_se=0\.1012 r2=1\.0000 ' "$file" || return 1
     grep -qx 'runtime_ok' "$file" || return 1
     ;;
   shell-compare)

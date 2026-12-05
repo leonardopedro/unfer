@@ -6,17 +6,30 @@
 //!
 //! `ψ_δ` is a smooth nondecreasing one-sided hinge.  Inside the declared
 //! good-enough set `{L ≤ τ}` the hinge contribution is (identically, for the
-//! Huberized hinge) zero, so the potential does not reward memorization any
-//! further; only the gentle `α`-tilt remains.  Outside the set the term grows
-//! and pushes the configuration back in.
+//! Huberized and flat-softplus hinges) zero, so the potential does not reward
+//! memorization any further; only the gentle `α`-tilt remains.  Outside the set
+//! the term grows and pushes the configuration back in.
 //!
-//! The two hinge families are the ones named in `RESEARCH_PLAN.md` §14.1:
+//! The three hinge families (`Softplus` and `Huberized` are the two named in
+//! `RESEARCH_PLAN.md` §14.1; `FlatSoftplus` is the inner-plateau variant R15.3d
+//! needed):
 //!
 //! * [`Hinge::Softplus`] — `ψ_δ(u) = δ·log(1 + e^{u/δ})`, strictly positive
 //!   everywhere (so the potential is smooth and its gradient never vanishes
 //!   outside the set);
+//! * [`Hinge::FlatSoftplus`] — the same smooth ramp, but *clipped flat* inside
+//!   the set: `ψ_δ(u) = 0` and `ψ_δ′(u) = 0` for `u ≤ 0`, and a `C²` ramp
+//!   `ψ_δ′(u) = (1 − e^{−u/δ})²` outside it.  This is the one-sided family a
+//!   layer measurement needs: the softplus decider's `ψ′ ≈ ½` at the boundary
+//!   multiplies `κ` into the gradient *inside* the good-enough set, which turns
+//!   the boundary into a funnel instead of a wall (see R15.3d);
 //! * [`Hinge::Huberized`] — `ψ(u) = ½·max(0,u)²`, `C¹` with `ψ′ = max(0,u)`,
 //!   exactly zero gradient inside the plateau (also exactly zero value there).
+//!
+//! `Softplus` and `FlatSoftplus` have the same asymptotic slope (`1`), so `κ`
+//! means the same thing in both; they differ only in how much of it is already
+//! active at `u = 0` and how the ramp meets the plateau (`C²` for the flat
+//! family, no kink at all).
 //!
 //! `Φ ≥ 0` whenever `L ≥ 0` and `α ≥ 0`, so `0 < Z ≤ 1` under a proper prior
 //! (the D0/D1 and Lean S0 proper-target contract).  The target identity hashes
@@ -33,6 +46,9 @@ use candle_core::Tensor;
 pub enum Hinge {
     /// `δ·log(1 + e^{u/δ})`.
     Softplus,
+    /// Flat inside, smooth ramp outside: `0` for `u ≤ 0`, `ψ′ = (1 − e^{−u/δ})²`
+    /// above it (`C²` everywhere, `ψ′ ∈ [0, 1)`, asymptotically `u − 3δ/2`).
+    FlatSoftplus,
     /// `½·max(0, u)²` (a `C¹` hinge; `ψ′` jumps at `u = 0` only).
     Huberized,
 }
@@ -41,6 +57,7 @@ impl Hinge {
     pub fn label(self) -> &'static str {
         match self {
             Self::Softplus => "softplus",
+            Self::FlatSoftplus => "flat_softplus",
             Self::Huberized => "huberized",
         }
     }
@@ -92,6 +109,18 @@ impl SatisficingConfig {
                     self.delta * (1.0 + x.exp()).ln()
                 }
             }
+            // `ψ(u) = ∫₀^u (1 − e^{−s/δ})² ds`, which is exactly zero (with
+            // zero first and second derivative) at `u = 0` and joins the
+            // softplus's asymptotic slope from below.
+            Hinge::FlatSoftplus => {
+                if u <= 0.0 {
+                    0.0
+                } else {
+                    let x = -u / self.delta;
+                    u - 2.0 * self.delta * (1.0 - x.exp())
+                        + 0.5 * self.delta * (1.0 - (2.0 * x).exp())
+                }
+            }
             Hinge::Huberized => 0.5 * u.max(0.0) * u.max(0.0),
         }
     }
@@ -105,6 +134,14 @@ impl SatisficingConfig {
                     1.0 / (1.0 + (-x).exp())
                 } else {
                     x.exp() / (1.0 + x.exp())
+                }
+            }
+            Hinge::FlatSoftplus => {
+                if u <= 0.0 {
+                    0.0
+                } else {
+                    let r = 1.0 - (-u / self.delta).exp();
+                    r * r
                 }
             }
             Hinge::Huberized => u.max(0.0),
@@ -385,5 +422,54 @@ mod tests {
                 assert_eq!(phi, config.alpha * loss, "hinge must vanish inside");
             }
         }
+    }
+
+    #[test]
+    fn flat_softplus_is_identically_flat_inside_and_meets_the_ramp_at_zero() {
+        // The point of the family: inside the set the hinge adds nothing, so
+        // `∇Φ = α∇L` there.  The softplus of the same `δ` and `κ` already has
+        // `ψ′(0) = ½`, which is the funnel R15.3d measured; the flat family must
+        // have `ψ′(0⁻) = ψ′(0⁺) = 0` and join the ramp with no kink.
+        let config = SatisficingConfig {
+            tau: 0.4,
+            kappa: 50.0,
+            alpha: 0.05,
+            delta: 0.1,
+            hinge: Hinge::FlatSoftplus,
+        };
+        for u in [-5.0, -0.3, -1e-9, 0.0] {
+            assert_eq!(config.psi(u), 0.0, "ψ must vanish at u = {u}");
+            assert_eq!(config.psi_prime(u), 0.0, "ψ′ must vanish at u = {u}");
+            assert_eq!(config.phi_and_weight(config.tau + u).1, config.alpha);
+        }
+        // Continuity: the ramp starts at zero and climbs monotonically toward
+        // slope one, never overshooting it.
+        assert!(config.psi(1e-12) < 1e-30);
+        assert!(config.psi_prime(1e-12) < 1e-9);
+        let mut previous = (0.0, 0.0);
+        for i in 1..=400 {
+            let u = i as f64 * 0.01;
+            let (value, slope) = (config.psi(u), config.psi_prime(u));
+            // The slope is analytically `< 1` but rounds to exactly `1` once
+            // `e^{−u/δ}` falls below the mantissa (u ≈ 3.7 at δ = 0.1), so it
+            // is only required to be non-decreasing.
+            assert!(value > previous.0 && slope >= previous.1, "monotone at {u}");
+            assert!(value < u, "the ramp stays under the softplus asymptote");
+            assert!((0.0..=1.0).contains(&slope), "slope in [0,1] at {u}");
+            // `ψ′` is the derivative of `ψ` (central difference).
+            let h = 1e-6;
+            let numeric = (config.psi(u + h) - config.psi(u - h)) / (2.0 * h);
+            assert!((numeric - slope).abs() < 1e-6, "ψ′ at {u}: {numeric} vs {slope}");
+            previous = (value, slope);
+        }
+        // Same asymptotic slope as the softplus, so `κ` means the same thing...
+        let soft = SatisficingConfig {
+            hinge: Hinge::Softplus,
+            ..config
+        };
+        assert!((soft.psi_prime(20.0) - config.psi_prime(20.0)).abs() < 1e-6);
+        // ... but not inside the set, which is the whole difference.
+        assert!(config.psi(0.0) < soft.psi(0.0));
+        assert!(config.psi_prime(0.0) < soft.psi_prime(0.0));
     }
 }

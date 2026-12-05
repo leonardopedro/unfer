@@ -9197,7 +9197,11 @@ by default, ~26 min together; `distill-gap`/`distill-ood` are opt-in because the
 add ~30 min), each through `check-pcnl-r15-gates ROW` — which re-runs the row and
 compares it at the byte-exact default band — after a `--check-manifest ROW`
 preflight that fails in seconds on an unknown row or a log whose declared
-campaign is missing. Each row's transcript is kept as
+campaign is missing. The R15.3d `shell-flat` row is *not* in that default list
+or in the workflow's row allow-list — both still name the five rows above — so
+it is manifest- and `--compare-only`-gated locally only, and adding it to the
+exactness lane is a separate change to `pcnl-gates.yml`. Each row's transcript is
+kept as
 `$RUNNER_TEMP/r15_<row>.log` and uploaded with the R14 ones; the job's cap is
 `260` min, above `2 ×` the measured default total. It is gated on the
 `RUN_R13_BYTE_EXACT` repository variable and runs on
@@ -9904,14 +9908,16 @@ convergence on a repeated corpus.
 **Executed; the shell's entry threshold rises with dimension, forward-only slice
 evaluation is 5–7× cheaper per evaluation, and every sampler still trails the
 knee ensemble mean on both splits — with the subspace-split pCN the least bad
-of the single-draw kernels.** One example, three campaigns:
+of the single-draw kernels.** One example, four campaigns:
 `pcnl/examples/r15_shell_geometry.rs` with no argument runs the `κ`×width sweep
 (`logs/pcnl_r15_gates/shell_geometry.log`), with `compare` runs the ID /
 class-holdout sampler audit (`logs/pcnl_r15_gates/shell_geometry_compare.log`),
-and with `softplus` runs the smooth-hinge layer campaign
-(`logs/pcnl_r15_gates/shell_softplus.log`, §R15.3c).  All end `runtime_ok`; the
-sweep is ~4 min, the audit ~10 min and the smooth-hinge campaign ~11 min on this
-12-core host.
+with `softplus` runs the smooth-hinge layer campaign
+(`logs/pcnl_r15_gates/shell_softplus.log`, §R15.3c), and with `flat` runs the
+same campaign under the flat-inside hinge
+(`logs/pcnl_r15_gates/shell_flat_hinge.log`, §R15.3d).  All end `runtime_ok`; the
+sweep is ~4 min, the audit ~10 min and the two layer campaigns ~11 min each on
+this 12-core host.
 
 ### R15.3 library additions (tested)
 
@@ -9947,6 +9953,12 @@ sweep is ~4 min, the audit ~10 min and the smooth-hinge campaign ~11 min on this
   supplies `ShellSplit`, the chart `θ = θ_ref + √c ⊙ (Bz + σ_w w)` with
   `z, w ~ N(0, I)`, so the lifted prior is the model's own diagonal prior on the
   tangent block and `σ_w` is the complement-prior shrinkage.
+- **`Hinge::FlatSoftplus`** — the one-sided family with an inner plateau:
+  `ψ = ψ′ = 0` for `u ≤ 0` and `ψ′ = (1 − e^{−u/δ})²` outside (`C²` at `u = 0`,
+  asymptotic slope `1`, so `κ` keeps its meaning against `Hinge::Softplus`).  It
+  exists because §R15.3c showed the softplus cannot produce a layer; the flat arm
+  is the controlled test, with the hinge as the only changed input (§R15.3d).
+  Pinned by `flat_softplus_is_identically_flat_inside_and_meets_the_ramp_at_zero`.
 - **Two measured, declared numbers replaced guesses.** The complement pCN scale
   is `β_w = 1/√p` (a dimension-free `β = 0.2` accepted `0/240` complement moves
   at `p = 57,378` — one pCN proposal moves every coordinate, so its cost is
@@ -10213,13 +10225,139 @@ identifiable thickness law needs an inner plateau (`ψ′ = 0` for `u < 0`, a ra
 only outside), which is the hinge's own shape — not its tilt, its ruler or its
 width.  The layer law therefore stays **unidentified**, and that is now a
 measured statement about the potential family rather than a placement failure.
+That prediction is tested in §R15.3d: the same campaign under
+`Hinge::FlatSoftplus` populates the band in all `27` cells and keeps `outer = 0`,
+so the no-layer result was the hinge's shape and not the placement.
+
+### R15.3d — the flat-inside hinge: the boundary becomes a wall (2026-12-05)
+
+§R15.3c ends on a structural statement: with `Φ = κψ_δ(u) + αL` and `ψ_δ′ > 0`
+on *both* sides of `u = 0`, confinement and the data tilt are the same term, so
+no placement of `(α, τ, δ)` can put mass in the layer.  The test of that claim is
+to change only the hinge's shape.  `Hinge::FlatSoftplus` (`pcnl/src/satisficing.rs`,
+label `flat_softplus`) does exactly that:
+
+```text
+ψ_δ(u) = 0                                              u ≤ 0
+ψ_δ′(u) = (1 − e^{−u/δ})²                               u > 0
+        = u − 2δ(1 − e^{−u/δ}) + ½δ(1 − e^{−2u/δ})      u > 0
+```
+
+It is `C²` at `u = 0` (`ψ = ψ′ = ψ″ = 0` there, so the plateau meets the ramp
+with no kink at all), `ψ′` rises monotonically into `[0, 1)`, and the ramp's
+asymptotic slope is the softplus's `1` — so `κ` keeps its meaning and only the
+*inside* of the set changes.  The hinge label is part of `target_identity`, so
+the two families are different targets by construction; a unit test pins the
+plateau, the `C²` join, monotonicity, the numerical derivative and the shared
+asymptotic slope.
+
+The `flat` campaign is the `softplus` campaign: same fixture, same `τ` rule, same
+`δ ∈ {2, 8, 20}`, same `κ ∈ {20, 200, 2·10³}`, same three seed families and `200`
+draws, at `α = 0.005`.  The hinge is the only changed input, and the log shows
+it: the three `flat_reference` rows carry `τ = 303.828888 / 596.471252 /
+825.685904` and `ref_sd = 5.178718 / 4.665221 / 16.610358` — **identical to the
+softplus log**, because the reference chain runs at `τ = 1e9`, where every
+hinge is exactly zero.  The boundary is therefore fixed across the two
+campaigns, and any difference below is the hinge's shape.
+
+At `κ = 20`, mean ± se over the three seed families:
+
+| shape | `δ` | `u_mean` | `width80` | `inside` | `layer` | `outer` | `cross` |
+|---|---|---|---|---|---|---|---|
+| w4 | `2` | `−0.1230` | `2.3882 ± 0.3154` | `0.4250` | `0.5750 ± 0.1750` | `0` | `0.1111` |
+| w4 | `8` | `+1.7346` | `2.7562 ± 0.7620` | `0.0750` | `0.9250 ± 0.0750` | `0` | `0.0684` |
+| w4 | `20` | `+4.0341` | `4.3379 ± 1.0381` | `0.0000` | `1.0000 ± 0.0000` | `0` | `0` |
+| w8 | `2` | `−1.0342` | `4.0446 ± 1.5223` | `0.5417` | `0.4583 ± 0.1294` | `0` | `0.2735` |
+| w8 | `8` | `+0.0378` | `3.1857 ± 0.8391` | `0.3500` | `0.6500 ± 0.1422` | `0` | `0.1197` |
+| w8 | `20` | `+1.5179` | `6.1111 ± 1.0159` | `0.2750` | `0.7250 ± 0.1233` | `0` | `0.1538` |
+| w16 | `2` | `−2.2284` | `8.5261 ± 5.9682` | `0.7333` | `0.2667 ± 0.0601` | `0` | `0.2393` |
+| w16 | `8` | `−2.7910` | `11.6705 ± 4.7613` | `0.6750` | `0.3250 ± 0.0433` | `0` | `0.2650` |
+| w16 | `20` | `−0.3179` | `10.8480 ± 5.4810` | `0.3750` | `0.6250 ± 0.1377` | `0` | `0.1795` |
+
+The same pattern continues through the two stiffer ladders: at `κ = 200` the
+in-band mass runs `0.0833 … 0.8250` and at `κ = 2·10³` `0.0583 … 0.6333`.  Across
+all `27` cells and all `81` chains:
+
+* **`layer > 0` in every cell** (the softplus log has it exactly zero in all
+  `27`), `layer ≥ 0.5` in `9` of them, and exactly one cell is all layer —
+  `w4`, `κ = 20`, `δ = 20`, where `inside = 0.0000` and `layer = 1.0000`;
+* the least is `w16`, `κ = 2·10³`, `δ = 2` at `0.0583 ± 0.0363`, i.e. even the
+  stiffest, narrowest cell straddles;
+* **`outer = 0` in all `27`** — nothing sits beyond `τ + δ` anywhere, so the
+  ramp still bounds the support;
+* `layer` grows with `δ` in `8` of the `9` `(shape, κ)` rows (the exception is
+  `w16 κ = 200`, `0.1583 → 0.1500 → 0.4083`, whose first step is `0.008` inside a
+  `0.036` se) and `inside` shrinks with `δ` in `8` of `9`;
+* `cross > 0` in `26` of `27` cells (max `0.3419 ± 0.0867`, `w16 κ = 200`,
+  `δ = 20`), against `cross = 0` in all `27` softplus cells: the boundary is now
+  something a chain can pass.
+
+Measured mechanism.  The entry stops at zero steps in **all `27` cells**
+(`enter_steps=0`), because inside the set `∇Φ = α∇L` with `α = 0.005` and nothing
+else — the `κ`-amplified descent of the softplus entry is gone.  Every cell then
+starts at `start_u = −ref_sd` *exactly* (`−5.178718`, `−4.665221`,
+`−16.610358`) and, in all `27` cells, **`u_mean` ends above `start_u`**: the
+chain relaxes *up* against the ramp and stops where `κψ_δ′` balances the
+`α = 0.005` tilt and the prior's pull.  That balance point moves with `κ`: a soft
+ramp (`κ = 20`) lets the mass spread through the band (`w4` `δ = 20`:
+`u_mean +4.03`), a stiff one (`κ = 2·10³`) presses it against the wall from
+inside (`w16` `δ = 2`: `u_mean −3.09`, `inside 0.9417`).  This is the
+qualitative difference from §R15.3c, where the same `τ`, `α` and `δ` drove
+`u_mean` *down* (`w4 κ = 20 δ = 2`: `−5.39`; `w16 δ = 20`: `−30.67`).
+
+What the band filling is **not**: a thickness law.  The nine `flatlaw` fits are
+all small:
+
+| shape | `κ = 20` | `κ = 200` | `κ = 2·10³` |
+|---|---|---|---|
+| w4 | `+0.2230 ± 0.1549` | `+0.2592 ± 0.2773` | `+0.1461 ± 0.0366` |
+| w8 | `+0.2261 ± 0.1879` | `+0.0258 ± 0.0324` | `−0.1581 ± 0.1012` (`r² = 1`) |
+| w16 | `+0.2430 ± 0.1095` | `+0.0137 ± 0.1357` | `+0.0425 ± 0.0496` |
+
+`|slope| < 0.26` everywhere, i.e. `width80` does not scale with `δ`; the band
+fills because a wider band is a *taller* ramp (`ψ_δ(δ) = 0.168·δ`) and a
+correspondingly wider target for the same `α`, not because the layer thickens
+proportionally.  `w8 κ = 2·10³` is the clean counter-example: `width80`
+*shrinks* with `δ` (`4.153 → 3.654 → 3.362`, `r² = 1.0000`, slope
+`−0.1581 ± 0.1012`) while `layer` rises `0.0833 → 0.1500 → 0.3333` — the mass
+redistributes into the band inside a *narrowing* bulk.
+
+Measured findings:
+
+1. *The §R15.3c negative was the hinge's shape, and changing only the shape
+   fixes it.*  Same fixture, `τ`, `α`, `δ` ladder, seeds and draws; `layer = 0`
+   in `27/27` cells becomes `layer > 0` in `27/27`, `outer` stays `0` in both,
+   and the reference rows are byte-identical, so the hinge is the only
+   difference.
+2. *With an inner plateau the boundary is an equilibrium, not a funnel.*  The
+   entry no longer descends (`enter_steps = 0` in all cells), the chain rises
+   from `−ref_sd` into the band, and where it settles is set by `κ` — the
+   `satisficing` picture the name promised, recovered only once `ψ′ = 0`
+   inside the set.
+3. *A populated band is not yet a measured thickness.*  The band fraction is a
+   well-behaved function of `δ` and `κ` here, but `width80`'s slope is
+   `< 0.26` in magnitude in `9/9` fits, so the `δ`-proportional layer the
+   campaign was built to identify is still not observed.  Reporting the fraction
+   is the honest reading; calling it a thickness law would not be.
+
+**What this does and does not say.**  Same statistics caveat as §R15.3c: three
+chains per cell at `200` draws, `_se` covers seed-to-seed spread only, `2`
+degrees of freedom at `95 %`.  `τ` is still `L(entry) + 1·sd` and the entry is
+still the `α = 1`-knee warm start, so the band fraction depends on that
+placement; `κ` is held fixed across `δ`, so the ramp's strength at the band edge
+(`κψ_δ′(δ) = 0.4κ`) does not grow while its width does.  What is established:
+the layer is *populated and bounded* under an inner-plateau hinge, the boundary
+is traversable, and the no-layer result of §R15.3c is a property of `ψ′ > 0`
+inside the set rather than of the placement.  What is not: a measured exponent,
+a converged `τ`, or any claim about `outer` mass at larger `δ` than `20`.
 
 ### R15.3 gate wiring
 
 `scripts/check-pcnl-r14-gates` gained the `SLOW_ROWS` entries `shell-geometry`
-(no argument), `shell-compare` (`compare`) and `shell-softplus` (`softplus`),
-all with `logs/pcnl_r15_gates/` as their directory; the summary regex carries `r15_3=` and `r15_3_cmp=`, the R15
-wrapper selects all three rows, and `--check-manifest` asserts: the three frozen
+(no argument), `shell-compare` (`compare`), `shell-softplus` (`softplus`) and
+`shell-flat` (`flat`, §R15.3d), all with `logs/pcnl_r15_gates/` as their
+directory; the summary regex carries `r15_3=` and `r15_3_cmp=`, the R15
+wrapper selects every R15 row, and `--check-manifest` asserts: the three frozen
 protocol lines; three `reference` rows and three `cost` rows (one per width);
 three `soft_reference` rows carrying `entry_loss=`/`ref_sd=` and `alpha_ref=0.05`
 (the `τ` placement is a measured quantity, derived at the pinned tilt), `81`
@@ -10230,6 +10368,13 @@ a future run cannot re-couple them to the campaign tilt unnoticed), all `27`
 cells at exactly `inside = 1.0000`, `layer = 0`, `outer = 0` — the measured
 negative, asserted rather than described — and the one resolvable `δ` slope
 (`w16`, `κ = 200`, above `1`) so the ladder cannot silently stop moving;
+three `flat_reference` rows carrying the *same* pinned `τ` values (the hinge is
+the only difference between the two campaigns), `81` `flat_seed` rows, all `27`
+`flat` cells, nine `flatlaw` fits, and the measured straddle pinned at both
+ends — `enter_steps=0` in all `27`, `layer > 0` in all `27`, `outer = 0` in all
+`27`, the softest cell at `inside = 0`/`layer = 1`, the stiffest at
+`layer = 0.0583`, one zero-crossing cell out of `27`, and no `flatlaw` slope
+above `0.5` in magnitude;
 all `18` sweep rows at their exact `κ`; three `basis` rows with `rank=2` and
 `p=57378`; three rows per split arm; the `teacher` rows with the shell verdict
 (`plain_in_region`/`sub_in_region` over `40`); nine arms × two splits × three
@@ -10239,10 +10384,10 @@ three timings are host-timed, so `compare` blanks `energy_ms`,
 shape check pins the direction and a `2×` floor — measured `5.14` / `5.02` /
 `6.94×`, and a replay sharing the machine with `cargo test` dropped the first
 row's margin to `6.34×` without changing any sweep row. The committed replays
-report `ok (26)` (sweep), `ok (125)` (audit) and `ok (122)` (soft hinge) summary
-lines.
+report `ok (26)` (sweep), `ok (125)` (audit), `ok (122)` (soft hinge) and
+`ok (122)` (flat hinge) summary lines.
 
-The kernels under all three rows are covered by the crate-wide test run recorded
+The kernels under these rows are covered by the crate-wide test run recorded
 in §R15.2 gate wiring (**Test evidence**): `366` tests, `0` failed, including the
 `120`-draw bit-for-bit isotropic replay and the subspace/tangent exactness
 checks.

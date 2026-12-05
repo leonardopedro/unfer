@@ -38,8 +38,17 @@
 //! positive `λ`, so the assertion lives in `evidence_enclosure`.
 
 use crate::certificate::{Certificate, VerifiedRegion};
-use crate::edge0_potential::NLL_FLOOR;
 use crate::target::ZPotential;
+
+/// The likelihood floor shared by the **value** and the **gradient** of every
+/// clamped-NLL potential, including this module's witness.
+///
+/// They used to differ (`1e-12` in the loss, `1e-6` in the gradient), which
+/// makes the "exact gradient of the mean NLL" claim false exactly where a head
+/// saturates.  The certified evidence ceiling is derived from the same number,
+/// so the three uses name one constant.  It lives here rather than beside any
+/// one potential because the D-track enclosure depends on it directly.
+pub const NLL_FLOOR: f64 = 1e-12;
 
 /// A generous bound on the `f64` cell-node coordinate's own uncertainty, in
 /// chart units. Interval midpoints are exact multiples of `h` reduced to an
