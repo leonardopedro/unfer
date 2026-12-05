@@ -10480,10 +10480,27 @@ else in §R15.3d's caveat stands — three chains of `200` draws per cell, `_se`
 on seed spread only, `2` degrees of freedom at `95 %`, `τ` still anchored on a
 `400`-step-capped entry, and no thickness exponent (all nine `flatlaw` slopes are
 still `< 0.5` in magnitude; the largest is still `w4 κ = 20` `0.3995 ± 0.0927` at
-`r² = 0.99`).  Not tried: making the factor a function of `δ` as well (`ψ′(u)`
-is `(u/δ)²`, so a fixed *pull* at the band edge would ask for `κ` *and* `δ`), and
-a `log`-rather-than-`√` interpolation between the three `κ` — both are the next
-experiment, not a result.
+`r² = 0.99`).  Not tried: a `log`-rather-than-`√` interpolation between the three
+`κ` — the next experiment, not a result.
+
+**The `δ` form does not buy anything.**  `ψ′(u)` is `(u/δ)²` at the foot, so a
+fixed *pull* at the band edge asks for `u/δ = √(p/κ)`, i.e.
+`sd_factor(κ, δ) = 0.5·√(κ_ref/κ)·(δ/20)` — the §R15.3d placement held at a
+constant fraction of the ramp width instead of at a constant loss offset.  That
+form was run once on scratch only (the flat arm, unchanged fixture and seeds) and
+*not* recorded: the `δ = 20` column reproduces the κ-only numbers exactly by
+construction, and of the remaining `18` cells `14` move by less than their own
+`layer_se`; the four that do not are all `w4` — `κ = 20 δ = 2` rises
+`0.6500 → 0.7917` (`1.8 se`), `κ = 20 δ = 8` falls `1.0000 → 0.9583`,
+`κ = 200 δ = 8` rises `0.6917 → 0.8250`, `κ = 2000 δ = 2` falls
+`0.3333 → 0.2167` — and each `κ` group holds both signs.  Inside their
+intervals, `w16 κ = 20 δ = 8` (`0.5500 → 0.4667`) and `w8 κ = 200 δ = 8`
+(`0.4417 → 0.3167`) are what costs the threshold count: total
+`layer ≥ 0.5` falls `12 → 11`, the per-`κ` means move by `0.010`, `0.003` and
+`0.004`, and `u_mean` above `start_u` falls at `κ = 20` (`8 → 7`) and `κ = 200`
+(`6 → 4`), so the narrower ramps do not sit better on their own ramp.  The
+committed records therefore stay on the κ-only rule; separating a `δ` response
+from seed spread needs more than three chains per cell.
 
 ### R15.3 gate wiring
 
