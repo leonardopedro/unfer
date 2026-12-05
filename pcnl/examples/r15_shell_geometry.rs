@@ -212,12 +212,23 @@ const SOFT_SEEDS: [u64; 3] = SEED_FAMILIES;
 /// therefore re-recorded with the rule and *not* separately tuned.
 const SOFT_TAU_KAPPA: f64 = 20.0;
 const SOFT_TAU_DELTA: f64 = 0.4;
-/// `sd_factor(SOFT_TAU_KAPPA)`, the measured §R15.3d placement.
+/// `sd_factor(κ_ref, δ_ref)`, the measured §R15.3d placement.
 const SOFT_TAU_SD_FACTOR0: f64 = 0.5;
+/// The ramp width the placement is expressed against: the widest declared `δ`,
+/// where §R15.3d's measured factor is reproduced unchanged.
+const SOFT_TAU_DELTA_SCALE: f64 = 20.0;
 
-/// `sd_factor(κ) = sd_factor0·√(κ_ref/κ)`; see `SOFT_TAU_SD_FACTOR0`.
-fn soft_tau_sd_factor(kappa: f64) -> f64 {
-    SOFT_TAU_SD_FACTOR0 * (SOFT_TAU_KAPPA / kappa).sqrt()
+/// `sd_factor(κ, δ) = sd_factor0·√(κ_ref/κ)·(δ/δ_scale)`.
+///
+/// The `δ` factor is the same argument one step further.  With `ψ′(u) ≈ (u/δ)²`
+/// at the foot of the plateau, a fixed pull `κψ′` is reached at `u/δ = √(p/κ)`,
+/// i.e. at a fixed *fraction of the ramp width* that shrinks as `κ^{-1/2}`.  The
+/// `κ`-only rule (`0.5·√(κ_ref/κ)`) pinned that fraction to the widest ramp, so
+/// the narrow cells sat `δ/20` too far below the entry and never reached their
+/// own foot; this form holds `u/δ` instead, reproducing the recorded
+/// `κ = 20, δ = 20` placement exactly.
+fn soft_tau_sd_factor(kappa: f64, delta: f64) -> f64 {
+    SOFT_TAU_SD_FACTOR0 * (SOFT_TAU_KAPPA / kappa).sqrt() * (delta / SOFT_TAU_DELTA_SCALE)
 }
 
 /// `(name, width, ff, layers)`; `tokens` is always 4.  The full R14 student is
@@ -1057,7 +1068,7 @@ fn run_softplus(tag: &str, hinge: Hinge) {
     let fit = EvalSplit::new(input, &ladder);
 
     println!(
-        "r15_3={tag}_protocol fixture=ultrabert_20ng4 fit_rows={} shapes={} kappas={:?} deltas={:?} alpha={SOFT_ALPHA} tau_alpha={SOFT_TAU_ALPHA} seeds={SOFT_SEEDS:?} tau_rule=entry_plus_ref_sd_sqrt_kappa sd_factor0={SOFT_TAU_SD_FACTOR0} kappa_ref={SOFT_TAU_KAPPA} delta_ref={SOFT_TAU_DELTA} draws={SOFT_DRAWS} members={MEMBERS} warm_steps={WARM_STEPS} enter_steps={ENTER_STEPS} hitrun_moves={HITRUN_MOVES} hitrun_width={HITRUN_WIDTH} prior_sigma={PRIOR_SIGMA} thread_seed=101",
+        "r15_3={tag}_protocol fixture=ultrabert_20ng4 fit_rows={} shapes={} kappas={:?} deltas={:?} alpha={SOFT_ALPHA} tau_alpha={SOFT_TAU_ALPHA} seeds={SOFT_SEEDS:?} tau_rule=entry_plus_ref_sd_sqrt_kappa_over_delta sd_factor0={SOFT_TAU_SD_FACTOR0} kappa_ref={SOFT_TAU_KAPPA} delta_ref={SOFT_TAU_DELTA} tau_delta_scale={SOFT_TAU_DELTA_SCALE} draws={SOFT_DRAWS} members={MEMBERS} warm_steps={WARM_STEPS} enter_steps={ENTER_STEPS} hitrun_moves={HITRUN_MOVES} hitrun_width={HITRUN_WIDTH} prior_sigma={PRIOR_SIGMA} thread_seed=101",
         fit.rows,
         SHAPES
             .iter()
@@ -1156,7 +1167,8 @@ fn run_softplus(tag: &str, hinge: Hinge) {
         let ref_sd = (free_losses.iter().map(|l| (l - ref_mean).powi(2)).sum::<f64>()
             / (free_losses.len().max(2) - 1) as f64)
             .sqrt();
-        let tau_ref = entry_loss + SOFT_TAU_SD_FACTOR0 * ref_sd;
+        let tau_ref =
+            entry_loss + soft_tau_sd_factor(SOFT_TAU_KAPPA, SOFT_TAU_DELTA_SCALE) * ref_sd;
         println!(
             "r15_3={tag}_reference shape={name} dim={dim} tau_ref20={tau_ref:.6} alpha_ref={SOFT_TAU_ALPHA} reference_loss={reference_loss:.6} entry_loss={entry_loss:.6} ref_mean={ref_mean:.6} ref_sd={ref_sd:.6} ref_min={:.6} ref_max={:.6} warm_steps={} warm_stop={}",
             free_losses.first().copied().unwrap_or(f64::NAN),
@@ -1166,10 +1178,6 @@ fn run_softplus(tag: &str, hinge: Hinge) {
         );
 
         for kappa in SOFT_KAPPAS {
-            // The boundary each cell is measured against: the reference entry plus
-            // `sd_factor(κ)` bulk widths, so the soft and the stiff cells can both
-            // sit on the ramp (`SOFT_TAU_SD_FACTOR0`).
-            let tau = entry_loss + soft_tau_sd_factor(kappa) * ref_sd;
             // One width row per seed family: the log-log fit below is fitted on
             // the per-seed slopes, and the reported fractions are means over the
             // chains, so a single autocorrelated chain cannot carry the claim.
@@ -1177,6 +1185,10 @@ fn run_softplus(tag: &str, hinge: Hinge) {
             let mut mean_widths: Vec<f64> = Vec::with_capacity(SOFT_DELTAS.len());
             let mut mean_insides: Vec<f64> = Vec::with_capacity(SOFT_DELTAS.len());
             for delta in SOFT_DELTAS {
+                // The boundary this cell is measured against: the reference entry
+                // plus `sd_factor(κ, δ)` bulk widths, so the soft and the stiff
+                // cells can both sit on their own ramp (`SOFT_TAU_SD_FACTOR0`).
+                let tau = entry_loss + soft_tau_sd_factor(kappa, delta) * ref_sd;
                 let sat = Satisficing::new(
                     &reg,
                     SatisficingConfig {
