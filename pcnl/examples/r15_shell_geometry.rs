@@ -145,6 +145,24 @@ const SOFT_DELTAS: [f64; 3] = [0.01, 0.1, 0.4];
 /// Draws per `softplus` chain.  The layer statistics are tail fractions, so this
 /// is larger than the sweep's `40` (which only needs the excess and `acf1`).
 const SOFT_DRAWS: usize = 200;
+/// The `softplus` campaign's own tilt, a tenth of the shared `ALPHA` (`0.05`).
+/// The tilt is what holds the sampler's equilibrium away from `τ`, so it is the
+/// knob a layer needs.  It was measured, and it does not do the job: because
+/// `τ` is placed from the reference chain at the same tilt, a smaller `α` is a
+/// wider reference bulk and a correspondingly higher `τ` (`ref_sd`
+/// `5.179 → 8.582` at w4, `16.610 → 47.390` at w16), so `u_mean` stays one bulk
+/// width inside.  Outside mass moved only at the sharpest ramp
+/// (`0.05 → 0.0667 ± 0.0333` at w4 `κ = 20` `δ = 0.01`) and `layer_max` stays
+/// `0` in `25` of `27` cells; §R15.3c records the table and what would move it
+/// (a `δ` ladder on the measured u-scale, not a different `α`).
+const SOFT_ALPHA: f64 = 0.005;
+/// Seed families for the measurement chains.  One chain per cell cannot carry
+/// an uncertainty interval (its `200` draws are autocorrelated), so each cell
+/// is run under the same three families the rest of R15 uses and the row
+/// reports `mean`, `se` and `max` across them.  `τ` itself is still placed by
+/// the one declared reference chain (seed `101`) — it is a property of the
+/// target, not of a draw.
+const SOFT_SEEDS: [u64; 3] = SEED_FAMILIES;
 /// The reference chain that places `τ`: R14's knee strength at the bluntest
 /// declared ramp, entered unconstrained.  `τ` is then `L(entry) + sd_factor ×
 /// sd(reference chain)`, i.e. one measured bulk width above the sampler's own
@@ -985,7 +1003,7 @@ fn run_softplus() {
     let fit = EvalSplit::new(input, &ladder);
 
     println!(
-        "r15_3=soft_protocol fixture=ultrabert_20ng4 fit_rows={} shapes={} kappas={:?} deltas={:?} tau_rule=entry_plus_ref_sd sd_factor={SOFT_TAU_SD_FACTOR} kappa_ref={SOFT_TAU_KAPPA} delta_ref={SOFT_TAU_DELTA} draws={SOFT_DRAWS} members={MEMBERS} warm_steps={WARM_STEPS} enter_steps={ENTER_STEPS} hitrun_moves={HITRUN_MOVES} hitrun_width={HITRUN_WIDTH} prior_sigma={PRIOR_SIGMA} thread_seed=101",
+        "r15_3=soft_protocol fixture=ultrabert_20ng4 fit_rows={} shapes={} kappas={:?} deltas={:?} alpha={SOFT_ALPHA} seeds={SOFT_SEEDS:?} tau_rule=entry_plus_ref_sd sd_factor={SOFT_TAU_SD_FACTOR} kappa_ref={SOFT_TAU_KAPPA} delta_ref={SOFT_TAU_DELTA} draws={SOFT_DRAWS} members={MEMBERS} warm_steps={WARM_STEPS} enter_steps={ENTER_STEPS} hitrun_moves={HITRUN_MOVES} hitrun_width={HITRUN_WIDTH} prior_sigma={PRIOR_SIGMA} thread_seed=101",
         fit.rows,
         SHAPES
             .iter()
@@ -1043,7 +1061,7 @@ fn run_softplus() {
             SatisficingConfig {
                 tau: 1e9,
                 kappa: SOFT_TAU_KAPPA,
-                alpha: ALPHA,
+                alpha: SOFT_ALPHA,
                 delta: SOFT_TAU_DELTA,
                 hinge: Hinge::Softplus,
             },
@@ -1091,15 +1109,19 @@ fn run_softplus() {
         );
 
         for kappa in SOFT_KAPPAS {
-            let mut widths: Vec<f64> = Vec::with_capacity(SOFT_DELTAS.len());
-            let mut insides: Vec<f64> = Vec::with_capacity(SOFT_DELTAS.len());
+            // One width row per seed family: the log-log fit below is fitted on
+            // the per-seed slopes, and the reported fractions are means over the
+            // chains, so a single autocorrelated chain cannot carry the claim.
+            let mut seed_widths: Vec<Vec<f64>> = vec![Vec::with_capacity(SOFT_DELTAS.len()); SOFT_SEEDS.len()];
+            let mut mean_widths: Vec<f64> = Vec::with_capacity(SOFT_DELTAS.len());
+            let mut mean_insides: Vec<f64> = Vec::with_capacity(SOFT_DELTAS.len());
             for delta in SOFT_DELTAS {
                 let sat = Satisficing::new(
                     &reg,
                     SatisficingConfig {
                         tau,
                         kappa,
-                        alpha: ALPHA,
+                        alpha: SOFT_ALPHA,
                         delta,
                         hinge: Hinge::Softplus,
                     },
@@ -1119,51 +1141,89 @@ fn run_softplus() {
                 )
                 .expect("entry");
                 let start_u = sat.loss(&warm.theta).unwrap_or(f64::NAN) - tau;
-                let hit = run_hit_and_run(&sat, &prior_c, soft_hitrun_config(), warm.theta.clone(), 101)
-                    .expect("hit-and-run chain");
-                let us: Vec<f64> = hit
-                    .draws
-                    .iter()
-                    .map(|d| sat.loss(d).unwrap_or(f64::NAN) - tau)
-                    .collect();
-                let mut sorted = us.clone();
-                sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-                let n = us.len().max(1) as f64;
-                let u_mean = us.iter().sum::<f64>() / n;
-                let u_sd = if us.len() > 1 {
-                    (us.iter().map(|u| (u - u_mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt()
-                } else {
-                    f64::NAN
-                };
-                let width80 = quantile(&sorted, 0.9) - quantile(&sorted, 0.1);
-                let inside = us.iter().filter(|u| **u <= 0.0).count() as f64 / n;
-                let layer = us.iter().filter(|u| **u > 0.0 && **u <= delta).count() as f64 / n;
-                let outer = us.iter().filter(|u| **u > delta).count() as f64 / n;
-                // Boundary crossings between successive draws: the hard hinge
-                // makes this impossible (the chain is born and dies on one
-                // side), so its growth with δ is the layer becoming traversable.
-                let crossings = us
-                    .windows(2)
-                    .filter(|w| (w[0] <= 0.0) != (w[1] <= 0.0))
-                    .count() as f64
-                    / (us.len().max(2) - 1) as f64;
-                widths.push(width80);
-                insides.push(inside);
+                let mut widths: Vec<f64> = Vec::with_capacity(SOFT_SEEDS.len());
+                let mut insides: Vec<f64> = Vec::with_capacity(SOFT_SEEDS.len());
+                let mut layers: Vec<f64> = Vec::with_capacity(SOFT_SEEDS.len());
+                let mut outers: Vec<f64> = Vec::with_capacity(SOFT_SEEDS.len());
+                let mut crosses: Vec<f64> = Vec::with_capacity(SOFT_SEEDS.len());
+                let mut u_means: Vec<f64> = Vec::with_capacity(SOFT_SEEDS.len());
+                for seed in SOFT_SEEDS {
+                    let hit = run_hit_and_run(&sat, &prior_c, soft_hitrun_config(), warm.theta.clone(), seed)
+                        .expect("hit-and-run chain");
+                    let us: Vec<f64> = hit
+                        .draws
+                        .iter()
+                        .map(|d| sat.loss(d).unwrap_or(f64::NAN) - tau)
+                        .collect();
+                    let mut sorted = us.clone();
+                    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                    let n = us.len().max(1) as f64;
+                    let u_mean = us.iter().sum::<f64>() / n;
+                    let u_sd = if us.len() > 1 {
+                        (us.iter().map(|u| (u - u_mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt()
+                    } else {
+                        f64::NAN
+                    };
+                    let width80 = quantile(&sorted, 0.9) - quantile(&sorted, 0.1);
+                    let inside = us.iter().filter(|u| **u <= 0.0).count() as f64 / n;
+                    let layer = us.iter().filter(|u| **u > 0.0 && **u <= delta).count() as f64 / n;
+                    let outer = us.iter().filter(|u| **u > delta).count() as f64 / n;
+                    // Boundary crossings between successive draws: the hard hinge
+                    // makes this impossible (the chain is born and dies on one
+                    // side), so its growth with δ is the layer becoming traversable.
+                    let crossings = us
+                        .windows(2)
+                        .filter(|w| (w[0] <= 0.0) != (w[1] <= 0.0))
+                        .count() as f64
+                        / (us.len().max(2) - 1) as f64;
+                    widths.push(width80);
+                    insides.push(inside);
+                    layers.push(layer);
+                    outers.push(outer);
+                    crosses.push(crossings);
+                    u_means.push(u_mean);
+                    println!(
+                        "r15_3=soft_seed shape={name} dim={dim} kappa={kappa} delta={delta} seed={seed} enter_steps={} start_u={start_u:.6} u_mean={u_mean:.6} u_sd={u_sd:.6} width80={width80:.6} inside={inside:.4} layer={layer:.4} outer={outer:.4} cross={crossings:.4} accept={:.4} evals={} step={:.6}",
+                        warm.steps, hit.mean_accept, hit.grad_evals, hit.step_size
+                    );
+                }
+                for (si, w) in widths.iter().enumerate() {
+                    seed_widths[si].push(*w);
+                }
+                let (width_mean, width_se) = mean_se(&widths);
+                let (inside_mean, inside_se) = mean_se(&insides);
+                let (layer_mean, layer_se) = mean_se(&layers);
+                let layer_max = layers.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                let (outer_mean, outer_se) = mean_se(&outers);
+                let (cross_mean, cross_se) = mean_se(&crosses);
+                let (u_mean_seed_mean, _) = mean_se(&u_means);
+                mean_widths.push(width_mean);
+                mean_insides.push(inside_mean);
                 println!(
-                    "r15_3=soft shape={name} dim={dim} kappa={kappa} delta={delta} tau={tau:.6} enter_steps={} start_u={start_u:.6} u_mean={u_mean:.6} u_sd={u_sd:.6} width80={width80:.6} inside={inside:.4} layer={layer:.4} outer={outer:.4} cross={crossings:.4} accept={:.4} evals={} step={:.6}",
-                    warm.steps, hit.mean_accept, hit.grad_evals, hit.step_size
+                    "r15_3=soft shape={name} dim={dim} kappa={kappa} delta={delta} tau={tau:.6} alpha={SOFT_ALPHA} seeds={} enter_steps={warm_steps} start_u={start_u:.6} u_mean={u_mean_seed_mean:.6} width80={width_mean:.6} width80_se={width_se:.6} inside={inside_mean:.4} inside_se={inside_se:.4} layer={layer_mean:.4} layer_se={layer_se:.4} layer_max={layer_max:.4} outer={outer_mean:.4} outer_se={outer_se:.4} cross={cross_mean:.4} cross_se={cross_se:.4}",
+                    SOFT_SEEDS.len(),
+                    warm_steps = warm.steps
                 );
             }
-            let (slope, r2) = loglog_slope(&SOFT_DELTAS, &widths);
+            let mut slopes: Vec<f64> = Vec::with_capacity(SOFT_SEEDS.len());
+            for row in &seed_widths {
+                slopes.push(loglog_slope(&SOFT_DELTAS, row).0);
+            }
+            let (slope, slope_se) = mean_se(&slopes);
+            let (_, r2) = loglog_slope(&SOFT_DELTAS, &mean_widths);
             println!(
-                "r15_3=softlaw shape={name} dim={dim} kappa={kappa} slope={slope:.4} r2={r2:.4} widths={:?} inside={:?}",
-                widths
+                "r15_3=softlaw shape={name} dim={dim} kappa={kappa} slope={slope:.4} slope_se={slope_se:.4} r2={r2:.4} widths={:?} inside={:?} slopes={:?}",
+                mean_widths
                     .iter()
                     .map(|w| format!("{w:.6}"))
                     .collect::<Vec<_>>(),
-                insides
+                mean_insides
                     .iter()
                     .map(|w| format!("{w:.4}"))
+                    .collect::<Vec<_>>(),
+                slopes
+                    .iter()
+                    .map(|s| format!("{s:.4}"))
                     .collect::<Vec<_>>()
             );
         }
