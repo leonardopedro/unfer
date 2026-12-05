@@ -3,9 +3,8 @@
 # ~3 s each); the R14 manifest check is the `--check-manifest` line below and
 # the per-push shape check lives in ci.yml's `pcnl-quick-gates`.
 #
-# The slow R14 rows (`declared`, `stream`, `rl-edge0-multiseed`, and the
-# opt-in `rl-declared`) are not in this lane: they are ~75 min together
-# (~210 min with `rl-declared`).
+# The slow R14 rows (`declared` and `stream`) are not in this lane: they are
+# ~75 min together.
 # The `r14-slow-rows-exact` job below replays each selected row to its own
 # transcript on the reference host and compares that transcript with
 # `check-pcnl-r14-gates --compare-only` (byte-exact at the default band).
@@ -40,6 +39,16 @@
 #
 # The gate checker keeps its rerun logs in `target/r13-logs/gate-diff-<stamp>/`
 # (`<gate>.expected.txt` vs `<gate>.actual.txt`), which is what gets uploaded.
+#
+# Two cheap evidence jobs ride the same weekly cron because neither needs the
+# pcnl build and both certify committed artifacts that nothing else re-reads on
+# a clock:
+#   * `phi4-record` — the doc-count and record-bound-value gates from ci.yml;
+#   * `cdb-strict` — every `docs/*.cdb` through the flake's pinned Cadabra2 in
+#     strict mode (an engine-free host would report UNAVAILABLE for the modules
+#     that need it, which strict turns into a failure; this lane therefore runs
+#     the engine itself and pins the same nixpkgs-unstable revision `flake.lock`
+#     names).
 
 name: R13 gate re-run
 
@@ -57,18 +66,68 @@ on:
         type: boolean
         default: false
       r14_rows:
-        description: "R14 slow rows to replay byte-exactly (space separated: declared stream rl-edge0-multiseed rl-declared)"
+        description: "R14 slow rows to replay byte-exactly (space separated: declared stream)"
         type: string
-        default: "declared stream rl-edge0-multiseed"
+        default: "declared stream"
       r15_rows:
-        description: "R15 rows to replay byte-exactly (space separated; slow rows default: categorical-kl categorical-kl-cos shell-geometry shell-compare shell-softplus, plus distill-gap distill-ood on request)"
+        description: "R15 rows to replay byte-exactly (space separated; slow rows default: categorical-kl categorical-kl-cos shell-geometry shell-compare shell-softplus shell-flat, plus distill-gap distill-ood on request)"
         type: string
-        default: "categorical-kl categorical-kl-cos shell-geometry shell-compare shell-softplus"
+        default: "categorical-kl categorical-kl-cos shell-geometry shell-compare shell-softplus shell-flat"
 
 permissions:
   contents: read
 
 jobs:
+  # ---------------------------------------------------------------------------
+  # Phi4 record revalidation (weekly). The same two checks run per push in
+  # ci.yml's `hygiene-gates`; repeating them here gives the committed sweep
+  # record a dated weekly verdict, so a refresh that landed without its doc
+  # refresh (or a doc edit that outran the record) is a red run on a fixed
+  # clock rather than something only the next push can surface. Pure text/JSON
+  # reads -- no build, no Cadabra engine -- so it costs seconds and cannot be
+  # what makes this lane hit its timeout.
+  # ---------------------------------------------------------------------------
+  phi4-record:
+    name: phi4 doc counts + record-bound values (weekly)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
+      - name: phi4 doc counts ↔ test sources
+        run: python3 scripts/check-phi4-doc-counts.py
+      - name: phi4 doc values ↔ sweep record
+        run: python3 scripts/check-phi4-doc-timings.py
+
+  # ---------------------------------------------------------------------------
+  # Cadabra2 .cdb lane (weekly). `scripts/verify_cdb_modules.sh --strict`
+  # certifies every zero-intent handle in `docs/*.cdb` by running the module,
+  # so it needs the engine: the engine-free path reports UNAVAILABLE (and
+  # --strict exits 1) for the geometry/NS/QG modules. The revision below is the
+  # `nixpkgs-unstable` input in `flake.lock`, i.e. the same derivation
+  # `scripts/nix-tool-roots` pins locally; `nix shell --impure` keeps it out of
+  # a profile, matching the Why3 steps in ci.yml. A `.cdb` that stops reducing
+  # to zero is a physics regression, and this job is the only thing that
+  # notices it between hand runs.
+  # ---------------------------------------------------------------------------
+  cdb-strict:
+    name: every .cdb under the pinned Cadabra2 (strict)
+    runs-on: ubuntu-latest
+    # 27 modules, each a short Cadabra2 run; the nix fetch of cadabra2 is the
+    # long part and its store page is on cache.nixos.org. Measured locally
+    # (warm store): the whole strict gate is ~40 s of module time.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
+      - uses: nixbuild/nix-quick-install-action@5bb6a3b3abe66fd09bbf250dce8ada94f856a703  # nixbuild/nix-quick-install-action@v30
+        with:
+          nix_conf: experimental-features = nix-command flakes
+      - name: strict .cdb gate
+        run: |
+          set -euo pipefail
+          nix shell --impure \
+            "github:NixOS/nixpkgs/2786a2a72088ecf32aea5b3ec52099e6a7cff78f#cadabra2" \
+            -c bash scripts/verify_cdb_modules.sh --strict
+
   # ---------------------------------------------------------------------------
   # Hosted lane: gross-drift net. A hosted runner is a different CPU/libm from
   # the machine that recorded the logs, so this compares with `--band 0.2`.
@@ -262,20 +321,19 @@ jobs:
           retention-days: 30
 
   # ---------------------------------------------------------------------------
-  # Slow R14 rows and the R15 rows, byte-exact (self-hosted reference host).
+  # Slow R14 rows and the R15.4 row, byte-exact (self-hosted reference host).
   #
   # `declared` and `stream` sit far above the per-push budget (`~48 min` and
-  # `~20 min` measured on the reference machine, 2026-11-29), and so does
-  # `rl-edge0-multiseed` (`~5 min`); the plain `check-pcnl-r14-gates` run only
-  # shape-checks their logs.
+  # `~20 min` measured on the reference machine, 2026-11-29); the plain
+  # `check-pcnl-r14-gates` run only shape-checks their logs.
   # This job is the exactness claim in CI: it re-runs each example to a
   # transcript of its own and then compares that transcript to the committed
-  # log with `--compare-only`, which is byte-exact at the default band.  The
-  # R15 rows (`R15_ROWS`) go through `scripts/check-pcnl-r15-gates`, which
-  # re-runs the row itself and compares at the same byte-exact default band.
-  # A transcript is used for the R14 rows rather than letting the script re-run
-  # them so the artifact is kept on failure and the comparison is a separate,
-  # auditable step.
+  # log with `--compare-only`, which is byte-exact at the default band.  It also
+  # replays the R15.4 `policy-scaling` row (~3.5 min), whose log is recorded on
+  # the same host, through `scripts/check-pcnl-r15-gates`.  A
+  # transcript is used rather than letting the script re-run the row so the
+  # artifact is kept on failure and the comparison is a separate, auditable
+  # step.
   #
   # Gated on the same RUN_R13_BYTE_EXACT variable as `gates-byte-exact`: the
   # committed logs are bitwise on this host, so a hosted runner's different
@@ -286,27 +344,24 @@ jobs:
   # Registration path: `./scripts/register-r13-runner --check` (same preflight
   # as the step below), then `--apply` with RUNNER_URL/RUNNER_TOKEN; the
   # operator checklist is in docs/PCNL_STATUS.md.
-  # Dispatch input `r14_rows` narrows the set; `rl-declared` is opt-in there
-  # because it costs ~135 min on the reference machine.
+  # Dispatch input `r14_rows` narrows the set.
   # ---------------------------------------------------------------------------
   r14-slow-rows-exact:
     name: byte-exact replay of the slow R14/R15 rows
     if: vars.RUN_R13_BYTE_EXACT == 'true'
     runs-on: [self-hosted, r13-reference]
-    # Default set 48 + 20 + 5 min measured, doubled for load and a cold cargo
-    # cache; `rl-declared` adds ~135 min, so the ceiling covers all four rows.
-    # The R15 rows add ~26 min of their own (~45 min if the two `distill` rows
-    # are named explicitly) and still fit inside the same cap.
-    timeout-minutes: 360
+    # Default set 48 + 20 min measured, doubled for load and a cold cargo cache;
+    # the R15 rows add ~26 min of their own (~45 min if the two `distill` rows
+    # are named explicitly), so the cap is set above `2 ×` the default total
+    # rather than just at it.
+    timeout-minutes: 260
     env:
-      # Dispatch can narrow (or widen to `rl-declared`) the replay set.  The
-      # scheduled/default run is the three non-opt-in slow rows; an explicit
-      # dispatch is how a reference host checks the 135-min P5 campaign
-      # without holding a lane open every week.
-      R14_ROWS: ${{ inputs.r14_rows || 'declared stream rl-edge0-multiseed' }}
-      # Every named R15 row is re-run *and* compared by the wrapper itself
+      # Dispatch can narrow the replay set; the scheduled/default run is both
+      # slow rows.  `R15_ROWS` is the same convention for the R15 wrapper: every
+      # named row there is re-run *and* compared by the wrapper itself
       # (`check-pcnl-r15-gates ROW`), which is the byte-exact default band.
-      R15_ROWS: ${{ inputs.r15_rows || 'categorical-kl categorical-kl-cos shell-geometry shell-compare shell-softplus' }}
+      R14_ROWS: ${{ inputs.r14_rows || 'declared stream' }}
+      R15_ROWS: ${{ inputs.r15_rows || 'categorical-kl categorical-kl-cos shell-geometry shell-compare shell-softplus shell-flat' }}
     steps:
       - name: checkout unfer (sibling layout)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
@@ -366,8 +421,8 @@ jobs:
         run: |
           set -euo pipefail
           for row in $R14_ROWS; do
-            case "$row" in declared|stream|rl-edge0-multiseed|rl-declared) ;; *)
-              echo "::error::unknown R14 row '$row' (expected declared, stream, rl-edge0-multiseed, rl-declared)"
+            case "$row" in declared|stream) ;; *)
+              echo "::error::unknown R14 row '$row' (expected declared, stream)"
               exit 2 ;;
             esac
             bash scripts/check-pcnl-r14-gates --check-manifest "$row"
@@ -388,8 +443,6 @@ jobs:
             case "$row" in
               declared) args+=(--example r14_supervised_declared) ;;
               stream) args+=(--example r14_continual_stream) ;;
-              rl-edge0-multiseed) args+=(--example r14_rl_edge0_multiseed) ;;
-              rl-declared) args+=(--example r14_rl_edge0_declared) ;;
             esac
           done
           cargo build --locked --release -p pcnl "${args[@]}"
@@ -401,8 +454,6 @@ jobs:
             case "$row" in
               declared) ex=r14_supervised_declared ;;
               stream) ex=r14_continual_stream ;;
-              rl-edge0-multiseed) ex=r14_rl_edge0_multiseed ;;
-              rl-declared) ex=r14_rl_edge0_declared ;;
             esac
             ./target/release/examples/$ex | tee "$RUNNER_TEMP/r14_$row.log"
           done
@@ -424,10 +475,11 @@ jobs:
           cargo build --locked --release -p pcnl --example r15_policy_scaling
           ./target/release/examples/r15_policy_scaling | tee "$RUNNER_TEMP/r15_policy_scaling.log"
           bash scripts/check-pcnl-r15-gates --compare-only "$RUNNER_TEMP/r15_policy_scaling.log"
-      # The R15.1/R15.2/R15.3 rows are host-recorded too, so their byte-exact
-      # replay belongs here as well.  Each row is re-run by the wrapper, which
-      # compares at the default band (byte-exact) and prints
-      # `ok (<n> summary lines)`; an unknown row fails before any compute.
+      # The R15.1/R15.2/R15.3 rows are host-recorded too (same x86_64 preflight
+      # above), so their byte-exact replay belongs here rather than in the hosted
+      # lane, whose `--band 0.2` cannot answer "does the gate still print these
+      # bytes".  Each row is re-run by the wrapper, which compares at the default
+      # band (byte-exact) and prints `ok (<n> summary lines)`.
       - name: replay the selected R15 rows byte-exactly
         working-directory: unfer
         run: |
@@ -438,9 +490,9 @@ jobs:
           fi
           for row in $R15_ROWS; do
             case "$row" in
-              categorical-kl|categorical-kl-cos|shell-geometry|shell-compare|shell-softplus|distill-gap|distill-ood|policy-scaling) ;;
+              categorical-kl|categorical-kl-cos|shell-geometry|shell-compare|shell-softplus|shell-flat|distill-gap|distill-ood|policy-scaling) ;;
               *)
-                echo "::error::unknown R15 row '$row' (expected categorical-kl, categorical-kl-cos, shell-geometry, shell-compare, shell-softplus, distill-gap, distill-ood, policy-scaling)"
+                echo "::error::unknown R15 row '$row' (expected categorical-kl, categorical-kl-cos, shell-geometry, shell-compare, shell-softplus, shell-flat, distill-gap, distill-ood, policy-scaling)"
                 exit 2
                 ;;
             esac

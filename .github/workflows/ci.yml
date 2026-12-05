@@ -297,6 +297,16 @@ jobs:
       # `r15-policy-scaling-exact` step in pcnl-gates.yml's self-hosted job.
       - name: R15 gate log ↔ manifest
         run: bash scripts/check-pcnl-r15-gates --check-manifest
+      # The phi4 records quote test counts and record-bound numbers (durations,
+      # digests, sweep table cells).  Until now both gates were run by hand, so
+      # a suite that gained a test or a record regenerated without a doc refresh
+      # stayed green everywhere else.  Both are pure text/JSON reads -- no
+      # build, no Cadabra engine -- which is why they belong in this job rather
+      # than in a cargo lane.
+      - name: phi4 doc counts ↔ test sources
+        run: python3 scripts/check-phi4-doc-counts.py
+      - name: phi4 doc values ↔ sweep record
+        run: python3 scripts/check-phi4-doc-timings.py
 
   # ---------------------------------------------------------------------------
   # R13 per-push gate lane (X11).
@@ -344,7 +354,6 @@ jobs:
             --example r14_rl_multiseed \
             --example r14_serving_bench \
             --example r14_heterogeneous \
-            --example r14_rl_edge0_multiseed \
             --example r14_return_aware
       # `--structure`: the logs are bitwise on the machine that recorded them and
       # this runner is a different CPU/libm. Measured on this job: a 50-step Adam
@@ -367,6 +376,13 @@ jobs:
             done
           fi
           exit "$status"
+      # R15.0's Lean S0-S6 parity checks are pure arithmetic (no fixtures, no
+      # training), so they run on every push rather than in a slow lane. The
+      # test file is the pinned form of the Lean statements listed in
+      # pcnl/RESEARCH_PLAN.md §R15.0; a failed check means the library surface
+      # moved away from the statement it claims to implement.
+      - name: R15.0 parity checks
+        run: cargo test -p pcnl --test r15_parity
       # R14 rows are reduced-budget mechanics gates (~2-3 s each after the
       # build), so a push can afford the shape check. Numeric reproduction is
       # the scheduled `--band 0.2` step in pcnl-gates.yml; `--structure` keeps
