@@ -63,12 +63,24 @@ growing a new common denominator per operation.
   semantics: the compiler does not take its writer's word and needs no
   external `lrat_check`. The lane is the module's own declaration
   (`pragma Liquid_Profile(<lane>)`, UL1) with `AUSTRAL_HW_LANE` as the fallback.
-  Still proposed there: the OCaml walk places no register arrays, and it cannot
-  honestly do so while the CPS lowering keeps every value in the calling
-  convention — `Span`/`Address` arrays are `__array_index` calls over memory,
-  so `E6033` remains the kernel emitter's claim rather than one restated here
-  (declaring those arrays `reg` would gate a build on a placement the lowering
-  does not make).
+  Still proposed there: `E6033`. Keeping a static tile in registers is
+  implemented — design (a): one recognizer (`RegTile`) accepts a buffer the
+  function allocates with a literal count and touches only at literal indices,
+  the CPS lowering turns it into `length` variables instead of a heap buffer,
+  and the walk reports the same description as a `registers` entry — but it is
+  not reachable from Austral source, which was **measured** rather than assumed.
+  A program can neither index a buffer (`augment_array_index` accepts only a
+  `Span`/`Span!`, and a span over a locally allocated buffer has no denotable
+  region, so a tile is `cant_index_not_span` however it is spelled) nor hand the
+  recognizer an allocation anchor (`allocateBuffer` is a generic call, so
+  `au_calloc` sits in the monomorph's own body, not the caller's) — a source
+  buffer therefore makes no register claim at all. The branch is unpushed, so
+  by the plan's own rule this stays *proposed*, and
+  `../australVM/test/CpsLoopLoweringTest.ml` pins the gap end to end: it fails
+  the day either half exists, and the tile path becomes live then. Until it
+  does, `E6033` remains the kernel emitter's claim rather than one the compiler
+  restates (declaring such arrays `reg` would gate a build on a placement the
+  lowering never made).
 - **Bitwise goals in the Why3 leg** — `E6002`/`E6003` are the bit test
   `mask & (1 << index)`. The certificate leg bit-blasts them (per-bit `and`, a
   constant shift as a wire rename), but the Why3 leg refuses them by name
@@ -77,7 +89,14 @@ growing a new common denominator per operation.
   proven by the leg that can prove it, and neither leg silently drops one.
 - **UL5–UL7** — MM0 preservation proofs for `Tast + TRL-U → CoreIR/CPS`,
   the `clif`/`isa`/`mlir_pass`/`layout_certificate` transfer certificates,
-  `trusted_edges.json`, and the Why3 self-extension round trip.
+  `trusted_edges.json`, and the Why3 self-extension round trip. One UL5 clause
+  is measured already: a declared lane is free at codegen (`Liquid_Profile`
+  reaches the hardware gate, which is where it is read, and two builds of one
+  program that differ only in the declaration emit identical CPS bytes). The
+  refinement relation itself is not defined yet, so the preservation proofs
+  (totality, linear consumption, span-split non-aliasing, ghost erasure) have
+  nothing to be stated over — that relation is a design decision, and inventing
+  one here would make the proofs true of the invention.
 - **UL8** — the CI matrix (positive builds + N1–N10 negative controls) across
   the three workspaces.
 
