@@ -338,6 +338,31 @@ The trust split is the same as memsafe §5: MM0 checks the *ledger*, the ledger'
 production is a trusted edge named in `trusted_edges.json`, and the negative controls
 (§9) are what keep that edge from being a licence.
 
+### 8.1 The first row is checked
+
+The P2 and P3 rows' arithmetic cores exist as a generated MM0 pair,
+`../australVM/mm0/refinement_ledger.mm0` (with its proof file
+`refinement_ledger.mm1`), emitted by
+`../australVM/scripts/refinement-ledger-mm0` (statements and proofs from one source,
+so they cannot drift). It states the two cores over nothing but the row:
+
+* **P2** — a row reports its source consumer count (`uses`) and the target edge count
+the lowering emitted (`edges`); the labelling axiom says the two are the same figure,
+and a settled row has exactly one, so `p2_a_settled_row_has_one_target_edge` is the
+clause's arithmetic. That is the half the automaton cannot state alone: the trace says
+the source consumed once, this says the lowering emitted once for it.
+* **P3** — a `reg` row reports its byte range (`off`, `len`); two adjacent halves, the
+first beginning at zero and the last ending at the extent, cover it
+(`p3_halves_cover_the_extent`), and each half is within it. This is the exact instance
+`liquid_split.mm0`'s law is applied to once the halves are the target's own spans.
+
+15 residual premises, 5 proved theorems, no `sorry`; `mm0-rs` compiles the pair and
+`mm0-c` re-checks it (measured: `[ok] mm0-rs compiled and mm0-c accepted the pair`),
+and it is registered in `mm0-comparator`'s `EMITTERS` and in that plan's W3 table, so
+the gate re-derives it. What it does **not** give: a row producer. No pass emits these
+rows yet, so the artifact is the arithmetic a producer must instantiate, which is the
+same status `liquid_split.mm0` had before the pilot reported its own evidence.
+
 ---
 
 ## 9. Falsification
@@ -355,5 +380,25 @@ without a counterexample is not a claim:
 | P6 | a lowering whose arena exceeds the declared `CompilerArena` — already refused `E6009` |
 | E6033 | a tile with one dynamic index — already refused (`test_a_dynamic_index_is_not_a_tile`) |
 
-Until §8's ledger exists and §9's counterexamples are in CI, the relation is a design
-decision and UL5 stays **proposed**.
+**Where each row now lives.** P1, P2 (both shapes) and P3 are executable in
+`../australVM/test/RefinementCounterexamplesTest.ml`, which compiles the counterexample
+and requires the *named* refusal, so weakening the check turns it red rather than
+quietly widening the claim:
+
+* P1 — a `while` loop is refused by the package totality pass ("`while` loop is not
+  bounded"), so an unbounded loop cannot reach the relation at all;
+* P2 — a linear record destructured twice and a release written before a `return` that
+  also consumes it are both refused "has already been consumed";
+* P3 — one `&![Pointer[T], R]` handed to two `spanWrite`s is refused, naming the borrow
+  (`ref`): a borrow is linear, so the second half cannot be built from the same one.
+
+P4 and P5 have no source refusal to test, and the table says so rather than implying
+one: P4 is the erasure measurement (`LiquidErasureTest`), and P5's two cases are goals
+the Why3 leg must fail to prove (`whyml::hw_emit`, which refuses the wrapping budget by
+name). P6 and E6033 are already refused (`build_gate_validation.rs`;
+`test_a_dynamic_index_is_not_a_tile`).
+
+With §8.1's P2/P3 cores checked and §9's refusals executable, the relation has moved
+from a design decision to a partially-checked one — but only partially: P1, P4, P5 and
+P6 still have no ledger row, and no pass produces rows yet. UL5 therefore stays
+**proposed**.
