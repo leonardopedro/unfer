@@ -9173,13 +9173,13 @@ promotion follows.
   checked), and a slow-row replay clamps any `--band` coarser than `1e-6`
   relative — the scheduled canary's `0.2` can no longer mask a changed declared
   number.  `--compare-only LOG ROW` compares a captured replay without re-running
-  the example.
-  and is wired into `.github/workflows/ci.yml` (per push) and
+  the example, and the script is wired into `.github/workflows/ci.yml` (per push)
+  and
   `pcnl-gates.yml` (scheduled).  The declared-budget campaign (`declared`) and
-  the continual-stream arm (`stream`) and the declared-split P5 campaign
-  (`rl-declared`) are `SLOW_ROWS` entries: `--check-manifest` verifies their
+  the continual-stream arm (`stream`) are `SLOW_ROWS` entries (the `rl-edge0`
+  rows were retired with their examples): `--check-manifest` verifies their
   logs, and a replay happens only when the row is named
-  (`./scripts/check-pcnl-r14-gates declared|stream|rl-edge0-multiseed|rl-declared`)
+  (`./scripts/check-pcnl-r14-gates declared|stream`)
   so the per-push canary stays fast.  The default byte-exact replay is
   host-local: on the host that produced this record every row now matches
   exactly
@@ -9189,18 +9189,17 @@ promotion follows.
 The exactness lane (`r14-slow-rows-exact` in `pcnl-gates.yml`) replays the
 selected slow rows to transcripts of their own and compares each with
 `--compare-only` at the default band; the `r14_rows` dispatch input selects
-them (default `declared stream rl-edge0-multiseed`, `rl-declared` opt-in
-because it costs ~135 min on the reference machine). The same job replays the
-R15 rows, selected by its `r15_rows` input
-(`categorical-kl categorical-kl-cos shell-geometry shell-compare shell-softplus`
-by default, ~26 min together; `distill-gap`/`distill-ood` are opt-in because they
-add ~30 min), each through `check-pcnl-r15-gates ROW` — which re-runs the row and
-compares it at the byte-exact default band — after a `--check-manifest ROW`
-preflight that fails in seconds on an unknown row or a log whose declared
-campaign is missing. The R15.3d `shell-flat` row is *not* in that default list
-or in the workflow's row allow-list — both still name the five rows above — so
-it is manifest- and `--compare-only`-gated locally only, and adding it to the
-exactness lane is a separate change to `pcnl-gates.yml`. Each row's transcript is
+them (default `declared stream`). The same job replays the R15 rows, selected by
+its `r15_rows` input
+(`categorical-kl categorical-kl-cos shell-geometry shell-compare shell-softplus
+shell-flat` by default, ~26 min together for the first five plus ~11 min for the
+sixth; `distill-gap`/`distill-ood` are opt-in because they add ~30 min), each
+through `check-pcnl-r15-gates ROW` — which re-runs the row and compares it at the
+byte-exact default band — after a `--check-manifest ROW` preflight that fails in
+seconds on an unknown row or a log whose declared campaign is missing. The
+R15.3d `shell-flat` row is in the default `R15_ROWS` list and in the workflow's
+row allow-list, so the flat hinge's straddle is replayed on the reference host
+with the same byte-exact comparison as the softplus arm. Each row's transcript is
 kept as
 `$RUNNER_TEMP/r15_<row>.log` and uploaded with the R14 ones; the job's cap is
 `260` min, above `2 ×` the measured default total. It is gated on the
