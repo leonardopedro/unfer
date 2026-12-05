@@ -152,12 +152,12 @@ const HELD_OUT_CLASS: u32 = 3;
 /// the two strengths where the Huberized sweep's shell becomes tight.
 const SOFT_KAPPAS: [f64; 3] = [20.0, 200.0, 2_000.0];
 /// The declared `δ` ladder, in the units of `u = L − τ`.  It is set on the
-/// *measured* u-scale, not on R14's smoothing scale: the bulk is
-/// `width80 ≈ 2.10` (w4), `4.00` (w8) and `16.71` (w16) at `α = 0.005`.  The
-/// first ladder (`0.01 / 0.1 / 0.4`) was three to two hundred times narrower
-/// than that, so the band `(0, δ]` held at most five of `200` draws and its
-/// largest cell was `0.0250`; `2 / 8 / 20` brackets the measured width, making
-/// the band an eighth to a half of each shape's bulk.
+/// *measured* u-scale, not on R14's smoothing scale: at `κ = 20` the bulk is a
+/// few units wide (`width80` `1.9 – 14.9` across the three shapes at
+/// `α = 0.005`).  The first ladder (`0.01 / 0.1 / 0.4`) was three to two
+/// hundred times narrower than that, so the band `(0, δ]` held at most five of
+/// `200` draws and its largest cell was `0.0250`; `2 / 8 / 20` brackets the
+/// measured width instead.
 const SOFT_DELTAS: [f64; 3] = [2.0, 8.0, 20.0];
 /// Draws per `softplus` chain.  The layer statistics are tail fractions, so this
 /// is larger than the sweep's `40` (which only needs the excess and `acf1`).
