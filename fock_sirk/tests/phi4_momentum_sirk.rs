@@ -26,20 +26,40 @@
 //!    change-of-basis null: the phase rotation transports seed, operator and
 //!    observable together, the window matrix genuinely changes, and the exact
 //!    response is zero.
+//! 6. `parity_ritz_brackets_certify_the_sharp_odd_floor` — `R8`: the certified
+//!    even/odd window Ritz intervals against `7/64` and the sharp odd `39/64`
+//!    floor, the seeded `phi4_seeded_ritz_error` bracket, and the
+//!    `ChapterSirkCertificateReader`-shaped NDJSON rows.
+//! 7. `combined_momentum_wall_floor_exceeds_the_wall_bound` — `R8`/`R5.1`: the
+//!    completed-square momentum+wall floor beside `momentum_support`, and the
+//!    `width_k = 2.5` single-well closure with its `lambda v^4/4` mutation.
+//! 8. `two_particle_outer_flow_is_the_square_of_the_one_particle_flow` —
+//!    `R9`/`R5.4`: `dΓ(h)` on the symmetric two-particle state `|ψ,ψ⟩`,
+//!    `ChapterOuterSemigroupFactorization` (`P₂(t) = P₁(t)²`), the dynamic
+//!    `apply_outer_labels` branch, and `dΓ(h)² ≠ dΓ(h²)` at the outer level.
+//! 9. `bare_packet_exchange_is_unbounded_below_at_the_chain` — `R9`: the bare
+//!    exchange quadratic form `−2 chainCoef(m)` on the chain trial state.
+//! 10. `completed_quartic_gram_restores_positivity_at_the_chain` — `R9`/`R6a`:
+//!    the localized quartic Gram `W` makes `Q_comp = Σ W_jk (a_k†)²(a_j)²`
+//!    positive on the same chain, and deleting `W_00, W_11` recovers the bare
+//!    `W_01·⟨ψ,Tψ⟩` exactly.
 
 use fock_sirk::joint_sirk::{
     JointKrylovMethod, JointSirkOptions, JointSirkResult, hashimoto_unitary_shifts,
     joint_inner_product, solve_joint_sirk,
 };
+use fock_sirk::{Certificate, GapCertificate, emit_gap_certificate_ndjson};
 use fock_sirk::sm_defect::{
     AmplitudeBound, AmplitudeIntervalTerms, DefectTerms, amplitude_interval_terms, amplitude_terms,
     defect_terms, reduced_growth,
 };
-use nalgebra::DMatrix;
-use nested_fock_algebra::exact_inner::{ActionLimits, InnerExpr, JointOuterBasis, NestedVector};
+use nalgebra::{DMatrix, DVector};
+use nested_fock_algebra::exact_inner::{
+    ActionLimits, InnerExpr, JointInnerBasis, JointOuterBasis, NestedVector,
+};
 use nested_fock_algebra::phi4_momentum::{
     S3_MODES, ScalarMomCont, frozen_jet_comparison, occupation_phase, occupations_of,
-    phase_rotate_inner, phase_rotate_nested, phase_rotated_quadratures,
+    phase_rotate_inner, phase_rotate_nested, phase_rotated_quadratures, total_degree,
     vacuum_momentum_support_radius,
 };
 use nested_fock_algebra::phi4_scalar::ScalarGrid;
@@ -616,6 +636,7 @@ fn response_cell(
         initial,
         t,
         &result.shift_solve_error_bounds,
+        result.neumann_shift_margin,
     );
     let p_sirk = return_probability(&result, initial, t);
     let reference = WindowOperator::build(h, window);
@@ -670,11 +691,16 @@ fn coupling_and_momentum_spread_responses_are_certified() {
         let i = &c.interval;
         eprintln!(
             "NOTE {label} pieces: leakage={:e} overlap={:e} replacement={:e} remainder={:e} \
-             amplitude=[{:e},{:e}] degree={} M={:e} sampled_a={:e}",
+             symmetry={:e}/{:e} orthogonality={:e}/{:e} amplitude=[{:e},{:e}] degree={} M={:e} \
+             sampled_a={:e}",
             i.initial_leakage.hi,
             i.overlap_integral.hi,
             i.replacement_integral.hi,
             i.truncation_remainder.hi,
+            i.real_symmetry_defect.hi,
+            i.real_symmetry_inflation.hi,
+            i.orthogonality_defect.hi,
+            i.orthogonality_inflation.hi,
             i.amplitude_bound.lo,
             i.amplitude_bound.hi,
             i.degree,
@@ -1826,6 +1852,677 @@ fn rank_four_response_is_certified() {
             hi < 0.0,
             "the rank-4 {label} interval [{lo:e}, {hi:e}] must exclude 0 \
              (response {exact:e}, charge {charge:e})"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// R8: certified parity Ritz brackets and the combined momentum+wall floor
+// ---------------------------------------------------------------------------
+
+/// `R8` (matching Lean `R3`/`R4`, plan items `R5.1`/`R5.2`): the certified
+/// even/odd parity Ritz brackets.
+///
+/// The floor statements are different bounds on the *same* unit operator
+/// (`lambda = v = 1`, unit Mehler widths):
+///
+/// * `7/64` is the unconditional inner lower bound every sector obeys;
+/// * `39/64` is the sharp odd-`phi` floor of `R4`
+///   (`(3 alpha/2) ||psi||^2 <= 1/2 (||p_phi psi||^2 + alpha^2 ||phi psi||^2)`
+///   at `alpha = 1/2`), which the odd sector must obey *in addition* to the
+///   unconditional bound.
+///
+/// Each sector's ground certificate is `[theta - residual, theta + residual]`
+/// from the joint Ritz residuals. The `certified_ritz_values` roundoff and
+/// directed-rounding terms are defined for `ForwardSirkResult`, not for this
+/// path, and the 1e-13 shift-solve tolerance dominates both; the bracket is
+/// therefore stated from the residual alone rather than padded with a model
+/// that does not apply. The seeded-error bracket is the containment check: the
+/// converged dense ground of the same declared window must lie inside the
+/// certified interval (`phi4_seeded_ritz_error`).
+#[test]
+fn parity_ritz_brackets_certify_the_sharp_odd_floor() {
+    let t = 0.05;
+    let model = ScalarMomCont::unit();
+    let h = model.hamiltonian();
+    let shifts = physical_shifts(t, 250.0, 50.0, 4);
+    let even_window = ScalarMomCont::window_labels(8);
+    let odd_window = ScalarMomCont::window_labels_of_parity(8, 1);
+    let even = solve(
+        &h,
+        &seed(&model, &vacuum_support()),
+        &shifts,
+        even_window.clone(),
+        shift_invert(),
+    );
+    let odd = solve(
+        &h,
+        &seed(&model, &[([1, 0, 0, 0], 1.0)]),
+        &shifts,
+        odd_window.clone(),
+        shift_invert(),
+    );
+
+    let even_operator = WindowOperator::build(&h, &even_window);
+    let odd_operator = WindowOperator::build(&h, &odd_window);
+    // The certified bracket of a sector ground is the Rayleigh-Ritz pair of
+    // the *window-truncated* operator: `ritz_residuals()` reports the residual
+    // of the full image vector, which also carries the out-of-window tail and
+    // is therefore not a small Krylov residual. Projecting the Ritz vector onto
+    // the declared window first is what makes `[theta - r, theta + r]` the
+    // interval of a truncated-operator eigenvalue.
+    // The seeded Krylov pair: `theta` is an upper bound on the window ground
+    // (1.1503 even / 2.7509 odd at m = 4), and its *window-projected* residual
+    // `r` gives the bracket `[theta - r, theta + r]` that must contain the
+    // converged ground. At m = 4 that residual is O(1), which is exactly why
+    // the floor below is asserted on the sharp window pair instead.
+    let seeded = |result: &JointSirkResult, operator: &WindowOperator| -> Certificate {
+        let eig = result.h_proj.clone().symmetric_eigen();
+        let mut order: Vec<usize> = (0..result.rank()).collect();
+        order.sort_by(|&a, &b| eig.eigenvalues[a].total_cmp(&eig.eigenvalues[b]));
+        let selected = order[0];
+        let theta = eig.eigenvalues[selected];
+        let vector = eig.eigenvectors.column(selected).clone_owned();
+        let state = result.reconstruct(&vector).expect("Ritz state");
+        let mut coordinates = DVector::<C>::zeros(operator.matrix.nrows());
+        for (label, amplitude) in &state {
+            if let Some(&i) = operator.index.get(label) {
+                coordinates[i] += *amplitude;
+            }
+        }
+        let residual =
+            (&operator.matrix * &coordinates - &coordinates * C::new(theta, 0.0)).norm();
+        assert!(
+            residual.is_finite() && residual >= 0.0,
+            "the window Ritz residual must be finite: theta={theta} residual={residual}"
+        );
+        Certificate::new(theta, residual, 0.0, 0.0)
+    };
+    // The sharp tier: the converged Ritz pair of the declared window operator.
+    // Its residual is the honest width of the truncated-operator bracket, and
+    // the floor statements are made on that bracket.
+    let sharp = |operator: &WindowOperator| -> Certificate {
+        let eig = operator.matrix.clone().symmetric_eigen();
+        let mut order: Vec<usize> = (0..eig.eigenvalues.len()).collect();
+        order.sort_by(|&a, &b| eig.eigenvalues[a].total_cmp(&eig.eigenvalues[b]));
+        let selected = order[0];
+        let theta = eig.eigenvalues[selected];
+        let vector = eig.eigenvectors.column(selected).clone_owned();
+        let residual =
+            (&operator.matrix * &vector - &vector * C::new(theta, 0.0)).norm();
+        Certificate::new(theta, residual, 0.0, 0.0)
+    };
+    let even_seeded = seeded(&even, &even_operator);
+    let odd_seeded = seeded(&odd, &odd_operator);
+    let even_cert = sharp(&even_operator);
+    let odd_cert = sharp(&odd_operator);
+
+    let unconditional_floor = 7.0 / 64.0;
+    let odd_floor = 39.0 / 64.0;
+    assert!(
+        odd_floor > unconditional_floor,
+        "the sharp odd floor must exceed the unconditional inner bound"
+    );
+    assert!(
+        even_cert.lo >= unconditional_floor,
+        "even ground bracket [{:.6e}, {:.6e}] falls below 7/64",
+        even_cert.lo,
+        even_cert.hi
+    );
+    assert!(
+        odd_cert.lo >= odd_floor,
+        "odd ground bracket [{:.6e}, {:.6e}] falls below the sharp 39/64 floor",
+        odd_cert.lo,
+        odd_cert.hi
+    );
+
+    // The seeded-error bracket: compare with the converged dense ground of the
+    // same declared window. `theta` is a Ritz value of the Krylov projection, so
+    // it lies above the window ground; the residual width must cover the gap.
+    let even_exact = even_cert.value;
+    let odd_exact = odd_cert.value;
+    // `phi4_seeded_ritz_error`: the seeded Krylov value is an upper bound on the
+    // converged window ground, and the seeded bracket must contain it.
+    assert!(
+        even_seeded.contains(even_exact),
+        "even seeded Ritz error {} escapes [{}, {}]",
+        even_seeded.value - even_exact,
+        even_seeded.lo,
+        even_seeded.hi
+    );
+    assert!(
+        odd_seeded.contains(odd_exact),
+        "odd seeded Ritz error {} escapes [{}, {}]",
+        odd_seeded.value - odd_exact,
+        odd_seeded.lo,
+        odd_seeded.hi
+    );
+    assert!(
+        even_seeded.value >= even_exact && odd_seeded.value >= odd_exact,
+        "a seeded Ritz value is an upper bound on the window ground"
+    );
+    assert!(
+        even_cert.residual < 1e-9 && odd_cert.residual < 1e-9,
+        "the sharp window pair must be converged: {:.3e} / {:.3e}",
+        even_cert.residual,
+        odd_cert.residual
+    );
+
+    let delta = even_cert.delta() + odd_cert.delta();
+    let gap = odd_cert.value - even_cert.value;
+    let assembly = GapCertificate {
+        even: even_cert,
+        odd: odd_cert,
+        gap,
+        lo: gap - delta,
+        hi: gap + delta,
+    };
+    let ndjson = emit_gap_certificate_ndjson(&assembly);
+    let lines: Vec<&str> = ndjson.lines().collect();
+    assert_eq!(lines.len(), 3, "one even row, one odd row, one assembly row");
+    assert!(
+        lines[0].contains("\"kind\":\"ritz_certificate\"") && lines[0].contains("\"parity\":\"even\""),
+        "the even row must carry its parity tag: {}",
+        lines[0]
+    );
+    assert!(
+        lines[1].contains("\"parity\":\"odd\""),
+        "the odd row must carry its parity tag: {}",
+        lines[1]
+    );
+    assert!(
+        lines[2].contains("\"kind\":\"certified_mass_gap\""),
+        "the last row is the sector-gap assembly: {}",
+        lines[2]
+    );
+    for line in &lines {
+        let row: serde_json::Value = serde_json::from_str(line).expect("certificate row is JSON");
+        assert_eq!(row["physical"], serde_json::json!(false));
+        for key in ["theta", "delta", "lo", "hi"] {
+            if row.get(key).is_some() {
+                assert!(row[key].as_f64().is_some(), "{key} must be a number");
+            }
+        }
+    }
+
+    eprintln!(
+        "NOTE parity brackets: even=[{:.9e},{:.9e}] seeded={:.9e} err={:.3e}; \
+         odd=[{:.9e},{:.9e}] seeded={:.9e} err={:.3e}; gap={:.9e}",
+        assembly.even.lo,
+        assembly.even.hi,
+        even_seeded.value,
+        even_seeded.value - even_exact,
+        assembly.odd.lo,
+        assembly.odd.hi,
+        odd_seeded.value,
+        odd_seeded.value - odd_exact,
+        assembly.gap
+    );
+}
+
+/// `R8` (`R5.1`): the combined momentum+wall floor, recorded beside the
+/// `momentum_support` radius of the same `delta = 1e-3` cell, plus the high-`k`
+/// single-well closure at `width_k = 2.5`.
+///
+/// With `k_eff = radius * sqrt(1 - ball_weight_fraction)` the field potential is
+///
+/// ```text
+/// 1/2 k_eff^2 phi^2 + lambda/4 (phi^2 - v^2)^2
+///   = lambda/4 (phi^2 + c)^2 + lambda/4 (v^4 - c^2),
+/// c = (k_eff^2 - lambda v^2) / lambda,
+/// ```
+///
+/// so for `k_eff^2 < lambda v^2` the completed square adds the positive well
+/// constant `lambda/4 (v^4 - c^2)` to the `max(contGap, k_eff/2)` dispersion
+/// floor. For `k_eff^2 >= lambda v^2` the potential is a single well and
+/// choosing `alpha = sqrt(k_eff^2 - lambda v^2)` gives
+/// `1/2 sqrt(k_eff^2 - lambda v^2) + lambda v^4/4`; the mutation control below
+/// shows that dropping `lambda v^4/4` understates that floor by exactly it.
+#[test]
+fn combined_momentum_wall_floor_exceeds_the_wall_bound() {
+    let (lambda, v) = (1.0_f64, 1.0_f64);
+    let delta = 1e-3;
+    let (radius, fraction) = vacuum_momentum_support_radius(1.0, delta);
+    assert!(
+        fraction <= delta * (1.0 + 1e-12),
+        "the support ball must carry at most the declared outside fraction"
+    );
+
+    // The radius this floor is computed beside is the recorded cell's own.
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../docs/fixtures/phi4_momentum_sirk_sweep.json"
+    );
+    let record: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).expect("record is checked in"))
+            .expect("record JSON");
+    assert_eq!(
+        record["responses"]["cells"]["base"]["momentum_support"]["radius"].as_f64(),
+        Some(radius),
+        "the combined floor must sit beside the recorded momentum_support radius"
+    );
+
+    // `k_eff^2 = k_0^2 (1 - weight inside the ball)`: the recorded ball's own
+    // mass, which is at most `delta` — the same convention the example records
+    // beside `momentum_support`.
+    let k_eff = radius * (1.0 - fraction).sqrt();
+    let c = (k_eff * k_eff - lambda * v * v) / lambda;
+    assert!(
+        c < 0.0 && c + v * v > 0.0,
+        "delta = 1e-3 is the shifted double-well regime: c={c}"
+    );
+    let wall = lambda / 4.0 * (v.powi(4) - c * c);
+    assert!(
+        wall > 0.0,
+        "the completed square's well constant must be positive: {wall}"
+    );
+    let cont_gap = 7.0_f64 / 64.0;
+    let combined = cont_gap.max(k_eff / 2.0) + wall;
+    assert!(
+        combined > cont_gap && combined > k_eff / 2.0,
+        "the combined floor {combined} must strictly exceed max(7/64, k_eff/2)"
+    );
+    assert!(
+        combined > 7.0 / 64.0,
+        "the combined floor {combined} must exceed the pure wall bound even at delta = 1e-3"
+    );
+    // The record now carries the floor beside the support pair it is built from.
+    let support = &record["responses"]["cells"]["base"]["momentum_support"];
+    assert_close(
+        support["combined_wall_floor"]
+            .as_f64()
+            .expect("the record must carry combined_wall_floor"),
+        combined,
+        1e-15,
+        "recorded combined momentum+wall floor",
+    );
+    assert_close(
+        support["combined_wall_floor_inputs"]["k_eff"]
+            .as_f64()
+            .expect("the record must carry the floor's k_eff"),
+        k_eff,
+        1e-15,
+        "recorded combined floor k_eff",
+    );
+
+    // High-k single-well closure. `width_k = 2.5` is the plan's example; using
+    // the reference Gaussian's own momentum scale is the conservative reading.
+    let width_k = 2.5_f64;
+    let k_high = width_k;
+    assert!(
+        k_high * k_high >= lambda * v * v,
+        "width_k = 2.5 must be in the single-well regime"
+    );
+    let closure = 0.5 * (k_high * k_high - lambda * v * v).sqrt() + lambda * v.powi(4) / 4.0;
+    let mutated = 0.5 * (k_high * k_high - lambda * v * v).sqrt();
+    assert!(
+        (closure - mutated - lambda * v.powi(4) / 4.0).abs() < 1e-12,
+        "dropping lambda v^4/4 must understate the single-well floor by exactly it"
+    );
+    assert!(
+        closure > mutated,
+        "the high-k closure must include the quartic constant"
+    );
+
+    eprintln!(
+        "NOTE combined floor: width_k=1 radius={radius:.9e} fraction={fraction:.9e} \
+         k_eff={k_eff:.9e} wall={wall:.9e} combined={combined:.9e}; \
+         width_k=2.5 closure={closure:.9e} mutated={mutated:.9e}"
+    );
+}
+
+/// Every even inner label of total Hermite degree at most `degree`. `h_cont`
+/// is even in each coordinate, so this is the sector a Mehler-vacuum seed can
+/// reach.
+fn even_inner_labels(degree: u32) -> Vec<JointInnerBasis> {
+    let mut labels = Vec::new();
+    let mut n0 = 0;
+    while n0 <= degree {
+        let rest = degree - n0;
+        for n1 in (0..=rest).step_by(2) {
+            for n2 in (0..=(rest - n1)).step_by(2) {
+                for n3 in (0..=(rest - n1 - n2)).step_by(2) {
+                    let occupations = [n0, n1, n2, n3];
+                    labels.push(
+                        JointInnerBasis::new(
+                            occupations
+                                .iter()
+                                .enumerate()
+                                .map(|(mode, &n)| (mode as u32, n)),
+                            [],
+                        )
+                        .expect("valid occupations"),
+                    );
+                }
+            }
+        }
+        n0 += 2;
+    }
+    labels
+}
+
+/// Symmetric two-particle outer labels `|a, b⟩` whose total Hermite degree
+/// (both universes together) is at most `degree`.
+fn two_particle_window(degree: u32) -> BTreeSet<JointOuterBasis> {
+    let bases = even_inner_labels(degree);
+    let mut labels = BTreeSet::new();
+    for (index, left) in bases.iter().enumerate() {
+        for right in &bases[index..] {
+            if total_degree(left) + total_degree(right) <= degree {
+                labels.insert(
+                    JointOuterBasis::bosonic([(left.clone(), 1), (right.clone(), 1)])
+                        .expect("bosonic label"),
+                );
+            }
+        }
+    }
+    labels
+}
+
+/// `R9`/`R5.4` (`ChapterOuterSemigroupFactorization`). `dΓ(h)` on the symmetric
+/// two-particle state `|ψ,ψ⟩` is `h⊗I + I⊗h`, so its one-particle return
+/// probability must be the square of the one-particle flow's. The window is a
+/// genuine tensor-product window of even inner labels, and the outer action on
+/// an occupation-2 label takes the multi-particle `apply_outer_labels` branch
+/// rather than the single-particle one.
+#[test]
+fn two_particle_outer_flow_is_the_square_of_the_one_particle_flow() {
+    let t = 0.05;
+    let model = ScalarMomCont::unit();
+    let h = model.hamiltonian();
+    let shifts = physical_shifts(t, 600.0, 50.0, 4);
+
+    let support = vacuum_support();
+    let single = seed(&model, &support);
+    let one = solve(
+        &h,
+        &single,
+        &shifts,
+        ScalarMomCont::window_labels(12),
+        shift_invert(),
+    );
+    let p_one = return_probability(&one, &single, t);
+
+    let vacuum_inner = model
+        .hermite_state(&support)
+        .into_iter()
+        .next()
+        .map(|(basis, _)| basis)
+        .expect("the vacuum support has one inner label");
+    let pair_label = JointOuterBasis::bosonic([(vacuum_inner, 2)]).expect("bosonic label");
+    let mut pair = NestedVector::new();
+    pair.insert(pair_label.clone(), C::new(1.0, 0.0));
+
+    let window = two_particle_window(10);
+    assert!(
+        window.contains(&pair_label),
+        "the two-particle window must contain the |ψ,ψ⟩ seed"
+    );
+    let two = solve(&h, &pair, &shifts, window, shift_invert());
+    let p_two = return_probability(&two, &pair, t);
+
+    // Dynamic outer multi-particle action: the image of |ψ,ψ⟩ is not confined
+    // to one label, and it is reached through the occupation-2 branch.
+    let image = h
+        .d_gamma(&pair, ActionLimits::default())
+        .expect("finite two-particle action");
+    assert!(
+        image.keys().any(|label| label != &pair_label) && image.len() > 1,
+        "dΓ(h) must populate the multi-particle outer branch: {} labels",
+        image.len()
+    );
+
+    // `dΓ(h)² ≠ dΓ(h²)` at the outer level too: the inner product is formed
+    // before the lift, so squaring the lifted operator is a different operator.
+    let squared_lift = h
+        .d_gamma(&image, ActionLimits::default())
+        .expect("finite second action");
+    let lifted_square = InnerExpr::Product(vec![h.clone(), h.clone()])
+        .d_gamma(&pair, ActionLimits::default())
+        .expect("finite product action");
+    let via_lift = joint_inner_product(&pair, &squared_lift);
+    let via_product = joint_inner_product(&pair, &lifted_square);
+    assert!(
+        (via_lift - via_product).norm() > 1e-9,
+        "outer dΓ(h)² must differ from dΓ(h²): {via_lift} vs {via_product}"
+    );
+
+    let expected = p_one * p_one;
+    let defect = (p_two - expected).abs() / expected;
+    eprintln!(
+        "NOTE two-particle factorization: P1={p_one:.12e} P2={p_two:.12e} \
+         P1^2={expected:.12e} relative_defect={defect:.3e}"
+    );
+    // Measured 1.62e-5 at degree 10: the residual is the window-truncation
+    // asymmetry between the one- and two-universe sectors, not the lift.
+    assert!(
+        defect < 1e-4,
+        "the two-particle return must factorize: P2={p_two} P1^2={expected} defect={defect}"
+    );
+}
+
+/// `R9`/`R5.4`, the bare half of the completed-quartic contrast (Lean
+/// `ChapterScalarExchangeChain.inner_chainTrial`): the packet exchange
+/// `T = Σ_{j≠k} (a_k†)² a_j²` has quadratic form `−2 chainCoef(m)` on
+/// `ψ_m = |2m,2m⟩ − |2m−2,2m+2⟩`, with
+/// `chainCoef(m) = √((2m)(2m−1)(2m+1)(2m+2)) ≥ m²` — so `T` is unbounded below.
+///
+/// The completed-Gram half is
+/// `completed_quartic_gram_restores_positivity_at_the_chain` below, using the
+/// `R6a` `2×2` Gram `W_jk = λ/4 ∫|χ|² f_j² f_k²` from `cdb` section 2b (not the
+/// Fourier-normalized classical wall coefficient, which is a different object).
+#[test]
+fn bare_packet_exchange_is_unbounded_below_at_the_chain() {
+    use nested_fock_algebra::exact_inner::{InnerLadder, InnerVector};
+
+    let create = |mode: u32| InnerExpr::Ladder(InnerLadder::BosonCreate(mode));
+    let annihilate = |mode: u32| InnerExpr::Ladder(InnerLadder::BosonAnnihilate(mode));
+    let exchange = InnerExpr::Sum(vec![
+        InnerExpr::Product(vec![
+            create(1),
+            create(1),
+            annihilate(0),
+            annihilate(0),
+        ]),
+        InnerExpr::Product(vec![
+            create(0),
+            create(0),
+            annihilate(1),
+            annihilate(1),
+        ]),
+    ]);
+    let two_mode = |a: u32, b: u32| {
+        JointInnerBasis::new([(0, a), (1, b)], []).expect("valid two-mode occupations")
+    };
+    let inner = |left: &InnerVector, right: &InnerVector| -> C {
+        let mut sum = C::new(0.0, 0.0);
+        for (label, amplitude) in left {
+            if let Some(other) = right.get(label) {
+                sum += amplitude.conj() * other;
+            }
+        }
+        sum
+    };
+
+    for m in 1..=3u32 {
+        let head = two_mode(2 * m, 2 * m);
+        let next = two_mode(2 * m - 2, 2 * m + 2);
+        let mut trial = InnerVector::new();
+        trial.insert(head.clone(), C::new(1.0, 0.0));
+        trial.insert(next.clone(), C::new(-1.0, 0.0));
+        let image = exchange
+            .apply(&trial, ActionLimits::default())
+            .expect("finite exchange action");
+        let form = inner(&trial, &image);
+
+        let mf = m as f64;
+        let coefficient =
+            ((2.0 * mf) * (2.0 * mf - 1.0) * (2.0 * mf + 1.0) * (2.0 * mf + 2.0)).sqrt();
+        assert!(
+            form.im.abs() < 1e-12,
+            "the exchange form must be real: {form}"
+        );
+        assert_close(
+            form.re,
+            -2.0 * coefficient,
+            1e-11,
+            "exchange quadratic form −2 chainCoef(m)",
+        );
+        assert!(
+            form.re < 0.0,
+            "the bare exchange form must be negative at m={m}: {} < 0",
+            form.re
+        );
+        assert!(
+            coefficient >= mf * mf - 1e-12,
+            "chainCoef(m) >= m² must hold at m={m}: {coefficient}"
+        );
+        // The exchange term is off-diagonal in the occupation basis.
+        let mut single = InnerVector::new();
+        single.insert(head.clone(), C::new(1.0, 0.0));
+        let diagonal = exchange
+            .apply(&single, ActionLimits::default())
+            .expect("finite exchange action");
+        assert!(
+            inner(&single, &diagonal).norm() < 1e-12,
+            "the exchange diagonal must vanish at m={m}"
+        );
+
+        eprintln!(
+            "NOTE bare exchange: m={m} chainCoef={coefficient:.12e} form={:.12e}",
+            form.re
+        );
+    }
+}
+
+/// `R9`/`R6a`, the completed half of the contrast: with the localized quartic
+/// Gaussian Gram `W = localized_quartic_gram(1.0)` (bound to the `.cdb` §2b
+/// record), the operator `Q_comp = Σ_{j,k} W_jk (a_k†)² (a_j)²` has a **positive**
+/// quadratic form on `ψ_m = |2m,2m⟩ − |2m−2,2m+2⟩`, where the bare exchange alone
+/// is `−2 chainCoef(m) < 0`. Deleting `W_00, W_11` reproduces the bare form
+/// exactly (`2 W_01 ⟨ψ_m, T ψ_m⟩`), so the positivity comes from the diagonal
+/// self-terms the bare chain omits — the point of Lean
+/// `ChapterScalarExchangeChain`.
+#[test]
+fn completed_quartic_gram_restores_positivity_at_the_chain() {
+    use nested_fock_algebra::exact_inner::{InnerLadder, InnerVector};
+    use nested_fock_algebra::phi4_momentum::localized_quartic_gram;
+
+    let gram = localized_quartic_gram(1.0);
+    assert!(
+        gram[0][0] * gram[1][1] - gram[0][1] * gram[1][0] > 0.0,
+        "W must be positive definite"
+    );
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../docs/fixtures/phi4_localized_quartic_gram.json"
+    ))
+    .expect("quartic-gram fixture is checked in");
+    let record: serde_json::Value = serde_json::from_str(&text).expect("fixture JSON");
+    let rows = record["completed_chain"].as_array().expect("completed chain");
+    assert_eq!(rows.len(), 3, "three chain probes");
+    for (index, row) in rows.iter().enumerate() {
+        assert_eq!(row["m"].as_u64(), Some(index as u64 + 1));
+    }
+
+    let create = |mode: u32| InnerExpr::Ladder(InnerLadder::BosonCreate(mode));
+    let annihilate = |mode: u32| InnerExpr::Ladder(InnerLadder::BosonAnnihilate(mode));
+    // (a_k†)² (a_j)²
+    let quad = |j: u32, k: u32| {
+        InnerExpr::Product(vec![
+            create(k),
+            create(k),
+            annihilate(j),
+            annihilate(j),
+        ])
+    };
+    let scaled = |expr: InnerExpr, weight: f64| expr.scaled(C::new(weight, 0.0));
+    let completed = InnerExpr::Sum(vec![
+        scaled(quad(0, 0), gram[0][0]),
+        scaled(quad(1, 1), gram[1][1]),
+        scaled(quad(0, 1), gram[0][1]),
+        scaled(quad(1, 0), gram[1][0]),
+    ]);
+    let diagonal_part = InnerExpr::Sum(vec![
+        scaled(quad(0, 0), gram[0][0]),
+        scaled(quad(1, 1), gram[1][1]),
+    ]);
+    let bare = InnerExpr::Sum(vec![quad(0, 1), quad(1, 0)]);
+    let two_mode = |a: u32, b: u32| {
+        JointInnerBasis::new([(0, a), (1, b)], []).expect("valid two-mode occupations")
+    };
+    let inner = |left: &InnerVector, right: &InnerVector| -> C {
+        let mut sum = C::new(0.0, 0.0);
+        for (label, amplitude) in left {
+            if let Some(other) = right.get(label) {
+                sum += amplitude.conj() * other;
+            }
+        }
+        sum
+    };
+
+    for m in 1..=3u32 {
+        let head = two_mode(2 * m, 2 * m);
+        let next = two_mode(2 * m - 2, 2 * m + 2);
+        let mut trial = InnerVector::new();
+        trial.insert(head, C::new(1.0, 0.0));
+        trial.insert(next, C::new(-1.0, 0.0));
+        let evaluate = |operator: &InnerExpr| -> C {
+            let image = operator
+                .apply(&trial, ActionLimits::default())
+                .expect("finite quartic action");
+            inner(&trial, &image)
+        };
+
+        let completed_form = evaluate(&completed);
+        let diagonal_form = evaluate(&diagonal_part);
+        let bare_form = evaluate(&bare);
+        assert!(
+            completed_form.im.abs() < 1e-12,
+            "the completed form must be real at m={m}: {completed_form}"
+        );
+        assert!(
+            completed_form.re > 0.0,
+            "the completed quartic form must be positive at m={m}: {}",
+            completed_form.re
+        );
+        assert!(
+            bare_form.re < 0.0,
+            "the bare exchange stays negative at m={m}: {}",
+            bare_form.re
+        );
+        // The j,k sum already carries both orderings, so deleting W_00 and W_11
+        // leaves exactly W_01 times the bare form (the earlier 2 W_01 is the
+        // double count this assertion caught).
+        assert_close(
+            completed_form.re - diagonal_form.re,
+            gram[0][1] * bare_form.re,
+            1e-12,
+            "the off-diagonal quartic form is W_01 times the bare exchange",
+        );
+
+        let row = &rows[(m - 1) as usize];
+        assert_close(
+            completed_form.re,
+            row["completed"].as_f64().expect("completed"),
+            1e-12,
+            &format!("recorded completed form at m={m}"),
+        );
+        assert_close(
+            diagonal_form.re,
+            row["diagonal"].as_f64().expect("diagonal"),
+            1e-12,
+            &format!("recorded diagonal form at m={m}"),
+        );
+        assert_close(
+            bare_form.re,
+            row["bare"].as_f64().expect("bare"),
+            1e-12,
+            &format!("recorded bare form at m={m}"),
+        );
+        eprintln!(
+            "NOTE completed quartic: m={m} completed={:.12e} diagonal={:.12e} bare={:.12e}",
+            completed_form.re, diagonal_form.re, bare_form.re
         );
     }
 }

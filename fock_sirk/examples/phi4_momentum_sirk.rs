@@ -72,7 +72,37 @@ fn momentum_support_json(width_k: f64) -> Value {
         width_k,
         MOMENTUM_SUPPORT_TOLERANCE,
     );
+    // `R8`/`R5.1`: the completed momentum+wall floor recorded beside the support
+    // pair it is computed from, at the unit model `lambda = v = 1` every
+    // momentum-support cell uses. `R6a`'s completed square is
+    // `lambda/4 (phi^2 + c)^2 + lambda/4 (v^4 - c^2)` with
+    // `c = (k_eff^2 - lambda v^2)/lambda`, so `c < 0` adds the well constant and
+    // `c >= 0` is the single-well closure.
+    // `k_eff^2 = k_0^2 (1 - weight inside the ball)`: the ball's own recorded
+    // mass, not the declared tolerance, so the floor uses the weight that is
+    // actually inside the support radius.
+    let k_eff = radius * (1.0 - fraction).sqrt();
+    let (lambda, v) = (1.0_f64, 1.0_f64);
+    let c = (k_eff * k_eff - lambda * v * v) / lambda;
+    let combined = if c < 0.0 {
+        (7.0_f64 / 64.0).max(k_eff / 2.0) + lambda / 4.0 * (v.powi(4) - c * c)
+    } else {
+        0.5 * (k_eff * k_eff - lambda * v * v).sqrt() + lambda * v.powi(4) / 4.0
+    };
     json!({
+        "combined_wall_floor": combined,
+        "combined_wall_floor_inputs": {
+            "k_eff": k_eff,
+            "c": c,
+            "lambda": lambda,
+            "v": v,
+            "regime": if c < 0.0 { "double well (c < 0)" } else { "single well (c >= 0)" },
+            "formula": if c < 0.0 {
+                "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)"
+            } else {
+                "1/2 sqrt(k_eff^2 - lambda v^2) + lambda v^4/4"
+            },
+        },
         "status": "derived (closed-form seed density)",
         "state": "seed",
         "width_k": width_k,
@@ -816,6 +846,7 @@ fn response_cell(lam: f64, width_k: f64, t: f64) -> Value {
         &initial,
         t,
         &result.shift_solve_error_bounds,
+        result.neumann_shift_margin,
     );
     let p_sirk = return_probability(&result, &initial, t);
     let reference = WindowOperator::build(&h, &window);

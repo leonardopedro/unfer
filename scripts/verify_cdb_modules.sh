@@ -28,6 +28,13 @@
 #                  Reported separately from FAIL and never counted as PASS.
 #                  --strict turns UNAVAILABLE into a failure (CI on an engine host).
 #   NOTE         — informational (e.g. a module with no zero-checks to certify).
+#   ENGINE-FREE  — the engine is absent, but the module's engine-independent
+#                  sections were re-executed by a registered sympy harness that
+#                  certifies the same "0 = ok" handles and requires the
+#                  committed fixtures to be byte-identical.  This is a verdict
+#                  about those sections only; it is never counted as PASS and
+#                  never stands in for the Cadabra certification of the rest of
+#                  the module (see ENGINE_FREE_MODULES below).
 #
 # This gate deliberately does NOT re-derive the physics or check >= 0 positivity
 # statements; it certifies exactly one claim — every zero-intent handle is zero —
@@ -79,15 +86,26 @@ VALUE_CHECKS='^(Vplat_check)$'
 # pattern, so those kernels are still certified instead of silently skipped.
 EXPLICIT_OVERRIDES='mass_gap_norm_residual G1 G2 G3 G4 -- G5'
 
+# Modules whose verification sections are plain `sympy` and therefore have an
+# engine-free path.  Format: "<module-base>|<harness>"; the harness is run with
+# `--check`, so it recomputes the sections, certifies their zero-intent handles
+# and fails if the committed fixture no longer matches.  Used ONLY when the
+# Cadabra engine is absent: it gives those sections a recorded verdict instead
+# of a bare UNAVAILABLE, and never claims the Cadabra certification.
+#   phi4_momentum_nested  §2b (localized quartic Gram) and §7 (Mehler
+#                         convolutions) — see docs/VERIFY_PHI4_MOMENTUM.md §8.9/§8.10.
+ENGINE_FREE_MODULES='phi4_momentum_nested|scripts/gen-phi4-fixtures'
+
 # Resolve the engine: an explicit CADABRA_CLI wins, else a PATH search.
 CDB="${CADABRA_CLI:-cadabra2-cli}"
 
-PASS=0; FAIL=0; UNAVAIL=0; NOTE=0
+PASS=0; FAIL=0; UNAVAIL=0; NOTE=0; ENGINE_FREE=0
 step() { printf '\n\033[1m== %s\033[0m\n' "$1"; }
 ok()   { printf '  [PASS]       %s\n' "$1"; PASS=$((PASS+1)); }
 no()   { printf '  [FAIL]       %s\n' "$1"; FAIL=$((FAIL+1)); }
 na()   { printf '  [UNAVAILABLE] %s\n' "$1"; UNAVAIL=$((UNAVAIL+1)); }
 note() { printf '  [NOTE]       %s\n' "$1"; NOTE=$((NOTE+1)); }
+efree(){ printf '  [ENGINE-FREE] %s\n' "$1"; ENGINE_FREE=$((ENGINE_FREE+1)); }
 
 echo "verify_cdb_modules — strict=$STRICT"
 echo "  engine: $CDB"
@@ -97,10 +115,41 @@ echo "  $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 step "0. cadabra2 engine"
 if ! command -v "$CDB" >/dev/null 2>&1 && [ ! -x "$CDB" ]; then
     na "cadabra2-cli not found (set CADABRA_CLI or enter the nix devShell: nix develop ./nix/aarch64)"
-    echo
-    echo "VERDICT: UNAVAILABLE — the engine is absent on this host."
-    echo "         No module ran, so nothing is certified and nothing is broken."
-    [ "$STRICT" -eq 1 ] && { echo "         --strict: treating UNAVAILABLE as failure."; exit 1; }
+
+    # ── 0b. engine-free sections ────────────────────────────────────────────
+    # Only the modules registered above; everything else stays UNAVAILABLE.
+    step "0b. engine-free sections (registered sympy harnesses)"
+    if [ -z "${ENGINE_FREE_MODULES// /}" ]; then
+        note "no module is registered as engine-free"
+    else
+        while IFS='|' read -r ef_base ef_cmd; do
+            [ -n "${ef_base:-}" ] || continue
+            if [ ! -f "docs/$ef_base.cdb" ]; then
+                note "docs/$ef_base.cdb is missing; its engine-free harness was not run"
+                continue
+            fi
+            if ef_out="$($ef_cmd --check 2>&1)"; then
+                efree "$ef_base — engine-free sections certified by '$ef_cmd --check' (its '0 = ok' handles and the committed fixture); the rest of the module still needs Cadabra"
+            else
+                no "$ef_base — engine-free harness failed:"
+                printf '%s\n' "$ef_out" | tail -n 1 | sed 's/^/             /'
+            fi
+        done <<EOF
+$ENGINE_FREE_MODULES
+EOF
+    fi
+
+    printf '\n────────────────────────────────────────────────────────\n'
+    printf 'PASS %d   FAIL %d   ENGINE-FREE %d   UNAVAILABLE %d   NOTE %d\n' \
+        "$PASS" "$FAIL" "$ENGINE_FREE" "$UNAVAIL" "$NOTE"
+    if [ "$FAIL" -gt 0 ]; then
+        echo "VERDICT: FAILED — an engine-free section no longer reduces to zero, or its fixture is stale."
+        exit 1
+    fi
+    echo "VERDICT: NO ENGINE — the engine is absent on this host."
+    echo "         $ENGINE_FREE module(s) got an engine-free verdict from their registered"
+    echo "         sympy harness; no module was certified by Cadabra, so this is NOT green."
+    [ "$STRICT" -eq 1 ] && { echo "         --strict: treating the missing engine as failure."; exit 1; }
     exit 0
 fi
 ok "engine: $("$CDB" --version 2>/dev/null | head -1 || echo present)"

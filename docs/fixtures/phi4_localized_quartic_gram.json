@@ -1,0 +1,63 @@
+{
+  "arena": "R^3 continuous, spatial quartic Gram of the localized packets; no Fourier normalization",
+  "completed_chain": [
+    {
+      "bare": -9.797958971132712,
+      "completed": 0.9180273448150684,
+      "diagonal": 1.6669626753650115,
+      "m": 1,
+      "off_diagonal": -0.748935330549943
+    },
+    {
+      "bare": -37.94733192202055,
+      "completed": 3.0508961138820188,
+      "diagonal": 5.951510176488295,
+      "m": 2,
+      "off_diagonal": -2.900614062606276
+    },
+    {
+      "bare": -81.97560612767678,
+      "completed": 7.504753314829247,
+      "diagonal": 13.770795850131467,
+      "m": 3,
+      "off_diagonal": -6.266042535302219
+    }
+  ],
+  "determinant": "(-4*exp(166*pi/3) - 8*exp(158*pi/3) - 8*exp(152*pi/3) - 4*exp(50*pi) + exp(130*pi/3) + 4*exp(136*pi/3) + 3*exp(46*pi) + 7*exp(54*pi) + 4*exp(56*pi) + 5*exp(170*pi/3))*exp(-170*pi/3)/864",
+  "determinant_float": 0.00628877566046966,
+  "entries": [
+    [
+      "sqrt(6)*(1 + 4*exp(2*pi) + 3*exp(8*pi/3))*exp(-8*pi/3)/72",
+      "sqrt(6)*(exp(10*pi/3) + exp(4*pi) + exp(6*pi) + exp(20*pi/3))*exp(-20*pi/3)/36"
+    ],
+    [
+      "sqrt(6)*(exp(10*pi/3) + exp(4*pi) + exp(6*pi) + exp(20*pi/3))*exp(-20*pi/3)/36",
+      "sqrt(6)*(1 + 4*exp(8*pi) + 3*exp(32*pi/3))*exp(-32*pi/3)/72"
+    ]
+  ],
+  "entries_float": [
+    [
+      0.11882776879915756,
+      0.0764378920912506
+    ],
+    [
+      0.0764378920912506,
+      0.10209336698333546
+    ]
+  ],
+  "lambda_value": 1,
+  "note": "W_jk = lam/4 int |chi|^2 f_j^2 f_k^2, chi=exp(-pi|x|^2), f_j=2 chi cos(2 pi u_j.x); the off-diagonal Q_comp form is W_01 times the bare exchange (the j,k sum already carries both orderings)",
+  "packets": [
+    [
+      1,
+      0,
+      0
+    ],
+    [
+      0,
+      2,
+      0
+    ]
+  ],
+  "schema": "phi4-localized-quartic-gram/v1"
+}

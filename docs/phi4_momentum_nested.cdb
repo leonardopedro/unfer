@@ -121,6 +121,114 @@ localized_fixture = dict(schema="phi4-localized-classical-wall/v1", centres=[[*u
 print("PHI4_LOCALIZED_FIXTURE|" + json.dumps(localized_fixture, sort_keys=True))
 
 # ---------------------------------------------------------------------------
+# 2b. Localized quartic Gram (R6a).
+#     W_jk = (lam/4) int |chi(x)|^2 f_j(x)^2 f_k(x)^2 d^3x with chi = exp(-pi|x|^2)
+#     and f_j = 2 chi cos(2 pi u_j . x).  Since |chi|^2 f_j^2 f_k^2 = 16 chi^6 cos^2 cos^2,
+#     every entry is a Gaussian cosine transform
+#         int chi^6 cos(2 pi c . x) d^3x = 6^(-3/2) exp(-pi |c|^2 / 6).
+#     This is a SPATIAL integral; it is not the Fourier-normalized two-packet
+#     wall coefficient of section 2 and must not be identified with it.
+# ---------------------------------------------------------------------------
+wl_u = [(1, 0, 0), (0, 2, 0)]
+# Fixture point lam = 1 (the same point as section 2): the Gram is linear in lam.
+lam = sp.Integer(1)
+
+
+def chi6_cos(cvec):
+    return sp.exp(-sp.pi*sum(ci**2 for ci in cvec)/6)/(6*sp.sqrt(6))
+
+
+def quartic_entry(j, k):
+    uj, uk = wl_u[j], wl_u[k]
+    twice_j = tuple(2*c for c in uj)
+    twice_k = tuple(2*c for c in uk)
+    diff = tuple(2*(a-b) for a, b in zip(uj, uk))
+    summ = tuple(2*(a+b) for a, b in zip(uj, uk))
+    return lam*(chi6_cos((0, 0, 0)) + chi6_cos(twice_j) + chi6_cos(twice_k)
+                + (chi6_cos(diff) + chi6_cos(summ))/2)
+
+
+Wq = sp.Matrix(2, 2, quartic_entry)
+check("localized-quartic-gram-symmetric", Wq - Wq.T)
+
+# Independent check: the same entry as one direct 3D Gaussian integral, with
+# |chi|^2 f_j^2 f_k^2 written out and the cosines as exponentials.
+xw, yw, zw = sp.symbols("xw yw zw", real=True)
+
+
+def direct_entry(j, k):
+    uj, uk = wl_u[j], wl_u[k]
+    weight = 16*sp.exp(-6*sp.pi*(xw**2+yw**2+zw**2))
+    cj = sum(a*b for a, b in zip(uj, (xw, yw, zw)))
+    ck = sum(a*b for a, b in zip(uk, (xw, yw, zw)))
+    integrand = sp.expand(weight*(sp.cos(2*sp.pi*cj)**2)*(sp.cos(2*sp.pi*ck)**2))
+    return lam*sp.integrate(integrand, (xw, -sp.oo, sp.oo), (yw, -sp.oo, sp.oo), (zw, -sp.oo, sp.oo))/4
+
+
+for j in range(2):
+    for k in range(2):
+        check("localized-quartic-gram-direct-%d%d" % (j, k), Wq[j, k] - direct_entry(j, k))
+
+assert Wq[0, 0] > 0 and Wq.det() > 0
+print("PHI4_MOM_CHECK|localized-quartic-gram-positive-definite|0")
+print("CHECK localized-quartic-gram-positive-definite (0 = ok): 0")
+
+# The completed quartic Q_comp = sum_jk W_jk (a_k^dag)^2 (a_j)^2 on the exchange
+# chain Psi_m = |2m,2m> - |2m-2,2m+2>.  The sum runs over both (j,k) and (k,j), so
+# the off-diagonal part is W_01 times the bare exchange T = Q_01 + Q_10 (not 2W_01);
+# deleting W_00 and W_11 therefore reproduces the bare form exactly, and the
+# completed form is nonnegative.
+def chain_ops(width):
+    states = [(a0, a1) for a0 in range(width) for a1 in range(width)]
+    where = {s: i for i, s in enumerate(states)}
+    a0 = sp.zeros(len(states)); d0 = sp.zeros(len(states))
+    a1 = sp.zeros(len(states)); d1 = sp.zeros(len(states))
+    for (n0, n1), i in where.items():
+        if n0 + 1 < width:
+            d0[where[(n0+1, n1)], i] = sp.sqrt(n0+1)
+        if n1 + 1 < width:
+            d1[where[(n0, n1+1)], i] = sp.sqrt(n1+1)
+        if n0 > 0:
+            a0[where[(n0-1, n1)], i] = sp.sqrt(n0)
+        if n1 > 0:
+            a1[where[(n0, n1-1)], i] = sp.sqrt(n1)
+    return states, where, (d0, a0, d1, a1)
+
+
+completed_chain = []
+for m in (1, 2, 3):
+    states, where, (d0, a0, d1, a1) = chain_ops(2*m + 4)
+    n0sq = d0*d0*a0*a0
+    n1sq = d1*d1*a1*a1
+    T = d1*d1*a0*a0 + d0*d0*a1*a1
+    psi = sp.zeros(len(states), 1)
+    psi[where[(2*m, 2*m)], 0] = 1
+    psi[where[(2*m-2, 2*m+2)], 0] = -1
+    bare = sp.expand((psi.T*T*psi)[0])
+    diagonal = sp.expand((psi.T*(Wq[0, 0]*n0sq + Wq[1, 1]*n1sq)*psi)[0])
+    off = sp.expand((psi.T*(Wq[0, 1]*T)*psi)[0])
+    total = sp.simplify(diagonal + off)
+    check("qcomp-offdiagonal-is-w01-times-bare-%d" % m, off - Wq[0, 1]*bare)
+    assert sp.N(total) > 0
+    completed_chain.append({"m": m, "completed": float(total), "diagonal": float(diagonal),
+                            "off_diagonal": float(off), "bare": float(bare)})
+    print("PHI4_QCOMP|m=%d|completed=%.15e|diagonal=%.15e|bare=%.15e"
+          % (m, float(total), float(diagonal), float(bare)))
+
+localized_gram_fixture = dict(
+    schema="phi4-localized-quartic-gram/v1",
+    arena="R^3 continuous, spatial quartic Gram of the localized packets; no Fourier normalization",
+    packets=[list(c) for c in wl_u],
+    lambda_value=1,
+    entries=[[sstr(Wq[i, j]) for j in range(2)] for i in range(2)],
+    entries_float=[[float(Wq[i, j]) for j in range(2)] for i in range(2)],
+    determinant=sstr(Wq.det()), determinant_float=float(Wq.det()),
+    completed_chain=completed_chain,
+    note="W_jk = lam/4 int |chi|^2 f_j^2 f_k^2, chi=exp(-pi|x|^2), f_j=2 chi cos(2 pi u_j.x); the off-diagonal Q_comp form is W_01 times the bare exchange (the j,k sum already carries both orderings)",
+)
+print("PHI4_LOCALIZED_GRAM_FIXTURE|" + json.dumps(localized_gram_fixture, sort_keys=True))
+
+# ---------------------------------------------------------------------------
 # 3. Unconditional coercivity by square completion.
 # ---------------------------------------------------------------------------
 completion = (lam/4)*(x**2-v**2)**2 - (alpha**2/2)*x**2 \
@@ -339,11 +447,17 @@ conv_forms = {
     (2, 0): sp.sqrt(2*sp.pi)*Qconv**2*sp.exp(-Qconv**2/8)/4,
     (0, 2): sp.sqrt(2*sp.pi)*Qconv**2*sp.exp(-Qconv**2/8)/4,
     (2, 2): sp.sqrt(2*sp.pi)*(Qconv**4/16-Qconv**2+2)*sp.exp(-Qconv**2/8),
+    # Odd-parity factors (R6a). He_1 and He_3 are odd, so these forms are odd
+    # in Q and every mixed even/odd overlap below vanishes exactly.
+    (0, 1): sp.sqrt(2*sp.pi)*Qconv*sp.exp(-Qconv**2/8)/2,
+    (1, 1): sp.sqrt(2*sp.pi)*(Qconv**2-4)*sp.exp(-Qconv**2/8)/4,
+    (0, 3): sp.sqrt(2*sp.pi)*Qconv**3*sp.exp(-Qconv**2/8)/8,
 }
 for (a1, b1), closed in conv_forms.items():
     check("continuous-1d-convolution-%d%d" % (a1, b1), conv_1d(a1, b1)-closed)
 
-conv_pairs = [((0, 0, 0), (0, 0, 0)), ((2, 0, 0), (0, 0, 0)), ((2, 0, 0), (0, 2, 0))]
+conv_pairs = [((0, 0, 0), (0, 0, 0)), ((2, 0, 0), (0, 0, 0)), ((2, 0, 0), (0, 2, 0)),
+              ((1, 0, 0), (0, 0, 0)), ((1, 0, 0), (0, 1, 0))]
 
 
 def psi_3d(alpha, beta):
@@ -363,11 +477,16 @@ def psi_norm(alpha, beta):
 
 def psi_plancherel(alpha, beta):
     # exp(-2*pi*i*x*xi) convention: Plancherel on each continuous coordinate.
+    # The density is |g_alpha_hat g_beta_hat|^2, not the square: for an odd mode
+    # the transform is imaginary, so only squared modulus is nonnegative (the
+    # even-mode rows agreed with the square because their transform is real).
     total = sp.Integer(1)
     for r in range(3):
         left = sp.fourier_transform(mehler_1d(alpha[r], pconv), pconv, xconv)
         right = sp.fourier_transform(mehler_1d(beta[r], pconv), pconv, xconv)
-        total *= sp.integrate(sp.simplify((left*right)**2), (xconv, -sp.oo, sp.oo))
+        product_hat = sp.simplify(left*right)
+        total *= sp.integrate(sp.simplify(product_hat*sp.conjugate(product_hat)),
+                              (xconv, -sp.oo, sp.oo))
     return sp.simplify(total)
 
 
@@ -397,6 +516,67 @@ for alpha, beta in conv_pairs:
         entry["samples"].append({"q": [sstr(c) for c in point], "value": float(value)})
     conv_fixture["pairs"].append(entry)
 
+# ---------------------------------------------------------------------------
+# 7b. The 3 x 3 Psi overlap Gram (R6a).
+#     Psi_{alpha,beta}(Q) = int g_alpha(p) g_beta(Q-p) d^3p, and the Gram entry
+#     G[(alpha,beta),(gamma,delta)] = int Psi_{alpha,beta}(Q) Psi_{gamma,delta}(Q) d^3Q
+#     is the continuous overlap (no conjugation: the Psi are real). The three
+#     pairs below are the even seed, the even quadratic excitation and the first
+#     odd excitation.
+# ---------------------------------------------------------------------------
+gram_pairs = [((0, 0, 0), (0, 0, 0)), ((2, 0, 0), (0, 0, 0)), ((1, 0, 0), (0, 0, 0))]
+
+
+def conv_overlap_1d(left, right):
+    return sp.simplify(sp.integrate(conv_forms[left]*conv_forms[right],
+                                    (Qconv, -sp.oo, sp.oo)))
+
+
+def psi_overlap(pair_a, pair_b):
+    total = sp.Integer(1)
+    for r in range(3):
+        left = tuple(sorted((pair_a[0][r], pair_a[1][r])))
+        right = tuple(sorted((pair_b[0][r], pair_b[1][r])))
+        total *= conv_overlap_1d(left, right)
+    return sp.simplify(total)
+
+
+gram = sp.Matrix(3, 3, lambda i, j: psi_overlap(gram_pairs[i], gram_pairs[j]))
+pi = sp.pi
+check("overlap-gram-symmetric", gram - gram.T)
+check("overlap-gram-00", gram[0, 0] - 64*pi**sp.Rational(9, 2))
+check("overlap-gram-01", gram[0, 1] - 32*pi**sp.Rational(9, 2))
+check("overlap-gram-02-even-odd", gram[0, 2])
+check("overlap-gram-11", gram[1, 1] - 48*pi**sp.Rational(9, 2))
+check("overlap-gram-12-even-odd", gram[1, 2])
+check("overlap-gram-22", gram[2, 2] - 32*pi**sp.Rational(9, 2))
+assert sp.simplify(gram.det()) == 65536*pi**sp.Rational(27, 2)
+print("PHI4_MOM_CHECK|overlap-gram-determinant|0")
+print("CHECK overlap-gram-determinant (0 = ok): 0")
+assert gram[:2, :2].det() == 2048*pi**9
+print("PHI4_MOM_CHECK|overlap-gram-even-minor|0")
+print("CHECK overlap-gram-even-minor (0 = ok): 0")
+
+# Mutation control (parity blindness): replace the odd one-dimensional form
+# (0,1) by the even one (1,1) inside the odd pair. The mutilated Gram acquires
+# nonzero even/odd entries, so the zero block is a parity fact and not an
+# identity that any normalisation would reproduce.
+def psi_overlap_parity_blind(pair_a, pair_b):
+    total = sp.Integer(1)
+    for r in range(3):
+        left = tuple(sorted((pair_a[0][r], pair_a[1][r])))
+        right = tuple(sorted((pair_b[0][r], pair_b[1][r])))
+        left = (1, 1) if left == (0, 1) else left
+        right = (1, 1) if right == (0, 1) else right
+        total *= conv_overlap_1d(left, right)
+    return sp.simplify(total)
+
+
+gram_blind = sp.Matrix(3, 3, lambda i, j: psi_overlap_parity_blind(gram_pairs[i], gram_pairs[j]))
+assert sp.simplify(gram_blind[0, 2]) != 0
+print("PHI4_GRAM_CONTROL|parity-blind-odd-mode|" + sstr(sp.simplify(gram_blind[0, 2])))
+distinguish("parity-blind-odd-mode", gram[0, 2], gram_blind[0, 2], {})
+
 # Mutation control: treat the 3D convolution as one 1D convolution per axis and
 # drop the cross-coordinate factor Q2^2/4 in the (2,0,0)*(0,2,0) pair.
 conv_correct = psi_3d((2, 0, 0), (0, 2, 0))
@@ -408,6 +588,15 @@ conv_fixture["mutation_control"] = {
     "name": "drop-cross-coordinate-factor",
     "difference": sstr(conv_difference),
     "note": "the 3D convolution factorizes coordinate by coordinate; dropping the second coordinate's Q2^2/4 factor changes the value at Q=(1,1,0)",
+}
+conv_fixture["overlap_gram"] = {
+    "pairs": [[list(a), list(b)] for a, b in gram_pairs],
+    "entries": [[sstr(gram[i, j]) for j in range(3)] for i in range(3)],
+    "entries_float": [[float(gram[i, j]) for j in range(3)] for i in range(3)],
+    "determinant": sstr(gram.det()),
+    "determinant_float": float(gram.det()),
+    "even_minor": sstr(gram[:2, :2].det()),
+    "note": "G[i][j] = int Psi_i Psi_j d^3Q on L2(R^3) continuous; real Psi, no conjugation; even/odd entries vanish by parity",
 }
 print("PHI4_CONV_FIXTURE|" + json.dumps(conv_fixture, sort_keys=True))
 

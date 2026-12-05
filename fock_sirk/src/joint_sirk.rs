@@ -862,6 +862,11 @@ pub struct JointSirkResult {
     pub orthonormal_basis: Vec<NestedVector>,
     pub orthonormal_images: Vec<NestedVector>,
     pub orthogonality_defect: f64,
+    /// `R7`: `||B^{-1}|| ||DeltaB||` of the bounded-resolvent compression,
+    /// checked below 1 before the shift-residual inflation that relies on the
+    /// Neumann series is applied downstream. Zero for the forward-product
+    /// diagnostic, which forms no `B`.
+    pub neumann_shift_margin: f64,
     pub scales: Vec<f64>,
     pub shifts: Vec<C>,
     pub projected_action_tail_norms: Vec<f64>,
@@ -1215,6 +1220,7 @@ where
         return Err(JointSirkError::NonHermitian(defect));
     }
     let h_proj = (&reduced + reduced.adjoint()) * C::new(0.5, 0.0);
+    let mut neumann_shift_margin = 0.0_f64;
     let (projected_resolvent, function_generator, function_bounds, function_iterations) =
         match options.method {
             JointKrylovMethod::ForwardProducts => (
@@ -1257,6 +1263,24 @@ where
                 let inverse = bounded.clone().try_inverse().ok_or_else(|| {
                     JointSirkError::Invalid("singular bounded-resolvent compression".into())
                 })?;
+                // `R7`: verify the Neumann-series hypothesis
+                // `||B^-1|| ||dB|| < 1` where `B` is formed. Each column of
+                // `B` is one shifted solve, and the solver returns only after
+                // the *compressed* relative residual is at most
+                // `relative_tolerance`, so `||dB||_F <= (1+defect) sqrt(rank) tol`.
+                // (`shift_solve_error_bounds` is the full-operator residual
+                // `residual/|Im z|`, which also carries the window tail and is
+                // therefore not the compressed `dB`.) `inverse.norm()` is the
+                // Frobenius norm, an upper bound on the spectral one.
+                let delta_bound = (1.0 + orthogonality_defect)
+                    * (rank as f64).sqrt()
+                    * relative_tolerance;
+                neumann_shift_margin = inverse.norm() * delta_bound;
+                if !neumann_shift_margin.is_finite() || neumann_shift_margin >= 1.0 {
+                    return Err(JointSirkError::Invalid(format!(
+                        "bounded-resolvent Neumann inflation needs ||B^-1|| ||dB|| < 1, got {neumann_shift_margin:e}"
+                    )));
+                }
                 let generator = DMatrix::<C>::identity(rank, rank) * C::new(gamma, 0.0) - inverse;
                 (Some(bounded), generator, bounds, iterations_used)
             }
@@ -1273,6 +1297,7 @@ where
         orthonormal_basis: orthonormal,
         orthonormal_images,
         orthogonality_defect,
+        neumann_shift_margin,
         full_images: images,
         scales,
         shifts: shifts.to_vec(),

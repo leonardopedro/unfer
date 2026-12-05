@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Regenerate the phi4 symbolic fixtures from the `.cdb`.
+
+Sections of `docs/phi4_momentum_nested.cdb` are plain `sympy` code; only the
+`cadabra2-cli` runtime is Cadabra-specific.  This harness executes the
+self-contained sections under a plain `sympy` interpreter and writes the JSON
+payloads they print, so the fixtures can be reproduced on a host without
+Cadabra2 (the `.cdb` gate, `scripts/verify_cdb_modules.sh --strict`, still
+needs the engine):
+
+  section 7   -> docs/fixtures/phi4_momentum_convolution.json
+  section 2b  -> docs/fixtures/phi4_localized_quartic_gram.json
+
+Usage: scripts/gen-phi4-fixtures [cdb] [--only conv|gram] [--check]
+
+`--check` writes nothing: it recomputes each payload, compares it with the
+committed fixture and exits non-zero if the fixture is stale.  That is the mode
+`scripts/verify_cdb_modules.sh` runs when `cadabra2-cli` is absent, so the
+sections it covers get a recorded verdict instead of a bare UNAVAILABLE.
+"""
+
+import hashlib
+import json
+import pathlib
+import sys
+
+import sympy as sp
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+ONLY = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--only=")), None)
+CHECK = "--check" in sys.argv[1:]
+CDB = pathlib.Path(ARGS[0]) if ARGS else ROOT / "docs/phi4_momentum_nested.cdb"
+
+SECTIONS = {
+    "conv": {
+        "start": "# 7. Continuous Mehler--Hermite momentum convolution (Q4).",
+        "end": "# 8. Fixture.",
+        "variable": "conv_fixture",
+        "out": "docs/fixtures/phi4_momentum_convolution.json",
+    },
+    "gram": {
+        "start": "# 2b. Localized quartic Gram (R6a).",
+        "end": "# 3. Unconditional coercivity",
+        "variable": "localized_gram_fixture",
+        "out": "docs/fixtures/phi4_localized_quartic_gram.json",
+    },
+}
+
+PREAMBLE = """
+import json
+import sympy as sp
+
+def check(name, expr):
+    result = sp.simplify(expr)
+    if isinstance(result, sp.MatrixBase):
+        zero = all(sp.simplify(entry) == 0 for entry in result)
+    else:
+        zero = result == 0
+    if not zero:
+        raise AssertionError(name + ": " + str(result))
+    print("PHI4_MOM_CHECK|" + name + "|0")
+    print("CHECK " + name + " (0 = ok): 0")
+
+controls = {}
+def distinguish(name, correct, mutant, at):
+    difference = sp.simplify((correct-mutant).subs(at))
+    assert difference.is_zero is False, name
+    controls[name] = str(difference)
+    print("PHI4_MOM_CONTROL|" + name + "|" + str(difference))
+
+def He(n, z):
+    return sp.hermite_prob(n, z)
+
+def sstr(val):
+    return sp.sstr(sp.simplify(val))
+
+lam = sp.Symbol("lam", positive=True)
+v = sp.Symbol("v", positive=True)
+"""
+
+
+def section(text, marker):
+    lines = text.splitlines(keepends=True)
+    start = next(i for i, line in enumerate(lines) if marker["start"] in line)
+    end = next(i for i, line in enumerate(lines) if i > start and marker["end"] in line)
+    body = lines[start:end]
+    while body and body[-1].lstrip().startswith("# --"):
+        body.pop()
+    return "".join(body)
+
+
+def main():
+    text = CDB.read_text()
+    for name, marker in SECTIONS.items():
+        if ONLY and ONLY != name:
+            continue
+        namespace = {"__name__": "phi4_fixture_" + name}
+        exec(compile(PREAMBLE + section(text, marker), f"{CDB}:{name}", "exec"), namespace)
+        payload = namespace.get(marker["variable"])
+        if payload is None:
+            sys.exit(f"section {name} did not produce {marker['variable']}")
+        out = ROOT / marker["out"]
+        rendered = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode()
+        digest = hashlib.sha256(rendered).hexdigest()
+        if CHECK:
+            actual = out.read_bytes() if out.exists() else b""
+            if actual != rendered:
+                have = hashlib.sha256(actual).hexdigest() if actual else "<missing>"
+                sys.exit(f"{marker['out']} is stale: committed {have}, regenerated {digest}")
+            print(f"ok {marker['out']} (fixture matches the section)")
+            print(f"sha256 = {digest}")
+            continue
+        out.write_bytes(rendered)
+        print(f"wrote {marker['out']}")
+        print(f"sha256 = {digest}")
+
+
+if __name__ == "__main__":
+    main()

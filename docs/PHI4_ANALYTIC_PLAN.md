@@ -212,9 +212,24 @@ theorems in `BookProof/Phi4/`, the next Cadabra2 and analytic derivations close 
      on $\psi_m = |2m, 2m\rangle - |2m - 2, 2m + 2\rangle$ ($m = 1, 2, 3$) using the completed
      quartic $Q_{\rm comp} = \sum_{j,k} W_{jk}(a_k^\dagger)^2 a_j^2$, and add a `distinguish`
      control deleting $W_{00}, W_{11}$ that recovers $-2\,\mathrm{chainCoef}(m) < 0$ (feeding Lean `R6b` & Rust `R9`).
+     **Done (2026-12-05).** `docs/phi4_momentum_nested.cdb` §2b computes `W`
+     (`[[0.11882777, 0.07643789], [0.07643789, 0.10209337]]`, `det = 6.2888e-3 > 0`), verified
+     entry by entry against a direct 3-D Gaussian integral, and records
+     `⟨ψ_m, Q_comp ψ_m⟩ = 0.9180, 3.0509, 7.5048` for `m = 1,2,3` against the bare
+     `−9.798, −37.947, −81.976`. One correction was needed: the `j,k` sum already carries both
+     orderings, so the off-diagonal part is `W₀₁·⟨ψ,Tψ⟩`, not `2W₀₁·⟨ψ,Tψ⟩`. Bound by
+     `docs/fixtures/phi4_localized_quartic_gram.json`, `localized_quartic_gram` and the
+     `fock_sirk` test `completed_quartic_gram_restores_positivity_at_the_chain`.
    - Extend §7 (`phi4_momentum_convolution.json`) to odd-parity continuous Mehler–Hermite
      convolutions $(1,0,0)\!*\!(1,0,0)$ and $(1,0,0)\!*\!(0,1,0)$ and verify positive-definiteness
      of the $3\times 3$ continuous overlap Gram matrix $\int_{\mathbb{R}^3} \Psi_{\alpha\beta}(Q)\Psi_{\gamma\delta}(Q)\,d^3Q$.
+     **Done (2026-12-05), odd-parity bullet only.** §7 admits `He₁`/`He₃` and the odd pairs
+     `(1,0,0)∗(0,0,0)` and `(1,0,0)∗(0,1,0)`; new §7b forms the `3×3` overlap Gram
+     (`64/32/32/48/32 · π^{9/2}`, determinant `65536π^{27/2}`), whose mixed even/odd entries
+     vanish exactly by parity. Positivity is certified by the two exact leading minors. The
+     module was executed through `scripts/gen-phi4-fixtures` under `sympy 1.13.3`, because
+     this host has no `cadabra2-cli`; see [`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md)
+     §8.9. The $2\times 2$ quartic Gram `W` above is **not** done and stays an extension.
 
 All new checks must print `(0 = ok): 0` and pass `scripts/verify_cdb_modules.sh --strict`.
 [`Replay and checks`](VERIFY_PHI4_MOMENTUM.md) · [`Master work order`](../../timepiece/PHI4_IMPROVEMENT_PLAN.md) · [`Numerical plan`](PHI4_NUMERICAL_PLAN.md)

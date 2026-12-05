@@ -40,6 +40,15 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C4",
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -144,6 +153,15 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C8",
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -248,6 +266,15 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C12",
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -352,6 +379,15 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C16",
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -456,6 +492,15 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C20",
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -560,6 +605,15 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C22",
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -664,6 +718,15 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C24",
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -768,6 +831,15 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C26",
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -872,6 +944,15 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C28",
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -976,6 +1057,15 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C30",
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -1080,6 +1170,15 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C32",
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -1184,6 +1283,15 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C34",
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -1288,6 +1396,15 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C36",
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -1392,6 +1509,15 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C38",
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -1496,6 +1622,15 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C40",
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -1600,6 +1735,15 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C42",
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -1704,6 +1848,15 @@
         "id": "cutoff_sweep.method_contrast_fixed_rank_4.C44",
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -1771,7 +1924,7 @@
       }
     ],
     "note": "the m=2 tail sweep follows the plan literally; at m=2 the ForwardProducts contrast is not yet visible (forward error 1.9e-3, 1.3e-3, 1.3e-3), so the method contrast is recorded at m=4 where it is. C = 16 and 20 extend the plan's C <= 12 range to windows that cover the seed many times over; C = 22 ... 44 extend it further to measure the tail's slow decay and to test whether the rank-4 inside-window error ever leaves its plateau. Every C >= 16 cell solves to 1e-10 relative residual with a 1024-step cap because the smallest scheduled shift stalls just above 1e-13 there",
-    "runtime_ms": 10600,
+    "runtime_ms": 172,
     "status": "measured",
     "tail_sweep_fixed_rank_2": [
       {
@@ -1787,6 +1940,15 @@
         "inside_window_error": 0.013855361542168265,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -1873,6 +2035,15 @@
         "inside_window_error": 0.013219412751013015,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -1959,6 +2130,15 @@
         "inside_window_error": 0.012556001906657399,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -2045,6 +2225,15 @@
         "inside_window_error": 0.013366146670710344,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -2131,6 +2320,15 @@
         "inside_window_error": 0.01332510078891691,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -2217,6 +2415,15 @@
         "inside_window_error": 0.013290920471362933,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -2303,6 +2510,15 @@
         "inside_window_error": 0.013292544972468234,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -2389,6 +2605,15 @@
         "inside_window_error": 0.013301292478642424,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -2475,6 +2700,15 @@
         "inside_window_error": 0.013309716764985269,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -2561,6 +2795,15 @@
         "inside_window_error": 0.013315143451115063,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -2647,6 +2890,15 @@
         "inside_window_error": 0.013316033525194837,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -2733,6 +2985,15 @@
         "inside_window_error": 0.01331552337551245,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -2819,6 +3080,15 @@
         "inside_window_error": 0.013315154001421692,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -2905,6 +3175,15 @@
         "inside_window_error": 0.013314748798301634,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -2991,6 +3270,15 @@
         "inside_window_error": 0.013314587872412798,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -3077,6 +3365,15 @@
         "inside_window_error": 0.013314710473702585,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -3163,6 +3460,15 @@
         "inside_window_error": 0.013314808215602936,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -3575,7 +3881,7 @@
       "variance": 21.06250000000001
     }
   },
-  "peak_rss_kb": 112220,
+  "peak_rss_kb": 37896,
   "rank_sweep": {
     "cells": [
       {
@@ -3591,6 +3897,15 @@
         "inside_window_error": 0.013219412751013015,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -3666,6 +3981,15 @@
         "inside_window_error": 0.0030742020154678196,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -3753,6 +4077,15 @@
         "inside_window_error": 0.0002525224603966425,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -3842,7 +4175,7 @@
     ],
     "hermite_cutoff": 8,
     "return_probability_window_exact": 0.9667365063147728,
-    "runtime_ms": 79,
+    "runtime_ms": 81,
     "status": "measured",
     "window_labels": 70
   },
@@ -3868,6 +4201,15 @@
     "model": "ScalarMomCont (continuous k in R^3, phi in R), lambda = v = 1, unit Mehler widths",
     "momentum_support": {
       "ball_weight_fraction": 0.0009999841228128614,
+      "combined_wall_floor": 0.12136422021558133,
+      "combined_wall_floor_inputs": {
+        "c": -0.9757269695656028,
+        "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+        "k_eff": 0.155798043743807,
+        "lambda": 1.0,
+        "regime": "double well (c < 0)",
+        "v": 1.0
+      },
       "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
       "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
       "fraction_tolerance": 0.001,
@@ -3974,32 +4316,50 @@
         "certified_charge": {
           "interval": {
             "amplitude_bound": {
-              "hi": 0.00013633163128769235,
-              "lo": 0.0001363316312876923
+              "hi": 0.0001363316312890804,
+              "lo": 0.00013633163128908023
             },
+            "declared_inputs": "the f64 matrices enter as exact intervals; shift-solve residuals are charged through generator_inflation",
             "defect_action_integral": {
-              "hi": 0.06133003641957268,
-              "lo": 0.06133003641957268
+              "hi": 0.06133003641961218,
+              "lo": 0.06133003641961218
             },
             "degree": 24,
             "initial_leakage": {
-              "hi": 3.6853342841373367e-8,
-              "lo": 3.6853342841373367e-8
+              "hi": 3.685334284982306e-8,
+              "lo": 3.685334284982306e-8
+            },
+            "integrand_integration": "exact polynomial interval integration (sum c_k/(k+1)), no quadrature nodes",
+            "neumann_shift_margin": 1.707587856902091e-10,
+            "orthogonality_defect": {
+              "hi": 3.671189240813238e-15,
+              "lo": 3.671189240813238e-15
+            },
+            "orthogonality_inflation": {
+              "hi": 5.004992179709874e-19,
+              "lo": 5.004992179709874e-19
             },
             "overlap_integral": {
-              "hi": 0.000010849856517351374,
-              "lo": 0.000010849856517351374
+              "hi": 0.000010849856518713774,
+              "lo": 0.000010849856518713774
             },
             "probability_bound": {
-              "hi": 0.00027268184888907436,
-              "lo": 0.00027268184888907404
+              "hi": 0.00027268184889185084,
+              "lo": 0.0002726818488918503
+            },
+            "real_symmetry_defect": {
+              "hi": 0.0,
+              "lo": 0.0
+            },
+            "real_symmetry_inflation": {
+              "hi": 0.0,
+              "lo": 0.0
             },
             "replacement_integral": {
-              "hi": 0.00012544492142749957,
-              "lo": 0.00012544492142749957
+              "hi": 0.00012544492142751624,
+              "lo": 0.00012544492142751624
             },
             "rounding": "f64-directed-endpoints",
-            "sampled_values_enclosed": false,
             "time": 0.05,
             "truncation_remainder": {
               "hi": 2.63823804922011e-23,
@@ -4007,11 +4367,11 @@
             }
           },
           "kind": "2 a + a^2 from the interval-enclosed amplitude bound",
-          "value": 0.00027268184888907436
+          "value": 0.00027268184889185084
         },
         "certified_interval": [
-          0.9664334628021385,
-          0.9669788264999166
+          0.9664334628021357,
+          0.9669788264999194
         ],
         "full_action_defect": {
           "defect_action_envelope": 3.758198758122523,
@@ -4039,6 +4399,15 @@
         "measured_amplitude_gap": 0.00001027624703517791,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -4054,7 +4423,7 @@
         "requested_rank": 6,
         "return_probability_sirk": 0.9667061446510276,
         "return_probability_window_exact": 0.9667225765802239,
-        "runtime_ms": 7226,
+        "runtime_ms": 6640,
         "sampled_charge": {
           "kind": "2 a + a^2 from the sampled amplitude-overlap estimate",
           "value": 0.00024821564473480426
@@ -4157,32 +4526,50 @@
         "certified_charge": {
           "interval": {
             "amplitude_bound": {
-              "hi": 0.0002046783684208836,
-              "lo": 0.00020467836842088356
+              "hi": 0.0002046783684227221,
+              "lo": 0.00020467836842272193
             },
+            "declared_inputs": "the f64 matrices enter as exact intervals; shift-solve residuals are charged through generator_inflation",
             "defect_action_integral": {
-              "hi": 0.07276968345360216,
-              "lo": 0.07276968345360216
+              "hi": 0.07276968345365223,
+              "lo": 0.07276968345365223
             },
             "degree": 24,
             "initial_leakage": {
-              "hi": 4.5606840914172585e-8,
-              "lo": 4.5606840914172585e-8
+              "hi": 4.560684092268902e-8,
+              "lo": 4.560684092268902e-8
+            },
+            "integrand_integration": "exact polynomial interval integration (sum c_k/(k+1)), no quadrature nodes",
+            "neumann_shift_margin": 1.7123087647413783e-10,
+            "orthogonality_defect": {
+              "hi": 2.8945770337293927e-15,
+              "lo": 2.8945770337293927e-15
+            },
+            "orthogonality_inflation": {
+              "hi": 5.92457304537613e-19,
+              "lo": 5.92457304537613e-19
             },
             "overlap_integral": {
-              "hi": 0.000015418495831388077,
-              "lo": 0.000015418495831388077
+              "hi": 0.00001541849583318893,
+              "lo": 0.00001541849583318893
             },
             "probability_bound": {
-              "hi": 0.00040939863007626677,
-              "lo": 0.00040939863007626644
+              "hi": 0.0004093986300799445,
+              "lo": 0.00040939863007994395
+            },
+            "real_symmetry_defect": {
+              "hi": 0.0,
+              "lo": 0.0
+            },
+            "real_symmetry_inflation": {
+              "hi": 0.0,
+              "lo": 0.0
             },
             "replacement_integral": {
-              "hi": 0.00018921426574858134,
-              "lo": 0.00018921426574858134
+              "hi": 0.0001892142657486098,
+              "lo": 0.0001892142657486098
             },
             "rounding": "f64-directed-endpoints",
-            "sampled_values_enclosed": false,
             "time": 0.05,
             "truncation_remainder": {
               "hi": 3.760051846441292e-23,
@@ -4190,11 +4577,11 @@
             }
           },
           "kind": "2 a + a^2 from the interval-enclosed amplitude bound",
-          "value": 0.00040939863007626677
+          "value": 0.0004093986300799445
         },
         "certified_interval": [
-          0.9646139184942887,
-          0.9654327157544412
+          0.964613918494285,
+          0.9654327157544449
         ],
         "full_action_defect": {
           "defect_action_envelope": 4.373910844799158,
@@ -4222,6 +4609,15 @@
         "measured_amplitude_gap": 0.000014474147703739577,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -4237,7 +4633,7 @@
         "requested_rank": 6,
         "return_probability_sirk": 0.965023317124365,
         "return_probability_window_exact": 0.9650417348371986,
-        "runtime_ms": 7052,
+        "runtime_ms": 6489,
         "sampled_charge": {
           "kind": "2 a + a^2 from the sampled amplitude-overlap estimate",
           "value": 0.00037112055778065766
@@ -4340,32 +4736,50 @@
         "certified_charge": {
           "interval": {
             "amplitude_bound": {
-              "hi": 0.00013633163128769235,
-              "lo": 0.0001363316312876923
+              "hi": 0.0001363316312890804,
+              "lo": 0.00013633163128908023
             },
+            "declared_inputs": "the f64 matrices enter as exact intervals; shift-solve residuals are charged through generator_inflation",
             "defect_action_integral": {
-              "hi": 0.06133003641957268,
-              "lo": 0.06133003641957268
+              "hi": 0.06133003641961218,
+              "lo": 0.06133003641961218
             },
             "degree": 24,
             "initial_leakage": {
-              "hi": 3.6853342841373367e-8,
-              "lo": 3.6853342841373367e-8
+              "hi": 3.685334284982306e-8,
+              "lo": 3.685334284982306e-8
+            },
+            "integrand_integration": "exact polynomial interval integration (sum c_k/(k+1)), no quadrature nodes",
+            "neumann_shift_margin": 1.707587856902091e-10,
+            "orthogonality_defect": {
+              "hi": 3.671189240813238e-15,
+              "lo": 3.671189240813238e-15
+            },
+            "orthogonality_inflation": {
+              "hi": 5.004992179709874e-19,
+              "lo": 5.004992179709874e-19
             },
             "overlap_integral": {
-              "hi": 0.000010849856517351374,
-              "lo": 0.000010849856517351374
+              "hi": 0.000010849856518713774,
+              "lo": 0.000010849856518713774
             },
             "probability_bound": {
-              "hi": 0.00027268184888907436,
-              "lo": 0.00027268184888907404
+              "hi": 0.00027268184889185084,
+              "lo": 0.0002726818488918503
+            },
+            "real_symmetry_defect": {
+              "hi": 0.0,
+              "lo": 0.0
+            },
+            "real_symmetry_inflation": {
+              "hi": 0.0,
+              "lo": 0.0
             },
             "replacement_integral": {
-              "hi": 0.00012544492142749957,
-              "lo": 0.00012544492142749957
+              "hi": 0.00012544492142751624,
+              "lo": 0.00012544492142751624
             },
             "rounding": "f64-directed-endpoints",
-            "sampled_values_enclosed": false,
             "time": 0.05,
             "truncation_remainder": {
               "hi": 2.63823804922011e-23,
@@ -4373,11 +4787,11 @@
             }
           },
           "kind": "2 a + a^2 from the interval-enclosed amplitude bound",
-          "value": 0.00027268184888907436
+          "value": 0.00027268184889185084
         },
         "certified_interval": [
-          0.9664334628021385,
-          0.9669788264999166
+          0.9664334628021357,
+          0.9669788264999194
         ],
         "full_action_defect": {
           "defect_action_envelope": 3.758198758122523,
@@ -4405,6 +4819,15 @@
         "measured_amplitude_gap": 0.00001027624703517791,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.12136422021558133,
+          "combined_wall_floor_inputs": {
+            "c": -0.9757269695656028,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.155798043743807,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -4420,7 +4843,7 @@
         "requested_rank": 6,
         "return_probability_sirk": 0.9667061446510276,
         "return_probability_window_exact": 0.9667225765802239,
-        "runtime_ms": 7130,
+        "runtime_ms": 6831,
         "sampled_charge": {
           "kind": "2 a + a^2 from the sampled amplitude-overlap estimate",
           "value": 0.00024821564473480426
@@ -4523,32 +4946,50 @@
         "certified_charge": {
           "interval": {
             "amplitude_bound": {
-              "hi": 0.0032715243983243492,
-              "lo": 0.0032715243983243484
+              "hi": 0.0032715243983544853,
+              "lo": 0.0032715243983544827
             },
+            "declared_inputs": "the f64 matrices enter as exact intervals; shift-solve residuals are charged through generator_inflation",
             "defect_action_integral": {
-              "hi": 0.2517924884434675,
-              "lo": 0.2517924884434675
+              "hi": 0.25179248844438545,
+              "lo": 0.25179248844438545
             },
             "degree": 24,
             "initial_leakage": {
-              "hi": 1.7511250360414144e-7,
-              "lo": 1.7511250360414144e-7
+              "hi": 1.7511250361757697e-7,
+              "lo": 1.7511250361757697e-7
+            },
+            "integrand_integration": "exact polynomial interval integration (sum c_k/(k+1)), no quadrature nodes",
+            "neumann_shift_margin": 1.7183633615726997e-10,
+            "orthogonality_defect": {
+              "hi": 2.999335766050605e-15,
+              "lo": 2.999335766050605e-15
+            },
+            "orthogonality_inflation": {
+              "hi": 9.812400137491763e-18,
+              "lo": 9.812400137491763e-18
             },
             "overlap_integral": {
-              "hi": 0.00014879799010354233,
-              "lo": 0.00014879799010354233
+              "hi": 0.00014879799013256355,
+              "lo": 0.00014879799013256355
             },
             "probability_bound": {
-              "hi": 0.006553751668537532,
-              "lo": 0.006553751668537527
+              "hi": 0.006553751668598001,
+              "lo": 0.006553751668597992
+            },
+            "real_symmetry_defect": {
+              "hi": 0.0,
+              "lo": 0.0
+            },
+            "real_symmetry_inflation": {
+              "hi": 0.0,
+              "lo": 0.0
             },
             "replacement_integral": {
-              "hi": 0.0031225512957172023,
-              "lo": 0.0031225512957172023
+              "hi": 0.003122551295718293,
+              "lo": 0.003122551295718293
             },
             "rounding": "f64-directed-endpoints",
-            "sampled_values_enclosed": false,
             "time": 0.05,
             "truncation_remainder": {
               "hi": 6.466526330116836e-23,
@@ -4556,11 +4997,11 @@
             }
           },
           "kind": "2 a + a^2 from the interval-enclosed amplitude bound",
-          "value": 0.006553751668537532
+          "value": 0.006553751668598001
         },
         "certified_interval": [
-          0.901711496234706,
-          0.9148189995717811
+          0.9017114962346456,
+          0.9148189995718415
         ],
         "full_action_defect": {
           "defect_action_envelope": 14.68785346268168,
@@ -4588,6 +5029,15 @@
         "measured_amplitude_gap": 0.00013709607502269608,
         "momentum_support": {
           "ball_weight_fraction": 0.0009999841228128614,
+          "combined_wall_floor": 0.14341001110086457,
+          "combined_wall_floor_inputs": {
+            "c": -0.9453856815226063,
+            "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+            "k_eff": 0.23369706561571052,
+            "lambda": 1.0,
+            "regime": "double well (c < 0)",
+            "v": 1.0
+          },
           "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
           "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
           "fraction_tolerance": 0.001,
@@ -4603,7 +5053,7 @@
         "requested_rank": 6,
         "return_probability_sirk": 0.9082652479032436,
         "return_probability_window_exact": 0.9081306068945485,
-        "runtime_ms": 13966,
+        "runtime_ms": 9766,
         "sampled_charge": {
           "kind": "2 a + a^2 from the sampled amplitude-overlap estimate",
           "value": 0.00668217258572728
@@ -4809,6 +5259,15 @@
       "id": "responses.change_of_basis",
       "momentum_support": {
         "ball_weight_fraction": 0.0009999841228128614,
+        "combined_wall_floor": 0.12136422021558133,
+        "combined_wall_floor_inputs": {
+          "c": -0.9757269695656028,
+          "formula": "max(7/64, k_eff/2) + lambda/4 (v^4 - c^2)",
+          "k_eff": 0.155798043743807,
+          "lambda": 1.0,
+          "regime": "double well (c < 0)",
+          "v": 1.0
+        },
         "definition": "largest ball radius, on a 1e-6 grid of the Mehler width, whose k-space weight is at most fraction_tolerance; equal to the phi^2|psi|^2 mass fraction because the seed factorises in (phi, k)",
         "density": "|psi_k(k)|^2 = exp(-|k|^2/(2 width_k^2)); He_0 in every k mode",
         "fraction_tolerance": 0.001,
@@ -4851,12 +5310,12 @@
       "cell_a": "lambda = 1.0",
       "cell_b": "lambda = 1.1",
       "certified": {
-        "certified_charge": 0.0006820804789653412,
+        "certified_charge": 0.0006820804789717953,
         "difference": 0.0016828275266626003,
         "excludes_zero": true,
         "interval": [
-          0.001000747047697259,
-          0.0023649080056279415
+          0.001000747047690805,
+          0.0023649080056343955
         ]
       },
       "exact": {
@@ -4882,12 +5341,12 @@
       "cell_a": "width_k = 1.0",
       "cell_b": "width_k = 1.5",
       "certified": {
-        "certified_charge": 0.006826433517426607,
+        "certified_charge": 0.006826433517489852,
         "difference": 0.058440896747783966,
         "excludes_zero": true,
         "interval": [
-          0.05161446323035736,
-          0.06526733026521057
+          0.051614463230294116,
+          0.06526733026527382
         ]
       },
       "exact": {
@@ -4913,12 +5372,12 @@
       "cell_a": "lambda = 1.0, width_k = 1.0",
       "cell_b": "lambda = 1.0, width_k = 1.0",
       "certified": {
-        "certified_charge": 0.0005453636977781487,
+        "certified_charge": 0.0005453636977837017,
         "difference": 0.0,
         "excludes_zero": false,
         "interval": [
-          -0.0005453636977781487,
-          0.0005453636977781487
+          -0.0005453636977837017,
+          0.0005453636977837017
         ]
       },
       "contains_zero": true,
@@ -4941,22 +5400,25 @@
         "sharp_charge": 0.00003286385839262884
       }
     },
-    "runtime_ms": 22,
+    "runtime_ms": 29756,
     "status": "measured",
     "time": 0.05
   },
-  "runtime_ms": 10834,
+  "runtime_ms": 30142,
   "schema": "phi4-momentum-sirk-sweep/v1",
   "selection": {
     "cells": [
-      "cutoff_sweep.method_contrast_fixed_rank_4.C22"
+      "responses.base",
+      "responses.coupled",
+      "responses.null_control",
+      "responses.spread"
     ],
-    "merged_from": "target/tmp/phi4_cells_full.json",
+    "merged_from": "docs/fixtures/phi4_momentum_sirk_sweep.json",
     "note": "a merged record's root runtime_ms and peak_rss_kb describe the last invocation only; each cell's runtime_ms is that cell's own measure"
   },
   "source_revision": {
     "crate": "fock_sirk",
-    "git_head": "9d34c5c41880663284415526ba400de157eb5c1a",
+    "git_head": "7f2f1cd9e47b46fe269b686ac5ed18fef7ce5d70",
     "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
     "version": "0.1.0"
   }

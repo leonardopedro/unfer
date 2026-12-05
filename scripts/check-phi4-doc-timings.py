@@ -462,7 +462,7 @@ def main():
         return 1
 
     print(
-        "ok phi4-doc-timings: §2 digests (5), §3 cutoff lists (17 + 17), §5.2 "
+        "ok phi4-doc-timings: §2 digests (6), §3 cutoff lists (17 + 17), §5.2 "
         "runtime column (17), §8.5 sweep tables (7 + 7), the summed cell clock "
         "and its largest cell, and the record's root clock and peak all match "
         "the record, and no heading is deeper than `###`"

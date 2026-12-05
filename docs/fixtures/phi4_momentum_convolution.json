@@ -5,6 +5,84 @@
     "name": "drop-cross-coordinate-factor",
     "note": "the 3D convolution factorizes coordinate by coordinate; dropping the second coordinate's Q2^2/4 factor changes the value at Q=(1,1,0)"
   },
+  "overlap_gram": {
+    "determinant": "65536*pi**(27/2)",
+    "determinant_float": 337289803208.15234,
+    "entries": [
+      [
+        "64*pi**(9/2)",
+        "32*pi**(9/2)",
+        "0"
+      ],
+      [
+        "32*pi**(9/2)",
+        "48*pi**(9/2)",
+        "0"
+      ],
+      [
+        "0",
+        "0",
+        "32*pi**(9/2)"
+      ]
+    ],
+    "entries_float": [
+      [
+        11049.79958505111,
+        5524.899792525555,
+        0.0
+      ],
+      [
+        5524.899792525555,
+        8287.349688788332,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        5524.899792525555
+      ]
+    ],
+    "even_minor": "2048*pi**9",
+    "note": "G[i][j] = int Psi_i Psi_j d^3Q on L2(R^3) continuous; real Psi, no conjugation; even/odd entries vanish by parity",
+    "pairs": [
+      [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      [
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      [
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ]
+    ]
+  },
   "pairs": [
     {
       "alpha": [
@@ -126,6 +204,88 @@
             "17/10"
           ],
           "value": 1.3710461916170757
+        }
+      ]
+    },
+    {
+      "alpha": [
+        1,
+        0,
+        0
+      ],
+      "beta": [
+        0,
+        0,
+        0
+      ],
+      "closed_form": "sqrt(2)*pi**(3/2)*Q1*exp(-Q1**2/8 - Q2**2/8 - Q3**2/8)",
+      "plancherel": "32*pi**(9/2)",
+      "plancherel_float": 5524.899792525555,
+      "samples": [
+        {
+          "q": [
+            "7/10",
+            "-11/10",
+            "2/5"
+          ],
+          "value": 4.368822295177139
+        },
+        {
+          "q": [
+            "0",
+            "0",
+            "0"
+          ],
+          "value": 0.0
+        },
+        {
+          "q": [
+            "-23/10",
+            "9/10",
+            "17/10"
+          ],
+          "value": -5.887476936627271
+        }
+      ]
+    },
+    {
+      "alpha": [
+        1,
+        0,
+        0
+      ],
+      "beta": [
+        0,
+        1,
+        0
+      ],
+      "closed_form": "sqrt(2)*pi**(3/2)*Q1*Q2*exp(-Q1**2/8 - Q2**2/8 - Q3**2/8)/2",
+      "plancherel": "16*pi**(9/2)",
+      "plancherel_float": 2762.4498962627777,
+      "samples": [
+        {
+          "q": [
+            "7/10",
+            "-11/10",
+            "2/5"
+          ],
+          "value": -2.4028522623474267
+        },
+        {
+          "q": [
+            "0",
+            "0",
+            "0"
+          ],
+          "value": 0.0
+        },
+        {
+          "q": [
+            "-23/10",
+            "9/10",
+            "17/10"
+          ],
+          "value": -2.649364621482272
         }
       ]
     }

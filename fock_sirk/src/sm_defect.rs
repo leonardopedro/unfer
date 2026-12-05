@@ -108,6 +108,13 @@ impl Interval {
             hi: upper.iter().copied().fold(f64::NEG_INFINITY, f64::max),
         }
     }
+    pub fn div_positive(self, divisor: f64) -> Self {
+        assert!(divisor > 0.0, "interval division by a positive constant");
+        Self {
+            lo: down(self.lo / divisor),
+            hi: up(self.hi / divisor),
+        }
+    }
     pub fn square_upper(self) -> f64 {
         mul_up(self.lo, self.lo).max(mul_up(self.hi, self.hi))
     }
@@ -673,16 +680,28 @@ fn norms_grid(norms: &impl Fn(f64) -> (f64, f64), time: f64, panels: usize) -> V
 /// * `initial_leakage` repeats the directed `||psi - sum c_j v_j||` enclosure;
 /// * the two integrals are computed **exactly**, not by quadrature: replacing
 ///   `e^{sG}` by its Taylor polynomial makes `||r(s)||^2` and
-///   `|<u(t-s), r(s)>|^2` polynomials in `s`, which are integrated term by term
-///   in `Interval` arithmetic. The only truncation is the exponential tail,
-///   bounded from `||G||`, `||D||`, `||V||`, `||c||`; the integrals are then
-///   converted to `int ||r||` and `int |<u,r>|` with Cauchy–Schwarz,
+///   `|<u(t-s), r(s)>|^2` polynomials in `s`, whose coefficients are formed in
+///   `Interval` arithmetic and integrated analytically
+///   (`int_0^1 sum_k c_k x^k dx = sum_k c_k/(k+1)`; a partial cell uses
+///   `(b^{k+1} - a^{k+1})/(k+1)`). No quadrature nodes and no `f64` Newton
+///   iteration enter the enclosure. The only truncation is the exponential
+///   tail, bounded from `||G||`, `||D||`, `||V||`, `||c||`; the integrals are
+///   then converted to `int ||r||` and `int |<u,r>|` with Cauchy–Schwarz,
 ///   `int f <= sqrt(t * int f^2)`;
 /// * the **signed** pairing `int <u,r>` is enclosed directly: both `u` and `r`
-///   are polynomials in the local time, so their inner product is too, and
-///   Gauss-Legendre integrates it exactly. No absolute value and no
+///   are polynomials in the local time, so their inner product is too, and its
+///   coefficients are integrated exactly. No absolute value and no
 ///   `sqrt(t * int |<u,r>|^2)` step is taken, so the term keeps the defect's
 ///   cancellation against the seed;
+/// * `R7` charges the two hypotheses of the Duhamel assembly instead of
+///   assuming them. `real_symmetry_defect` is the relative imaginary part of
+///   `psi` (the state, not the complex-by-construction SIRK basis, whose shift
+///   solves are `z = i gamma`) and adds a relative surcharge that is exactly
+///   zero for the real Mehler seed; `orthogonality_defect` measures
+///   `||V*V - I||_F` and adds it as a relative surcharge on the charge; the
+///   Neumann-series hypothesis `||B^{-1}|| ||DeltaB|| < 1` behind the
+///   shift-residual inflation is checked where `B` is formed (`joint_sirk`) and
+///   its verified margin is recorded here;
 /// * a second-derivative (mean-value) remainder is **not** used: on this
 ///   operator `max |(|<u,r>|^2)''| ~ ||D||^2 ||G||^2 ~ 1e10` while the measured
 ///   integrand is `~1e-8`, so that route inflates the charge by nine orders of
@@ -696,11 +715,13 @@ fn norms_grid(norms: &impl Fn(f64) -> (f64, f64), time: f64, panels: usize) -> V
 ///   and generator norms, because `G` is built from the numerically solved
 ///   bounded resolvent.
 ///
-/// Scope, stated plainly: the quadrature, the leakage and the algebraic
-/// majorants are enclosed, but the **sampled** values are Padé `exp()` point
-/// evaluations of the declared `f64` matrices. They are not themselves
-/// enclosed, exactly as the measured map error is not; the field names say so
-/// (`sampled_values_enclosed: false`).
+/// Scope, stated plainly: every step of the assembly is interval arithmetic
+/// over the **declared** `f64` matrices, which enter as exact point intervals;
+/// the only widening is directed rounding and the Taylor tail. The declared
+/// matrices themselves are not certified physical data: the reduced generator
+/// is built from a numerically solved bounded resolvent, and its residual is
+/// charged through `generator_inflation` under the Neumann hypothesis that
+/// `joint_sirk` verifies (`neumann_shift_margin`) and records here.
 #[derive(Clone, Debug)]
 pub struct AmplitudeIntervalTerms {
     pub initial_leakage: Interval,
@@ -709,12 +730,24 @@ pub struct AmplitudeIntervalTerms {
     pub replacement_integral: Interval,
     /// The Taylor tail of the exponential, the only truncation in the integrals.
     pub truncation_remainder: Interval,
+    /// `R7`: the relative imaginary-part defect of `psi`; zero for the real
+    /// Mehler seed. The SIRK basis is complex by construction and is not charged.
+    pub real_symmetry_defect: Interval,
+    /// The surcharge this defect adds to `amplitude_bound`.
+    pub real_symmetry_inflation: Interval,
+    /// `R7`: `||V*V - I||_F`, charged instead of assuming an exact isometry.
+    pub orthogonality_defect: Interval,
+    /// The relative surcharge `||V*V - I||_F * (leakage + overlap + replacement)`.
+    pub orthogonality_inflation: Interval,
     pub amplitude_bound: Interval,
     pub probability_bound: Interval,
     /// Taylor degree of the exact polynomial integrands.
     pub degree: usize,
     /// `||G||_F` used for the Taylor scaling (a diagnostic of conditioning).
     pub generator_norm: f64,
+    /// `||B^{-1}|| ||DeltaB||` verified by `joint_sirk` before the shift-residual
+    /// inflation is applied; zero when no bounded resolvent is formed.
+    pub neumann_shift_margin: f64,
     pub time: f64,
 }
 
@@ -727,43 +760,73 @@ impl AmplitudeIntervalTerms {
             "overlap_integral": interval(self.overlap_integral),
             "replacement_integral": interval(self.replacement_integral),
             "truncation_remainder": interval(self.truncation_remainder),
+            "real_symmetry_defect": interval(self.real_symmetry_defect),
+            "real_symmetry_inflation": interval(self.real_symmetry_inflation),
+            "orthogonality_defect": interval(self.orthogonality_defect),
+            "orthogonality_inflation": interval(self.orthogonality_inflation),
             "amplitude_bound": interval(self.amplitude_bound),
             "probability_bound": interval(self.probability_bound),
             "degree": self.degree,
+            "neumann_shift_margin": self.neumann_shift_margin,
             "time": self.time,
             "rounding": "f64-directed-endpoints",
-            "sampled_values_enclosed": false,
+            "integrand_integration": "exact polynomial interval integration (sum c_k/(k+1)), no quadrature nodes",
+            "declared_inputs": "the f64 matrices enter as exact intervals; shift-solve residuals are charged through generator_inflation",
         })
     }
 }
 
-/// `n`-point Gauss-Legendre nodes and weights on `[-1, 1]` (Newton iteration on
-/// the Legendre recurrence). Exact for polynomials of degree `<= 2n-1`.
-fn gauss_legendre(n: usize) -> Vec<(f64, f64)> {
-    let mut nodes = Vec::with_capacity(n);
-    for index in 0..n {
-        let mut x = (std::f64::consts::PI * (index as f64 + 0.75) / (n as f64 + 0.5)).cos();
-        let mut derivative = 0.0_f64;
-        for _ in 0..100 {
-            let mut previous = 1.0_f64;
-            let mut current = x;
-            for k in 2..=n {
-                let next =
-                    ((2 * k - 1) as f64 * x * current - (k - 1) as f64 * previous) / k as f64;
-                previous = current;
-                current = next;
-            }
-            derivative = n as f64 * (x * current - previous) / (x * x - 1.0);
-            let step = current / derivative;
-            x -= step;
-            if step.abs() < 1e-16 {
-                break;
-            }
+/// Outward-rounded interval power of a nonnegative point, by squaring.
+fn interval_pow(mut base: Interval, mut exponent: usize) -> Interval {
+    let mut result = Interval::point(1.0);
+    while exponent > 0 {
+        if exponent & 1 == 1 {
+            result = result.mul(base);
         }
-        let weight = 2.0 / ((1.0 - x * x) * derivative * derivative);
-        nodes.push((x, weight));
+        base = base.mul(base);
+        exponent >>= 1;
     }
-    nodes
+    result
+}
+
+/// Exact enclosure of `int_a^b sum_k c_k x^k dx` for `0 <= a <= b`, using
+/// `int x^k dx = (b^{k+1} - a^{k+1})/(k+1)` in interval arithmetic.
+fn integrate_polynomial(coefficients: &[Interval], a: Interval, b: Interval) -> Interval {
+    let mut total = Interval::point(0.0);
+    for (k, coefficient) in coefficients.iter().enumerate() {
+        let weight = interval_pow(b, k + 1)
+            .sub(interval_pow(a, k + 1))
+            .div_positive((k + 1) as f64);
+        total = total.add(coefficient.mul(weight));
+    }
+    total
+}
+
+/// `int_0^1 sum_k c_k x^k dx = sum_k c_k/(k+1)` with directed rounding.
+fn integrate_unit(coefficients: &[Interval]) -> Interval {
+    let mut total = Interval::point(0.0);
+    for (k, coefficient) in coefficients.iter().enumerate() {
+        let exact = 1.0 / (k + 1) as f64;
+        total = total.add(coefficient.mul(Interval {
+            lo: down(exact),
+            hi: up(exact),
+        }));
+    }
+    total
+}
+
+/// Polynomial product in interval arithmetic (all coefficients upward-rounded).
+fn polynomial_product(left: &[Interval], right: &[Interval]) -> Vec<Interval> {
+    if left.is_empty() || right.is_empty() {
+        return Vec::new();
+    }
+    let mut product = vec![Interval::point(0.0); left.len() + right.len() - 1];
+    for (i, a) in left.iter().enumerate() {
+        for (j, b) in right.iter().enumerate() {
+            product[i + j] = product[i + j].add(a.mul(*b));
+        }
+    }
+    product
 }
 
 /// Interval matrix-vector product.
@@ -806,15 +869,25 @@ pub fn amplitude_interval_terms(
     state: &NestedVector,
     time: f64,
     solve_residuals: &[f64],
+    neumann_shift_margin: f64,
 ) -> AmplitudeIntervalTerms {
     let rank = basis.len();
     assert_eq!(full_images.len(), rank);
     assert_eq!(generator.nrows(), rank);
     assert_eq!(generator.ncols(), rank);
+    // `R7`: the Neumann-series shift-residual inflation below is only valid
+    // under `||B^{-1}|| ||DeltaB|| < 1`, checked where `B` is formed.
+    assert!(
+        neumann_shift_margin.is_finite() && neumann_shift_margin < 1.0,
+        "Neumann shift-residual inflation needs ||B^-1|| ||dB|| < 1, got {neumann_shift_margin:e}"
+    );
 
     // Coefficients c_j = <v_j, psi> and the leakage, in upward-rounded
-    // arithmetic over the declared basis and state data.
-    let mut coefficients = Vec::with_capacity(rank);
+    // arithmetic over the declared basis and state data. `R7`: the coefficients
+    // stay `ComplexInterval`; collapsing each to one `f64` endpoint before the
+    // residual and the flow polynomials threw away the enclosure they exist to
+    // carry.
+    let mut coefficients: Vec<ComplexInterval> = Vec::with_capacity(rank);
     let mut coefficient_square = 0.0_f64;
     for vector in basis {
         let mut acc = ComplexInterval::point(C::new(0.0, 0.0));
@@ -829,21 +902,27 @@ pub fn amplitude_interval_terms(
             acc = acc.add(conj.mul(ComplexInterval::point(*value)));
         }
         coefficient_square = add_up(coefficient_square, acc.norm_square_upper());
-        coefficients.push(C::new(acc.re.hi.max(acc.re.lo), acc.im.hi.max(acc.im.lo)));
+        coefficients.push(acc);
     }
     let seed_norm = Interval::point(up(coefficient_square.sqrt()));
 
-    let mut residual = state.clone();
+    // The residual `psi - sum c_j v_j` in the same interval arithmetic, so the
+    // leakage carries the coefficient enclosure into the charge.
+    let mut residual: BTreeMap<JointOuterBasis, ComplexInterval> = state
+        .iter()
+        .map(|(label, amplitude)| (label.clone(), ComplexInterval::point(*amplitude)))
+        .collect();
     for (vector, coefficient) in basis.iter().zip(coefficients.iter()) {
         for (label, amplitude) in vector {
-            let value = residual.entry(label.clone()).or_default();
-            *value -= *coefficient * *amplitude;
+            let entry = residual
+                .entry(label.clone())
+                .or_insert_with(|| ComplexInterval::point(C::new(0.0, 0.0)));
+            *entry = entry.sub(coefficient.mul(ComplexInterval::point(*amplitude)));
         }
     }
-    residual.retain(|_, amplitude| *amplitude != C::new(0.0, 0.0));
     let mut leakage_square = 0.0_f64;
     for amplitude in residual.values() {
-        leakage_square = add_up(leakage_square, amplitude.norm_sqr());
+        leakage_square = add_up(leakage_square, amplitude.norm_square_upper());
     }
     let initial_leakage = Interval::point(up(leakage_square.sqrt()));
 
@@ -906,7 +985,8 @@ pub fn amplitude_interval_terms(
     // interval widths lose every digit to cancellation. Splitting `[0, t]` into
     // `steps` subintervals with `h ||G|| <= 1/2` keeps every coefficient at
     // `O(||D|| ||c||)`; on each subinterval the integrands are again polynomials
-    // in the local time `delta`, so Gauss-Legendre integrates them exactly.
+    // in the local time `delta`, so their coefficients are integrated exactly
+    // (`R7`: `sum c_k/(k+1)`, no quadrature nodes).
     let degree = 24usize;
     let steps = ((2.0 * g_time).ceil() as usize).max(1);
     let h = time / steps as f64;
@@ -1012,10 +1092,7 @@ pub fn amplitude_interval_terms(
             .collect()
     };
 
-    let interval_coefficients: Vec<ComplexInterval> = coefficients
-        .iter()
-        .map(|value| ComplexInterval::point(*value))
-        .collect();
+    let interval_coefficients: Vec<ComplexInterval> = coefficients.clone();
     // Per-step polynomials in the local time `delta in [0, h]`.
     let mut action_poly: Vec<Vec<Vec<ComplexInterval>>> = Vec::with_capacity(steps);
     let mut adjoint_poly: Vec<Vec<Vec<ComplexInterval>>> = Vec::with_capacity(steps);
@@ -1065,74 +1142,94 @@ pub fn amplitude_interval_terms(
         adjoint_poly.push(u_poly);
     }
 
-    let evaluate = |polynomial: &[Vec<ComplexInterval>], delta: f64| -> Vec<ComplexInterval> {
-        let mut values = polynomial[degree - 1].clone();
-        for k in (0..degree - 1).rev() {
-            for (value, coefficient) in values.iter_mut().zip(polynomial[k].iter()) {
-                *value = value
-                    .mul(ComplexInterval {
-                        re: Interval::point(delta),
-                        im: Interval::point(0.0),
-                    })
-                    .add(*coefficient);
+    // `R7`: exact polynomial integration, no quadrature nodes. On each Taylor
+    // step both integrands are polynomials in the normalised local time
+    // `x = delta/h in [0, 1]`:
+    //
+    //   ||r(x)||^2      = sum_label (Re r_label)^2 + (Im r_label)^2,
+    //   <u(x), r(x)>    = sum_label conj(u_label) r_label,
+    //
+    // so their coefficients are formed in interval arithmetic and integrated
+    // analytically (`int_0^1 x^k dx = 1/(k+1)`). The old path evaluated a
+    // plain-`f64` Newton Gauss-Legendre rule on the same coefficients; this one
+    // has no node iteration and no `f64` intermediate in the enclosure.
+    let polynomial_width = 2 * degree - 1;
+    let mut action_coefficients: Vec<Vec<Interval>> = Vec::with_capacity(steps);
+    let mut step_action: Vec<Interval> = Vec::with_capacity(steps);
+    let mut overlap_signed = zero_interval();
+    for step in 0..steps {
+        let r_poly = &action_poly[step];
+        let u_poly = &adjoint_poly[step];
+        let mut action = vec![Interval::point(0.0); polynomial_width];
+        let mut overlap_re = vec![Interval::point(0.0); polynomial_width];
+        let mut overlap_im = vec![Interval::point(0.0); polynomial_width];
+        for label in 0..labels.len() {
+            let r_re: Vec<Interval> = (0..degree).map(|k| r_poly[k][label].re).collect();
+            let r_im: Vec<Interval> = (0..degree).map(|k| r_poly[k][label].im).collect();
+            for term in [
+                polynomial_product(&r_re, &r_re),
+                polynomial_product(&r_im, &r_im),
+            ] {
+                for (target, value) in action.iter_mut().zip(term.iter()) {
+                    *target = target.add(*value);
+                }
+            }
+            let u_re: Vec<Interval> = (0..degree).map(|k| u_poly[k][label].re).collect();
+            let u_im: Vec<Interval> = (0..degree).map(|k| u_poly[k][label].im).collect();
+            // The bilinear pairing `u r` (not `conj(u) r`): this is the
+            // quantity the previous Gauss path formed, and R7 hardens its
+            // enclosure rather than redefining the observable. For real
+            // `(u, r)` the two agree.
+            for (slot, value) in overlap_re
+                .iter_mut()
+                .zip(polynomial_product(&u_re, &r_re).iter())
+            {
+                *slot = slot.add(*value);
+            }
+            for (slot, value) in overlap_re
+                .iter_mut()
+                .zip(polynomial_product(&u_im, &r_im).iter())
+            {
+                *slot = slot.sub(*value);
+            }
+            for term in [
+                polynomial_product(&u_re, &r_im),
+                polynomial_product(&u_im, &r_re),
+            ] {
+                for (slot, value) in overlap_im.iter_mut().zip(term.iter()) {
+                    *slot = slot.add(*value);
+                }
             }
         }
-        values
-    };
-    let action_nodes = gauss_legendre(degree);
-    let overlap_nodes = gauss_legendre(2 * degree);
-    // Integrands at a point of the step: `||r(delta)||^2`, a polynomial of
-    // degree `2(degree - 1)`, and the **signed** pairing
-    // `<u(delta), r(delta)>`, also a polynomial of that degree. Both are
-    // integrated by Gauss-Legendre, which is exact at that degree, so no
-    // absolute-value or Cauchy-Schwarz inflation enters the overlap term: the
-    // only widening is the interval arithmetic of the polynomial coefficients
-    // plus the Taylor tail.
-    // `x = delta / h in [0, 1]` is the normalised local time: the polynomial
-    // coefficients carry `(h G)^k / k!`, so Horner must be driven by `x`.
-    let integrand = |step: usize, x: f64, overlap: bool| -> (Interval, ComplexInterval) {
-        let r = evaluate(&action_poly[step], x);
-        let mut square = 0.0_f64;
-        for value in &r {
-            square = add_up(square, value.norm_square_upper());
-        }
-        let action = Interval::point(square);
-        if !overlap {
-            return (action, zero_interval());
-        }
-        let u = evaluate(&adjoint_poly[step], x);
-        let mut inner = zero_interval();
-        for (left, right) in u.iter().zip(r.iter()) {
-            inner = inner.add(left.mul(*right));
-        }
-        (action, inner)
-    };
-    // Gauss-Legendre over `[lo, hi]` inside one step.
-    let integrate_segment = |step: usize, lo: f64, hi: f64| -> (Interval, ComplexInterval) {
-        let half = 0.5 * (hi - lo);
-        let mid = 0.5 * (hi + lo);
-        let mut action = Interval::point(0.0);
-        let mut overlap = zero_interval();
-        for &(node, weight) in &action_nodes {
-            let (value, _) = integrand(step, (mid + half * node) / h, false);
-            action = action.add(value.mul(Interval::point(mul_up(half, weight))));
-        }
-        for &(node, weight) in &overlap_nodes {
-            let (_, value) = integrand(step, (mid + half * node) / h, true);
-            overlap = overlap.add(value.mul(ComplexInterval {
-                re: Interval::point(mul_up(half, weight)),
-                im: Interval::point(0.0),
-            }));
-        }
-        (action, overlap)
-    };
-    let mut overlap_signed = zero_interval();
-    let mut step_action = Vec::with_capacity(steps);
-    for step in 0..steps {
-        let (action, overlap) = integrate_segment(step, 0.0, h);
-        overlap_signed = overlap_signed.add(overlap);
-        step_action.push(action);
+        // The coefficients are in the normalised local time `x = delta/h`, so
+        // `int_0^1 poly(x) dx` must be rescaled by `h` to return the integral
+        // over the step in `delta` (the old Gauss weights carried `h/2`).
+        let step_scale = Interval::point(h);
+        overlap_signed = overlap_signed.add(ComplexInterval {
+            re: integrate_unit(&overlap_re).mul(step_scale),
+            im: integrate_unit(&overlap_im).mul(step_scale),
+        });
+        step_action.push(integrate_unit(&action).mul(step_scale));
+        action_coefficients.push(action);
     }
+    // `int_from^to ||r||^2` from the cached per-step coefficients.
+    let integrate_segment = |step: usize, lo: f64, hi: f64| -> Interval {
+        if hi <= lo {
+            return Interval::point(0.0);
+        }
+        integrate_polynomial(
+            &action_coefficients[step],
+            Interval {
+                lo: down(lo / h),
+                hi: up(lo / h),
+            },
+            Interval {
+                lo: down(hi / h),
+                hi: up(hi / h),
+            },
+        )
+        .mul(Interval::point(h))
+    };
     // `int_from^to ||r||^2` from the cached step polynomials.
     let action_on = |from: f64, to: f64| -> f64 {
         if to <= from {
@@ -1153,7 +1250,7 @@ pub fn amplitude_interval_terms(
             } else if hi - lo >= h * (1.0 - 1e-12) {
                 step_action[step_index].hi.max(0.0)
             } else {
-                integrate_segment(step_index, lo, hi).0.hi.max(0.0)
+                integrate_segment(step_index, lo, hi).hi.max(0.0)
             };
             total = add_up(total, value);
             if seg_end <= cursor {
@@ -1292,10 +1389,54 @@ pub fn amplitude_interval_terms(
         replacement = add_up(replacement, mul_up(mul_up(remaining, sup), sup_width));
     }
     let replacement_integral = Interval::point(up(replacement));
-    // The amplitude bound is `leakage + overlap + replacement`.
-    let amplitude_bound = initial_leakage
+
+    // --- R7: charge the isometry and real-symmetry hypotheses. ---
+    //
+    // `orthogonality_defect = ||V*V - I||_F` is measured here rather than
+    // assumed: the Duhamel assembly replaces `psi` by `V c` and converts norms
+    // through `V`, which an inexact frame perturbs. The defect is charged as a
+    // relative surcharge on the whole charge (exactly zero for an exact frame).
+    let mut gram_defect_square = 0.0_f64;
+    for i in 0..rank {
+        for j in 0..rank {
+            let target = C::new(if i == j { 1.0 } else { 0.0 }, 0.0);
+            let deviation = inner(&basis[i], &basis[j]) - target;
+            gram_defect_square = add_up(gram_defect_square, deviation.norm_sqr());
+        }
+    }
+    let orthogonality_defect = Interval::point(up(gram_defect_square.sqrt()));
+    let pre_charge = initial_leakage
         .add(overlap_integral)
         .add(replacement_integral);
+    let orthogonality_inflation =
+        Interval::point(mul_up(orthogonality_defect.hi, pre_charge.hi.max(0.0)));
+
+    // Real symmetry of `(H, psi)` is the hypothesis of the Q6 conjugation
+    // identity. Neither `V` nor `HV` can test it here: a Hashimoto shift solve
+    // is complex (`z = i gamma`), so the SIRK basis and its images are complex
+    // **by construction** even for a real `H`, and charging their imaginary
+    // parts would charge the solver, not the physics. The state `psi` is the
+    // one input this function sees whose reality the identity requires, so the
+    // defect is its relative imaginary part; it is exactly zero for the real
+    // Mehler seed and the surcharge never multiplies the exponentially large
+    // `exp(omega t)` used only for the Taylor tail.
+    let mut state_imag = 0.0_f64;
+    for amplitude in state.values() {
+        state_imag = state_imag.max(amplitude.im.abs());
+    }
+    let seed_real = seed_norm.hi.max(f64::MIN_POSITIVE);
+    let imag_relative = state_imag / seed_real;
+    let real_symmetry_defect = Interval::point(imag_relative);
+    let real_symmetry_inflation = Interval::point(mul_up(
+        mul_up(2.0, imag_relative),
+        pre_charge.hi.max(0.0),
+    ));
+
+    // The amplitude bound is `leakage + overlap + replacement`, plus the two
+    // R7 surcharges (both identically zero for a real isometry).
+    let amplitude_bound = pre_charge
+        .add(real_symmetry_inflation)
+        .add(orthogonality_inflation);
     let probability_bound = Interval {
         lo: add_down(
             mul_down(2.0, amplitude_bound.lo),
@@ -1312,10 +1453,15 @@ pub fn amplitude_interval_terms(
         overlap_integral,
         replacement_integral,
         truncation_remainder,
+        real_symmetry_defect,
+        real_symmetry_inflation,
+        orthogonality_defect,
+        orthogonality_inflation,
         amplitude_bound,
         probability_bound,
         degree,
         generator_norm,
+        neumann_shift_margin,
         time,
     }
 }

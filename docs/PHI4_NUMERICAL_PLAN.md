@@ -51,9 +51,11 @@ different Hamiltonians.
    checked-in record via `scripts/sweep-phi4-cells`. Coordinate window solves, Givens GMRES,
    Lanczos seed-column references, and AVX2/NEON SIMD kernels (`scripts/check-phi4-cross-target`,
    `scripts/compare-phi4-leaves`) produced the promoted 2026-12-02 44-cell record (`150.3 min`
-   cell time), gated against drift by `scripts/check-phi4-doc-timings.py`. The 14-test
+   cell time), gated against drift by `scripts/check-phi4-doc-timings.py`. The 19-test
    integration suite [`tests/phi4_momentum_sirk.rs`](../fock_sirk/tests/phi4_momentum_sirk.rs)
-   finishes in `~44 s` in release.
+   finishes in `32.8 s` of test time (`64 s` wall) in release on the host of record;
+   `scripts/check-phi4-doc-counts.py` keeps that count and the ones in
+   [`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md) in step with the sources.
 2. **Duhamel conjugation fix & rigorous `amplitude_interval_terms` (`Q6`):**
    [`sm_defect.rs`](../fock_sirk/src/sm_defect.rs) uses `conjugate_nested(&w)` for
    $e^{+i(t-s)H}\psi = \overline{e^{-i(t-s)H}\psi}$ (tested by
@@ -90,14 +92,34 @@ different Hamiltonians.
    (emitted by `phi4_momentum_nested.cdb` §7) to `1e-12` and against continuous Simpson
    quadrature on $\mathbb{R}$ (`1e-9`) — **strictly on continuous $\mathbb{R}^3_{\vec k}$
    with zero finite-mode or lattice momentum discretization**.
-3. **Planned extension (`R6a`/`R9`):** extend the fixture and Rust binding to odd-parity
-   continuous Mehler–Hermite convolutions, the $3\times 3$ $\Psi_{\alpha\beta}$ overlap Gram
-   matrix, and the $2\times 2$ localized quartic Gram matrix $W$.
+3. **Extension (`R6a`/`R9`) — odd parity, the overlap Gram and the localized quartic Gram `W` (done):**
+   `docs/phi4_momentum_nested.cdb` §7 now admits the odd modes and the pairs
+   `(1,0,0)∗(0,0,0)` and `(1,0,0)∗(0,1,0)`, and §7b forms the continuous
+   $3\times 3$ $\Psi_{\alpha\beta}$ overlap Gram; both are bound by
+   `nested_fock_algebra/src/phi4_momentum.rs` (`continuous_mehler_overlap`,
+   `continuous_overlap_gram_is_parity_block_diagonal`) and recorded in
+   [`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md) §8.1/§8.9. Because this host has no
+   `cadabra2-cli`, the section was executed by `scripts/gen-phi4-fixtures` under plain
+   `sympy 1.13.3`; the `.cdb` gate still needs the engine for its Cadabra checks, but without
+   it the gate now records an engine-free verdict — `[ENGINE-FREE] phi4_momentum_nested` from
+   `scripts/gen-phi4-fixtures --check`, covering §2b/§7/§7b and requiring both fixtures
+   byte-identical (`VERIFY_PHI4_MOMENTUM.md` §8.9) — never counted as a Cadabra PASS. §2b computes the $2\times 2$ localized
+   quartic Gram $W_{jk} = \lambda/4\int|\chi|^2 f_j^2 f_k^2$ (positive definite, entries verified
+   against a direct 3-D Gaussian integral) and records the completed-chain forms in
+   `docs/fixtures/phi4_localized_quartic_gram.json`; `localized_quartic_gram` and
+   `completed_quartic_gram_restores_positivity_at_the_chain` bind them, so `R6a` is complete.
 
 ## 5. Next Numerical Experiments & Soundness Hardening (`R7`–`R9`)
 
 Guided by Lean 4 theorems (`R1`–`R4`, `R6`) and the 2026-12-04 audit of `sm_defect.rs` and
-`phi4_momentum_sirk.rs`, execute `R7`–`R9`:
+`phi4_momentum_sirk.rs`, execute `R7`–`R9`.
+
+**Status (2026-12-05):** `R7` and `R8` are implemented; the measured values, their
+reproduction against the record, and the two new tests are recorded in
+[`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md) §8.6 and §8.7. `R9` is implemented in full, including
+both halves of `R6a`: the two-particle outer factorization (`R5.4`) and the bare
+exchange form are measured in §8.8, the odd-parity convolutions and the `3×3` overlap Gram
+in §8.9, and the localized quartic Gram $W_{jk}$ with the completed contrast in §8.10.
 
 1. **Harden `sm_defect::amplitude_interval_terms` (`R7`, closing `B5` & matching `R1`):**
    - Assert/charge real symmetry of `(H, ψ)` (adding the imaginary-part defect if nonzero)

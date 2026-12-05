@@ -88,12 +88,48 @@ pub fn localized_packet_wall(packets: &[([f64; 3], f64)], lam: f64, v: f64) -> f
     lam * norm_sq / 4.0
 }
 
+/// `R6a`: the localized continuous quartic Gram
+/// `W_jk = (λ/4) ∫_{ℝ³} |χ|² f_j² f_k² d³x` for the two packet centres of
+/// [`localized_packet_wall`], `u₀ = (1,0,0)`, `u₁ = (0,2,0)`, with
+/// `χ(x) = e^{−π|x|²}` and `f_j(x) = 2χ(x) cos(2π u_j·x)`.
+///
+/// Because `|χ|² f_j² f_k² = 16χ⁶ cos² cos²`, every entry is a Gaussian cosine
+/// transform `∫χ⁶ cos(2π c·x) d³x = 6^{−3/2} e^{−π|c|²/6}`, so the Gram is
+/// available in closed form (it is **not** the Fourier-normalized two-packet
+/// coefficient of `docs/fixtures/phi4_localized_wall.json`). At `λ = 1` the
+/// entry values, the determinant and the completed-chain forms on
+/// `|2m,2m⟩ − |2m−2,2m+2⟩` are the ones recorded in
+/// `docs/fixtures/phi4_localized_quartic_gram.json`.
+pub fn localized_quartic_gram(lam: f64) -> [[f64; 2]; 2] {
+    let centres = [[1.0, 0.0, 0.0], [0.0, 2.0, 0.0]];
+    let transform = |c: [f64; 3]| -> f64 {
+        let norm_sq: f64 = c.iter().map(|coordinate| coordinate * coordinate).sum();
+        (-std::f64::consts::PI * norm_sq / 6.0).exp() / (6.0 * 6f64.sqrt())
+    };
+    let mut gram = [[0.0; 2]; 2];
+    for (j, uj) in centres.iter().enumerate() {
+        for (k, uk) in centres.iter().enumerate() {
+            let twice = |u: &[f64; 3]| std::array::from_fn(|r| 2.0 * u[r]);
+            let difference: [f64; 3] = std::array::from_fn(|r| 2.0 * (uj[r] - uk[r]));
+            let total: [f64; 3] = std::array::from_fn(|r| 2.0 * (uj[r] + uk[r]));
+            gram[j][k] = lam
+                * (transform([0.0; 3])
+                    + transform(twice(uj))
+                    + transform(twice(uk))
+                    + 0.5 * (transform(difference) + transform(total)));
+        }
+    }
+    gram
+}
+
 /// One continuous Mehler–Hermite factor `He_n(q) e^{−q²/4}` at `q`.
 #[cfg(test)]
 fn mehler_factor(n: u32, q: f64) -> Option<f64> {
     let hermite = match n {
         0 => 1.0,
+        1 => q,
         2 => q * q - 1.0,
+        3 => q * q * q - 3.0 * q,
         4 => q * q * q * q - 6.0 * q * q + 3.0,
         _ => return None,
     };
@@ -106,10 +142,55 @@ fn convolution_factor(a: u32, b: u32, q: f64) -> Option<f64> {
     let gaussian = (-q * q / 8.0).exp() * (2.0 * std::f64::consts::PI).sqrt();
     match (a.min(b), a.max(b)) {
         (0, 0) => Some(gaussian),
+        (0, 1) => Some(gaussian * q / 2.0),
         (0, 2) => Some(gaussian * q * q / 4.0),
         (2, 2) => Some(gaussian * (q.powi(4) / 16.0 - q * q + 2.0)),
         _ => None,
     }
+}
+
+/// `∫_R conv_{ab}(Q) conv_{cd}(Q) dQ`, the one-dimensional factor of the
+/// continuous `Ψ` overlap. A convolution of modes with total parity
+/// `(a + b) mod 2` is itself odd or even in `Q`, so a product with odd total
+/// parity integrates to zero **exactly**; the remaining closed forms are the
+/// ones certified in `docs/phi4_momentum_nested.cdb` section 7b.
+fn convolution_overlap_factor(a: u32, b: u32, c: u32, d: u32) -> Option<f64> {
+    let parity = |n: u32| n % 2;
+    if (parity(a) + parity(b) + parity(c) + parity(d)) % 2 == 1 {
+        return Some(0.0);
+    }
+    let pi32 = std::f64::consts::PI.powf(1.5);
+    let left = (a.min(b), a.max(b));
+    let right = (c.min(d), c.max(d));
+    let key = if left <= right {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    match key {
+        ((0, 0), (0, 0)) => Some(4.0 * pi32),
+        ((0, 0), (0, 2)) => Some(2.0 * pi32),
+        ((0, 2), (0, 2)) => Some(3.0 * pi32),
+        ((0, 1), (0, 1)) => Some(2.0 * pi32),
+        _ => None,
+    }
+}
+
+/// `∫_{ℝ³} Ψ_{α,β}(Q) Ψ_{γ,δ}(Q) d³Q`, the continuous overlap of two
+/// convolution packets. The `Ψ` are real, so this is **not** a Hermitian
+/// inner product: the diagonal is the Plancherel norm and the off-diagonal is
+/// the plain product integral. Entries of opposite parity vanish exactly.
+pub fn continuous_mehler_overlap(
+    alpha: [u32; 3],
+    beta: [u32; 3],
+    gamma: [u32; 3],
+    delta: [u32; 3],
+) -> Option<f64> {
+    let mut total = 1.0;
+    for r in 0..3 {
+        total *= convolution_overlap_factor(alpha[r], beta[r], gamma[r], delta[r])?;
+    }
+    Some(total)
 }
 
 /// Continuous momentum-convolution `Ψ_{α,β}(Q) = ∫_{ℝ³} g_α(p) g_β(Q−p) d³p`
@@ -118,9 +199,10 @@ fn convolution_factor(a: u32, b: u32, q: f64) -> Option<f64> {
 /// The integral is over **continuous** `ℝ³_p` — there is no momentum sum and no
 /// finite-mode projection. The closed forms are the ones certified in
 /// `docs/phi4_momentum_nested.cdb` (section 7) and recorded in
-/// `docs/fixtures/phi4_momentum_convolution.json`; only the pairs
-/// `(0,0,0)∗(0,0,0)`, `(2,0,0)∗(0,0,0)` and `(2,0,0)∗(0,2,0)` are covered, and
-/// an unsupported pair returns `None` rather than a guess.
+/// `docs/fixtures/phi4_momentum_convolution.json`; the five covered pairs are
+/// `(0,0,0)∗(0,0,0)`, `(2,0,0)∗(0,0,0)`, `(2,0,0)∗(0,2,0)` and the odd
+/// `(1,0,0)∗(0,0,0)` and `(1,0,0)∗(0,1,0)`, and an unsupported pair returns
+/// `None` rather than a guess.
 pub fn continuous_mehler_convolution(alpha: [u32; 3], beta: [u32; 3], q: [f64; 3]) -> Option<f64> {
     let mut total = 1.0;
     for r in 0..3 {
@@ -131,13 +213,15 @@ pub fn continuous_mehler_convolution(alpha: [u32; 3], beta: [u32; 3], q: [f64; 3
 
 /// `∫_{ℝ³} |Ψ_{α,β}(Q)|² d³Q`, the same quantity as the Plancherel integral
 /// `∫_{ℝ³} |ĝ_α(x) ĝ_β(x)|² d³x`. Per-coordinate factors are exact:
-/// `4π^{3/2}` for `(0,0)`, `3π^{3/2}` for `(2,0)`, `41π^{3/2}/4` for `(2,2)`.
+/// `4π^{3/2}` for `(0,0)`, `2π^{3/2}` for `(0,1)`, `3π^{3/2}` for `(2,0)`,
+/// `41π^{3/2}/4` for `(2,2)`.
 pub fn continuous_mehler_convolution_norm(alpha: [u32; 3], beta: [u32; 3]) -> Option<f64> {
     let pi = std::f64::consts::PI;
     let mut total = 1.0;
     for r in 0..3 {
         total *= match (alpha[r].min(beta[r]), alpha[r].max(beta[r])) {
             (0, 0) => 4.0 * pi.powf(1.5),
+            (0, 1) => 2.0 * pi.powf(1.5),
             (0, 2) => 3.0 * pi.powf(1.5),
             (2, 2) => 41.0 * pi.powf(1.5) / 4.0,
             _ => return None,
@@ -1016,7 +1100,7 @@ mod tests {
             Some("phi4-momentum-convolution/v1")
         );
         let pairs = record["pairs"].as_array().expect("pairs");
-        assert_eq!(pairs.len(), 3, "three certified continuous pairs");
+        assert_eq!(pairs.len(), 5, "five certified continuous pairs");
         for pair in pairs {
             let read = |key: &str| -> [u32; 3] {
                 let values = pair[key].as_array().expect(key);
@@ -1086,7 +1170,7 @@ mod tests {
                 * h
                 / 3.0
         };
-        for (a, b) in [(0, 0), (0, 2), (2, 2)] {
+        for (a, b) in [(0, 0), (0, 1), (0, 2), (2, 2)] {
             for q in [-2.3, -0.7, 0.0, 0.4, 1.7] {
                 let closed = convolution_factor(a, b, q).expect("covered pair");
                 let numeric = integrate(a, b, q);
@@ -1096,6 +1180,107 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// `R6a`: the 3×3 `Ψ` overlap Gram `G[i][j] = ∫ Ψ_i Ψ_j d³Q` over the even
+    /// seed, the even quadratic excitation and the first odd excitation. The
+    /// entries are bound to `cdb` section 7b, the even/odd zeros are exact by
+    /// parity, and the leading minors certify positive definiteness.
+    #[test]
+    fn continuous_overlap_gram_is_parity_block_diagonal() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../docs/fixtures/phi4_momentum_convolution.json"
+        );
+        let text = std::fs::read_to_string(path).expect("convolution fixture is checked in");
+        let record: serde_json::Value = serde_json::from_str(&text).expect("fixture JSON");
+        let gram = &record["overlap_gram"];
+        let pairs = gram["pairs"].as_array().expect("gram pairs");
+        assert_eq!(pairs.len(), 3, "three pairs span the overlap Gram");
+        let read = |pair: &serde_json::Value, side: usize| -> [u32; 3] {
+            let values = pair[side].as_array().expect("pair side");
+            std::array::from_fn(|r| values[r].as_u64().expect("occupation") as u32)
+        };
+        let mut live = [[0.0f64; 3]; 3];
+        for (i, left) in pairs.iter().enumerate() {
+            for (j, right) in pairs.iter().enumerate() {
+                let actual = continuous_mehler_overlap(
+                    read(left, 0),
+                    read(left, 1),
+                    read(right, 0),
+                    read(right, 1),
+                )
+                .expect("covered overlap");
+                let expected = gram["entries_float"][i][j].as_f64().expect("gram entry");
+                assert!(
+                    (actual - expected).abs() <= 1e-12 * (1.0 + expected.abs()),
+                    "G[{i}][{j}]: got {actual}, fixture {expected}"
+                );
+                live[i][j] = actual;
+            }
+        }
+        // Even/odd entries vanish exactly, so the Gram is parity block diagonal.
+        assert_eq!(live[0][2], 0.0);
+        assert_eq!(live[1][2], 0.0);
+        assert_eq!(live[0][1], live[1][0]);
+        assert!(live[2][2] > 0.0, "the odd packet has positive norm");
+        let even_minor = live[0][0] * live[1][1] - live[0][1] * live[1][0];
+        assert!(
+            live[0][0] > 0.0 && even_minor > 0.0,
+            "the even block is definite"
+        );
+        let determinant = live[0][0] * (live[1][1] * live[2][2] - live[1][2] * live[2][1])
+            - live[0][1] * (live[1][0] * live[2][2] - live[1][2] * live[2][0])
+            + live[0][2] * (live[1][0] * live[2][1] - live[1][1] * live[2][0]);
+        assert!(
+            determinant > 0.0,
+            "the Gram is positive definite, det {determinant}"
+        );
+        let expected = gram["determinant_float"].as_f64().expect("determinant");
+        assert!(
+            (determinant - expected).abs() <= 1e-12 * (1.0 + expected.abs()),
+            "determinant: got {determinant}, fixture {expected}"
+        );
+    }
+
+    /// `R6a`: the localized quartic Gram is symmetric, positive definite and
+    /// bound to `cdb` section 2b. The completed form on the exchange chain is
+    /// evaluated in `fock_sirk` (it needs the ladder algebra), against the same
+    /// record's `completed_chain` entries.
+    #[test]
+    fn localized_quartic_gram_is_positive_definite() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../docs/fixtures/phi4_localized_quartic_gram.json"
+        );
+        let text = std::fs::read_to_string(path).expect("quartic-gram fixture is checked in");
+        let record: serde_json::Value = serde_json::from_str(&text).expect("fixture JSON");
+        assert_eq!(
+            record["schema"].as_str(),
+            Some("phi4-localized-quartic-gram/v1")
+        );
+        let gram = localized_quartic_gram(1.0);
+        assert_eq!(gram[0][1], gram[1][0], "the Gram is symmetric");
+        for j in 0..2 {
+            for k in 0..2 {
+                let expected = record["entries_float"][j][k].as_f64().expect("gram entry");
+                assert!(
+                    (gram[j][k] - expected).abs() <= 1e-12 * (1.0 + expected.abs()),
+                    "W[{j}][{k}]: got {}, fixture {expected}",
+                    gram[j][k]
+                );
+            }
+        }
+        assert!(gram[0][0] > 0.0);
+        let determinant = gram[0][0] * gram[1][1] - gram[0][1] * gram[1][0];
+        let expected = record["determinant_float"].as_f64().expect("determinant");
+        assert!(
+            determinant > 0.0 && (determinant - expected).abs() <= 1e-12 * (1.0 + expected.abs()),
+            "determinant: got {determinant}, fixture {expected}"
+        );
+        // λ scales the Gram linearly.
+        let doubled = localized_quartic_gram(2.0);
+        assert!((doubled[1][1] - 2.0 * gram[1][1]).abs() <= 1e-12 * gram[1][1].abs());
     }
 
     #[test]
