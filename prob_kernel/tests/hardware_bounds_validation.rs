@@ -47,7 +47,9 @@ fn sirk_buffers_fit_the_declared_spaces() {
 
     // The `2M`-dimensional tent tiles are staged through shared memory.
     let tent_2m_tile = two_m * f64_bytes;
-    machine.check_capacity(MemSpace::Smem, tent_2m_tile).unwrap();
+    machine
+        .check_capacity(MemSpace::Smem, tent_2m_tile)
+        .unwrap();
 
     // Host -> GPU staging is an explicit, declared transfer, then the device
     // stages it into SMEM; every hop is an edge.
