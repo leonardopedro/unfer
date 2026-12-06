@@ -1427,10 +1427,8 @@ pub fn amplitude_interval_terms(
     let seed_real = seed_norm.hi.max(f64::MIN_POSITIVE);
     let imag_relative = state_imag / seed_real;
     let real_symmetry_defect = Interval::point(imag_relative);
-    let real_symmetry_inflation = Interval::point(mul_up(
-        mul_up(2.0, imag_relative),
-        pre_charge.hi.max(0.0),
-    ));
+    let real_symmetry_inflation =
+        Interval::point(mul_up(mul_up(2.0, imag_relative), pre_charge.hi.max(0.0)));
 
     // The amplitude bound is `leakage + overlap + replacement`, plus the two
     // R7 surcharges (both identically zero for a real isometry).

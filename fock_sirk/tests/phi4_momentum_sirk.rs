@@ -40,19 +40,19 @@
 //! 9. `bare_packet_exchange_is_unbounded_below_at_the_chain` — `R9`: the bare
 //!    exchange quadratic form `−2 chainCoef(m)` on the chain trial state.
 //! 10. `completed_quartic_gram_restores_positivity_at_the_chain` — `R9`/`R6a`:
-//!    the localized quartic Gram `W` makes `Q_comp = Σ W_jk (a_k†)²(a_j)²`
-//!    positive on the same chain, and deleting `W_00, W_11` recovers the bare
-//!    `W_01·⟨ψ,Tψ⟩` exactly.
+//!     the localized quartic Gram `W` makes `Q_comp = Σ W_jk (a_k†)²(a_j)²`
+//!     positive on the same chain, and deleting `W_00, W_11` recovers the bare
+//!     `W_01·⟨ψ,Tψ⟩` exactly.
 
 use fock_sirk::joint_sirk::{
     JointKrylovMethod, JointSirkOptions, JointSirkResult, hashimoto_unitary_shifts,
     joint_inner_product, solve_joint_sirk,
 };
-use fock_sirk::{Certificate, GapCertificate, emit_gap_certificate_ndjson};
 use fock_sirk::sm_defect::{
     AmplitudeBound, AmplitudeIntervalTerms, DefectTerms, amplitude_interval_terms, amplitude_terms,
     defect_terms, reduced_growth,
 };
+use fock_sirk::{Certificate, GapCertificate, emit_gap_certificate_ndjson};
 use nalgebra::{DMatrix, DVector};
 use nested_fock_algebra::exact_inner::{
     ActionLimits, InnerExpr, JointInnerBasis, JointOuterBasis, NestedVector,
@@ -1930,8 +1930,7 @@ fn parity_ritz_brackets_certify_the_sharp_odd_floor() {
                 coordinates[i] += *amplitude;
             }
         }
-        let residual =
-            (&operator.matrix * &coordinates - &coordinates * C::new(theta, 0.0)).norm();
+        let residual = (&operator.matrix * &coordinates - &coordinates * C::new(theta, 0.0)).norm();
         assert!(
             residual.is_finite() && residual >= 0.0,
             "the window Ritz residual must be finite: theta={theta} residual={residual}"
@@ -1948,8 +1947,7 @@ fn parity_ritz_brackets_certify_the_sharp_odd_floor() {
         let selected = order[0];
         let theta = eig.eigenvalues[selected];
         let vector = eig.eigenvectors.column(selected).clone_owned();
-        let residual =
-            (&operator.matrix * &vector - &vector * C::new(theta, 0.0)).norm();
+        let residual = (&operator.matrix * &vector - &vector * C::new(theta, 0.0)).norm();
         Certificate::new(theta, residual, 0.0, 0.0)
     };
     let even_seeded = seeded(&even, &even_operator);
@@ -2019,9 +2017,14 @@ fn parity_ritz_brackets_certify_the_sharp_odd_floor() {
     };
     let ndjson = emit_gap_certificate_ndjson(&assembly);
     let lines: Vec<&str> = ndjson.lines().collect();
-    assert_eq!(lines.len(), 3, "one even row, one odd row, one assembly row");
+    assert_eq!(
+        lines.len(),
+        3,
+        "one even row, one odd row, one assembly row"
+    );
     assert!(
-        lines[0].contains("\"kind\":\"ritz_certificate\"") && lines[0].contains("\"parity\":\"even\""),
+        lines[0].contains("\"kind\":\"ritz_certificate\"")
+            && lines[0].contains("\"parity\":\"even\""),
         "the even row must carry its parity tag: {}",
         lines[0]
     );
@@ -2318,18 +2321,8 @@ fn bare_packet_exchange_is_unbounded_below_at_the_chain() {
     let create = |mode: u32| InnerExpr::Ladder(InnerLadder::BosonCreate(mode));
     let annihilate = |mode: u32| InnerExpr::Ladder(InnerLadder::BosonAnnihilate(mode));
     let exchange = InnerExpr::Sum(vec![
-        InnerExpr::Product(vec![
-            create(1),
-            create(1),
-            annihilate(0),
-            annihilate(0),
-        ]),
-        InnerExpr::Product(vec![
-            create(0),
-            create(0),
-            annihilate(1),
-            annihilate(1),
-        ]),
+        InnerExpr::Product(vec![create(1), create(1), annihilate(0), annihilate(0)]),
+        InnerExpr::Product(vec![create(0), create(0), annihilate(1), annihilate(1)]),
     ]);
     let two_mode = |a: u32, b: u32| {
         JointInnerBasis::new([(0, a), (1, b)], []).expect("valid two-mode occupations")
@@ -2419,7 +2412,9 @@ fn completed_quartic_gram_restores_positivity_at_the_chain() {
     ))
     .expect("quartic-gram fixture is checked in");
     let record: serde_json::Value = serde_json::from_str(&text).expect("fixture JSON");
-    let rows = record["completed_chain"].as_array().expect("completed chain");
+    let rows = record["completed_chain"]
+        .as_array()
+        .expect("completed chain");
     assert_eq!(rows.len(), 3, "three chain probes");
     for (index, row) in rows.iter().enumerate() {
         assert_eq!(row["m"].as_u64(), Some(index as u64 + 1));
@@ -2429,12 +2424,7 @@ fn completed_quartic_gram_restores_positivity_at_the_chain() {
     let annihilate = |mode: u32| InnerExpr::Ladder(InnerLadder::BosonAnnihilate(mode));
     // (a_k†)² (a_j)²
     let quad = |j: u32, k: u32| {
-        InnerExpr::Product(vec![
-            create(k),
-            create(k),
-            annihilate(j),
-            annihilate(j),
-        ])
+        InnerExpr::Product(vec![create(k), create(k), annihilate(j), annihilate(j)])
     };
     let scaled = |expr: InnerExpr, weight: f64| expr.scaled(C::new(weight, 0.0));
     let completed = InnerExpr::Sum(vec![

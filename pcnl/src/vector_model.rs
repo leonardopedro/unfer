@@ -2509,11 +2509,7 @@ impl HitRunConfig {
 /// needs.  A hit-and-run move never reads the gradient, so asking
 /// `energy_and_grad` for it pays for a backward pass that is thrown away.  This
 /// is the forward-only value; `EnergyTarget::energy` is what makes it cheap.
-fn total_energy_value<T: EnergyTarget>(
-    target: &T,
-    prior_c: &[f64],
-    theta: &[f32],
-) -> Option<f64> {
+fn total_energy_value<T: EnergyTarget>(target: &T, prior_c: &[f64], theta: &[f32]) -> Option<f64> {
     if theta.len() != prior_c.len() {
         return None;
     }
@@ -2676,8 +2672,8 @@ impl RayFamily {
                 if c == 0.0 {
                     continue;
                 }
-                for i in 0..p {
-                    u[i] += c * self.tangent[i * r + j];
+                for (i, u_i) in u.iter_mut().enumerate() {
+                    *u_i += c * self.tangent[i * r + j];
                 }
             }
         } else {
@@ -2687,12 +2683,12 @@ impl RayFamily {
             if r > 0 {
                 for j in 0..r {
                     let mut dot = 0.0f64;
-                    for i in 0..p {
-                        dot += u[i] * self.tangent[i * r + j];
+                    for (i, &u_i) in u.iter().enumerate() {
+                        dot += u_i * self.tangent[i * r + j];
                     }
                     if dot != 0.0 {
-                        for i in 0..p {
-                            u[i] -= dot * self.tangent[i * r + j];
+                        for (i, u_i) in u.iter_mut().enumerate() {
+                            *u_i -= dot * self.tangent[i * r + j];
                         }
                     }
                 }
@@ -2817,7 +2813,7 @@ fn run_slice_chain<T: EnergyTarget>(
         if rays.draw(&mut rng, &mut dir).is_none() {
             continue;
         }
-        match slice_move(
+        if let Some(step) = slice_move(
             target,
             prior_c,
             &dir,
@@ -2828,11 +2824,8 @@ fn run_slice_chain<T: EnergyTarget>(
             &mut evals,
             &mut point,
         ) {
-            Some(step) => {
-                moved += 1;
-                step_sum += step.abs();
-            }
-            None => {}
+            moved += 1;
+            step_sum += step.abs();
         }
         if move_index >= config.burn
             && (move_index - config.burn).is_multiple_of(config.thin)
@@ -3264,7 +3257,10 @@ mod tests {
             .iter()
             .map(|d| (f64::from(d[0]) - 0.5).abs())
             .fold(0.0f64, f64::max);
-        assert!(spread > 0.01, "the tangent coordinate did not move: {spread}");
+        assert!(
+            spread > 0.01,
+            "the tangent coordinate did not move: {spread}"
+        );
     }
 
     #[test]

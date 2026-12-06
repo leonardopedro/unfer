@@ -63,7 +63,8 @@ use std::collections::BTreeMap;
 
 use candle_core::{DType, Device, Tensor, Var};
 use pcnl::distill::{
-    TransferPool, gauss_kl_per_transfer, gaussian_kl_rows, kish_ess, labeled_unlabeled_pool, mixup_jitter_pool, seed_importance_weights,
+    TransferPool, gauss_kl_per_transfer, gaussian_kl_rows, kish_ess, labeled_unlabeled_pool,
+    mixup_jitter_pool, seed_importance_weights,
 };
 use pcnl::ensemble::{KneeRule, WarmEntryConfig, member_record, warm_entry};
 use pcnl::ensemble_diag::{gaussian_nll, normal_coverage, rmse as rmse_of};
@@ -71,8 +72,13 @@ use pcnl::manifest::{DistillManifest, StudentMode, TransferPool as ManifestPool}
 use pcnl::satisficing::{Hinge, Satisficing, SatisficingConfig};
 use pcnl::text_head::{EmbeddingTable, Split};
 use pcnl::vector_model::{
-    EnergyTarget, HitRunConfig, SyntheticTeacher, VectorRegression, VectorShapes, adam_fit, forward_batch, init_flat_prior, predict_batch, run_hit_and_run,
+    EnergyTarget, HitRunConfig, SyntheticTeacher, VectorRegression, VectorShapes, adam_fit,
+    forward_batch, init_flat_prior, predict_batch, run_hit_and_run,
 };
+
+/// One embedding-table row on the ladder: the embedding, its target vector,
+/// the label, and whether it belongs to the training side.
+type LadderRow = (Vec<f32>, Vec<f64>, u32, bool);
 
 // ---------------------------------------------------------------------------
 // Frozen protocol (declared before scoring; identical to the R14 declared
@@ -172,7 +178,11 @@ fn member_prediction(shapes: &VectorShapes, w: &[f32], split: &EvalSplit) -> Vec
 
 /// Ensemble mean and per-coordinate mixture variance on one split: the law of
 /// total variance, so a member disagreement is not averaged away.
-fn teacher_stats(members: &[Vec<f32>], shapes: &VectorShapes, split: &EvalSplit) -> (Vec<f64>, Vec<f64>) {
+fn teacher_stats(
+    members: &[Vec<f32>],
+    shapes: &VectorShapes,
+    split: &EvalSplit,
+) -> (Vec<f64>, Vec<f64>) {
     let preds: Vec<Vec<f64>> = members
         .iter()
         .map(|w| member_prediction(shapes, w, split))
@@ -235,7 +245,12 @@ fn score(mean: &[f64], var: &[f64], split: &EvalSplit) -> Metrics {
 
 /// RMSE of the student's mean against the teacher ensemble on the *transfer*
 /// split; the test split is scored separately and never enters this number.
-fn transfer_rmse(shapes: &VectorShapes, theta: &[f32], train: &EvalSplit, teacher_mean: &[f64]) -> f64 {
+fn transfer_rmse(
+    shapes: &VectorShapes,
+    theta: &[f32],
+    train: &EvalSplit,
+    teacher_mean: &[f64],
+) -> f64 {
     let preds = member_prediction(shapes, theta, train);
     rmse_of(&preds, teacher_mean).expect("transfer rmse")
 }
@@ -295,12 +310,21 @@ fn gauss_kl_loss(
     let numerator = teacher_var.broadcast_add(&diff)?;
     let ratio = numerator.broadcast_div(&var_s)?;
     let log_ratio = var_s.log()?.broadcast_sub(&teacher_var.log()?)?;
-    let term = ratio.broadcast_add(&log_ratio)?.affine(0.5, 0.0)?.affine(1.0, -0.5)?;
+    let term = ratio
+        .broadcast_add(&log_ratio)?
+        .affine(0.5, 0.0)?
+        .affine(1.0, -0.5)?;
     let total = term.sum_all()?;
     total.affine(1.0 / (x.dim(0)? as f64 * q as f64), 0.0)
 }
 
-fn gauss_kl_value(theta: &[f32], shapes: &VectorShapes, pool: &TransferPool, x: &[f32], offset: usize) -> f64 {
+fn gauss_kl_value(
+    theta: &[f32],
+    shapes: &VectorShapes,
+    pool: &TransferPool,
+    x: &[f32],
+    offset: usize,
+) -> f64 {
     let rows = x.len() / shapes.input;
     let preds = predict_batch(theta, shapes, x, rows).expect("gauss prediction");
     let q = shapes.output / 2;
@@ -314,7 +338,9 @@ fn gauss_kl_value(theta: &[f32], shapes: &VectorShapes, pool: &TransferPool, x: 
             sv.push(lv.exp() + 1e-6);
         }
         let at = (offset + r) * q;
-        let tm: Vec<f64> = (0..q).map(|c| f64::from(pool.teacher_mean[at + c])).collect();
+        let tm: Vec<f64> = (0..q)
+            .map(|c| f64::from(pool.teacher_mean[at + c]))
+            .collect();
         let tv: Vec<f64> = (0..q)
             .map(|c| f64::from(pool.teacher_var[at + c]) + NOISE * NOISE)
             .collect();
@@ -357,10 +383,7 @@ fn fit_gauss_kl(
     )
     .expect("teacher mean");
     let tv = Tensor::from_vec(
-        pool.teacher_var[..train_rows * q]
-            .iter()
-            .map(|v| *v)
-            .collect::<Vec<f32>>(),
+        pool.teacher_var[..train_rows * q].to_vec(),
         (train_rows, q),
         &Device::Cpu,
     )
@@ -397,11 +420,9 @@ fn fit_gauss_kl(
         let Some(grad) = grads.get(var.as_tensor()).cloned() else {
             break;
         };
-        m = (m.affine(b1, 0.0).expect("m") + grad.affine(1.0 - b1, 0.0).expect("g"))
-            .expect("m'");
+        m = (m.affine(b1, 0.0).expect("m") + grad.affine(1.0 - b1, 0.0).expect("g")).expect("m'");
         let g2 = grad.sqr().expect("g²");
-        v = (v.affine(b2, 0.0).expect("v") + g2.affine(1.0 - b2, 0.0).expect("g²"))
-            .expect("v'");
+        v = (v.affine(b2, 0.0).expect("v") + g2.affine(1.0 - b2, 0.0).expect("g²")).expect("v'");
         let mh = m
             .affine(1.0 / (1.0 - b1.powi(t as i32)), 0.0)
             .expect("mhat");
@@ -478,17 +499,28 @@ struct Teacher {
     losses: Vec<f64>,
 }
 
+/// The satisficing / warm-entry / hit-run settings one teacher is fitted with.
+struct TeacherConfigs {
+    config: SatisficingConfig,
+    strict: SatisficingConfig,
+    warm: WarmEntryConfig,
+    hitrun: HitRunConfig,
+}
+
 /// The R14 satisficing-hit-run ensemble, fitted on `fit` only.
 fn fit_teacher(
     fit: &EvalSplit,
     full: VectorShapes,
     family: u64,
-    config: SatisficingConfig,
-    strict: SatisficingConfig,
-    warm: WarmEntryConfig,
-    hitrun: HitRunConfig,
+    cfgs: TeacherConfigs,
     prior_c: &[f64],
 ) -> Teacher {
+    let TeacherConfigs {
+        config,
+        strict,
+        warm,
+        hitrun,
+    } = cfgs;
     let seeds: Vec<u64> = (0..MEMBERS as u64).map(|k| family + 11 * k).collect();
     let starts: Vec<Vec<f32>> = seeds
         .iter()
@@ -550,18 +582,40 @@ struct Fitted {
     gauss: Option<GaussFit>,
 }
 
-/// Fit the seven trained arms on one transfer pool built from `fit` only.
-fn fit_arms(
+/// The three shapes one arm is fitted in: the full vector space, its Gaussian
+/// half, and the compressed Gaussian view.
+struct ArmShapes {
     full: VectorShapes,
     full_gauss: VectorShapes,
     compressed_gauss: VectorShapes,
-    fit: &EvalSplit,
-    teacher_mean: &[f64],
-    mixup: &TransferPool,
-    mixed: &TransferPool,
+}
+
+/// The fit split and the two offline transfer pools built from it.
+struct ArmPools<'a> {
+    fit: &'a EvalSplit,
+    teacher_mean: &'a [f64],
+    mixup: &'a TransferPool,
+    mixed: &'a TransferPool,
+}
+
+/// Fit the seven trained arms on one transfer pool built from `fit` only.
+fn fit_arms(
+    shapes: ArmShapes,
+    pools: ArmPools<'_>,
     dev_start: usize,
     tag: &'static str,
 ) -> Vec<Fitted> {
+    let ArmShapes {
+        full,
+        full_gauss,
+        compressed_gauss,
+    } = shapes;
+    let ArmPools {
+        fit,
+        teacher_mean,
+        mixup,
+        mixed,
+    } = pools;
     let true_y: Vec<f32> = fit.y.iter().map(|v| *v as f32).collect();
     let mixup_mean: Vec<f32> = mixup.teacher_mean.clone();
     let mut out: Vec<Fitted> = Vec::with_capacity(7);
@@ -707,7 +761,7 @@ fn main() {
             ladder.push((embedding, targets, labels[i], name == "train"));
         }
     }
-    let pick = |keep: &dyn Fn(&(Vec<f32>, Vec<f64>, u32, bool)) -> bool| -> EvalSplit {
+    let pick = |keep: &dyn Fn(&LadderRow) -> bool| -> EvalSplit {
         let rows: Vec<(Vec<f32>, Vec<f64>)> = ladder
             .iter()
             .filter(|row| keep(row))
@@ -751,7 +805,9 @@ fn main() {
             );
         }
         other => {
-            eprintln!("r15_distill_gap: unknown campaign '{other}' (expected no argument or 'ood')");
+            eprintln!(
+                "r15_distill_gap: unknown campaign '{other}' (expected no argument or 'ood')"
+            );
             std::process::exit(2);
         }
     }
@@ -822,7 +878,18 @@ fn run_campaign(c: Campaign, input: usize, q: usize) {
     let mut params_out: BTreeMap<&'static str, usize> = BTreeMap::new();
 
     for &family in &SEED_FAMILIES {
-        let teacher = fit_teacher(&c.fit, full, family, config, strict, warm, hitrun.clone(), &prior_c);
+        let teacher = fit_teacher(
+            &c.fit,
+            full,
+            family,
+            TeacherConfigs {
+                config,
+                strict,
+                warm,
+                hitrun: hitrun.clone(),
+            },
+            &prior_c,
+        );
         let (teacher_mean, _) = teacher_stats(&teacher.weights, &full, &c.fit);
         let (id_teacher_mean, id_teacher_var) = teacher_stats(&teacher.weights, &full, &c.id);
         let id_v_t = predictive_variance(&id_teacher_var);
@@ -872,13 +939,17 @@ fn run_campaign(c: Campaign, input: usize, q: usize) {
 
         let dev_start = (mixup.rows as f64 * 0.8) as usize;
         let arms = fit_arms(
-            full,
-            full_gauss,
-            compressed_gauss,
-            &c.fit,
-            &teacher_mean,
-            &mixup,
-            &mixed,
+            ArmShapes {
+                full,
+                full_gauss,
+                compressed_gauss,
+            },
+            ArmPools {
+                fit: &c.fit,
+                teacher_mean: &teacher_mean,
+                mixup: &mixup,
+                mixed: &mixed,
+            },
             dev_start,
             tag,
         );
@@ -916,13 +987,15 @@ fn run_campaign(c: Campaign, input: usize, q: usize) {
                         );
                     }
                     report(
-                        tag,
-                        arm.name,
-                        family,
-                        arm.shapes.flat_size(),
-                        &metrics,
-                        transfer,
-                        latency_ms(&arm.shapes, &arm.theta, &c.id.x, c.id.rows, 15),
+                        ReportLine {
+                            tag,
+                            arm: arm.name,
+                            family,
+                            params: arm.shapes.flat_size(),
+                            m: &metrics,
+                            transfer_rmse: transfer,
+                            latency: latency_ms(&arm.shapes, &arm.theta, &c.id.x, c.id.rows, 15),
+                        },
                         &mut table_out,
                     );
                 }
@@ -944,8 +1017,9 @@ fn run_campaign(c: Campaign, input: usize, q: usize) {
                                 arm.name
                             );
                         }
-                        let kl_id = gaussian_kl_rows(&id_teacher_mean, &id_v_t, &id_mean, &id_var, q)
-                            .and_then(|k| gauss_kl_per_transfer(k, mixup.rows));
+                        let kl_id =
+                            gaussian_kl_rows(&id_teacher_mean, &id_v_t, &id_mean, &id_var, q)
+                                .and_then(|k| gauss_kl_per_transfer(k, mixup.rows));
                         let ood_v_t = predictive_variance(ood_teacher_var);
                         let kl_ood =
                             gaussian_kl_rows(ood_teacher_mean, &ood_v_t, &ood_mean, &ood_var, q)
@@ -1014,7 +1088,10 @@ fn run_campaign(c: Campaign, input: usize, q: usize) {
         };
         println!(
             "{tag}=comparator arm=importance-knee kish_ess={ess:.4} weights={:?}",
-            weights.iter().map(|w| (w * 1e4).round() / 1e4).collect::<Vec<_>>()
+            weights
+                .iter()
+                .map(|w| (w * 1e4).round() / 1e4)
+                .collect::<Vec<_>>()
         );
         match &c.ood {
             None => {
@@ -1022,13 +1099,15 @@ fn run_campaign(c: Campaign, input: usize, q: usize) {
                 let metrics = score(&iw_mean, &iw_var, &c.id);
                 let transfer = rmse_of(&iw_mean, &id_teacher_mean).unwrap_or(f64::NAN);
                 report(
-                    tag,
-                    "importance-knee",
-                    family,
-                    full.flat_size(),
-                    &metrics,
-                    transfer,
-                    f64::NAN,
+                    ReportLine {
+                        tag,
+                        arm: "importance-knee",
+                        family,
+                        params: full.flat_size(),
+                        m: &metrics,
+                        transfer_rmse: transfer,
+                        latency: f64::NAN,
+                    },
                     &mut table_out,
                 );
             }
@@ -1066,7 +1145,14 @@ fn run_campaign(c: Campaign, input: usize, q: usize) {
                     fit_transfer,
                     fidelity
                 );
-                push_metrics(&mut table_out, "importance-knee", "id", &id_metrics, None, None);
+                push_metrics(
+                    &mut table_out,
+                    "importance-knee",
+                    "id",
+                    &id_metrics,
+                    None,
+                    None,
+                );
                 push_metrics(
                     &mut table_out,
                     "importance-knee",
@@ -1080,7 +1166,11 @@ fn run_campaign(c: Campaign, input: usize, q: usize) {
 
         println!(
             "{tag}=seed_end family={family} teacher_losses={:?}",
-            teacher.losses.iter().map(|l| (l * 1e6).round() / 1e6).collect::<Vec<_>>()
+            teacher
+                .losses
+                .iter()
+                .map(|l| (l * 1e6).round() / 1e6)
+                .collect::<Vec<_>>()
         );
     }
 
@@ -1115,7 +1205,14 @@ fn run_campaign(c: Campaign, input: usize, q: usize) {
     println!("runtime_ok");
 }
 
-fn push_metrics(table: &mut Table, arm: &'static str, split: &'static str, m: &Metrics, transfer: Option<f64>, fidelity: Option<f64>) {
+fn push_metrics(
+    table: &mut Table,
+    arm: &'static str,
+    split: &'static str,
+    m: &Metrics,
+    transfer: Option<f64>,
+    fidelity: Option<f64>,
+) {
     for (metric, value) in [
         ("rmse", m.rmse),
         ("cov90", m.cov[2]),
@@ -1125,23 +1222,41 @@ fn push_metrics(table: &mut Table, arm: &'static str, split: &'static str, m: &M
         table.entry((arm, split, metric)).or_default().push(value);
     }
     if let Some(t) = transfer {
-        table.entry((arm, split, "transfer_rmse")).or_default().push(t);
+        table
+            .entry((arm, split, "transfer_rmse"))
+            .or_default()
+            .push(t);
     }
     if let Some(f) = fidelity {
-        table.entry((arm, split, "fidelity_ood")).or_default().push(f);
+        table
+            .entry((arm, split, "fidelity_ood"))
+            .or_default()
+            .push(f);
     }
 }
 
-fn report(
+/// One reported arm row: the campaign tag, the arm, its family and parameter
+/// count, the metrics it scored, and the transfer / latency figures.
+struct ReportLine<'a> {
     tag: &'static str,
     arm: &'static str,
     family: u64,
     params: usize,
-    m: &Metrics,
+    m: &'a Metrics,
     transfer_rmse: f64,
     latency: f64,
-    table: &mut Table,
-) {
+}
+
+fn report(line: ReportLine<'_>, table: &mut Table) {
+    let ReportLine {
+        tag,
+        arm,
+        family,
+        params,
+        m,
+        transfer_rmse,
+        latency,
+    } = line;
     println!(
         "{tag}=arm family={family} arm={arm} params={params} rmse={:.6} cov50={:.4} cov80={:.4} cov90={:.4} cov95={:.4} nll={:.6} z2={:.4} transfer_rmse={:.6} latency_ms={:.4}",
         m.rmse, m.cov[0], m.cov[1], m.cov[2], m.cov[3], m.nll, m.z2, transfer_rmse, latency

@@ -1272,9 +1272,8 @@ where
                 // `residual/|Im z|`, which also carries the window tail and is
                 // therefore not the compressed `dB`.) `inverse.norm()` is the
                 // Frobenius norm, an upper bound on the spectral one.
-                let delta_bound = (1.0 + orthogonality_defect)
-                    * (rank as f64).sqrt()
-                    * relative_tolerance;
+                let delta_bound =
+                    (1.0 + orthogonality_defect) * (rank as f64).sqrt() * relative_tolerance;
                 neumann_shift_margin = inverse.norm() * delta_bound;
                 if !neumann_shift_margin.is_finite() || neumann_shift_margin >= 1.0 {
                     return Err(JointSirkError::Invalid(format!(

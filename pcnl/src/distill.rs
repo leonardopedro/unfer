@@ -315,7 +315,12 @@ pub fn permutation_invariant_function_gap(
 /// direction is the one the R15.1 plan writes down: the teacher's variance
 /// enters the numerator of the squared term and the student's variance
 /// normalises it.  `None` for a non-positive or non-finite variance.
-pub fn gaussian_kl(mean_teacher: f64, var_teacher: f64, mean_student: f64, var_student: f64) -> Option<f64> {
+pub fn gaussian_kl(
+    mean_teacher: f64,
+    var_teacher: f64,
+    mean_student: f64,
+    var_student: f64,
+) -> Option<f64> {
     if !(var_teacher.is_finite() && var_teacher > 0.0)
         || !(var_student.is_finite() && var_student > 0.0)
         || !mean_teacher.is_finite()
@@ -323,9 +328,11 @@ pub fn gaussian_kl(mean_teacher: f64, var_teacher: f64, mean_student: f64, var_s
     {
         return None;
     }
-    Some(0.5 * ((var_student / var_teacher).ln()
-        + (var_teacher + (mean_student - mean_teacher).powi(2)) / var_student
-        - 1.0))
+    Some(
+        0.5 * ((var_student / var_teacher).ln()
+            + (var_teacher + (mean_student - mean_teacher).powi(2)) / var_student
+            - 1.0),
+    )
 }
 
 /// Sum of [`gaussian_kl`] over `q` coordinates of `rows` vector outputs.
@@ -398,10 +405,14 @@ impl TransferPool {
             return Err("distill: transfer pool arrays disagree with its row count".into());
         }
         if self.x.iter().any(|v| !v.is_finite())
-            || self.teacher_var.iter().any(|v| !(*v > 0.0) || !v.is_finite())
+            // `*v <= 0.0` alone would let a NaN variance through (`NaN <= 0.0`
+            // is false), so the finiteness half stays explicit.
+            || self.teacher_var.iter().any(|v| *v <= 0.0 || !v.is_finite())
             || self.teacher_mean.iter().any(|v| !v.is_finite())
         {
-            return Err("distill: transfer pool holds a non-finite value or a non-positive variance".into());
+            return Err(
+                "distill: transfer pool holds a non-finite value or a non-positive variance".into(),
+            );
         }
         Ok(())
     }
@@ -502,10 +513,8 @@ pub fn mixup_jitter_pool(
                 return Err("distill: teacher returned the wrong output width".into());
             }
             out.x.extend_from_slice(&row);
-            out.teacher_mean
-                .extend(mean.iter().map(|v| *v as f32));
-            out.teacher_var
-                .extend(var.iter().map(|v| *v as f32));
+            out.teacher_mean.extend(mean.iter().map(|v| *v as f32));
+            out.teacher_var.extend(var.iter().map(|v| *v as f32));
             out.labeled.push(true);
             out.rows += 1;
         }
@@ -641,7 +650,7 @@ pub fn fit_temperature(logits: &[Vec<f64>], labels: &[usize]) -> Option<(f64, f6
         if !nll.is_finite() {
             continue;
         }
-        if best.map_or(true, |(_, b)| nll < b) {
+        if best.is_none_or(|(_, b)| nll < b) {
             best = Some((t, nll));
         }
     }
@@ -679,7 +688,9 @@ pub fn kish_ess(weights: &[f64]) -> Option<f64> {
     }
     let sum: f64 = weights.iter().sum();
     let sq: f64 = weights.iter().map(|w| w * w).sum();
-    if !(sq > 0.0) {
+    // NaN must stay a refusal: `sq <= 0.0` is false for NaN, which would make
+    // the call return `Some(NaN)`.
+    if sq.is_nan() || sq <= 0.0 {
         return None;
     }
     Some(sum * sum / sq)
@@ -769,7 +780,10 @@ mod r15_tests {
         assert_eq!(a.source, "mixup+jitter copies=2 jitter_sigma=0.1 seed=7");
         // A zero-jitter, weight-1 mixup at copies=1 would return the corpus; the
         // declared lam ∈ [0.2, 0.8] keeps every row a genuine mixture.
-        assert!(a.x.chunks(2).all(|r| !(r[1] == 0.0 && r[0] == 1.0) && !(r[0] == 0.0 && r[1] == 1.0)));
+        assert!(
+            a.x.chunks(2)
+                .all(|r| !(r[1] == 0.0 && r[0] == 1.0) && !(r[0] == 0.0 && r[1] == 1.0))
+        );
     }
 
     #[test]
@@ -780,7 +794,10 @@ mod r15_tests {
         let pool = labeled_unlabeled_pool(&x, 2, 1, &true_y, 0.5, teacher).unwrap();
         assert_eq!(pool.rows, 3, "one labelled row plus two teacher rows");
         assert_eq!(pool.labeled, vec![true, false, false]);
-        assert_eq!(pool.teacher_mean[0], 10.0, "the labelled row keeps the true label");
+        assert_eq!(
+            pool.teacher_mean[0], 10.0,
+            "the labelled row keeps the true label"
+        );
         assert_eq!(pool.source, "labeled/unlabeled labeled_fraction=0.5");
     }
 

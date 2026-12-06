@@ -11,12 +11,10 @@
 
 use pcnl::dim_benchmark::ProductTarget;
 use pcnl::ensemble_diag::{
-    js_dark_knowledge_gap, kl_bernoulli, kl_divergence, monte_carlo_allowance, pinsker_return_bound,
-    policy_kl, squared_error_ambiguity, tv_distance,
+    js_dark_knowledge_gap, kl_bernoulli, kl_divergence, monte_carlo_allowance,
+    pinsker_return_bound, policy_kl, squared_error_ambiguity, tv_distance,
 };
-use pcnl::manifest::{
-    DistillManifest, RunManifest, StudentMode, TransferPool, fnv1a,
-};
+use pcnl::manifest::{DistillManifest, RunManifest, StudentMode, TransferPool, fnv1a};
 use pcnl::satisficing::{Hinge, SatisficingConfig};
 use pcnl::swa::{BarrierPoint, RunningAverage, barrier_height, straight_line_barrier};
 
@@ -44,7 +42,11 @@ fn s0_huberized_potential_vanishes_inside_the_plateau() {
         let loss = cfg.tau * (i as f64 / 50.0);
         assert_eq!(cfg.psi(loss - cfg.tau), 0.0, "ψ must vanish at L={loss}");
         let (phi, weight) = cfg.phi_and_weight(loss);
-        assert_eq!(phi, cfg.alpha * loss, "Φ inside must be the tilt at L={loss}");
+        assert_eq!(
+            phi,
+            cfg.alpha * loss,
+            "Φ inside must be the tilt at L={loss}"
+        );
         assert_eq!(weight, cfg.alpha, "weight inside must be α at L={loss}");
     }
     // Outside the plateau the hinge is live again: ψ > 0 and ψ′ > 0.
@@ -78,7 +80,8 @@ fn s0_plateau_odds_bound() {
     assert!((soft.psi(0.0) - soft.delta * std::f64::consts::LN_2).abs() < 1e-12);
     let worst_soft = inside(&soft, soft.tau);
     assert!(
-        worst_soft <= soft.kappa * soft.delta * std::f64::consts::LN_2 + soft.alpha * soft.tau + 1e-12
+        worst_soft
+            <= soft.kappa * soft.delta * std::f64::consts::LN_2 + soft.alpha * soft.tau + 1e-12
     );
     // And the bound is tight in the sense that a larger δ lowers the floor.
     let looser = SatisficingConfig {
@@ -224,7 +227,11 @@ fn s2_swa_variance_bound_of_reversible_ar1() {
         ratio >= bound * 0.5,
         "ratio {ratio} is far under the reversible bound {bound}: the series is not AR(1)"
     );
-    assert_eq!(RunningAverage::new(1).count(), 0, "a fresh average is empty");
+    assert_eq!(
+        RunningAverage::new(1).count(),
+        0,
+        "a fresh average is empty"
+    );
 }
 
 /// `S2` `swa_variance_bound_of_reversible` is about the *value* of a bound, not
@@ -262,7 +269,10 @@ fn s2_straight_line_barrier_midpoint() {
     let b = [1.5_f32, 0.5];
     let path = straight_line_barrier(&a, &b, 20, convex).unwrap();
     let height = barrier_height(&path).unwrap();
-    assert!(height <= 1e-6, "convex segment must not pay a barrier: {height}");
+    assert!(
+        height <= 1e-6,
+        "convex segment must not pay a barrier: {height}"
+    );
     // The midpoint of a convex loss is at or below the endpoint average.
     let mid = path[10].loss;
     assert!(mid <= 0.5 * (path[0].loss + path[20].loss) + 1e-9);
@@ -296,7 +306,10 @@ fn s3_bernoulli_kl_is_the_gibbs_form() {
     for (r, big_r) in [(0.1_f64, 0.2_f64), (0.5, 0.5), (0.9, 0.95), (0.2, 0.8)] {
         let closed = r * (r / big_r).ln() + (1.0 - r) * ((1.0 - r) / (1.0 - big_r)).ln();
         let got = kl_bernoulli(r, big_r).expect("admissible pair");
-        assert!((got - closed).abs() < 1e-12, "r={r} R={big_r}: {got} vs {closed}");
+        assert!(
+            (got - closed).abs() < 1e-12,
+            "r={r} R={big_r}: {got} vs {closed}"
+        );
         assert!(got >= -1e-15, "KL is nonnegative");
         if (r - big_r).abs() < 1e-15 {
             assert!(got.abs() < 1e-15);
@@ -364,8 +377,17 @@ fn s4_sharp_one_sided_pinsker() {
 /// only when the members agree.
 #[test]
 fn s4_dark_knowledge_gap_is_the_entropy_difference() {
-    let entropy = |p: &[f64]| -p.iter().filter(|v| **v > 0.0).map(|v| v * v.ln()).sum::<f64>();
-    let members = [vec![0.7, 0.2, 0.1], vec![0.1, 0.6, 0.3], vec![0.4, 0.4, 0.2]];
+    let entropy = |p: &[f64]| {
+        -p.iter()
+            .filter(|v| **v > 0.0)
+            .map(|v| v * v.ln())
+            .sum::<f64>()
+    };
+    let members = [
+        vec![0.7, 0.2, 0.1],
+        vec![0.1, 0.6, 0.3],
+        vec![0.4, 0.4, 0.2],
+    ];
     let mut mean = vec![0.0; 3];
     for p in &members {
         for (acc, v) in mean.iter_mut().zip(p) {
@@ -374,7 +396,10 @@ fn s4_dark_knowledge_gap_is_the_entropy_difference() {
     }
     let gap = js_dark_knowledge_gap(&members).unwrap();
     let by_entropy = entropy(&mean) - members.iter().map(|p| entropy(p)).sum::<f64>() / 3.0;
-    assert!((gap - by_entropy).abs() < 1e-12, "gap {gap} vs {by_entropy}");
+    assert!(
+        (gap - by_entropy).abs() < 1e-12,
+        "gap {gap} vs {by_entropy}"
+    );
     assert!(gap > 0.0, "disagreeing members must have a positive gap");
 
     let same = [vec![0.2, 0.5, 0.3], vec![0.2, 0.5, 0.3]];
@@ -410,13 +435,19 @@ fn s5_horizon_factor_is_half_h_times_h_plus_one() {
     for h in 1..=8usize {
         let bound = pinsker_return_bound(span, h, tv).unwrap();
         let expected = 0.5 * span * (h as f64) * (h as f64 + 1.0) * tv;
-        assert!((bound - expected).abs() < 1e-15, "H={h}: {bound} vs {expected}");
+        assert!(
+            (bound - expected).abs() < 1e-15,
+            "H={h}: {bound} vs {expected}"
+        );
         // Naive H·δ is smaller by (H+1)/2, which is the bug being pinned.
         let naive = span * (h as f64) * tv;
         assert!((bound / naive - (h as f64 + 1.0) / 2.0).abs() < 1e-12);
     }
     assert_eq!(pinsker_return_bound(span, 3, 0.0).unwrap(), 0.0);
-    assert!(pinsker_return_bound(span, 0, tv).is_none(), "H=0 is not a horizon");
+    assert!(
+        pinsker_return_bound(span, 0, tv).is_none(),
+        "H=0 is not a horizon"
+    );
     assert!(pinsker_return_bound(-1.0, 3, tv).is_none());
 }
 
@@ -500,10 +531,7 @@ fn s10_seed_ratio_and_kish_ess() {
     let values = [0.1_f64, 0.4, 0.9, 0.6];
     let weights = |shift: f64| -> Vec<f64> {
         let min = losses.iter().cloned().fold(f64::INFINITY, f64::min);
-        losses
-            .iter()
-            .map(|l| (-(l - min + shift)).exp())
-            .collect()
+        losses.iter().map(|l| (-(l - min + shift)).exp()).collect()
     };
     let expectation = |w: &[f64]| -> f64 {
         w.iter().zip(&values).map(|(w, f)| w * f).sum::<f64>() / w.iter().sum::<f64>()
@@ -525,7 +553,10 @@ fn s10_seed_ratio_and_kish_ess() {
     };
     let m = losses.len() as f64;
     let uniform_ess = ess(&uniform);
-    assert!((uniform_ess - m).abs() < 1e-12, "equal weights give ESS = M");
+    assert!(
+        (uniform_ess - m).abs() < 1e-12,
+        "equal weights give ESS = M"
+    );
     let skewed = [1.0, 1e-9, 1e-9, 1e-9];
     assert!(ess(&skewed) < 1.0 + 1e-6, "one dominant seed gives ESS ≈ 1");
     for w in [&uniform[..], &weights(0.0)[..], &skewed[..]] {
@@ -555,16 +586,34 @@ fn distill_manifest_identity_covers_provenance_and_mode() {
     let id = base.identity();
     // Each component on its own:
     let variants = [
-        DistillManifest { pool: TransferPool::Jitter, ..base.clone() },
-        DistillManifest { pool_size: 480, ..base.clone() },
-        DistillManifest { pool_seed: 7, ..base.clone() },
+        DistillManifest {
+            pool: TransferPool::Jitter,
+            ..base.clone()
+        },
+        DistillManifest {
+            pool_size: 480,
+            ..base.clone()
+        },
+        DistillManifest {
+            pool_seed: 7,
+            ..base.clone()
+        },
         DistillManifest {
             student_shape: "full, 2 layers".into(),
             ..base.clone()
         },
-        DistillManifest { student_params: 57_378, ..base.clone() },
-        DistillManifest { mode: StudentMode::Swa, ..base.clone() },
-        DistillManifest { version: DistillManifest::VERSION + 1, ..base.clone() },
+        DistillManifest {
+            student_params: 57_378,
+            ..base.clone()
+        },
+        DistillManifest {
+            mode: StudentMode::Swa,
+            ..base.clone()
+        },
+        DistillManifest {
+            version: DistillManifest::VERSION + 1,
+            ..base.clone()
+        },
     ];
     for v in &variants {
         assert_ne!(v.identity(), id, "{v:?} keeps the base identity");
@@ -626,7 +675,16 @@ fn distill_manifest_identity_covers_provenance_and_mode() {
         full.chars().filter(|c| *c == '}').count()
     );
     // Adding the R15 record must not have moved any R0–R13 key.
-    for key in ["\"code\"", "\"model\"", "\"data\"", "\"target\"", "\"sampler\"", "\"phases\"", "\"metric\"", "\"work\""] {
+    for key in [
+        "\"code\"",
+        "\"model\"",
+        "\"data\"",
+        "\"target\"",
+        "\"sampler\"",
+        "\"phases\"",
+        "\"metric\"",
+        "\"work\"",
+    ] {
         assert_eq!(
             bare.find(key).unwrap(),
             full.find(key).unwrap(),

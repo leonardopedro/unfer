@@ -12,10 +12,10 @@ use pcnl::approx_pricing::{
     ErrorBudget, exact_variance, noise_inflated_variance, simulate, stability_limit,
     stationary_variance, variance_bias_factor,
 };
+use pcnl::certificate::{Certificate, VerifiedRegion};
 use pcnl::diag::movement;
 use pcnl::dt_arm::DtCell;
 use pcnl::dt_subspace::audit_posterior_draws;
-use pcnl::certificate::{Certificate, VerifiedRegion};
 use pcnl::evidence_enclosure::{TinyLogistic, exp_enclose};
 use pcnl::linear_gaussian::LinearGaussian;
 use pcnl::operator_cert::{GaussianOperatorCertificate, missing_dt_estimate};
@@ -412,9 +412,7 @@ fn text_head_chart(pot: MlpHeadPotential) -> SubspaceTarget<MlpHeadPotential> {
     let mut cols = vec![0f32; p];
     cols[0] = 1.0;
     let basis = Basis::new(cols, p, 1).expect("one orthonormal column");
-    let theta_ref: Vec<f32> = (0..p)
-        .map(|i| 0.4 * (i as f32 * 0.37).sin())
-        .collect();
+    let theta_ref: Vec<f32> = (0..p).map(|i| 0.4 * (i as f32 * 0.37).sin()).collect();
     let subspace = AffineSubspace::isotropic(theta_ref, basis, 1.0).expect("chart");
     SubspaceTarget::with_potential(subspace, 1.0, pot)
 }
@@ -528,7 +526,8 @@ fn e5_text_head_chart_chain_matches_its_own_quadrature() {
                 .expect("lift")
                 .to_vec1::<f32>()
                 .expect("flat theta");
-            let probs = predict_proba_mlp(&table, &theta, &hidden, Split::Test).expect("predictive");
+            let probs =
+                predict_proba_mlp(&table, &theta, &hidden, Split::Test).expect("predictive");
             sum += f64::from(probs[0]);
             count += 1;
         }

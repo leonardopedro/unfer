@@ -85,12 +85,12 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
+use pcnl::distill::{kish_ess, seed_importance_weights};
 use pcnl::ensemble::{KneeRule, WarmEntryConfig, warm_entry};
 use pcnl::ensemble_diag::{gaussian_nll, normal_coverage, rmse as rmse_of};
-use pcnl::distill::{kish_ess, seed_importance_weights};
 use pcnl::satisficing::{Hinge, Satisficing, SatisficingConfig};
 use pcnl::subspace::{Basis, pca_basis};
-use pcnl::target::{FullPotential, mh_pcn_z_full, mh_pcn_w_full, prior_phi};
+use pcnl::target::{FullPotential, mh_pcn_w_full, mh_pcn_z_full, prior_phi};
 use pcnl::text_head::{EmbeddingTable, Split};
 use pcnl::vector_model::{
     EnergyTarget, HitRunConfig, SyntheticTeacher, VectorRegression, VectorSamplerConfig,
@@ -99,6 +99,10 @@ use pcnl::vector_model::{
 };
 use rand::SeedableRng;
 use rand::rngs::StdRng;
+
+/// One embedding-table row on the ladder: the embedding, its target vector,
+/// the label, and whether it belongs to the training side.
+type LadderRow = (Vec<f32>, Vec<f64>, u32, bool);
 
 // ---------------------------------------------------------------------------
 // Frozen protocol (declared before scoring).
@@ -233,11 +237,8 @@ fn soft_tau_sd_factor(kappa: f64, delta: f64) -> f64 {
 
 /// `(name, width, ff, layers)`; `tokens` is always 4.  The full R14 student is
 /// the third row, so the sweep's top shape is the one R14 measured.
-const SHAPES: [(&str, usize, usize, usize); 3] = [
-    ("w4", 4, 8, 1),
-    ("w8", 8, 16, 2),
-    ("w16", 16, 32, 4),
-];
+const SHAPES: [(&str, usize, usize, usize); 3] =
+    [("w4", 4, 8, 1), ("w8", 8, 16, 2), ("w16", 16, 32, 4)];
 
 fn flat(t: &candle_core::Tensor) -> Vec<f32> {
     t.to_vec1::<f32>().expect("flat weights")
@@ -358,10 +359,7 @@ enum Arm {
 // pool.  `VectorRegression` already reports `λ n · mean_loss`, so it *is* `L`.
 // ---------------------------------------------------------------------------
 
-fn regression(
-    shapes: VectorShapes,
-    fit: &EvalSplit,
-) -> candle_core::Result<VectorRegression> {
+fn regression(shapes: VectorShapes, fit: &EvalSplit) -> candle_core::Result<VectorRegression> {
     VectorRegression::new(
         shapes,
         fit.x.clone(),
@@ -469,8 +467,13 @@ fn run_sweep() {
         // τ from a declared reference point: `1.05 × L` at the knee stop of the
         // weak-confinement (`κ = 20`) warm entry, so the ceiling lives in `L`'s
         // own scale and every κ is measured against the same shell.
-        let knee_sat = Satisficing::new(&reg, sat_config(1.0, KNEE_KAPPA), "vector-regression", "sum")
-            .expect("config");
+        let knee_sat = Satisficing::new(
+            &reg,
+            sat_config(1.0, KNEE_KAPPA),
+            "vector-regression",
+            "sum",
+        )
+        .expect("config");
         let warm0 = warm_entry(
             &knee_sat,
             &start,
@@ -486,7 +489,8 @@ fn run_sweep() {
         let tau = TAU_FACTOR * reference_loss;
         println!(
             "r15_3=reference shape={name} dim={dim} tau={tau:.6} reference_loss={reference_loss:.6} warm_steps={} warm_stop={}",
-            warm0.steps, warm0.stop.label()
+            warm0.steps,
+            warm0.stop.label()
         );
 
         // Cost of the forward-only value against the gradient path, measured.
@@ -547,11 +551,7 @@ fn run_sweep() {
                 .map(|d| sat.loss(d).unwrap_or(f64::NAN))
                 .collect();
             let n = losses.len().max(1) as f64;
-            let excess = losses
-                .iter()
-                .map(|l| (l - tau).max(0.0))
-                .sum::<f64>()
-                / n;
+            let excess = losses.iter().map(|l| (l - tau).max(0.0)).sum::<f64>() / n;
             let in_region = losses.iter().filter(|l| **l <= tau).count() as f64 / n;
             let mean_loss = losses.iter().sum::<f64>() / n;
             println!(
@@ -704,7 +704,7 @@ fn run_compare() {
 
     // Every fixture row with its label and targets, built once so the same
     // physical row carries the same targets in either campaign.
-    let mut ladder: Vec<(Vec<f32>, Vec<f64>, u32, bool)> = Vec::new();
+    let mut ladder: Vec<LadderRow> = Vec::new();
     for (split, name) in [(Split::Train, "train"), (Split::Test, "test")] {
         let x = table.x(split);
         let labels = table.y(split);
@@ -723,7 +723,7 @@ fn run_compare() {
             ladder.push((embedding, targets, labels[i], name == "train"));
         }
     }
-    let pick = |keep: &dyn Fn(&(Vec<f32>, Vec<f64>, u32, bool)) -> bool| -> EvalSplit {
+    let pick = |keep: &dyn Fn(&LadderRow) -> bool| -> EvalSplit {
         let rows: Vec<(Vec<f32>, Vec<f64>)> = ladder
             .iter()
             .filter(|row| keep(row))
@@ -769,8 +769,13 @@ fn run_compare() {
         for k in 0..MEMBERS as u64 {
             let seed = family + 11 * k;
             let start = flat(&init_flat_prior(&shapes, PRIOR_SIGMA, seed));
-            let sat = Satisficing::new(&reg, sat_config(1.0, KNEE_KAPPA), "vector-regression", "sum")
-                .expect("config");
+            let sat = Satisficing::new(
+                &reg,
+                sat_config(1.0, KNEE_KAPPA),
+                "vector-regression",
+                "sum",
+            )
+            .expect("config");
             let warm = warm_entry(
                 &sat,
                 &start,
@@ -835,14 +840,15 @@ fn run_compare() {
             "sum",
         )
         .expect("strict config");
-        let last_in_region = |sat: &Satisficing<&VectorRegression>, draws: &[Vec<f32>], fallback: Vec<f32>| {
-            draws
-                .iter()
-                .rev()
-                .find(|d| sat.loss(d).is_some_and(|l| l <= tau))
-                .cloned()
-                .unwrap_or(fallback)
-        };
+        let last_in_region =
+            |sat: &Satisficing<&VectorRegression>, draws: &[Vec<f32>], fallback: Vec<f32>| {
+                draws
+                    .iter()
+                    .rev()
+                    .find(|d| sat.loss(d).is_some_and(|l| l <= tau))
+                    .cloned()
+                    .unwrap_or(fallback)
+            };
         let plain = run_hit_and_run(
             &strict,
             &prior_c,
@@ -946,8 +952,13 @@ fn run_compare() {
         println!(
             "r15_3_cmp=teacher family={family} tau={tau:.6} mean_member_loss={mean_member_loss:.6} best_member={best} member_stops={:?} importance_temperature={importance_temperature:.6} kish_ess={ess:.4} weights={:?} member_losses={:?} anchor_loss={:.6} anchor_in_region={} plain_in_region={plain_in}/{} sub_in_region={sub_in}/{}",
             member_stops,
-            iw.iter().map(|w| (w * 1e4).round() / 1e4).collect::<Vec<_>>(),
-            member_losses.iter().map(|l| (l * 1e6).round() / 1e6).collect::<Vec<_>>(),
+            iw.iter()
+                .map(|w| (w * 1e4).round() / 1e4)
+                .collect::<Vec<_>>(),
+            member_losses
+                .iter()
+                .map(|l| (l * 1e6).round() / 1e6)
+                .collect::<Vec<_>>(),
             member_losses[best],
             usize::from(member_losses[best] <= tau),
             plain.draws.len(),
@@ -969,10 +980,7 @@ fn run_compare() {
             }
         };
         for (name, arm) in &arms {
-            for (split, eval, var) in [
-                ("id", &id, &id_var_t),
-                ("ood", &ood, &ood_var_t),
-            ] {
+            for (split, eval, var) in [("id", &id, &id_var_t), ("ood", &ood, &ood_var_t)] {
                 let mean = arm_pred(arm, eval);
                 let (rmse, cov, nll) = score_preds(&mean, eval, var);
                 println!(
@@ -1017,7 +1025,9 @@ fn quantile(sorted: &[f64], q: f64) -> f64 {
 /// Least-squares `ln(width) = a + b·ln(δ)` over the declared `δ` ladder.
 /// Returns `(b, r²)`, or `NaN` when a point is not positive.
 fn loglog_slope(xs: &[f64], ys: &[f64]) -> (f64, f64) {
-    if xs.len() < 2 || xs.len() != ys.len() || ys.iter().any(|y| !(*y > 0.0)) {
+    // `*y <= 0.0` alone would call a NaN point positive (`NaN <= 0.0` is
+    // false), so the NaN half stays explicit.
+    if xs.len() < 2 || xs.len() != ys.len() || ys.iter().any(|y| *y <= 0.0 || y.is_nan()) {
         return (f64::NAN, f64::NAN);
     }
     let lx: Vec<f64> = xs.iter().map(|x| x.ln()).collect();
@@ -1037,7 +1047,11 @@ fn loglog_slope(xs: &[f64], ys: &[f64]) -> (f64, f64) {
         .zip(&ly)
         .map(|(x, y)| (y - (my + b * (x - mx))).powi(2))
         .sum();
-    let r2 = if sst <= 0.0 { f64::NAN } else { 1.0 - sse / sst };
+    let r2 = if sst <= 0.0 {
+        f64::NAN
+    } else {
+        1.0 - sse / sst
+    };
     (b, r2)
 }
 
@@ -1089,9 +1103,13 @@ fn run_softplus(tag: &str, hinge: Hinge) {
             .map(|s| PRIOR_SIGMA * PRIOR_SIGMA * s * s)
             .collect();
         let start = flat(&init_flat_prior(&shapes, PRIOR_SIGMA, 101));
-        let knee_sat =
-            Satisficing::new(&reg, sat_config(1.0, KNEE_KAPPA), "vector-regression", "sum")
-                .expect("config");
+        let knee_sat = Satisficing::new(
+            &reg,
+            sat_config(1.0, KNEE_KAPPA),
+            "vector-regression",
+            "sum",
+        )
+        .expect("config");
         let warm0 = warm_entry(
             &knee_sat,
             &start,
@@ -1164,7 +1182,10 @@ fn run_softplus(tag: &str, hinge: Hinge) {
         free_losses.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         let entry_loss = free_sat.loss(&free_warm.theta).unwrap_or(f64::NAN);
         let ref_mean = free_losses.iter().sum::<f64>() / free_losses.len().max(1) as f64;
-        let ref_sd = (free_losses.iter().map(|l| (l - ref_mean).powi(2)).sum::<f64>()
+        let ref_sd = (free_losses
+            .iter()
+            .map(|l| (l - ref_mean).powi(2))
+            .sum::<f64>()
             / (free_losses.len().max(2) - 1) as f64)
             .sqrt();
         let tau_ref =
@@ -1181,7 +1202,8 @@ fn run_softplus(tag: &str, hinge: Hinge) {
             // One width row per seed family: the log-log fit below is fitted on
             // the per-seed slopes, and the reported fractions are means over the
             // chains, so a single autocorrelated chain cannot carry the claim.
-            let mut seed_widths: Vec<Vec<f64>> = vec![Vec::with_capacity(SOFT_DELTAS.len()); SOFT_SEEDS.len()];
+            let mut seed_widths: Vec<Vec<f64>> =
+                vec![Vec::with_capacity(SOFT_DELTAS.len()); SOFT_SEEDS.len()];
             let mut mean_widths: Vec<f64> = Vec::with_capacity(SOFT_DELTAS.len());
             let mut mean_insides: Vec<f64> = Vec::with_capacity(SOFT_DELTAS.len());
             for delta in SOFT_DELTAS {
@@ -1221,8 +1243,14 @@ fn run_softplus(tag: &str, hinge: Hinge) {
                 let mut crosses: Vec<f64> = Vec::with_capacity(SOFT_SEEDS.len());
                 let mut u_means: Vec<f64> = Vec::with_capacity(SOFT_SEEDS.len());
                 for seed in SOFT_SEEDS {
-                    let hit = run_hit_and_run(&sat, &prior_c, soft_hitrun_config(), warm.theta.clone(), seed)
-                        .expect("hit-and-run chain");
+                    let hit = run_hit_and_run(
+                        &sat,
+                        &prior_c,
+                        soft_hitrun_config(),
+                        warm.theta.clone(),
+                        seed,
+                    )
+                    .expect("hit-and-run chain");
                     let us: Vec<f64> = hit
                         .draws
                         .iter()
@@ -1294,10 +1322,7 @@ fn run_softplus(tag: &str, hinge: Hinge) {
                     .iter()
                     .map(|w| format!("{w:.4}"))
                     .collect::<Vec<_>>(),
-                slopes
-                    .iter()
-                    .map(|s| format!("{s:.4}"))
-                    .collect::<Vec<_>>()
+                slopes.iter().map(|s| format!("{s:.4}")).collect::<Vec<_>>()
             );
         }
     }

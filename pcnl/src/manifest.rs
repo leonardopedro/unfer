@@ -563,10 +563,7 @@ impl RunManifest {
             ),
             // R15.0 fields are appended, so an R0–R13 reader that looks for the
             // keys above by position still finds them where they were.
-            (
-                "satisficing_target_id",
-                opt_u64(self.satisficing_target_id),
-            ),
+            ("satisficing_target_id", opt_u64(self.satisficing_target_id)),
             (
                 "distill",
                 self.distill

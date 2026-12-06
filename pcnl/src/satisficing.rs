@@ -230,9 +230,7 @@ impl<T: EnergyTarget> Satisficing<T> {
     /// The underlying loss `L(θ)` (`None` where the inner target is not
     /// finite).
     pub fn loss(&self, theta: &[f32]) -> Option<f64> {
-        self.inner
-            .energy(theta)
-            .filter(|l| l.is_finite())
+        self.inner.energy(theta).filter(|l| l.is_finite())
     }
 
     /// `Φ_{τ,κ,α}(θ)`.
@@ -406,9 +404,9 @@ mod tests {
         };
         let sat = Satisficing::new(target, config, "quadratic", "mean").unwrap();
         for theta in [
-            vec![0.5f32, -1.0, 2.0],  // L = 0: inside the plateau
-            vec![0.0f32, 0.25, 2.5],  // outside it
-            vec![3.0f32, -4.0, 0.0],  // far outside
+            vec![0.5f32, -1.0, 2.0], // L = 0: inside the plateau
+            vec![0.0f32, 0.25, 2.5], // outside it
+            vec![3.0f32, -4.0, 0.0], // far outside
         ] {
             let loss = sat.loss(&theta).unwrap();
             let forward = EnergyTarget::energy(&sat, &theta).unwrap();
@@ -459,7 +457,10 @@ mod tests {
             // `ψ′` is the derivative of `ψ` (central difference).
             let h = 1e-6;
             let numeric = (config.psi(u + h) - config.psi(u - h)) / (2.0 * h);
-            assert!((numeric - slope).abs() < 1e-6, "ψ′ at {u}: {numeric} vs {slope}");
+            assert!(
+                (numeric - slope).abs() < 1e-6,
+                "ψ′ at {u}: {numeric} vs {slope}"
+            );
             previous = (value, slope);
         }
         // Same asymptotic slope as the softplus, so `κ` means the same thing...

@@ -1466,9 +1466,15 @@ mod tests {
         let size = head.flat_size();
         // Three training rows of a valid teacher distribution.
         let teacher: [f32; 9] = [
-            0.6, 0.3, 0.1, //
-            0.2, 0.5, 0.3, //
-            1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0,
+            0.6,
+            0.3,
+            0.1, //
+            0.2,
+            0.5,
+            0.3, //
+            1.0 / 3.0,
+            1.0 / 3.0,
+            1.0 / 3.0,
         ];
         let kl = KlHeadPotential::new(&t, &hidden, &teacher).unwrap();
         assert_eq!(kl.flat_size(), size);
@@ -1490,7 +1496,11 @@ mod tests {
             }
         }
         want /= 3.0;
-        assert!((kl.mean_loss(&tensor) - want).abs() < 1e-5, "{} vs {want}", kl.mean_loss(&tensor));
+        assert!(
+            (kl.mean_loss(&tensor) - want).abs() < 1e-5,
+            "{} vs {want}",
+            kl.mean_loss(&tensor)
+        );
 
         let g = kl
             .mean_grad_with(&tensor, NormGrad::Exact)

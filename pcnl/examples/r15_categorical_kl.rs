@@ -77,12 +77,11 @@ use pcnl::distill::{
     fit_temperature, kish_ess, seed_importance_weights, temperature_nll, temperature_probs,
 };
 use pcnl::ensemble::{KneeRule, WarmEntryConfig, warm_entry};
-use pcnl::satisficing::{Hinge, Satisficing, SatisficingConfig};
-use pcnl::vector_model::{EnergyTarget, HitRunConfig, adam_fit_energy, run_hit_and_run};
 use pcnl::ensemble_diag::{
     brier_multiclass, ece_multiclass, js_dark_knowledge_gap, kl_divergence, tv_distance,
 };
 use pcnl::model::{Shapes, Variant, forward, init_flat};
+use pcnl::satisficing::{Hinge, Satisficing, SatisficingConfig};
 use pcnl::swa::{barrier_height, batch_average, output_average, straight_line_barrier};
 use pcnl::target::Potential;
 use pcnl::task::{Dataset, Task, adam as task_adam};
@@ -90,6 +89,7 @@ use pcnl::text_head::{
     CalibratedMlpPotential, EmbeddingTable, KlHeadPotential, LossKind, MlpHeadPotential, Split,
     mlp_logits, predict_proba_mlp,
 };
+use pcnl::vector_model::{EnergyTarget, HitRunConfig, adam_fit_energy, run_hit_and_run};
 
 // ---------------------------------------------------------------------------
 // Frozen protocol (declared before scoring).
@@ -138,8 +138,14 @@ const COSINE_K: usize = 8;
 const COSINE_TRAIN_FRACTION: f64 = 0.7;
 
 const FIXTURES: [(&str, &str); 2] = [
-    ("20ng4", "docs/fixtures/ultrabert_20ng4_embeddings.safetensors"),
-    ("agnews", "docs/fixtures/ultrabert_agnews_embeddings.safetensors"),
+    (
+        "20ng4",
+        "docs/fixtures/ultrabert_20ng4_embeddings.safetensors",
+    ),
+    (
+        "agnews",
+        "docs/fixtures/ultrabert_agnews_embeddings.safetensors",
+    ),
 ];
 
 const METRICS: [&str; 8] = [
@@ -241,11 +247,9 @@ fn fit_potential<P: Potential>(
             break;
         }
         trace.push(loss);
-        m = (m.affine(b1, 0.0).expect("m") + grad.affine(1.0 - b1, 0.0).expect("g"))
-            .expect("m'");
+        m = (m.affine(b1, 0.0).expect("m") + grad.affine(1.0 - b1, 0.0).expect("g")).expect("m'");
         let g2 = grad.sqr().expect("g²");
-        v = (v.affine(b2, 0.0).expect("v") + g2.affine(1.0 - b2, 0.0).expect("g²"))
-            .expect("v'");
+        v = (v.affine(b2, 0.0).expect("v") + g2.affine(1.0 - b2, 0.0).expect("g²")).expect("v'");
         let mh = m
             .affine(1.0 / (1.0 - b1.powi(t as i32)), 0.0)
             .expect("mhat");
@@ -253,12 +257,10 @@ fn fit_potential<P: Potential>(
             .affine(1.0 / (1.0 - b2.powi(t as i32)), 0.0)
             .expect("vhat");
         let denom = (vh.sqrt().expect("sqrt") + eps).expect("sqrt+eps");
-        theta = (&theta - &(mh / denom).expect("ratio").affine(lr, 0.0).expect("lr"))
-            .expect("theta'");
-        if let Some(after) = snapshot_after {
-            if t >= after && t % SWA_SNAPSHOT_EVERY == 0 {
-                snapshots.push(flat(&theta));
-            }
+        theta =
+            (&theta - &(mh / denom).expect("ratio").affine(lr, 0.0).expect("lr")).expect("theta'");
+        if snapshot_after.is_some_and(|after| t >= after && t % SWA_SNAPSHOT_EVERY == 0) {
+            snapshots.push(flat(&theta));
         }
     }
     Fit {
@@ -296,11 +298,9 @@ where
         let Some(grad) = grads.get(var.as_tensor()).cloned() else {
             break;
         };
-        m = (m.affine(b1, 0.0).expect("m") + grad.affine(1.0 - b1, 0.0).expect("g"))
-            .expect("m'");
+        m = (m.affine(b1, 0.0).expect("m") + grad.affine(1.0 - b1, 0.0).expect("g")).expect("m'");
         let g2 = grad.sqr().expect("g²");
-        v = (v.affine(b2, 0.0).expect("v") + g2.affine(1.0 - b2, 0.0).expect("g²"))
-            .expect("v'");
+        v = (v.affine(b2, 0.0).expect("v") + g2.affine(1.0 - b2, 0.0).expect("g²")).expect("v'");
         let mh = m
             .affine(1.0 / (1.0 - b1.powi(t as i32)), 0.0)
             .expect("mhat");
@@ -308,8 +308,8 @@ where
             .affine(1.0 / (1.0 - b2.powi(t as i32)), 0.0)
             .expect("vhat");
         let denom = (vh.sqrt().expect("sqrt") + eps).expect("sqrt+eps");
-        theta = (&theta - &(mh / denom).expect("ratio").affine(lr, 0.0).expect("lr"))
-            .expect("theta'");
+        theta =
+            (&theta - &(mh / denom).expect("ratio").affine(lr, 0.0).expect("lr")).expect("theta'");
     }
     flat(&theta)
 }
@@ -333,14 +333,7 @@ struct Scores {
 impl Scores {
     fn values(&self) -> [f64; 8] {
         [
-            self.ce,
-            self.brier,
-            self.ece,
-            self.mce,
-            self.acc,
-            self.kl,
-            self.tv,
-            self.jsd,
+            self.ce, self.brier, self.ece, self.mce, self.acc, self.kl, self.tv, self.jsd,
         ]
     }
 }
@@ -507,7 +500,16 @@ impl EnergyTarget for HeadEnergy<'_> {
 // ---------------------------------------------------------------------------
 
 /// `fixture → campaign → split → arm → metric`.
-type Agg = BTreeMap<(&'static str, &'static str, &'static str, &'static str, &'static str), Vec<f64>>;
+type Agg = BTreeMap<
+    (
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+    ),
+    Vec<f64>,
+>;
 
 fn record(
     agg: &mut Agg,
@@ -524,16 +526,25 @@ fn record(
     }
 }
 
-fn print_arm(
-    prefix: &str,
-    fixture: &str,
-    campaign: &str,
-    family: u64,
-    split: &str,
-    arm: &str,
-    params: usize,
-    s: &Scores,
-) {
+/// One scored arm's identity in a printed row: the campaign's row prefix, the
+/// fixture, the campaign, the split and the arm name. Grouped so the call site
+/// names what each string is instead of relying on eight positions.
+struct Arm<'a> {
+    prefix: &'a str,
+    fixture: &'a str,
+    campaign: &'a str,
+    split: &'a str,
+    arm: &'a str,
+}
+
+fn print_arm(label: &Arm, family: u64, params: usize, s: &Scores) {
+    let Arm {
+        prefix,
+        fixture,
+        campaign,
+        split,
+        arm,
+    } = *label;
     println!(
         "{prefix}=arm fixture={fixture} campaign={campaign} family={family} split={split} arm={arm} params={params} ce={:.6} brier={:.6} ece={:.6} mce={:.6} acc={:.6} kl_teacher={:.6} tv_teacher={:.6} jsd_teacher={:.6} pinsker={:.6}",
         s.ce,
@@ -601,10 +612,8 @@ fn run_calib() {
             // One table per eval split, sharing the campaign's fit rows; eval
             // rows are always placed on the table's test side.
             let build = |eval_rows: &[(Vec<f32>, u32, bool)]| -> EmbeddingTable {
-                let mut rows: Vec<(Vec<f32>, u32, bool)> = fit_rows
-                    .iter()
-                    .map(|r| (r.0.clone(), r.1, false))
-                    .collect();
+                let mut rows: Vec<(Vec<f32>, u32, bool)> =
+                    fit_rows.iter().map(|r| (r.0.clone(), r.1, false)).collect();
                 rows.extend(eval_rows.iter().map(|r| (r.0.clone(), r.1, true)));
                 EmbeddingTable::from_rows(dim, classes, &rows).expect("campaign table")
             };
@@ -643,7 +652,14 @@ fn run_calib() {
                 let mut teacher_thetas: Vec<Vec<f32>> = Vec::new();
                 let mut teacher_losses: Vec<f64> = Vec::new();
                 for k in 0..MEMBERS as u64 {
-                    let fit = fit_potential(&nll_pot, size, init(family + 11 * k), ADAM_STEPS, ADAM_LR, None);
+                    let fit = fit_potential(
+                        &nll_pot,
+                        size,
+                        init(family + 11 * k),
+                        ADAM_STEPS,
+                        ADAM_LR,
+                        None,
+                    );
                     teacher_losses.push(*fit.trace.last().unwrap_or(&f64::NAN));
                     teacher_thetas.push(fit.theta);
                 }
@@ -676,10 +692,19 @@ fn run_calib() {
                     ensemble_id.acc,
                     mean_jsd(&id_members)
                 );
-                record(&mut agg, fixture_name, campaign, "id", "ensemble", &ensemble_id);
-                if let (Some(table), Some(tp), Some(members)) =
-                    (ood_table.as_ref(), ood_teacher.as_ref(), ood_members.as_ref())
-                {
+                record(
+                    &mut agg,
+                    fixture_name,
+                    campaign,
+                    "id",
+                    "ensemble",
+                    &ensemble_id,
+                );
+                if let (Some(table), Some(tp), Some(members)) = (
+                    ood_table.as_ref(),
+                    ood_teacher.as_ref(),
+                    ood_members.as_ref(),
+                ) {
                     let s = score_rows(tp, table.y(Split::Test), tp);
                     println!(
                         "r15_2=teacher fixture={fixture_name} campaign={campaign} family={family} split=ood members={MEMBERS} ce={:.6} brier={:.6} ece={:.6} acc={:.6} jsd={:.6}",
@@ -863,7 +888,9 @@ fn run_calib() {
                 let ess = kish_ess(&iw).expect("kish ess");
                 println!(
                     "r15_2=importance fixture={fixture_name} campaign={campaign} family={family} kish_ess={ess:.4} weights={:?}",
-                    iw.iter().map(|w| (w * 1e4).round() / 1e4).collect::<Vec<_>>()
+                    iw.iter()
+                        .map(|w| (w * 1e4).round() / 1e4)
+                        .collect::<Vec<_>>()
                 );
                 let iw_id = member_mean(&id_members, &iw);
                 let iw_ood = ood_members.as_ref().map(|m| member_mean(m, &iw));
@@ -871,12 +898,34 @@ fn run_calib() {
                 for (name, theta) in &arms {
                     let id_p = probs(&id_table, theta, &HIDDEN, Split::Test);
                     let s = score_rows(&id_p, id_table.y(Split::Test), &id_teacher);
-                    print_arm("r15_2", fixture_name, campaign, family, "id", name, size, &s);
+                    print_arm(
+                        &Arm {
+                            prefix: "r15_2",
+                            fixture: fixture_name,
+                            campaign,
+                            split: "id",
+                            arm: name,
+                        },
+                        family,
+                        size,
+                        &s,
+                    );
                     record(&mut agg, fixture_name, campaign, "id", name, &s);
                     if let (Some(table), Some(tp)) = (ood_table.as_ref(), ood_teacher.as_ref()) {
                         let od = probs(table, theta, &HIDDEN, Split::Test);
                         let s = score_rows(&od, table.y(Split::Test), tp);
-                        print_arm("r15_2", fixture_name, campaign, family, "ood", name, size, &s);
+                        print_arm(
+                            &Arm {
+                                prefix: "r15_2",
+                                fixture: fixture_name,
+                                campaign,
+                                split: "ood",
+                                arm: name,
+                            },
+                            family,
+                            size,
+                            &s,
+                        );
                         record(&mut agg, fixture_name, campaign, "ood", name, &s);
                     }
                 }
@@ -884,49 +933,71 @@ fn run_calib() {
                 // S10 comparator, evaluated only.
                 let s = score_rows(&iw_id, id_table.y(Split::Test), &id_teacher);
                 print_arm(
-                    "r15_2",
-                    fixture_name,
-                    campaign,
+                    &Arm {
+                        prefix: "r15_2",
+                        fixture: fixture_name,
+                        campaign,
+                        split: "id",
+                        arm: "importance-knee",
+                    },
                     family,
-                    "id",
-                    "importance-knee",
                     size,
                     &s,
                 );
-                record(&mut agg, fixture_name, campaign, "id", "importance-knee", &s);
+                record(
+                    &mut agg,
+                    fixture_name,
+                    campaign,
+                    "id",
+                    "importance-knee",
+                    &s,
+                );
                 if let (Some(table), Some(tp), Some(p)) =
                     (ood_table.as_ref(), ood_teacher.as_ref(), iw_ood.as_ref())
                 {
                     let s = score_rows(p, table.y(Split::Test), tp);
                     print_arm(
-                        "r15_2",
-                        fixture_name,
-                        campaign,
+                        &Arm {
+                            prefix: "r15_2",
+                            fixture: fixture_name,
+                            campaign,
+                            split: "ood",
+                            arm: "importance-knee",
+                        },
                         family,
-                        "ood",
-                        "importance-knee",
                         size,
                         &s,
                     );
-                    record(&mut agg, fixture_name, campaign, "ood", "importance-knee", &s);
+                    record(
+                        &mut agg,
+                        fixture_name,
+                        campaign,
+                        "ood",
+                        "importance-knee",
+                        &s,
+                    );
                 }
 
                 // `temp-scaled` is the label-nll head with the fitted temperature.
                 let scaled = |table: &EmbeddingTable| -> Vec<Vec<f64>> {
-                    rows2(&mlp_logits(table, &nll_fit.theta, &HIDDEN, Split::Test)
-                        .expect("scaled logits"))
+                    rows2(
+                        &mlp_logits(table, &nll_fit.theta, &HIDDEN, Split::Test)
+                            .expect("scaled logits"),
+                    )
                     .iter()
                     .map(|row| temperature_probs(row, temperature).expect("temperature probs"))
                     .collect()
                 };
                 let s = score_rows(&scaled(&id_table), id_table.y(Split::Test), &id_teacher);
                 print_arm(
-                    "r15_2",
-                    fixture_name,
-                    campaign,
+                    &Arm {
+                        prefix: "r15_2",
+                        fixture: fixture_name,
+                        campaign,
+                        split: "id",
+                        arm: "temp-scaled",
+                    },
                     family,
-                    "id",
-                    "temp-scaled",
                     size,
                     &s,
                 );
@@ -934,12 +1005,14 @@ fn run_calib() {
                 if let (Some(table), Some(tp)) = (ood_table.as_ref(), ood_teacher.as_ref()) {
                     let s = score_rows(&scaled(table), table.y(Split::Test), tp);
                     print_arm(
-                        "r15_2",
-                        fixture_name,
-                        campaign,
+                        &Arm {
+                            prefix: "r15_2",
+                            fixture: fixture_name,
+                            campaign,
+                            split: "ood",
+                            arm: "temp-scaled",
+                        },
                         family,
-                        "ood",
-                        "temp-scaled",
                         size,
                         &s,
                     );
@@ -951,7 +1024,11 @@ fn run_calib() {
                 "r15_2=campaign fixture={fixture_name} campaign={campaign} fit_rows={fit_rows_total} id_rows={} ood_rows={} flipped={flipped_total} held_out_class={}",
                 id_rows.len(),
                 if ood_campaign { ood_rows.len() } else { 0 },
-                if ood_campaign { HELD_OUT_CLASS.to_string() } else { "none".into() }
+                if ood_campaign {
+                    HELD_OUT_CLASS.to_string()
+                } else {
+                    "none".into()
+                }
             );
         }
     }
@@ -993,8 +1070,11 @@ fn pairs_dataset(task: Task, k: usize, pairs: &[(usize, usize)]) -> Dataset {
     }
 }
 
+/// The training and held-out halves of a seeded pair split.
+type SplitPairs = (Vec<(usize, usize)>, Vec<(usize, usize)>);
+
 /// A seeded split of the `k × k` input grid into training and held-out pairs.
-fn grid_split(k: usize, seed: u64, train_fraction: f64) -> (Vec<(usize, usize)>, Vec<(usize, usize)>) {
+fn grid_split(k: usize, seed: u64, train_fraction: f64) -> SplitPairs {
     let mut pairs: Vec<(usize, usize)> = (0..k).flat_map(|a| (0..k).map(move |b| (a, b))).collect();
     let mut state = seed ^ 0x9e37_79b9;
     for i in (1..pairs.len()).rev() {
@@ -1122,7 +1202,11 @@ fn run_cosine() {
                 }
                 let n = prows.len() as f64;
                 let (ce, acc, kl, tv, jsd) = (ce / n, acc as f64 / n, kl / n, tv / n, jsd / n);
-                let pinsker = if kl > 0.0 { tv / (kl / 2.0).sqrt() } else { 0.0 };
+                let pinsker = if kl > 0.0 {
+                    tv / (kl / 2.0).sqrt()
+                } else {
+                    0.0
+                };
                 println!(
                     "r15_2_cos=arm family={family} variant={name} split={split} ce={ce:.6} acc={acc:.6} kl_teacher={kl:.6} tv_teacher={tv:.6} jsd_teacher={jsd:.6} pinsker={pinsker:.6}"
                 );
