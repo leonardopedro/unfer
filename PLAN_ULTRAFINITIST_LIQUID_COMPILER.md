@@ -1,13 +1,39 @@
 # PLAN_ULTRAFINITIST_LIQUID_COMPILER — Why3/SMT + MM0-Verified AustralVM Compiler with Ultrafinitist Liquid Types (SIRK, PCNL Ensembles & Hardware Bounds)
 
-**Status: proposed plan (2026-11-30).** This document is a design and implementation plan only.
-No new compiler pass, Why3 driver, MM0 proof artifact, Lean theorem, Rust witness emitter, or
-benchmark measurement is claimed as implemented by writing this file; every `UL0–UL8` artifact
-and check below is proposed until implemented and verified in CI. Both **the verified compiler
-itself (its analysis passes, witness checkers, MM0/WhyML extractors, and runtime loader)** and
-**every compiled AustralVM program or runtime cell (including SIRK and PCNL kernels)** must verify
-ultrafinitist proofs that declared hardware bounds are respected, drawing architectural inspiration from
-`../Vx/` (design patterns recorded in [ATTRIBUTION.md](ATTRIBUTION.md), with zero code vendored).
+**Status: active implementation plan (updated 2026-12-06; originally drafted 2026-11-30; renamed from `PLAN_FINITIST_LIQUID_COMPILER.md`).**
+
+> **Present status (2026-12-06) & foundational update:** Substantial portions of `UL0–UL5` have
+> landed across `unfer`, `../australVM`, and `../timepiece`, tracked against live verification
+> commands in [ULTRAFINITIST_LIQUID_COMPILER.md](docs/ULTRAFINITIST_LIQUID_COMPILER.md),
+> [UL5_REFINEMENT.md](docs/UL5_REFINEMENT.md), and
+> [check-ultrafinitist-usmk](scripts/check-ultrafinitist-usmk):
+> - **Implemented:** `UL0` (`logos/mm0/ultrafinitist_usmk.{mm0,mm1}` + CI gate); `UL1` declaration
+>   half (`pragma Liquid_Profile(<lane>)` + `HardwareBoundsGate.ml`); `UL2` Rust + Why3 legs
+>   (`prob_kernel/src/usmk.rs`, `whyml.rs`); `UL3` Rust gap-promotion typing
+>   (`ConditionalGap::certify` → `CertifiedGap`) + Lean `2M`-dimensional `±1`-commutator U-SIRK
+>   (`ChapterUltrafinitistSirk` §8); `UL4` Rust witness layer (`ProbVec`, `ln_enclosure`,
+>   `pinsker_holds`, `swa_mean`, `TransferPool`, `VectorDistillTarget::certify_uncertainty`); `UL4b`
+>   hardware-bounds pipeline end-to-end (`hwprofile.rs`, `fleet_profiles/`, `bvcert.rs`, `lrat.rs`,
+>   `buildgate.rs`, `logos/src/austral_codegen/hardware.rs`,
+>   `../australVM/lib/{HardwareBoundsGate,LratBvCheck}.ml`, `RegTile`/`E6033`); and `UL5`
+>   refinement relation + checked P2/P3 ledger arithmetic cores
+>   (`../australVM/mm0/refinement_ledger.{mm0,mm1}`) + executable counterexamples.
+> - **Remaining / proposed:** `UL1` `UltrafinitistGate.ml`; `UL2` OCaml `decideGram` plugin &
+>   `LiquidConstraints.ml`; `UL3` retirement of legacy non-`±1` ladder variants (`Krawtchouk`,
+>   `SharpCeiling`) from `usmk.rs`/tests + `.aui` wrappers + `Tent2M` U-SIRK parity; `UL4` `.aui`
+>   PCNL wrappers & R15 parity; `UL4b` `Memory.allocateBuffer` register-claim gap & `Tent2M` tile
+>   fixtures; `UL5` P1/P4/P5/P6 clauses + pass-to-ledger emission; `UL6`–`UL8`.
+> - **Strict `±1`-commutator foundation (2026-12-06):** This compiler plan and `TRL-U` rest
+>   **solely on the `2M`-dimensional `±1`-commutator ultrafinitist theory**
+>   (`[a_M, a_M†] = ±I` on `Fin (2 * M) → ℚ`). Non-`±1`-commutator theories (`I - (2/M) N̂` and
+>   `I - (M+1) Π_M`) are **excluded** from the active axiom profile and archived in
+>   [UltrafinitistAlternativeCCR.lean](../timepiece/Book/UltrafinitistAlternativeCCR.lean).
+>
+> Both **the verified compiler itself (analysis passes, witness checkers, MM0/WhyML extractors, and
+> runtime loader)** and **every compiled AustralVM program or runtime cell (including SIRK and PCNL
+> kernels)** must verify ultrafinitist proofs that declared hardware bounds are respected, drawing
+> architectural inspiration from `../Vx/` (recorded in [ATTRIBUTION.md](ATTRIBUTION.md), with zero
+> code vendored).
 
 ---
 
@@ -15,6 +41,9 @@ ultrafinitist proofs that declared hardware bounds are respected, drawing archit
 
 - **In `unfer`:**
   [ATTRIBUTION.md](ATTRIBUTION.md) ·
+  [ULTRAFINITIST_LIQUID_COMPILER](docs/ULTRAFINITIST_LIQUID_COMPILER.md) ·
+  [UL5_REFINEMENT](docs/UL5_REFINEMENT.md) ·
+  [check-ultrafinitist-usmk](scripts/check-ultrafinitist-usmk) ·
   [WHYML_CYCLE](docs/WHYML_CYCLE.md) ·
   [LOGOS_MM0](docs/LOGOS_MM0.md) ·
   [MASS_GAP_SPEC](docs/MASS_GAP_SPEC.md) ·
@@ -25,8 +54,19 @@ ultrafinitist proofs that declared hardware bounds are respected, drawing archit
   [pcnl/DEVELOPMENT_PLAN](pcnl/DEVELOPMENT_PLAN.md) ·
   [pcnl/RESEARCH_PLAN](pcnl/RESEARCH_PLAN.md) ·
   [pcnl/EDGE0_RLCD_PLAN](pcnl/EDGE0_RLCD_PLAN.md) ·
+  [ultrafinitist_usmk.mm0](logos/mm0/ultrafinitist_usmk.mm0) ·
+  [ultrafinitist_usmk.mm1](logos/mm0/ultrafinitist_usmk.mm1) ·
+  [hardware.rs](logos/src/austral_codegen/hardware.rs) ·
+  [usmk.rs](prob_kernel/src/usmk.rs) ·
   [whyml.rs](prob_kernel/src/whyml.rs) ·
+  [hwprofile.rs](prob_kernel/src/hwprofile.rs) ·
+  [buildgate.rs](prob_kernel/src/buildgate.rs) ·
+  [bvcert.rs](prob_kernel/src/bvcert.rs) ·
+  [lrat.rs](prob_kernel/src/lrat.rs) ·
   [verify.rs](prob_kernel/src/verify.rs) ·
+  [usmk_validation.rs](prob_kernel/tests/usmk_validation.rs) ·
+  [hardware_bounds_validation.rs](prob_kernel/tests/hardware_bounds_validation.rs) ·
+  [build_gate_validation.rs](prob_kernel/tests/build_gate_validation.rs) ·
   [fock_sirk/certificate.rs](fock_sirk/src/certificate.rs) ·
   [fock_sirk/linalg.rs](fock_sirk/src/linalg.rs) ·
   [sirk_core_model/README](sirk_core_model/README.md) ·
@@ -45,29 +85,38 @@ ultrafinitist proofs that declared hardware bounds are respected, drawing archit
   [GPU_PLAN](../australVM/docs/proof/GPU_PLAN.md) ·
   [NPU_PROFILE](../australVM/docs/proof/NPU_PROFILE.md) ·
   [Compiler_plugin.ml](../australVM/lib/Compiler_plugin.ml) ·
+  [HardwareBoundsGate.ml](../australVM/lib/HardwareBoundsGate.ml) ·
+  [LratBvCheck.ml](../australVM/lib/LratBvCheck.ml) ·
+  [hardware_gate.rs](../australVM/safestos/cranelift/src/hardware_gate.rs) ·
   [TotalityCheck.ml](../australVM/lib/liquid/TotalityCheck.ml) ·
   [LiquidWhy3.ml](../australVM/lib/liquid/LiquidWhy3.ml) ·
   [LiquidConstraints.ml](../australVM/lib/liquid/LiquidConstraints.ml) ·
   [LiquidTypes.ml](../australVM/lib/liquid/LiquidTypes.ml) ·
   [LiquidParse.ml](../australVM/lib/liquid/LiquidParse.ml) ·
+  [refinement_ledger.mm0](../australVM/mm0/refinement_ledger.mm0) ·
+  [refinement_ledger.mm1](../australVM/mm0/refinement_ledger.mm1) ·
   [liquid_split.mm0](../australVM/mm0/liquid_split.mm0) ·
   [linearity_certificate.mm0](../australVM/mm0/linearity_certificate.mm0) ·
   [layout_certificate.mm0](../australVM/mm0/layout_certificate.mm0) ·
   [clif.mm0](../australVM/mm0/clif.mm0) ·
   [isa.mm0](../australVM/mm0/isa.mm0) ·
   [gap_certificate.mm0](../australVM/mm0/gap_certificate.mm0) ·
-  [mlir_pass.mm0](../australVM/mm0/mlir_pass.mm0)
+  [mlir_pass.mm0](../australVM/mm0/mlir_pass.mm0) ·
+  [CpsLoopLoweringTest.ml](../australVM/test/CpsLoopLoweringTest.ml) ·
+  [RefinementCounterexamplesTest.ml](../australVM/test/RefinementCounterexamplesTest.ml) ·
+  [LiquidErasureTest.ml](../australVM/test/LiquidErasureTest.ml) ·
+  [HwLanePragmaTest.ml](../australVM/test/hw_lane_pragma/HwLanePragmaTest.ml)
 - **In `../timepiece`:**
   [ultrafinite.md](../timepiece/ultrafinite.md) ·
   [pcnl.md](../timepiece/pcnl.md) ·
   [UltrafinitistSMK.lean](../timepiece/Book/UltrafinitistSMK.lean) ·
-  [ChapterKrawtchoukTail](../timepiece/BookProof/Ultrafinitism/ChapterKrawtchoukTail.lean) ·
-  [ChapterDeformedCCR](../timepiece/BookProof/Ultrafinitism/ChapterDeformedCCR.lean) ·
-  [ChapterGegenbauerCCR](../timepiece/BookProof/Ultrafinitism/ChapterGegenbauerCCR.lean) ·
+  [UltrafinitistAlternativeCCR.lean](../timepiece/Book/UltrafinitistAlternativeCCR.lean) (archived non-`±1`-commutator theories — **excluded from active compiler axioms**) ·
+  [ChapterGegenbauerCCR](../timepiece/BookProof/Ultrafinitism/ChapterGegenbauerCCR.lean) (specifically Section 6: `2M`-dimensional `±1`-commutator tent algebra) ·
+  [ChapterUltrafinitistSirk](../timepiece/BookProof/Ultrafinitism/ChapterUltrafinitistSirk.lean) (specifically Sections 1–7 generic Crouzeix-free SIRK + Section 8 `2M`-dimensional `±1`-commutator U-SIRK) ·
   [ChapterGramPolyDecision](../timepiece/BookProof/Ultrafinitism/ChapterGramPolyDecision.lean) ·
   [ChapterMehlerFeasibility](../timepiece/BookProof/Ultrafinitism/ChapterMehlerFeasibility.lean) ·
-  [ChapterUltrafinitistTensor](../timepiece/BookProof/Ultrafinitism/ChapterUltrafinitistTensor.lean) ·
-  [ChapterUltrafinitistSirk](../timepiece/BookProof/Ultrafinitism/ChapterUltrafinitistSirk.lean) ·
+  [ChapterKrawtchoukTail](../timepiece/BookProof/Ultrafinitism/ChapterKrawtchoukTail.lean) (finite Boolean/dyadic probability & complexity-obstruction carrier only — **not** a CCR ladder) ·
+  [ChapterUltrafinitistTensor](../timepiece/BookProof/Ultrafinitism/ChapterUltrafinitistTensor.lean) (finite Cartesian carrier only — **not** a CCR ladder) ·
   [SatisficingTarget](../timepiece/BookProof/MCMC/SatisficingTarget.lean) ·
   [PriorRefreshDoeblin](../timepiece/BookProof/MCMC/PriorRefreshDoeblin.lean) ·
   [GaussianProductGap](../timepiece/BookProof/MCMC/GaussianProductGap.lean) ·
@@ -94,62 +143,99 @@ base is bounded by the six axioms/modules **A1–A6**:
 
 1. **A1 — Finite carriers & bounded exact scalars (`𝔻_{p,B}` / `ℚ` / `Int64` in `[-2^62, 2^62)`):**
    Every carrier is a finite Cartesian or rational product space at explicit horizon `(D, M, R, B)`:
-   discrete bitvectors in `MultiTail D M = ({-1, +1}^M)^D`
-   ([ChapterUltrafinitistTensor](../timepiece/BookProof/Ultrafinitism/ChapterUltrafinitistTensor.lean)),
-   exact rationals `ℚ` / dyadic rationals `𝔻_{p,B}`, and bounded signed integers matching both
-   `ultraMul_exact_below`
-   ([ChapterMehlerFeasibility](../timepiece/BookProof/Ultrafinitism/ChapterMehlerFeasibility.lean))
-   and the `[-2^62, 2^62)` range discipline of [LIQUID.md §1.4](../australVM/docs/LIQUID.md).
+   - exact rationals `ℚ` (`Q`: `num/den` with `den > 0`), bounded signed integers `B` in
+     `[-2^62, 2^62)` with the checked addition `bAddChecked` as sole introduction rule, and ordered
+     rational interval enclosures `E` (`enc l h`), already kernel-formalized in
+     [logos/mm0/ultrafinitist_usmk.mm0](logos/mm0/ultrafinitist_usmk.mm0), matching
+     `ultraMul_exact_below`
+     ([ChapterMehlerFeasibility](../timepiece/BookProof/Ultrafinitism/ChapterMehlerFeasibility.lean))
+     and the range discipline of [LIQUID.md §1.4](../australVM/docs/LIQUID.md);
+   - discrete Boolean/dyadic probability and complexity-obstruction carriers `BitCube M`
+     ([ChapterKrawtchoukTail](../timepiece/BookProof/Ultrafinitism/ChapterKrawtchoukTail.lean)) and
+     `MultiTail D M = ({-1, +1}^M)^D`
+     ([ChapterUltrafinitistTensor](../timepiece/BookProof/Ultrafinitism/ChapterUltrafinitistTensor.lean)),
+     used **strictly** as finite Boolean/dyadic sample spaces and parity/point-indicator
+     obstruction carriers (explaining Why3/SMT retention in §1.2), **not** as CCR ladder algebras.
+
    Forbidden in compiler proofs and Liquid VCs: unbounded Peano induction over arbitrary `ℕ`,
    Cauchy real completion (`ℝ` / `SolovayHilbertSpace`), unbounded-operator ESA theory, Crouzeix's
    theorem on complex domains, and unenclosed raw IEEE `f64` real-number axioms.
 
-2. **A2 — Zero-trace finite-horizon ladder & orthogonal polynomial realizations (three compatible options):**
-   All linear/polynomial Fock and quadrature computations use one of three `sorry`-free `ℚ` ladder
-   algebras with `Tr([a_M, a_M†]) = 0`:
-   - **(i) Krawtchouk / `BitCube M` (`(M + 1)`-dim):**
-     `walsh_expansion` ([ChapterKrawtchoukTail](../timepiece/BookProof/Ultrafinitism/ChapterKrawtchoukTail.lean))
-     and `[a_M, a_M†] = I - (2/M) N̂` ([ChapterDeformedCCR](../timepiece/BookProof/Ultrafinitism/ChapterDeformedCCR.lean)).
-   - **(ii) Sharp-ceiling Gegenbauer→Hermite (`(M + 1)`-dim):**
-     `O(1/λ)` López–Temme limit and constant-in-`M` interior CCR `[a_M, a_M†] = I - (M + 1) Π_M`
-     with `a_M† a_M = N̂` ([ChapterGegenbauerCCR](../timepiece/BookProof/Ultrafinitism/ChapterGegenbauerCCR.lean) §§1–5).
-   - **(iii) `2M`-dimensional mirrored-tent Gegenbauer→Hermite (`Fin (2 * M) → ℚ`):**
-     symmetric weights `tentWeight M k = min (k + 1) (2M - 1 - k)` (`w_{2M-1} = 0`), bounded unit
-     commutator `[a_M, a_M†] = +1` on `0 ≤ k < M` and `-1` on mirror closure modes `M ≤ k < 2M`
-     (`tent_ccr_full`, `‖[a_M, a_M†]‖_op = 1`, `trace_tent_ccr_eq_zero`, `‖a_M‖_op² ≤ M`), exact
-     `probHermiteQ k` match for `0 ≤ k ≤ M` (`tentPoly_eq_probHermiteQ`), monotone grade operator
-     `tentNumOp` vs. fold-back `tentCreOp_tentAnnOp_mirror`, and `(1 + Mβ)⁻¹` Mehler suppression
-     across `k ≥ M` (`tent_mirror_mehler_suppressed`,
-     [ChapterGegenbauerCCR](../timepiece/BookProof/Ultrafinitism/ChapterGegenbauerCCR.lean) §6).
+2. **A2 — `2M`-Dimensional `±1`-Commutator Ladder Algebra (Mirrored-Tent Gegenbauer–Hermite):**
+   The **sole** active Fock/polynomial ladder algebra in `TRL-U` is the `2M`-dimensional,
+   zero-trace, exact `±1`-commutator mirrored-tent algebra on `Fin (2 * M) → ℚ`
+   ([ChapterGegenbauerCCR](../timepiece/BookProof/Ultrafinitism/ChapterGegenbauerCCR.lean) Section 6,
+   [UltrafinitistSMK.lean](../timepiece/Book/UltrafinitistSMK.lean)):
+   - symmetric tent weights `tentWeight M k = min (k + 1) (2 * M - 1 - k)` (`w_{2M-1} = 0`),
+     positive-definite rational inner product `tentDot`, ladder operators `tentCreOp` / `tentAnnOp`;
+   - **exact `±1` commutator everywhere:** `[a_M, a_M†] = diag(+1, …, +1, -1, …, -1)`
+     (`tent_ccr_full`), involutive commutator `C² = I` (`tent_ccr_involution`,
+     `‖[a_M, a_M†]‖_op = 1`), zero trace (`trace_tent_ccr_eq_zero`), and explicit finite-horizon
+     ladder norms `‖a_M†‖_op² ≤ M` / `‖a_M‖_op² ≤ M` (`tentCreOp_norm_sq_le`,
+     `tentAnnOp_norm_sq_le`);
+   - **exact Gegenbauer deformation & Hermite recovery:** `tentGegenbauerCommDiag_trace_zero`,
+     pointwise Gegenbauer→`±1` convergence `tentGegenbauerCommDiag_tendsto_pm_one` (`O(1/λ)`), and
+     exact probabilistic Hermite agreement `tentPoly_eq_probHermiteQ` on the physical sector
+     `0 ≤ k ≤ M`;
+   - **monotone mirror energy vs. raw `a_M† a_M` fold-back & Mehler suppression:** on physical
+     modes `0 ≤ k < M`, `tentNumOp` coincides with `a_M† a_M` (`tentCreOp_tentAnnOp_physical`); on
+     mirror modes `M ≤ k < 2M`, `a_M† a_M` folds back to `2M - k` (`tentCreOp_tentAnnOp_mirror`) and
+     is therefore forbidden as a Hamiltonian (control **N6**), whereas the monotone energy operator
+     `tentNumOp` satisfies `k ≥ M` and `tent_mirror_mehler_suppressed` enforces the `(1 - β)^M ≤ (1 + Mβ)⁻¹`
+     ceiling across mirror modes.
+
+   > **Excluded Non-`±1`-Commutator Theories (Not Admitted in `TRL-U`):** Neither the
+   > Krawtchouk deformed CCR (`[a_M, a_M†] = I - (2/M) N̂`, `ChapterDeformedCCR`) nor the
+   > `(M + 1)`-dimensional `-M`-spike sharp-ceiling Gegenbauer theory (`[a_M, a_M†] = I - (M + 1) Π_M`,
+   > `ChapterGegenbauerCCR` §§3–5) is admitted in the active compiler axiom base; both are quarantined
+   > in [UltrafinitistAlternativeCCR.lean](../timepiece/Book/UltrafinitistAlternativeCCR.lean). Any
+   > remaining `Krawtchouk` / `SharpCeiling` enum variants in `prob_kernel/src/usmk.rs` and
+   > tests are legacy artifacts slated for retirement under `UL3`/`UL4b`.
 
 3. **A3 — Computable $O(m^3)$ rational Gram realizability (`decideGram`):**
    Every finite-channel PSD and bounded-rank matrix query `G ⪰ 0 ∧ rank(G) ≤ R` over `ℚ` reduces
-   to the polynomial-time rational Schur-elimination procedure `decideGram G R`, proved sound
-   (`decideGram_sound`) and complete (`decideGram_complete`) in
+   to the polynomial-time rational Schur-elimination procedure `decideGram G R` (`decide_gram` in
+   [usmk.rs](prob_kernel/src/usmk.rs)), proved sound (`decideGram_sound`) and complete
+   (`decideGram_complete`) in
    [ChapterGramPolyDecision](../timepiece/BookProof/Ultrafinitism/ChapterGramPolyDecision.lean). This
    replaces doubly exponential real-closed-field decision procedures and supplies decidable quadratic /
    covariance / Gram checks where SMT nonlinear real arithmetic stalls (`Real` multiplication in
    [LIQUID.md §2.2](../australVM/docs/LIQUID.md)).
 
-4. **A4 — Crouzeix-free rational SIRK & Schur/block certificates:**
+4. **A4 — Crouzeix-free `2M`-Dimensional `±1`-Commutator U-SIRK & Schur/Block Certificates:**
    Shift-invert rational Krylov bounds over `ℚ` hold without complex spectral assumptions via
    [ChapterUltrafinitistSirk](../timepiece/BookProof/Ultrafinitism/ChapterUltrafinitistSirk.lean):
-   `uHashimoto_shift_bound`, `uShiftInvert_opBound`, `uShiftInvert_perturbation_bound`,
-   `hashimoto_shift_transfer_identity`, `uKrylov_poly_transfer`, `uSirk_error_bound`,
-   `uSirk_error_bound_leaky`, `uSirk_converges_to_M_tol_log_steps`, `uSirk_isometry_decideGram`,
-   `uSirk_ritz_residual_bound`, `uSirk_fullSpace_block_bound`, `uSirk_U4_schur_head_tail_margin`,
-   and `uSirk_constant_ccr_U4_stopping`.
+   - **generic Crouzeix-free U-SIRK core (Sections 1–7):** `uHashimoto_shift_bound`,
+     `uShiftInvert_opBound`, `uShiftInvert_perturbation_bound`, `hashimoto_shift_transfer_identity`,
+     `uKrylov_poly_transfer`, `uSirk_error_bound`, `uSirk_error_bound_leaky`,
+     `uSirk_isometry_decideGram`, `uSirk_ritz_residual_bound`, `uSirk_fullSpace_block_bound`, and
+     `uSirk_U4_schur_head_tail_margin`;
+   - **`2M`-dimensional `±1`-commutator U-SIRK realization (Section 8):** concrete rational matrix
+     operators `tentNumMat` (monotone energy on `Fin (2 * M)`, `tentNumMat_mulVec_eq_tentNumOp`,
+     `tentNumMat_eq_tentCre_tentAnn_physical`, `tentNumMat_mirror_ge`), unit-norm commutator
+     `tentCommMat` (`tentCommMat_opBound_one`, `‖C‖_op ≤ 1` — no `-(M+1)` boundary spike),
+     exact shifted resolvent `tentShiftInvert M γ` (`tentCommMat_mul_tentShiftInvert`,
+     `tentShiftInvert_opBound`, and `1 / (M + γ)` resolvent mirror contraction
+     `tentShiftInvert_mirror_bound` on `M ≤ k < 2M`), rational shifted propagator `tentShiftedProp`
+     (`tentShiftedProp_inv`), exactness at full dimension `m = 2M` (`tent_uSirk_exact_at_full_horizon`),
+     polynomial-factor Krylov residual & log-step feasibility (`tent_uSirk_converges_to_M_tol`,
+     `tent_uSirk_order_mehler_feasible`), rational U4 stopping and C6 telescoping margin
+     (`tent_uSirk_U4_stopping`, `tent_uSirk_c6_bound`), and the concrete `M = 2` Gram check
+     `tent_uSirk_m2_id4_decideGram`.
 
 5. **A5 — Quantitative finite-horizon feasibility & rational interval enclosures:**
    Approximate deductions and finite-horizon cutoffs carry explicit quantitative bounds via
    `FiniteEffect`, `mehlerFeasEffect`, `sorites_consistency_theorem`, and `parikh_proof_chain_drift`
    ([ChapterMehlerFeasibility](../timepiece/BookProof/Ultrafinitism/ChapterMehlerFeasibility.lean)),
    while numerical floating-point results enter `TRL-U` solely through rational interval enclosures
-   `[lo, hi]` carrying explicit unit roundoff (`u = 2⁻⁵³`) and backward-error margins (`c(n)·u·‖Ĝ‖`).
+   `[lo, hi]` carrying explicit unit roundoff (`u = 2⁻⁵³`), backward-error margins (`c(n)·u·‖Ĝ‖`),
+   and outward-rounded `2⁻⁴⁸` dyadic series evaluation (`ln_enclosure` via `2·atanh z`, zero
+   `f64::ln`, already landed in [usmk.rs](prob_kernel/src/usmk.rs)).
 
 6. **A6 — Declarative Hardware Topology & Resource-Bounded Computation (`../Vx/` pattern):**
    Every ultrafinitist `Horizon[D, M, R, B]` is anchored to explicit finite `MachineProfile` and
-   `HostProfile` declarations: an acyclic `within:` memory-space containment hierarchy with
+   `HostProfile` declarations ([hwprofile.rs](prob_kernel/src/hwprofile.rs),
+   `prob_kernel/fleet_profiles/`): an acyclic `within:` memory-space containment hierarchy with
    positive capacities, alignments, and granules (`cap(child) <= cap(parent)`), directional
    interconnect transfer edges, native `dtypes`, thread/subgroup/block hierarchy limits, and
    explicit host/cell resource ceilings (`CompilerArena`, `StackMax`, `StepMax`, with proof-step
@@ -163,7 +249,7 @@ Restricting compiler proofs to `U-SMK_{D,M,ρ,B}` yields two cleanly separated s
 
 | Austral Fragment | Decidable in principle in `U-SMK`? | Primary Verification Route | Rationale |
 | :--- | :---: | :--- | :--- |
-| **Fixed-horizon total Austral** (`T1–T5` + bounded machine ints + fixed-length `Span[T, N]` + bounded folds + `Rat` / `Enclosure` / `ProbVec`; **no** unbounded `List[T]` or unbounded `Int * Int`) | **Yes (finite carrier)** | **Split:** Why3/Alt-Ergo SMT for discrete logic/bounds/ADTs + **`U-SMK` rational witness checkers** for Gram/SIRK/PCNL | Low-degree Mehler methods miss `parity` (`parity_low_degree_l2_error`) and single failing inputs of mass `2⁻ᴹ` (`pointInd_sq_expect`), whereas Why3 handles bit/word/split checks and `decideGram` decides PSD/rank-$R$ in $O(m^3)$. |
+| **Fixed-horizon total Austral** (`T1–T5` + bounded machine ints + fixed-length `Span[T, N]` + bounded folds + `Rat` / `Enclosure` / `ProbVec`; **no** unbounded `List[T]` or unbounded `Int * Int`) | **Yes (finite carrier)** | **Split:** Why3/Alt-Ergo SMT + LRAT/BV for discrete logic/bounds/ADTs + **`U-SMK` rational witness checkers** for Gram/`2M`-SIRK/PCNL | Low-degree spectral/Mehler methods miss Boolean `parity` (`parity_low_degree_l2_error`) and rare boundary inputs of mass `2⁻ᴹ` (`pointInd_sq_expect`), whereas Why3 + `bvcert` handle bit/word/split checks and `decideGram` decides PSD/rank-$R$ in $O(m^3)$. |
 | **Full Total Austral Subset** (`T1–T5` with arbitrary `List[T]` under `fold`/`case` or unbounded `Int * Int`) | **No (`Π⁰₁`-complete)** | **Sound partial automation only:** Why3/Alt-Ergo + explicit invariants (no completeness claim) | Arbitrary `fold` + `case` over `List[Nat8]` expresses Post Correspondence Problem verification, and unbounded `Int` multiplication expresses Diophantine equations (MRDP). |
 
 ---
@@ -171,26 +257,30 @@ Restricting compiler proofs to `U-SMK_{D,M,ρ,B}` yields two cleanly separated s
 ## 2. Dual-Verifier Compiler Architecture (Why3/SMT + Ultrafinitist MM0, `U-SMK` & Hardware-Bound Checking)
 
 ```text
-  .aui / .aum (pragma Liquid_Profile(Ultrafinitist) + TRL-U + MemSpace contracts)
-       │         ◄─── MachineProfile + HostProfile (fleet/*.vx-style SKU hierarchy + CompilerBounds)
+  .aui / .aum (pragma Liquid_Profile(<lane>) + TRL-U + MemSpace contracts)
+       │         ◄─── MachineProfile + HostProfile (prob_kernel/fleet_profiles/*.json + CompilerArena)
        ▼  TypingPass (Stages.Tast)
-  TotalityCheck.ml (T1–T5) + [UL1/UL4b] UltrafinitistGate.ml & HardwareBoundsGate (self-bounded ≤ CompilerArena)
+  TotalityCheck.ml (T1–T5)
+    + [landed]   HardwareBoundsGate.ml (lane pragma, footprint walk, E6002..E6033, RegTile)
+    + [proposed] UltrafinitistGate.ml (reject unbounded List[T] / Int * Int under Ultrafinitist)
        │
        ├──────────────────────────────────────────────────────┬─────────────────────────────────────┐
        ▼                                                      ▼                                     ▼
-  [A] LiquidConstraints.ml → .mlw (Why3 / Alt-Ergo)      [B] U-SMK Rational Witness Generator  [C] LRAT/BV Solver Checker
-      Subprocess-only via LiquidWhy3.ml / prob_kernel        • decideGram (O(m³) LDLᵀ factor)      (Vx lrat.rs / bv_check.rs pattern)
-      • Int64 ∈ [-2^62, 2^62), ADT/match, span splits       • Rational SIRK / Schur / Ritz         • Independently checks every QF_BV
-      • Capacity (E6009/E6010), visibility (E6003),          • Rational Taylor exp/log envelopes     seam/capacity unsat LRAT proof
-        reachability (E6002), REG indexing (E6033)           • PCNL S0–S6 KL / JS / Pinsker          & sat counterexample
+  [A] Why3 / Alt-Ergo Leg                                [B] U-SMK Rational Witness Generator  [C] LRAT/BV Proof Generator & Checker
+      [landed] whyml.rs (trl_u_emit, hw_emit BV64)           [landed] usmk.rs (Rat, Enclosure,     [landed] bvcert.rs + lrat.rs +
+      [proposed] LiquidConstraints.ml → .mlw                          decide_gram, ln_enclosure,            ../australVM/lib/LratBvCheck.ml
+      • Int64 ∈ [-2^62, 2^62), ADT/match, span splits                 ConditionalGap::certify,     • Bit-blasts E6002/E6003 (bw_and)
+      • Arithmetic hw goals E6009/E6010/E6029                         ProbVec, kl, pinsker_holds)           & E6009/E6010/E6029 over bv.BV64
+        (Note: bitwise E6002/E6003 route to [C])             • [remaining] Tent2M SIRK parity &    • RUP-only LRAT proof re-checked
+                                                               PCNL R15 parity / OCaml plugin        in-process (zero solver trust)
        │                                                      │                                     │
        └──────────────────────────────────────────────────────┴─────────────────┬───────────────────┘
                                                                                 ▼  (all provers & checkers pass)
-                   ultrafinitist_usmk.mm0 / .mm1  ──(mm0-rs + mm0-c)──▶ Kernel-checked `.mmb`
-                   (Front-end refinement: erasure, linearity_certificate.mm0, liquid_split.mm0,
-                    bounded int/enclosure preservation, AND compiler self-bounds Arena/Stack/StepMax)
+                   ultrafinitist_usmk.mm0/.mm1  +  refinement_ledger.mm0/.mm1  ──(mm0-rs + mm0-c)──▶ `.mmb`
+                   • [landed] Q/B/E carrier axioms (unfer) + P2/P3 ledger cores (australVM)
+                   • [proposed] P1/P4/P5/P6 rows, pass emission, compiler self-bounds (Arena/Stack/StepMax)
                                   │
-                                  ▼  Backend compositional transfer (COMPOSITION.md)
+                                  ▼  Backend compositional transfer (COMPOSITION.md — proposed UL6)
              clif.mm0 / isa.mm0 (CPU) · mlir_pass.mm0 / layout_certificate.mm0 / PARSED_WGSL.md (GPU)
              + explicit trusted_edges.json for any opaque native/driver/runtime boundary
 ```
@@ -199,104 +289,124 @@ Four strict engineering invariants govern this architecture:
 
 1. **Keep Why3/Alt-Ergo subprocess-only (LGPL isolation):** Every Why3 invocation goes through
    [LiquidWhy3.ml](../australVM/lib/liquid/LiquidWhy3.ml) or [whyml.rs](prob_kernel/src/whyml.rs)
-   as a subprocess (`why3 prove -P alt-ergo`, `why3 extract -D unfer_ocaml.drv`), preserving the
-   licensing and missing-prover (`NoEngine ≠ Proved`) contract of [WHYML_CYCLE](docs/WHYML_CYCLE.md).
+   (`WhymlOp::Prove` / `trl_u_emit` / `hw_emit`) as a subprocess (`why3 prove -P alt-ergo`,
+   `why3 extract -D unfer_ocaml.drv`), preserving the licensing and missing-prover
+   (`NoEngine ≠ Proved`) contract of [WHYML_CYCLE](docs/WHYML_CYCLE.md).
 2. **Double-check `U-SMK` witnesses inside Why3 and MM0:** A heavy numerical certificate (for
-   example an $m \times m$ rational Gram factorization `L, d` from `decideGram`, or rational
+   example an $m \times m$ rational Gram factorization `L, d` from `decide_gram`, or rational
    upper/lower bounds for an ensemble KL/Pinsker theorem) is *synthesized* in Rust/OCaml and
    *checked* in polynomial time inside an MM0/WhyML predicate — never blindly trusted.
 3. **Never trust an external solver's hardware-bound verdict without checking its proof (`../Vx/` pattern):**
-   Following `../Vx/src/hir/lrat.rs` and `../Vx/src/hir/bv_check.rs`, every QF_BV / SMT hardware-bound
-   verdict (capacity arithmetic, alignment, DMA range, per-seam visibility/sync state) is checked by
-   an in-compiler verifier (`sat` assertions re-evaluated on concrete counterexamples; `unsat` verdicts
-   bit-blasted locally and verified against their LRAT proof alongside `mm0-c`), so a solver bug
-   can reject a valid program but cannot accept an unsafe hardware placement or transfer.
+   As implemented in [bvcert.rs](prob_kernel/src/bvcert.rs), [lrat.rs](prob_kernel/src/lrat.rs), and
+   [LratBvCheck.ml](../australVM/lib/LratBvCheck.ml) (modeling `../Vx/src/hir/lrat.rs` and
+   `../Vx/src/hir/bv_check.rs`), every QF_BV / SMT hardware-bound verdict is verified by an
+   in-compiler RUP-only LRAT generator/checker (`sat` assertions re-evaluated on concrete witnesses;
+   `unsat` obligations bit-blasted locally and verified from DIMACS + LRAT text). Furthermore,
+   `UL4b` established a measured verification split: Alt-Ergo closes arithmetic `E6009`/`E6010`/`E6029`
+   word goals via `hw_emit`, whereas 64-bit bitwise `bw_and`/`bw_not` mask tests (`E6002`/`E6003`) do
+   not close in Alt-Ergo and are therefore proved exclusively via the `bvcert`/`lrat` +
+   `LratBvCheck.ml` bit-blasted RUP leg.
 4. **MM0 proof composition & compiler self-boundedness (`SourceSafe ∧ Refines ⇒ TargetSafe`):**
    Follow the compositional contract of [PROOF_CHAIN.md](../australVM/docs/PROOF_CHAIN.md) and
-   [COMPOSITION.md](../australVM/docs/proof/COMPOSITION.md). Lowerings into
-   [clif.mm0](../australVM/mm0/clif.mm0), [isa.mm0](../australVM/mm0/isa.mm0),
+   [COMPOSITION.md](../australVM/docs/proof/COMPOSITION.md). Source-to-CPS preservation follows
+   [UL5_REFINEMENT.md](docs/UL5_REFINEMENT.md) (`Tast + TRL-U → CoreIR/CPS`, with P2/P3 ledger cores
+   already checked in [refinement_ledger.mm0](../australVM/mm0/refinement_ledger.mm0)). Backend
+   lowerings into [clif.mm0](../australVM/mm0/clif.mm0), [isa.mm0](../australVM/mm0/isa.mm0),
    [mlir_pass.mm0](../australVM/mm0/mlir_pass.mm0),
    [layout_certificate.mm0](../australVM/mm0/layout_certificate.mm0), and
    [PARSED_WGSL.md](../australVM/docs/proof/PARSED_WGSL.md) reuse source-level safety, enclosure,
    and hardware-bound proofs while naming every unproved machine/driver edge explicitly in
-   `trusted_edges.json`. Simultaneously, the compiler passes themselves satisfy `TRL-U` + MM0
-   self-bounds (`CompilerArena`, `StackMax`, `StepMax`). Where optional Lean4export corroboration
-   is used via [verify.rs](prob_kernel/src/verify.rs) (`nanoda_lib`), proof terms must remain
-   `rfl`-reducible with zero `native_decide` ([LOGOS_MM0](docs/LOGOS_MM0.md)).
+   `trusted_edges.json`. Simultaneously, compiler passes satisfy `TRL-U` + MM0 self-bounds
+   (`CompilerArena`, `StackMax`, `StepMax`). Where optional Lean4export corroboration is used via
+   [verify.rs](prob_kernel/src/verify.rs) (`nanoda_lib`), proof terms must remain `rfl`-reducible
+   with zero `native_decide` ([LOGOS_MM0](docs/LOGOS_MM0.md)).
 
 ---
 
 ## 3. Ultrafinitist Liquid Type Extensions (`TRL-U`)
 
 Extending the baseline TRL grammar in [LIQUID.md §2](../australVM/docs/LIQUID.md), **`TRL-U`** adds
-ultrafinitist sorts, measures, and type-state tags tailored to rational linear algebra, SIRK spectral
-enclosures, and PCNL ensemble contracts.
+ultrafinitist sorts, measures, and type-state tags tailored to rational linear algebra, `2M`-dim
+`±1`-commutator SIRK spectral enclosures, and PCNL ensemble contracts.
 
 ### 3.1 Core `TRL-U` Sorts & Transcendental Elimination Discipline
 
-| `TRL-U` Construct | Underlying Ultrafinitist Representation | Verification Rule (Why3 / `U-SMK` / MM0) |
+| `TRL-U` Construct | Underlying Ultrafinitist Representation | Verification Rule & Current Status |
 | :--- | :--- | :--- |
-| `Rat` (`num / den`, `den > 0`) | Canonical `ℚ` pair inside horizon bound `B` | Exact rational arithmetic (`+`, `-`, `*`, safe division with `den != 0`); overflow guarded against `[-2^62, 2^62)` |
-| `Enclosure[lo, hi]` | Ordered rational pair `lo <= hi` enclosing an `f64` value (`f64_to_enclosure`) | Sound interval arithmetic; `f64` values enter `TRL-U` only with explicit backward-error + roundoff margin `u = 2⁻⁵³` |
-| `Horizon[D, M, R, B]` | Positive naturals parameterizing `U-SMK_{D,M,ρ,B}` | Enforces static clearance (`L_occ + deg <= M`) and ladder choice (`Krawtchouk`, `SharpCeiling`, or `Tent2M`) |
-| `GramCert[m, R]` | Symmetric rational `m × m` matrix `G` + witness `(k ≤ R, d > 0, L)` | Discharged in $O(m^3)$ by `decideGram` (`decideGram_sound` / `decideGram_complete`) |
-| `ProbVec[K]` | Length-`K` vector of nonnegative `Rat` (or `Enclosure`) summing to `1` | Simplex invariants `0 <= p[i]`, `sum(p) in [1 - eps, 1 + eps]` (or exact `== 1` in `ℚ`) |
-| `SupportTag[s]`, `TransferPool[kind]` | Finite provenance tags (`Train`, `UnlabeledPool`, `OOD`, `TestSplit`) | Nominal subtyping guard blocking `TestSplit` leakage and unverified OOD promotion |
-| `BasinId[b]`, `TargetId[h_t]`, `KernelId[h_k]` | Content-addressed identity hashes (`pcnl/src/certificate.rs`) | Static separation between parameter basins, target definitions, and Markov proposals |
+| `Rat` (`num / den`, `den > 0`) | Canonical `ℚ` pair inside horizon bound `B` (`[-2^62, 2^62)`) | Exact rational arithmetic (`+`, `-`, `*`, safe division with `den != 0`); overflow guarded (`ultrafinitist_usmk.mm0`, `usmk.rs` `Rat`, `whyml.rs` `trl_u_emit` **landed**). |
+| `Enclosure[lo, hi]` | Ordered rational pair `lo <= hi` enclosing an `f64` value | Sound outward interval arithmetic; `f64` enters `TRL-U` solely with explicit roundoff (`u = 2⁻⁵³`) + backward-error margin (`usmk.rs` `Enclosure` **landed**; `.aui` surface proposed). |
+| `Horizon[D, M, R, B]` / `TentLadder[M]` | Positive naturals parameterizing `U-SMK_{D,M,ρ,B}` on `Fin (2 * M) → ℚ` | Fixes the **`2M`-dimensional `±1`-commutator mirrored-tent algebra** (no non-`±1` ladder selector); enforces static interior clearance `L_occ + deg <= M` and N6 mirror guard (`usmk.rs` `Horizon` **landed**; retiring legacy `Krawtchouk`/`SharpCeiling` enum variants queued in `UL3`). |
+| `GramCert[m, R]` | Symmetric rational `m × m` matrix `G` + witness `(k ≤ R, d > 0, L)` | Discharged in $O(m^3)$ by `decide_gram` / `GramWitness::recheck` (`decideGram_sound` / `decideGram_complete`; Rust + Why3 **landed**, OCaml plugin proposed in `UL2`). |
+| `ProbVec[K]` | Length-`K` vector of nonnegative `Rat` (or `Enclosure`) summing to `1` | Simplex invariants `0 <= p[i]`, `sum(p) == 1` in `ℚ` (`usmk.rs` `ProbVec` **landed**; `.aui` surface proposed). |
+| `SupportTag[s]`, `TransferPool[kind]` | Finite provenance tags (`Train`, `UnlabeledPool`, `OOD`, `TestSplit`) | Nominal subtyping guard blocking `TestSplit` leakage and unverified OOD/adaptation promotion (`usmk.rs` **landed**; `.aui` surface proposed). |
+| `BasinId[b]`, `TargetId[h_t]`, `KernelId[h_k]` | Content-addressed identity hashes (`pcnl/src/certificate.rs`) | Static separation between parameter basins, target definitions, and Markov proposals (`usmk.rs` **landed**; `.aui` surface proposed). |
 
 **Eliminating transcendentals from the trusted axiom base:** Functions like `exp`, `log`, and
 `sqrt` in SIRK/PCNL never invoke continuous analysis or SMT transcendental heuristics inside `TRL-U`.
 Instead:
 1. Algebraic bounds (Schur margin `b^2 < a_head * d_tail`, Cauchy–Schwarz `‖Xu - μu‖^2 ≤ ε^2`,
    squared Pinsker `2 * TV(p, q)^2 <= KL(p || q)`, and quadratic variance bounds) are rewritten into
-   **square-root-free polynomial inequalities** (`uSirk_U4_schur_head_tail_margin`, `tvFin_sq_le_kl`).
-2. Exponential and logarithmic quantities (`exp(-Φ)`, `H(p)`, `KL(p || q)`) are bracketed by
-   rational Taylor/Padé remainder envelopes `exp_lo/exp_hi` and `log_lo/log_hi` verified at fixed
-   degree in Why3 and MM0, producing conservative `Enclosure[lo, hi]` intervals.
+   **square-root-free polynomial inequalities** (`uSirk_U4_schur_head_tail_margin`, `tvFin_sq_le_kl`,
+   already enforced in `usmk.rs` `ConditionalGap::certify` and `pinsker_holds`).
+2. Logarithmic and exponential quantities (`ln`, `exp(-Φ)`, `H(p)`, `KL(p || q)`) are bracketed by
+   rational Taylor/hyperbolic envelopes rounded outward onto a fixed `2⁻⁴⁸` dyadic grid so chained
+   KL sums stay inside the `B = 2^62` denominator/numerator horizon (`ln_enclosure` /
+   `ln2_enclosure` via `2·atanh z` with `|R| ≤ 3|z|^(2N+1)` and zero `f64::ln` already implemented in
+   [usmk.rs](prob_kernel/src/usmk.rs)).
 
-### 3.2 Liquid Types for `../unfer/fock_sirk` & `../unfer/ode_sirk` Numerical Calculations
+### 3.2 Liquid Types for `../unfer/fock_sirk` & `../unfer/ode_sirk` (`2M` `±1`-Commutator U-SIRK)
 
-1. **Horizon, Support Clearance & `2M` Mirrored-Tent Safety (`ChapterGegenbauerCCR`):**
-   - Contracts carry `Horizon[D, M, R, B]` and declare `LadderKind` (`Krawtchouk`, `SharpCeiling`,
-     or `Tent2M`).
-   - On `SharpCeiling` (`Fin (M + 1)`), iterated operators require either static support clearance
-     `L_occ + deg(H) <= M` (`hermCreOp_iterate_clearance`) or a Mehler ceiling bound
-     `(1 - β)^M <= 1 / (1 + M * β)` (`constant_ccr_ceiling_mehler_suppressed`).
-   - On `Tent2M` (`Fin (2 * M)`), contracts statically guarantee `[a_M, a_M†] = ±I` (`tent_ccr_full`,
-     `‖[a_M, a_M†]‖_op = 1`, `trace_tent_ccr_eq_zero`) and exact `probHermiteQ` agreement for
-     `0 <= k <= M` (`tentPoly_eq_probHermiteQ`), while **forbidding** `a_M† a_M` from serving as a
-     Hamiltonian on mirror modes `k >= M` (due to `tentCreOp_tentAnnOp_mirror` folding back to
-     `2M - k`) unless replaced by monotone `tentNumOp` with interior clearance or Mehler damping
-     (`tent_mirror_mehler_suppressed`).
+1. **`TentLadder[M]` & Energy-Operator Safety (`ChapterGegenbauerCCR` §6, `ChapterUltrafinitistSirk` §8):**
+   - Contracts carry `Horizon[D, M, R, B]` fixing the `2M`-dimensional `±1`-commutator tent space
+     `Fin (2 * M) → ℚ` (`tent_ccr_full`, `‖[a_M, a_M†]‖_op = 1`, `trace_tent_ccr_eq_zero`,
+     `tentPoly_eq_probHermiteQ` on `0 <= k <= M`).
+   - `TentEnergyOp[M]` distinguishes the **monotone** energy operator `tentNumMat` (`tentNumOp`,
+     eigenvalue `k` for all `0 <= k < 2 * M`, `tentNumMat_eq_tentCre_tentAnn_physical`,
+     `tentNumMat_mirror_ge`, symmetric lower-bounded `tentNumMat_lowerBounded`) from raw
+     `a_M† a_M` (`tentCreOp_tentAnnOp_mirror`), **forbidding** `a_M† a_M` on mirror modes `k >= M`
+     (`MirrorHamiltonian`, control **N6** — already enforced for `Tent2M` in `usmk.rs`
+     `LadderContract::hamiltonian_operator`).
+   - Suppression across the mirror boundary `k >= M` uses `tent_mirror_mehler_suppressed` (`(1 - β)^M <= 1 / (1 + M * β)`).
+   - **Cleanup item (`UL3`):** Retire `LadderKind::{Krawtchouk, SharpCeiling}` from
+     [usmk.rs](prob_kernel/src/usmk.rs) (`LadderContract`), [usmk_validation.rs](prob_kernel/tests/usmk_validation.rs),
+     and [ULTRAFINITIST_LIQUID_COMPILER.md](docs/ULTRAFINITIST_LIQUID_COMPILER.md) (or reject
+     non-`±1` ladder variants at construction/decode), leaving `Tent2M` as the single supported
+     ladder algebra.
 
 2. **Gram Whitening & Isometry Certification (`fock_sirk/src/linalg.rs`):**
    - Krylov basis orthonormalization / whitening outputs `V` carry `GramCert[m, R]` verifying
-     `Vᵀ V ≈ I` within rational residual tolerance, matching `uSirk_isometry_decideGram`.
+     `Vᵀ V ≈ I` within rational residual tolerance, matching `uSirk_isometry_decideGram` and
+     `tent_uSirk_m2_id4_decideGram` (`usmk.rs` `decide_gram` / `isometry_defect` **landed**).
 
-3. **Hashimoto Shift-Invert & Rational Krylov Error Budgets (`ChapterUltrafinitistSirk`):**
-   - Resolvent wrappers encode `IsLowerBounded(H, e)`, `e + γ > 0`, and shift-transfer tolerance
-     `q = τ / (e + γ) < 1`, certifying:
-     - `‖(H + γ I)⁻¹‖ <= (e + γ)⁻¹` (`uShiftInvert_opBound`),
-     - geometric Krylov remainder `<= (2 * q^k / (1 - q)) * ‖v‖` (`uSirk_error_bound`, plus
-       `(1 - q)⁻¹ * δ` for leaky seeds via `uSirk_error_bound_leaky`),
-     - logarithmic stopping order `m = ⌊log₂ M⌋ + 3` (`uSirk_converges_to_M_tol_log_steps`) and
-       constant-CCR U4 stopping `1 < (Δ_cert - E_tail) * M` (`uSirk_constant_ccr_U4_stopping`).
+3. **`2M` Hashimoto Shift-Invert & Rational Krylov Error Budgets (`ChapterUltrafinitistSirk` §8):**
+   - Resolvent wrappers witness:
+     - exact commutator bound `tentCommMat_opBound_one` (`‖C‖_op <= 1` without boundary spikes),
+     - shift-invert algebra `tentCommMat_mul_tentShiftInvert`, `tentShiftInvert_isRatShiftInvert`,
+       `tentShiftInvert_opBound` (`‖(H + γ I)⁻¹‖ <= (e + γ)⁻¹`), and `tentShiftedProp_inv`,
+     - **mirror-mode resolvent contraction** `tentShiftInvert_mirror_bound` (`1 / (M + γ)` on
+       `M <= k < 2M`),
+     - full-dimension exactness `tent_uSirk_exact_at_full_horizon` (`m = 2 * M`), geometric
+       remainder (`uSirk_error_bound`, `uSirk_error_bound_leaky`), logarithmic tolerance & Mehler
+       feasibility (`tent_uSirk_converges_to_M_tol`, `tent_uSirk_order_mehler_feasible`), and
+       rational U4 stopping / C6 telescoping budgets (`tent_uSirk_U4_stopping`, `tent_uSirk_c6_bound`).
 
 4. **Certified Ritz Enclosures & Strict Separation of Cross-Sector Gap Estimates (`fock_sirk/src/certificate.rs`):**
-   - `Certificate` ([fock_sirk/src/certificate.rs](fock_sirk/src/certificate.rs)) maps directly to a
-     `TRL-U` record carrying rational `Enclosure[θ - δ, θ + δ]` with
-     `δ = residual + roundoff + enclosure` and `roundoff >= n^3 * 2^-53 * ‖Ĝ‖` (`h_proj_spectral_norm`).
-   - Enforcing the 2026-11-10 audit in types, cross-sector assembly (`certified_mass_gap`) returns
-     `ConditionalGapEstimate[lo, hi]` **only**; upgrading to `CertifiedGap[lo, hi]` requires
-     three additional non-forgable preconditions checked in `TRL-U`:
-     1. an explicit witness that `θᵒ₀` lies within `δᵒ` of the odd-sector ground state,
+   - `Certificate` ([fock_sirk/src/certificate.rs](fock_sirk/src/certificate.rs)) maps to a `TRL-U`
+     record carrying `Enclosure[θ - δ, θ + δ]` with `δ = residual + roundoff + enclosure` and
+     `roundoff >= n^3 * 2^-53 * ‖Ĝ‖` (`h_proj_spectral_norm`, `SectorGroundWitness::from_record`
+     **landed** in `usmk.rs`).
+   - Enforcing the 2026-11-10 audit in types, cross-sector assembly returns
+     `ConditionalGap` (`ConditionalGapEstimate[lo, hi]`) **only**; upgrading to `CertifiedGap`
+     requires three non-forgable preconditions checked in `ConditionalGap::certify` (**landed** in
+     `usmk.rs`, private constructor):
+     1. an explicit witness (`SectorGroundWitness`) that `θᵒ₀` lies within `δᵒ` of the odd-sector ground state,
      2. full-space block decomposition `δ_B + 2*δ_QP + δ_QQ <= E_tail` (`uSirk_fullSpace_block_bound`),
      3. square-root-free Schur coercivity `b^2 < a_head * d_tail` (`uSirk_U4_schur_head_tail_margin`)
         and `E_tail < Δ_cert`.
 
 5. **ODE SIRK & Aeneas Boundary (`ode_sirk/src/{esa,flow}.rs`, `sirk_core_model`):**
    - Polynomial/rational chart transformations in `ode_sirk` carry explicit positive denominator and
-     interval-enclosure preconditions (`flow.rs`, `esa.rs`).
+     interval-enclosure preconditions (`flow.rs`, `esa.rs`, still `.aui` proposed).
    - Calls into the Aeneas-extracted core model (`sirk_core_model`) retain an explicit trust tag for
      its 7 documented `f64`-body functions ([sirk_core_model/README.md](sirk_core_model/README.md)),
      bridged into `TRL-U` strictly through `Enclosure[lo, hi]` wrappers rather than `f64` equality.
@@ -305,16 +415,21 @@ Instead:
 
 Every `TRL-U` AI-ensemble refinement maps 1-to-1 onto a landed Lean theorem in
 `../timepiece/BookProof/MCMC/` (`S0–S6`) or `../timepiece/BayesianTransformer/` and its Rust
-runtime counterpart in `../unfer/pcnl/src/`:
+runtime counterpart in `../unfer/pcnl/src/`. The rational probability/KL/Pinsker/provenance/SWA/vector-distill
+witness core (`ProbVec`, `tv_distance`, `kl`, `entropy`, `mixture`, `pinsker_holds`, `SupportTag`,
+`TransferPool`, `swa_mean`, `VectorDistillTarget::certify_uncertainty`) has **landed** in
+[usmk.rs](prob_kernel/src/usmk.rs), while R15.2 dark-knowledge distillation, R15.3 shell-hinge bounds,
+and byte-exact R15 campaign replay are live in `../unfer/pcnl/`; `.aui` wrappers and full
+`r15_parity` compiler coupling remain proposed (`UL4`).
 
 | AI Ensemble Layer | Rust Modules (`../unfer/pcnl/src/`) | Lean Theorems (`../timepiece/`) | `TRL-U` Contract & Compile-Time Rejection Rule |
 | :--- | :--- | :--- | :--- |
-| **Target/Kernel Identity & Pool Hygiene (D0, R15.0–R15.1)** | `certificate.rs`, `manifest.rs` | D0 / R15 provenance invariants | Distinct `TargetId`, `KernelId`, `AdaptationFrozen == true` post-burn-in, and `TransferPool` disjointness rejecting any flow from `TestSplit` or teacher outputs into evidence prefixes. |
+| **Target/Kernel Identity & Pool Hygiene (D0, R15.0–R15.1)** | `certificate.rs`, `manifest.rs` | D0 / R15 provenance invariants | Distinct `TargetId`, `KernelId`, `AdaptationFrozen == true` post-burn-in, and `TransferPool` disjointness rejecting any flow from `TestSplit` or teacher outputs into evidence prefixes (`usmk.rs` `TransferPool` **landed**). |
 | **Satisficing Target & Plateau Odds (S0)** | `satisficing.rs`, `ensemble.rs`, `evidence_enclosure.rs` | `SatisficingTarget.lean` (`huberSatPot_eq_zero_of_le`, `plateau_odds_bound`) | Nonnegative `L(θ) >= 0`, `τ > 0`, `κ > 0`, `0 <= α`, certified `Z_lo = p0_mass * exp_lo(-phi_sup) > 0`, valid `KneeRule` parameters, and vanishing Huber gradient inside `{L <= τ}` when `α == 0`. |
 | **Prior-Refresh Doeblin, Canaries & Unadjusted Pricing (S1, S6, SG-pCNL)** | `certificate.rs`, `operator_cert.rs`, `approx_pricing.rs` | `PriorRefreshDoeblin.lean`, `GaussianProductGap.lean`, `ApproximateKernelError.lean`, `GradientNoise.lean`, `GlobalLipschitz.lean` | `MinorizationCert` enforces `0 < ω <= 1` and `c = ω * Z_lo / M`; `GaussianOperatorCert` enforces `0 < h * λ < 2` (`1 - h*λ ∈ (0, 1)`) and bias factor `1 / (1 - h*λ/2)`; `GlobalLipschitz` requires `ε > 0` for `W/(‖W‖+ε)`; `GradientNoise` tracks `((N/B + 1) M)^2`; `CanarySpectralCert` **cannot coerce** to a full-space nonlinear transformer gap (`MissingDtEstimate`). |
-| **Intra-Basin SWA vs. Barriers (S2)** | `swa.rs`, `ensemble_diag.rs` | `IntraBasinSWA.lean` (`satPot_swa_le`, `swaMeanSq_le`, `relu_swap_midpoint_error`) | Averaging `θ_swa = K⁻¹ Σ θ_k` is typed over `(BasinId[b], ConvexFloorFlag[true])`: unaligned inter-basin checkpoints from distinct `BasinId`s are rejected; `OptimizerEndpoint` (e.g. constant-LR SGD `1:9` noise) is typed distinctly from `ExplicitNoiseSample` targeting `π_{τ,κ,α}`. |
-| **PAC-Bayes Basin Certificates (S3)** | `certificate.rs`, `pacbayes` checks | `PacBayesBasin.lean` (`klDens_gibbs`, `klDens_conditioning`, `pacBayes_bound`) | Requires `N >= 1`, i.i.d. bounded score `b ∈ [0, 1]`, positive basin mass `P_0(A) > 0`, and mixture-KL upper enclosure `M⁻¹ Σ KL(Q_m || P_0)`. |
-| **Inter-Basin Categorical & Vector Distillation (S4)** | `distill.rs`, `ensemble_diag.rs` | `PosteriorDistillation.lean` (`tvFin_sq_le_kl`, `mean_plus_minus`) | **Categorical:** `p_ens : ProbVec[K]` guarantees `KL(p_ens || q) >= 0`, Jensen–Shannon gap `H(p_ens) - mean H(p_m) >= 0`, and rational Pinsker `2 * TV^2 <= KL`. **Vector:** `VectorDistillTarget` requires both `mean` and `spread` heads with the squared-error ambiguity identity (`MeanOnlyVectorTarget` is tagged `SpreadCollapsed` and cannot certify uncertainty/coverage). OOD transfer outputs carry `SupportTag[OOD]` preventing implicit ID coverage claims. |
+| **Intra-Basin SWA vs. Barriers (S2)** | `swa.rs`, `ensemble_diag.rs` | `IntraBasinSWA.lean` (`satPot_swa_le`, `swaMeanSq_le`, `relu_swap_midpoint_error`) | Averaging `θ_swa = K⁻¹ Σ θ_k` is typed over `(BasinId[b], ConvexFloorFlag[true])`: unaligned inter-basin checkpoints from distinct `BasinId`s are rejected (`usmk.rs` `swa_mean` **landed**); `OptimizerEndpoint` is typed distinctly from `ExplicitNoiseSample` targeting `π_{τ,κ,α}`. |
+| **PAC-Bayes Basin Certificates (S3)** | `certificate.rs`, `pacbayes` checks | `PacBayesBasin.lean` (`klDens_gibbs`, `klDens_conditioning`, `pacBayes_bound`) | Requires `N >= 1`, i.i.d. bounded score `b ∈ [0, 1]`, positive basin mass `P_0(A) > 0`, and mixture-KL upper enclosure `M⁻¹ Σ KL(Q_m || P_0)` (`usmk.rs` `mixture`/`kl` **landed**). |
+| **Inter-Basin Categorical & Vector Distillation (S4)** | `distill.rs`, `ensemble_diag.rs` | `PosteriorDistillation.lean` (`tvFin_sq_le_kl`, `mean_plus_minus`) | **Categorical:** `p_ens : ProbVec[K]` guarantees `KL(p_ens || q) >= 0`, Jensen–Shannon gap `H(p_ens) - mean H(p_m) >= 0`, and rational Pinsker `2 * TV^2 <= KL` (`usmk.rs` **landed**). **Vector:** `VectorDistillTarget` requires both `mean` and `spread` heads (`MeanOnlyVectorTarget` tagged `SpreadCollapsed` cannot certify uncertainty, `usmk.rs` `certify_uncertainty` **landed**). OOD outputs carry `SupportTag[OOD]`. |
 | **Ensemble RL Policies & Return Stability (S5)** | `rl_track.rs`, `mdp.rs`, `policy_model.rs`, `policy_readout.rs`, `constrained.rs`, `continual.rs`, `dt_subspace.rs` | `PolicyDistillationReturn.lean` (`distilled_return_bound`), `PredictiveErrorFromGap.lean` | Enforces `|V(π_ens) - V(π_stu)| <= (1/2) * R_span * H * (H + 1) * delta_tv` (`R_span >= 0`, `H >= 1`); separates `PerStepBMA` from `EpisodeDraw`, separates `OptimizationConstrained` (`constrained.rs`) from `McmcSample`, and requires prefix retention on `continual.rs` streams. |
 
 **Retired & excluded AI surfaces:** Following [pcnl.md](../timepiece/pcnl.md) and
@@ -327,112 +442,181 @@ from `TRL-U` contracts and MM0 witness generation.
 Following the heterogeneous placement, capacity, seam, and solver-checking discipline of `../Vx/`
 (`../Vx/README.md`, `../Vx/fleet/README.md`, `../Vx/src/hir/{memory,seam,lrat,bv_check}.rs`,
 `../Vx/formal/memory_model/vx.cat`), `TRL-U` makes hardware limits first-class type-level
-obligations for **both** compiled AustralVM workloads and the verified compiler itself.
+obligations for **both** compiled AustralVM workloads and the verified compiler itself. Most of the
+schema, build-gate, RUP/LRAT bit-blaster, Austral lane pass, and raw-pointer `E6033` `RegTile`
+recognizer have **landed** (`UL4b`).
 
 #### 3.4.1 Declarative Machine & Host Profiles (`../Vx/fleet/README.md`, `../Vx/src/hir/memory.rs`)
 
-- **Shared vocabulary without fabricated spaces:** Targets use a common vocabulary
-  (`CPU_DRAM`, `HBM`, `L2`, `SMEM`, `REG`, `NPU_SRAM`), but each `MachineProfile` declares a
-  space *only if the hardware physically possesses it* (omitting `SMEM` on an x86 target causes
-  compile-time rejection of scratchpad placement rather than inventing a capacity number).
+- **Shared vocabulary without fabricated spaces ([hwprofile.rs](prob_kernel/src/hwprofile.rs)):**
+  Targets share a common space vocabulary (`CPU_DRAM`, `HBM`, `L2`, `SMEM`, `REG`, `NPU_SRAM`), but
+  each `MachineProfile` declares a space *only if the hardware physically possesses it* (omitting
+  `SMEM` on `x86_64_host` and `x86_64_npu_stick` causes compile-time `E6009` refusal rather than
+  inventing a capacity number). Three SKU profiles ship under `prob_kernel/fleet_profiles/`:
+  `x86_64_h100_sxm.json`, `x86_64_host.json`, and `x86_64_npu_stick.json`.
 - **Hierarchy & coherence laws:** `within:` edges form a DAG where every space has positive
   `capacity`, `alignment`, `granule`, `replicas`, and `scope` (`thread`, `subgroup`, `sm`,
-  `device`), `cap(child) <= cap(parent)`, `Topology` specifies `levels` (`blocks(max_lanes)`,
-  `subgroups(lanes)`, `lanes`) and supported `dtypes`, and every hardware number carries an explicit
-  provenance tag (`spec:`, `measured:`, or `unverified`).
+  `device`), `cap(child) <= cap(parent)`, `Topology` specifies `levels` and supported `dtypes`, and
+  every hardware number carries an explicit provenance tag (`spec:`, `measured:`, or `unverified`).
 - **Separate `--host` and `--machine` + roofline contention honesty:** Staging through host
-  memory requires an explicit `HostProfile` (`E6014`-style refusal otherwise), extended here with
-  hard `CompilerArena` and per-cell stack/heap ceilings for SafestOS and compiler execution.
-  Transfer timings follow integer picosecond/cycle roofline `DerivedCost` while carrying explicit
-  `Sharing` records whenever concurrent flows traverse the same link (`../Vx/src/hir/memory.rs`).
+  memory requires an explicit `HostProfile` (`E6014`-style refusal otherwise), extended with
+  `CompilerArena` for SafestOS and compiler execution. Contention timings carry explicit `Sharing`
+  records whenever concurrent flows traverse the same link (`../Vx/src/hir/memory.rs`).
 
 #### 3.4.2 Hardware-Bound Liquid Obligations for Compiled AustralVM Programs (SIRK, PCNL & Kernels)
 
-| Hardware Bound Class (`../Vx/` inspiration) | `TRL-U` Obligation & Compile-Time Diagnostic | SIRK / PCNL / Runtime Concretion |
+| Hardware Bound Class (`../Vx/` inspiration) | `TRL-U` Obligation, Diagnostic & Landed Check | SIRK (`2M` `±1` Tent) / PCNL / Runtime Concretion |
 | :--- | :--- | :--- |
-| **Capacity admission (`E6009`/`E6010`, `NpuDmaGate`)** | Single-allocation bytes `aligned_size(buf) <= cap(space)` and peak live working-set sum across overlapping allocations `<= cap(space)` in `Why3`/`mm0-c`. | Pins `Horizon[D, M, R, B]` to real SRAM/HBM bytes: `StateDictionary`, `m × m` Gram/whitened matrices, and `2M` tent / `(M + 1)` sharp-ceiling tiles ([GPU_PLAN.md](../australVM/docs/proof/GPU_PLAN.md), [NPU_PROFILE.md](../australVM/docs/proof/NPU_PROFILE.md)); `M` PCNL checkpoints, SWA accumulator, student weights, and `TransferPool` batches. |
-| **Address-space visibility & pointer domains (`E6003`, `E6029`)** | Every `Span`/`Buffer`/`Tensor` type carries its `MemSpace`; dereferencing a space outside `Topology.visible` or passing a mismatched space pointer fails typechecking. | Prevents host SafestOS cells from dereferencing `HBM`/`NPU_SRAM` device addresses directly; preserves pointer segregation across [SOURCE_IR.md](../australVM/docs/proof/SOURCE_IR.md). |
-| **Linear transfers & reachability (`E6002`)** | Moving data between memory spaces requires an explicit linear `transfer(src, dst_space)` along a declared hardware edge (including zero-cost UMA boundaries). | Enforces single-consumer linearity ([linearity_certificate.mm0](../australVM/mm0/linearity_certificate.mm0)) across host ↔ GPU ↔ NPU staging for SIRK batches and PCNL rollouts. |
-| **Per-hop seam & scoped sync (`../Vx/src/hir/seam.rs`, `vx.cat`)** | Bit-packed abstract footprint state (`BOT`/`CONST`/`TOP`) + transfer sync tag (`Sync` release-acquire / DMA wait vs. `Relaxed`) checked at every hop (`QF_BV`). | Rejects reading async DMA outputs before await/fence and blocks subgroup/block/device scope mismatches ([PARSED_WGSL.md](../australVM/docs/proof/PARSED_WGSL.md)). |
-| **Register indexing, bank layout & native `dtypes` (`E6033`, `layout_certificate.mm0`)** | `REG`-placed arrays require compile-time-constant indices and total footprint `<= cap(REG)`; ops must belong to `Topology.dtypes`; swizzles compose with `layout_certificate.mm0`. | Prevents register spilling into unverified local memory and blocks emulated/unsupported precisions (e.g. undeclared `fp4`/`int4` tensor ops on `sm_90`). |
+| **Capacity admission (`E6009`/`E6010`, `NpuDmaGate`)** | Single-allocation `aligned_size(buf) <= cap(space)` and peak live working-set sum `<= cap(space)` in `hwprofile.rs`, `whyml::hw_emit` (`bv.BV64`), `bvcert`/`lrat`, and `HardwareBoundsGate.ml` (**landed**). | Pins `Horizon[D, M, R, B]` to real SRAM/HBM bytes: `StateDictionary`, `m × m` Gram/whitened matrices, and **`2M` tent tiles** `(2 * M) * sizeof(f64)` ([GPU_PLAN.md](../australVM/docs/proof/GPU_PLAN.md), [NPU_PROFILE.md](../australVM/docs/proof/NPU_PROFILE.md)); `M` PCNL checkpoints, SWA accumulator, and `TransferPool` batches. (*Cleanup pending:* replace the legacy `sharp_ceiling_tile` fixture in [hardware_bounds_validation.rs](prob_kernel/tests/hardware_bounds_validation.rs) with a `2M` tent tile fixture.) |
+| **Address-space visibility & pointer domains (`E6003`, `E6029`)** | Every `Span`/`Buffer`/`Tensor` carries its `MemSpace`; dereferencing outside `visible_from` or mismatching space fails. Bit-mask checks proved in `bvcert`/`lrat` (**landed**; Alt-Ergo `bw_and` bypassed cleanly). | Prevents host SafestOS cells from dereferencing `HBM`/`NPU_SRAM` device addresses directly across [SOURCE_IR.md](../australVM/docs/proof/SOURCE_IR.md). |
+| **Linear transfers & reachability (`E6002`)** | Moving data between spaces requires explicit linear `transfer(src, dst_space)` along a declared hardware edge (`HardwareBoundsGate` + `bvcert`/`lrat`, **landed**; `safestos/cranelift/src/hardware_gate.rs` appends `prob_kernel::buildgate::lane_seams`). | Enforces single-consumer linearity ([linearity_certificate.mm0](../australVM/mm0/linearity_certificate.mm0)) across host → HBM → L2 → SMEM (SIRK) and host ↔ NPU SRAM (PCNL). |
+| **Per-hop seam & scoped sync (`../Vx/src/hir/seam.rs`, `vx.cat`)** | Bit-packed abstract footprint state (`Bot`/`Const`/`Top`) + transfer sync tag (`Relaxed` only within one scope; host arrival requires DMA wait; chain strength = weakest hop), discharged in `whyml::hw_emit` + `bvcert`/`lrat` (**landed**). | Rejects reading async DMA outputs before await/fence and blocks subgroup/block/device scope mismatches ([PARSED_WGSL.md](../australVM/docs/proof/PARSED_WGSL.md)). |
+| **Register indexing, bank layout & native `dtypes` (`E6033`, `layout_certificate.mm0`)** | `REG`-placed tiles require compile-time-constant in-range indices (`RegTile`, refused rather than spilled) and native `Topology.dtypes`. Reachable from Austral source via `pragma Unsafe_Module;` raw pointer index `p[k]` (`p + k·sizeof T`, measured in [CpsLoopLoweringTest.ml](../australVM/test/CpsLoopLoweringTest.ml)); `Memory.allocateBuffer` still makes no register claim (**explicit open gap**). | Prevents silent register spilling and blocks undeclared tensor ops (e.g. `fp4` on H100); `layout_certificate.mm0` swizzle/bank composition remains queued under `UL6`. |
 
 #### 3.4.3 Hardware-Bound Proofs for the Verified Compiler & AustralVM Runtime Itself
 
-To ensure the verifier and compiler cannot silently overflow stack/heap bounds or accept a buggy
-solver verdict while compiling SIRK or PCNL programs:
-
 1. **Compiler self-boundedness (`CompilerArena`, `StackMax`, `StepMax`):**
-   Every compiler pass running under [Compiler_plugin.ml](../australVM/lib/Compiler_plugin.ml) or
-   extracted via [WHYML_CYCLE](docs/WHYML_CYCLE.md) (`TotalityCheck`, `UltrafinitistGate`,
-   `HardwareBoundsGate`, `decideGram` $O(m^3)$ checker, LRAT/BV proof checker, MM0 witness
-   emitter, and SafestOS `cell` loader) carries `TRL-U` and MM0 proofs bounding:
-   - peak working-set allocation `<= cap(CompilerArena)` against the declared `HostProfile`,
-   - call-stack depth `<= StackMax` (statically guaranteed by T1 call-graph acyclicity + `fold`-only iteration),
-   - solver/proof-checker work `<= StepMax` (bounded algebraically alongside `parikh_proof_chain_drift`).
+   `HardwareBoundsGate` (`prob_kernel/src/buildgate.rs`, `logos/src/austral_codegen/hardware.rs`,
+   and `../australVM/lib/HardwareBoundsGate.ml`) already measures `arena_bytes` for the pass walk
+   and refuses plans exceeding `CompilerArena` (e.g., an 8-byte `CompilerArena` fails cleanly in
+   `build_gate_validation.rs`, **landed**). Tying those arena reports into an MM0 ledger row (`UL5`
+   P6), alongside call-stack depth `<= StackMax` and solver work `<= StepMax` (`parikh_proof_chain_drift`),
+   remains queued in `UL5`.
 2. **Solver-untrusted proof checking (`../Vx/src/hir/lrat.rs`, `../Vx/src/hir/bv_check.rs`):**
-   The compiler treats Why3/Alt-Ergo/Z3 as untrusted oracles on hardware-bound SMT/QF_BV queries:
-   `sat` results are verified by concrete assertion evaluation, and `unsat` results are verified
-   by re-bit-blasting the identical SMT-LIB clauses inside the compiler and checking the LRAT proof
-   (plus `mm0-c` verification of the MM0 `.mmb` proof object). Consequently, a prover bug can cause
-   compilation refusal (`Unknown`/`Refused`), never a false proof of hardware safety.
+   Implemented in [bvcert.rs](prob_kernel/src/bvcert.rs), [lrat.rs](prob_kernel/src/lrat.rs), and
+   [LratBvCheck.ml](../australVM/lib/LratBvCheck.ml): `gate_build` derives a RUP-only LRAT
+   refutation of the negated `bv.BV64` obligation conjunction (`certify` self-checks before
+   returning), emits deterministic `<module>.<lane>.cnf`/`.lrat` files, and `../australVM` re-checks
+   them in-process. RAT hints and solver `unsat` verdicts alone are never accepted (N9).
 
 ---
 
-## 4. Staged Implementation Roadmap (`UL0–UL8`)
+## 4. Implementation Status & Phased Roadmap (`UL0–UL8`)
 
-| Packet | Scope & Target Files (Proposed) | Concrete Deliverables | Acceptance Check |
-| :--- | :--- | :--- | :--- |
-| **`UL0`** | `../australVM/mm0/ultrafinitist_usmk.mm0`, `unfer/logos/mm0/` | Define the minimal MM0 ultrafinitist theory (`ℚ`, `[-2^62, 2^62)` ints, finite vectors, rational enclosures, no Peano induction axiom); add theorem/axiom audit rejecting Peano induction, `sorryAx`, and `native_decide`. | `mm0-rs compile ultrafinitist_usmk.mm0` + `mm0-c` exit `0`; axiom audit passes. |
-| **`UL1`** | `../australVM/lib/liquid/UltrafinitistGate.ml`, `TotalityCheck.ml`, `LiquidParse.ml` | Add `pragma Liquid_Profile(Ultrafinitist)`; enforce T1–T5 plus fixed-size carriers, concrete `Span[T, N]`, bounded fold count, and rejection of unbounded `List[T]` / unrestricted `Int * Int` in `Ultrafinitist` modules. | Negative + positive unit tests in `test/LiquidTest.ml` reject PCP-like unbounded `List` folds under `Ultrafinitist` while admitting fixed-horizon kernels. |
-| **`UL2`** | `../australVM/lib/liquid/{LiquidTypes,LiquidConstraints,LiquidWhy3}.ml`, `prob_kernel/src/whyml.rs` | Extend `TRL` → `TRL-U` AST/constraints (`Rat`, `Enclosure`, `GramCert`, `ProbVec`, provenance tags); emit `.mlw` obligations for Why3/Alt-Ergo + synthesize rational `decideGram` witnesses extracted as an OCaml plugin via `unfer_ocaml.drv` + `Compiler_plugin.ml`. | Golden `.mlw` parity + `why3 prove -P alt-ergo` discharges all emitted VCs without Zarith; `decideGram` OCaml plugin loads cleanly. |
-| **`UL3`** | `fock_sirk/src/{certificate,linalg}.rs`, `ode_sirk/src/{esa,flow}.rs`, `../australVM` `.aui` wrappers | Add `TRL-U` contracts for `fock_sirk`, `ode_sirk`, and `2M` mirrored-tent / sharp-ceiling ladders; wrap `f64` SIRK outputs via `Enclosure[lo, hi]` with `c(n)·u·‖Ĝ‖`; enforce `ConditionalGapEstimate` vs. `CertifiedGap` and `tentNumOp` vs. `a†a` mirror guard. | SIRK enclosure & parity suite cross-checks `ChapterUltrafinitistSirk` and `ChapterGegenbauerCCR`; unsafe `a†a` mirror Hamiltonian without clearance is rejected at compile time. |
-| **`UL4`** | `pcnl/src/{certificate,satisficing,swa,distill,ensemble_diag,rl_track,manifest}.rs`, `../australVM` `.aui` wrappers | Add `TRL-U` ensemble contracts and rational witness emitters covering `S0–S6` (`SatisficingTarget`, `MinorizationCert`, `GaussianOperatorCert`, `BasinId`-gated SWA, `ProbVec` KL/JS/Pinsker, dual-head vector distillation, `distilled_return_bound`, `TransferPool` isolation). | Coupled Rust + `TRL-U` parity test aligned with `pcnl/tests/r15_parity.rs` passes; unaligned SWA, mean-only vector distill, `TestSplit` leaks, and canary-to-DT coercion all fail typechecking. |
-| **`UL4b`** | `../australVM/lib/liquid/HardwareBoundsGate.ml`, `LratBvCheck.ml`, `fleet_profiles/`, `prob_kernel/src/whyml.rs` | Add `../Vx/`-inspired declarative `MachineProfile`/`HostProfile` schema (`within:`, `capacity`, `alignment`, `granule`, `dtypes`, `levels`, `transfer`, provenance tags); implement `E6002`/`E6003`/`E6009`/`E6010`/`E6029`/`E6033`, per-hop seam `QF_BV` checks, SIRK/PCNL byte-budget bindings, and an in-compiler LRAT/BV checker (`../Vx/src/hir/{lrat,bv_check}.rs` pattern). | Hardware placement negative/positive corpus passes; falsified LRAT proofs fail verification; SIRK/PCNL buffers exceeding declared `HBM`/`SMEM`/`NPU_SRAM`/`CompilerArena` fail at compile time. |
-| **`UL5`** | `../australVM/mm0/ultrafinitist_usmk.{mm0,mm1}`, `linearity_certificate.mm0`, `liquid_split.mm0`; relation drafted in [UL5_REFINEMENT](docs/UL5_REFINEMENT.md) | Verify `Tast + TRL-U → CoreIR / CPS / KernelIR` preservation in MM0: totality, linear consumption, span split non-aliasing, zero-cost ghost erasure (extending `LiquidErasureTest`), rational `Enclosure` / `Int64` range invariance, and **compiler self-bounds** (`CompilerArena`, `StackMax`, `StepMax`). | `mm0-rs compile` + `mm0-c` check the generated front-end proof `.mmb`; erased CPS bytes remain identical with/without `TRL-U` pragmas; compiler-pass resource bounds discharge cleanly. |
-| **`UL6`** | `../australVM/mm0/{clif,isa,mlir_pass,layout_certificate}.mm0`, `../australVM/docs/proof/COMPOSITION.md`, `trusted_edges.json` | Emit `SourceSafe ∧ Refines ⇒ TargetSafe` transfer certificates for capacity, address-space visibility, seam sync, and layout bijectivity across Cranelift (`clif.mm0`/`isa.mm0`) and GPU/NPU (`mlir_pass.mm0` / `layout_certificate.mm0` / `PARSED_WGSL.md`), recording every unverified host/GPU/driver boundary in `trusted_edges.json`. | Compositional `mm0-c` verification passes for supported IR steps; missing hardware/lowering edges fail CI unless explicitly declared in `trusted_edges.json`. |
-| **`UL7`** | `prob_kernel/src/{whyml,verify}.rs`, `../australVM/lib/why3_plugin/` | Close the self-extension cycle ([WHYML_CYCLE](docs/WHYML_CYCLE.md)) for `UltrafinitistGramGate`, `SirkEnclosureGate`, `PcnlEnsembleGate`, and `HardwareBoundsGate`: `why3 prove` + `unfer_ocaml.drv` extraction + `mm0-c` proof check (+ optional `nanoda` pure-`rfl` check via `verify_export`), with the extracted plugins themselves satisfying `UL5` self-bounds. | End-to-end round-trip passes with `NoEngine` never treated as `Proved`, zero LGPL library linkage, and verified self-boundedness on every extracted plugin. |
-| **`UL8`** | `scripts/`, `.github/workflows/`, `../australVM/test/` | Unified CI matrix running positive SIRK/PCNL/multi-chip builds plus mandatory-reject negative controls (N1–N10 below), including synthetic HBM/SMEM/NPU_SRAM/REG overflows, host-to-device dereferences, missing `transfer()`, unawaited async seams, missing SKU spaces (e.g. `SMEM` on x86), unverified SMT answers, and compiler arena violations. | All positive cases build green with `.mmb` + Why3 + LRAT verdicts; all negative controls abort compilation with structured diagnostics. |
+### 4.1 Present Implementation Ledger (2026-12-06)
+
+| Packet | Status | Landed Artifacts & Measured Checks | Remaining Work |
+| :--- | :---: | :--- | :--- |
+| **`UL0`** | **Implemented (in `unfer`)** | [ultrafinitist_usmk.mm0](logos/mm0/ultrafinitist_usmk.mm0), [ultrafinitist_usmk.mm1](logos/mm0/ultrafinitist_usmk.mm1), [check-ultrafinitist-usmk](scripts/check-ultrafinitist-usmk) (steps 1–2: axiom audit + `mm0-rs`/`mm0-c` + tampered proof rejection). | Mirror/bundle into `../australVM/mm0/` if cross-repo standalone checks require it. |
+| **`UL1`** | **Partial (declaration landed)** | `pragma Liquid_Profile(<lane>)` parsed (`CstUtil.ml`, `Cst.ml`, `Compiler.ml`) and resolved by [HardwareBoundsGate.ml](../australVM/lib/HardwareBoundsGate.ml); `E6001` unknown lane & duplicate conflicting lane refusal tested in [HwLanePragmaTest.ml](../australVM/test/hw_lane_pragma/HwLanePragmaTest.ml) (9 cases). | Implement `UltrafinitistGate.ml` enforcing fixed-carrier / bounded-fold rejection of unbounded `List[T]` and `Int * Int`. |
+| **`UL2`** | **Partial (Rust + Why3 landed)** | [usmk.rs](prob_kernel/src/usmk.rs) (`Rat`, `Enclosure`, `decide_gram`, `GramWitness::recheck`, `isometry_defect`), [usmk_validation.rs](prob_kernel/tests/usmk_validation.rs), [whyml.rs](prob_kernel/src/whyml.rs) (`trl_u_emit` + `WhymlOp::Prove` Alt-Ergo). | Extract `decideGram` OCaml plugin via `unfer_ocaml.drv` into [Compiler_plugin.ml](../australVM/lib/Compiler_plugin.ml) and emit TRL-U VCs in [LiquidConstraints.ml](../australVM/lib/liquid/LiquidConstraints.ml). |
+| **`UL3`** | **Partial (`2M` Lean + Rust gap typing landed; cleanup open)** | `usmk.rs` `ConditionalGap::certify` → `CertifiedGap` (private constructor, three N4 checks); `../timepiece/BookProof/Ultrafinitism/ChapterUltrafinitistSirk.lean` §8 (`2M` `±1`-commutator U-SIRK: `tentNumMat`, `tentCommMat`, `tentShiftInvert_mirror_bound`, `tent_uSirk_*`). | **Retire `LadderKind::{Krawtchouk, SharpCeiling}`** from `usmk.rs` / `usmk_validation.rs` / docs so only `Tent2M` remains; add `Tent2M` U-SIRK `1/(M+γ)` / U4 / C6 Rust parity tests + `.aui` wrappers (`fock_sirk`, `ode_sirk`, `sirk_core_model`). |
+| **`UL4`** | **Partial (Rust witnesses + R15 replay landed)** | `usmk.rs` (`ProbVec`, `tv_distance`, `kl`, `entropy`, `mixture`, `pinsker_holds`, `ln_enclosure`/`ln2_enclosure`, `SupportTag`, `TransferPool`, `swa_mean`, `VectorDistillTarget::certify_uncertainty`); R15.2/R15.3/byte-exact replay in `pcnl/`. | Add `.aui` `TRL-U` wrappers for `pcnl/src/` and coupled Rust + `TRL-U` `r15_parity` test. |
+| **`UL4b`** | **Largely Implemented** | [hwprofile.rs](prob_kernel/src/hwprofile.rs), `prob_kernel/fleet_profiles/*.json`, `whyml::hw_emit`, [bvcert.rs](prob_kernel/src/bvcert.rs), [lrat.rs](prob_kernel/src/lrat.rs), [buildgate.rs](prob_kernel/src/buildgate.rs), [hardware.rs](logos/src/austral_codegen/hardware.rs), [HardwareBoundsGate.ml](../australVM/lib/HardwareBoundsGate.ml), [LratBvCheck.ml](../australVM/lib/LratBvCheck.ml), [hardware_gate.rs](../australVM/safestos/cranelift/src/hardware_gate.rs), `RegTile`/`E6033` ([CpsLoopLoweringTest.ml](../australVM/test/CpsLoopLoweringTest.ml)). | Replace `sharp_ceiling_tile` in [hardware_bounds_validation.rs](prob_kernel/tests/hardware_bounds_validation.rs) with `tent_2m_tile`; document or close `Memory.allocateBuffer` register-claim gap; tie `CompilerArena` into `UL5` P6. |
+| **`UL5`** | **Partial (relation + P2/P3 cores landed; UL5 still proposed)** | [UL5_REFINEMENT.md](docs/UL5_REFINEMENT.md); [refinement_ledger.mm0](../australVM/mm0/refinement_ledger.mm0) + [refinement_ledger.mm1](../australVM/mm0/refinement_ledger.mm1) (P2/P3 arithmetic cores, 5 theorems, 0 `sorry`); [RefinementCounterexamplesTest.ml](../australVM/test/RefinementCounterexamplesTest.ml); [LiquidErasureTest.ml](../australVM/test/LiquidErasureTest.ml). | Add P1, P4, P5, P6 ledger rows and build the compiler-pass row producer emitting ledger artifacts for `mm0-rs`/`mm0-c`. |
+| **`UL6`** | **Proposed** | Baseline `clif.mm0`, `isa.mm0`, `mlir_pass.mm0`, `layout_certificate.mm0`, `COMPOSITION.md` exist in `../australVM`. | Emit `SourceSafe ∧ Refines ⇒ TargetSafe` backend transfer certificates + `trusted_edges.json`. |
+| **`UL7`** | **Proposed** | [WHYML_CYCLE](docs/WHYML_CYCLE.md) subprocess pattern verified for `trl_u_emit` / `hw_emit`. | Close self-extension round trip (`why3 prove` + `unfer_ocaml.drv` + `mm0-c` + optional `nanoda` `rfl`) for the 4 gates with `UL5` self-bounds. |
+| **`UL8`** | **Partial (`unfer` CI gate landed)** | `scripts/check-ultrafinitist-usmk` CI job in `unfer` runs MM0 + Rust + Why3 + `hwprofile` + `buildgate` + `lrat`/`bvcert`. | Unified 3-workspace CI matrix covering positive `Tent2M` SIRK / PCNL / multi-chip builds and all **N1–N11** negative controls. |
+
+### 4.2 Detailed Remaining Work Packets (`UL0–UL8`)
+
+- **`UL0` (Done in `unfer`):** [ultrafinitist_usmk.mm0](logos/mm0/ultrafinitist_usmk.mm0) defines `Q`,
+  `B` (`|v| < 2^62`), and `E` (`enc l h`) with zero Peano induction, `sorry`, `native_decide`, or
+  Cauchy reals; gated by `scripts/check-ultrafinitist-usmk`. Remaining: sync/mirror reference into
+  `../australVM/mm0/` if independent builds need it.
+- **`UL1` (Declaration done; gate remaining):** Complete `../australVM/lib/liquid/UltrafinitistGate.ml`
+  under `TotalityCheck.ml` so modules under `pragma Liquid_Profile(Ultrafinitist)` reject unbounded
+  `List[T]` folds and unrestricted `Int * Int` while admitting fixed-horizon arrays, `Span[T, N]`,
+  and bounded folds, with positive/negative tests in `../australVM/test/`.
+- **`UL2` (Rust + Why3 done; OCaml plugin remaining):** Extract `decideGram` via `unfer_ocaml.drv`
+  into [Compiler_plugin.ml](../australVM/lib/Compiler_plugin.ml) and emit `TRL-U` integer goals from
+  [LiquidConstraints.ml](../australVM/lib/liquid/LiquidConstraints.ml), reusing the theory fixed in
+  `whyml::trl_u_emit`.
+- **`UL3` (`2M` `±1`-Commutator Migration & `.aui` SIRK Contracts):**
+  1. **Remove non-`±1` ladders:** Retire `LadderKind::{Krawtchouk, SharpCeiling}` from
+     [usmk.rs](prob_kernel/src/usmk.rs), update [usmk_validation.rs](prob_kernel/tests/usmk_validation.rs)
+     to assert rejection of any non-`±1` ladder contract (**N11**), and update
+     [ULTRAFINITIST_LIQUID_COMPILER.md](docs/ULTRAFINITIST_LIQUID_COMPILER.md) once that change lands.
+  2. **Align Rust parity with `ChapterUltrafinitistSirk` §8:** Add Rust certificate checks mirroring
+     `tentCommMat_opBound_one`, `tentShiftInvert_mirror_bound` (`1 / (M + γ)`),
+     `tent_uSirk_order_mehler_feasible`, `tent_uSirk_U4_stopping`, and `tent_uSirk_c6_bound`, keeping
+     `ConditionalGap::certify` and `TentNumOp` vs. mirror `a†a` refusal intact.
+  3. **Wrap `fock_sirk`, `ode_sirk`, and `sirk_core_model`:** Add Austral `.aui` contracts wrapping
+     `f64` outputs strictly via `Enclosure[lo, hi]`.
+- **`UL4` (PCNL `.aui` Contracts & R15 Parity):** Bind [usmk.rs](prob_kernel/src/usmk.rs) `S0–S6`
+  witness emitters to `pcnl/src/{certificate,satisficing,swa,distill,ensemble_diag,rl_track,manifest}.rs`
+  and Austral `.aui` interfaces; add coupled Rust + `TRL-U` parity tests aligned with `pcnl` R15
+  suites ensuring unaligned SWA, mean-only vector distillation, `TestSplit` leaks, and canary-to-DT
+  coercions fail compilation.
+- **`UL4b` (Cleanup & Gap Closure):** Replace `sharp_ceiling_tile` /
+  `sharp_ceiling_tile_beyond_smem_fails` in
+  [hardware_bounds_validation.rs](prob_kernel/tests/hardware_bounds_validation.rs) with `2M` tent
+  tile fixtures (`(2 * M) * sizeof(f64)`); resolve or explicitly document the `Memory.allocateBuffer`
+  register-claim limitation noted in [ULTRAFINITIST_LIQUID_COMPILER.md](docs/ULTRAFINITIST_LIQUID_COMPILER.md).
+- **`UL5` (Front-End MM0 Refinement):** Keep [refinement_ledger.mm0](../australVM/mm0/refinement_ledger.mm0)
+  (P2/P3 arithmetic cores) and extend it with P1 (loop measure bounded by `StepMax`), P4 (ghost
+  erasure rows), P5 (`Int64` / `Enclosure` with explicit `au_f64_*` trusted edges), and P6
+  (`HardwareBoundsGate` `arena_bytes <= CompilerArena` row); wire compiler passes to emit the
+  ledger verified by `mm0-rs` + `mm0-c`.
+- **`UL6`–`UL8` (Backend Composition, Why3 Self-Extension & Cross-Repo CI):** Implement
+  `SourceSafe ∧ Refines ⇒ TargetSafe` transfer certificates (`clif.mm0`, `isa.mm0`, `mlir_pass.mm0`,
+  `layout_certificate.mm0`, `trusted_edges.json`), close the Why3 subprocess extraction + `mm0-c` +
+  optional pure-`rfl` `nanoda` round trip for all 4 compiler gates under `UL5` self-bounds, and run
+  the unified 3-workspace **N1–N11** CI matrix.
 
 ---
 
-## 5. Explicit Negative Controls & Non-Claims
+## 5. Explicit Negative Controls & Non-Claims (`N1–N11`)
 
 Any implementation claiming compliance with this plan **must fail verification** if it violates
-any of controls **N1–N10**:
+any of controls **N1–N11**:
 
 - **N1 — Completeness overclaim on unbounded inputs:** Never claim ultrafinitist completeness over full
   Austral `T1–T5` modules containing unbounded `List[T]` folds (PCP) or unbounded `Int * Int`
-  (MRDP); such modules are outside `UL1`'s decidable finite-carrier guarantee.
-- **N2 — Mehler / low-degree substitution for bit-exact SMT:** Never replace Why3/SMT checks of
-  integer overflow, parity-like logic, or rare boundary counterexamples (`pointInd_sq_expect`) with
-  Mehler/spectral filtering.
+  (MRDP); such modules are outside `UL1`'s decidable finite-carrier guarantee (enforced for P1 in
+  [RefinementCounterexamplesTest.ml](../australVM/test/RefinementCounterexamplesTest.ml)).
+- **N2 — Mehler / low-degree substitution for bit-exact SMT:** Never replace Why3/SMT + `bvcert`
+  checks of integer overflow, parity-like logic, or rare boundary counterexamples (`pointInd_sq_expect`)
+  with Mehler/spectral filtering.
 - **N3 — Unenclosed raw `f64` arithmetic:** Never treat IEEE `f64` inside `fock_sirk`, `ode_sirk`,
   `sirk_core_model`, or `pcnl` as exact real arithmetic; `TRL-U` admits floats only through checked
-  rational enclosures `[lo, hi]` with explicit roundoff (`c(n)·u·‖Ĝ‖`).
-- **N4 — False gap or continuum promotion (`fock_sirk`):** Never promote `ConditionalGapEstimate`
+  rational enclosures `[lo, hi]` with explicit roundoff (`c(n)·u·‖Ĝ‖`), and computes `ln`/`kl` via
+  `2⁻⁴⁸` dyadic rational brackets (`ln_enclosure`).
+- **N4 — False gap or continuum promotion (`fock_sirk`):** Never promote `ConditionalGap`
   (missing odd-sector ground proof) or truncated Krylov residual decay to `CertifiedGap` or an
   infinite-volume continuum Yang–Mills mass gap without discharging `uSirk_fullSpace_block_bound` and
-  `uSirk_U4_schur_head_tail_margin`.
+  `uSirk_U4_schur_head_tail_margin` (**tested** in `usmk_validation.rs`).
 - **N5 — Canary-to-transformer spectral promotion (`pcnl`):** Never coerce `GaussianOperatorCert`
   or `ApproxPricing` linear-Gaussian bounds into a spectral-gap certificate for nonlinear transformer
   posteriors (`MissingDtEstimate`).
-- **N6 — Unsafe `2M` tent or unaligned SWA / collapsed-spread distillation:** Reject any `2M` tent
-  Hamiltonian using `a†a` on mirror modes `k >= M` without clearance (`tentCreOp_tentAnnOp_mirror`),
+- **N6 — Unsafe `2M` tent mirror fold-back or unaligned SWA / collapsed-spread distillation:** Reject
+  any `2M` tent Hamiltonian using `a†a` on mirror modes `k >= M` without replacing it by monotone
+  `tentNumMat`/`tentNumOp` (`tentCreOp_tentAnnOp_mirror`, **tested** for `Tent2M` in `usmk_validation.rs`),
   any `SWA` average mixing distinct `BasinId`s (`relu_swap_midpoint_error`), any mean-only vector
   distillation posing as uncertainty-calibrated (`mean_plus_minus`), and any `TestSplit` leakage
-  into transfer pools.
+  into transfer pools (**tested** in `usmk_validation.rs`).
 - **N7 — Re-introducing retired R9/Edge0-RLCD or R12 rotation contracts:** Reject PRs adding
   Edge0 four-path REINFORCE U-statistics or `rotation_head` Born-likelihood goals as active
   `TRL-U` proof targets.
 - **N8 — Silent backend trust or axiom/license boundary breach:** Never link LGPL Why3 libraries
   into Apache/MIT binaries, never emit `native_decide` inside `nanoda`-checked exports, and never
-  hide unproved machine ISA, WGSL/SPIR-V driver, or kernel ABI edges outside `trusted_edges.json`.
+  hide unproved machine ISA, WGSL/SPIR-V driver, or kernel ABI edges outside `trusted_edges.json`
+  (MM0 audit **enforced** by `scripts/check-ultrafinitist-usmk`).
 - **N9 — Fabricated SKU hardware spaces or unchecked SMT verdicts (`../Vx/` pattern):** Never
   declare nonexistent spaces on a `MachineProfile` to keep SKU tables uniform (e.g., declaring
   `SMEM` on x86), never omit provenance tags (`spec:`/`measured:`/`unverified`) on hardware limits,
   and never accept an `unsat`/`sat` SMT hardware-bound verdict without running the in-compiler
-  LRAT/BV witness checker (`../Vx/src/hir/{lrat,bv_check}.rs`) and/or `mm0-c`.
+  RUP LRAT/BV witness checker (`bvcert.rs`/`lrat.rs` + `LratBvCheck.ml`, **tested** in
+  `build_gate_validation.rs` including tampered CNF/LRAT rejection).
 - **N10 — Unbounded compiler passes or unpriced link contention:** Never exempt compiler analysis
   passes, WhyML-extracted plugins, or the runtime cell loader from explicit `CompilerArena` /
-  `StackMax` / `StepMax` self-bounds, and never report isolated roofline `DerivedCost` as shared
-  link throughput when `Sharing` (`../Vx/src/hir/memory.rs`) is non-empty.
+  `StackMax` / `StepMax` self-bounds (**tested** for `CompilerArena` in `build_gate_validation.rs`),
+  and never report isolated roofline `DerivedCost` as shared link throughput when `Sharing`
+  (`../Vx/src/hir/memory.rs`) is non-empty.
+- **N11 — Admission of non-`±1`-commutator ladders into active `TRL-U` contracts:** Reject any
+  compiler profile, `Horizon`/`LadderContract` instantiation, or Why3/MM0 witness attempting to use
+  a deformed Krawtchouk commutator (`I - (2/M) N̂`) or `(M + 1)` `-M`-spike sharp-ceiling commutator
+  (`I - (M+1) Π_M`, [UltrafinitistAlternativeCCR.lean](../timepiece/Book/UltrafinitistAlternativeCCR.lean))
+  inside the active `TRL-U` pipeline; only the `2M`-dimensional `±1`-commutator tent algebra is
+  admitted.
+
+---
+
+## 6. Measured Risks & Mitigations
+
+| Risk | Observed Evidence / Mechanism | Concrete Mitigation |
+| :--- | :--- | :--- |
+| **Why3/Alt-Ergo non-closure on 64-bit bitwise goals (`E6002`/`E6003`)** | Measured in `UL4b`: Alt-Ergo closes arithmetic capacity/seam word obligations (`hw_emit`), while bitwise `bw_and`/`bw_not` axioms fail to close at 64 bits. | Keep the verified solver split cleanly bounded: arithmetic goals run through both Why3 and `bvcert`/`lrat`; bitwise masks run strictly through `bvcert`/`lrat` + `LratBvCheck.ml` (never silently dropped). |
+| **Double state width (`2M` vs. `M+1`) and mirror fold-back (`k >= M`)** | Tent representation requires `Fin (2 * M) → ℚ` vectors (`(2*M)*sizeof(f64)` bytes) and raw `a_M† a_M` folds mirror states back to `2M - k`. | Track `(2*M)` byte footprints directly in `hwprofile.rs`/`buildgate.rs` SMEM checks (**UL4b**); statically forbid `a†a` on `k >= M` via `TentEnergyOp` / `MirrorHamiltonian` (**N6**) and contract mirror errors via `tentShiftInvert_mirror_bound`. |
+| **Temporary legacy ladder drift in `usmk.rs` & tests** | `prob_kernel/src/usmk.rs` still declares `LadderKind::{Krawtchouk, SharpCeiling}` and `hardware_bounds_validation.rs` still names a `sharp_ceiling_tile` byte size. | Execute the explicit `UL3` / `UL4b` cleanup packets to retire non-`±1` ladder variants, enforce **N11**, and migrate the tile fixture to `tent_2m_tile`. |
+| **Pass-to-ledger trust gap (`UL5`)** | `refinement_ledger.mm0` proves the P2/P3 arithmetic cores, but passes do not yet emit ledger rows (`UL5` remains proposed). | Keep negative controls in `RefinementCounterexamplesTest.ml` mandatory in CI until row producers land for P1–P6 and the pass-emission edge is recorded in `trusted_edges.json`. |
