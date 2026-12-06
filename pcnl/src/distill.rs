@@ -26,7 +26,7 @@
 //! found the scale — not the correlation — to be the binding error.
 
 use crate::ensemble_diag::kl_divergence;
-use nalgebra::DMatrix;
+use nalgebra::{DMatrix, DVector};
 use serde::{Deserialize, Serialize};
 
 /// Numerically stable softmax.
@@ -788,10 +788,7 @@ pub fn gaussian_kl_dense(
     cov_student: &[f64],
 ) -> Result<f64, String> {
     let q = mean_teacher.len();
-    if q == 0
-        || mean_student.len() != q
-        || cov_teacher.len() != q * q
-        || cov_student.len() != q * q
+    if q == 0 || mean_student.len() != q || cov_teacher.len() != q * q || cov_student.len() != q * q
     {
         return Err("distill: dense KL dimensions disagree".into());
     }
@@ -1099,6 +1096,149 @@ impl JointScaleShapeHead {
     }
 }
 
+/// The **per-row** scale variant `R15.7c`'s residual error asks for: the joint
+/// head above fits one global calibration `c`, and the where-used run measured
+/// that calibration near one (`0.98–1.22`) while the dense KL stayed `6–7%` of
+/// the way to the oracle-scale ceiling — so the surviving error is *relative*,
+/// which a single multiplier cannot represent.  Here the level is a log-linear
+/// function of the row's own deployed variance prediction,
+///
+/// ```text
+/// log c_r² = w₀ + Σ_c w_c · log v_c(x),        Σ_row = c_r² · D_s(B Bᵀ + floor·I)D_s,
+/// ```
+///
+/// `w` is a plain least-squares fit to the rows' KL-optimal per-row calibration
+/// `c_r² = tr(Σ_row⁻¹Σ_target)/q` (the [`JointScaleShapeHead`] closed form, per
+/// row instead of summed), so the head is *fitted* where it is scored and its
+/// inputs are the deployed model's outputs.  `w_c = 0` for every `c` and
+/// `w₀ = ln c²` recovers the global joint head exactly, which is what makes the
+/// two arms comparable.
+///
+/// A least-squares extrapolation can leave the calibrated range, so the exponent
+/// is clipped to `c² ∈ [1e-4, 1e4]`: outside that the head is reporting that the
+/// deployed variance is wrong by more than two decades, which no calibration
+/// factor should paper over.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PerRowScaleHead {
+    q: usize,
+    shape: SharedStateHead,
+    /// `q + 1` coefficients: intercept then one per log coordinate variance.
+    weights: Vec<f64>,
+}
+
+impl PerRowScaleHead {
+    /// Fit the shared shape and the log-linear scale map.  `predicted_variance`
+    /// is the deployed model's variance per row, coordinate `c` — the same input
+    /// [`JointScaleShapeHead::fit`] takes, so the two arms share their features
+    /// and differ only in the number of calibration parameters.
+    pub fn fit(
+        rows: &[Vec<Vec<f64>>],
+        predicted_variance: &[Vec<f64>],
+        rank: usize,
+        floor: f64,
+    ) -> Result<Self, String> {
+        if rows.is_empty() || rows.len() != predicted_variance.len() {
+            return Err("distill: per-row head needs one predicted variance per row".into());
+        }
+        let q = rows[0][0].len();
+        let shape = SharedStateHead::fit_from_members(rows, rank, floor)?;
+        let n = rows.len();
+        let d = q + 1;
+        let mut design = DMatrix::zeros(n, d);
+        let mut response = DVector::zeros(n);
+        let mut usable = 0usize;
+        for (draws, var) in rows.iter().zip(predicted_variance) {
+            if var.len() != q || var.iter().any(|v| !(v.is_finite() && *v > 0.0)) {
+                return Err("distill: per-row head variance must be positive and match q".into());
+            }
+            let scales: Vec<f64> = var.iter().map(|v| v.sqrt()).collect();
+            let cov = DMatrix::from_row_slice(q, q, &shape.covariance(&scales)?);
+            let target = DMatrix::from_row_slice(q, q, &member_covariance(draws)?);
+            let chol = cov
+                .cholesky()
+                .ok_or("distill: per-row head covariance is not positive definite")?;
+            let solved = chol.solve(&target);
+            let trace: f64 = (0..q).map(|i| solved[(i, i)]).sum();
+            let c2 = trace / q as f64;
+            if !(c2.is_finite() && c2 > 0.0) {
+                return Err("distill: per-row head calibration is not finite and positive".into());
+            }
+            design[(usable, 0)] = 1.0;
+            for c in 0..q {
+                design[(usable, c + 1)] = var[c].ln();
+            }
+            response[usable] = c2.ln();
+            usable += 1;
+        }
+        if usable == 0 {
+            return Err("distill: per-row head has no usable rows".into());
+        }
+        let design = design.rows(0, usable).into_owned();
+        let response = response.rows(0, usable).into_owned();
+        // `SVD` rather than the normal equations: the log-variance columns are
+        // strongly collinear when a row's coordinates move together, and the
+        // truncated solve reports that instead of amplifying rounding.
+        let w = design
+            .clone()
+            .svd(true, true)
+            .solve(&response, 1e-10)
+            .map_err(|_| "distill: per-row head least squares failed".to_string())?;
+        if w.iter().any(|v| !v.is_finite()) {
+            return Err("distill: per-row head coefficients are not finite".into());
+        }
+        Ok(Self {
+            q,
+            shape,
+            weights: w.iter().copied().collect(),
+        })
+    }
+
+    pub fn q(&self) -> usize {
+        self.q
+    }
+
+    /// Intercept then one coefficient per log coordinate variance.
+    pub fn weights(&self) -> &[f64] {
+        &self.weights
+    }
+
+    pub fn shape(&self) -> &SharedStateHead {
+        &self.shape
+    }
+
+    /// `c_r² = exp(w·[1, log v])`, clipped to `[1e-4, 1e4]`.
+    pub fn scale_sq(&self, variance: &[f64]) -> Result<f64, String> {
+        if variance.len() != self.q || variance.iter().any(|v| !(v.is_finite() && *v > 0.0)) {
+            return Err("distill: per-row head variance must be positive and match q".into());
+        }
+        let mut e = self.weights[0];
+        for c in 0..self.q {
+            e += self.weights[c + 1] * variance[c].ln();
+        }
+        let e = e.clamp(-9.210_340_319_177_246, 9.210_340_319_177_246);
+        Ok(e.exp())
+    }
+
+    /// `c_r² · D_s (B Bᵀ + floor·I) D_s` for one row's predicted variances.
+    pub fn covariance(&self, variance: &[f64]) -> Result<Vec<f64>, String> {
+        let c2 = self.scale_sq(variance)?;
+        let scales: Vec<f64> = variance.iter().map(|v| v.sqrt()).collect();
+        let mut cov = self.shape.covariance(&scales)?;
+        for v in cov.iter_mut() {
+            *v *= c2;
+        }
+        Ok(cov)
+    }
+
+    /// `KL(N(0, Σ_target) ‖ N(0, Σ_row))`, the covariance-only comparison the
+    /// other two heads report.
+    pub fn kl_to_covariance(&self, variance: &[f64], target_cov: &[f64]) -> Result<f64, String> {
+        let cov = self.covariance(variance)?;
+        let zero = vec![0.0; self.q];
+        gaussian_kl_dense(&zero, target_cov, &zero, &cov)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // R15.8 — Wilks-weighted claim-and-vote combination of the member outputs.
 // ---------------------------------------------------------------------------
@@ -1212,6 +1352,9 @@ pub struct VoteOutcome {
     pub claims: Vec<Vec<f64>>,
     /// Vote mass per claim, same order as `claims`.
     pub mass: Vec<f64>,
+    /// Combination weight per claim, normalised to one.  Equals `mass` when the
+    /// between-member variance term is off.
+    pub share: Vec<f64>,
     /// Models that voted rather than creating a claim in the final round.
     pub votes: usize,
 }
@@ -1234,6 +1377,55 @@ pub fn claim_vote(
     radius: f64,
     rounds: usize,
     seed: u64,
+) -> Result<VoteOutcome, String> {
+    claim_vote_core(preds, weights, radius, rounds, seed, None)
+}
+
+/// [`claim_vote`] with a **between-member variance** term in the combination.
+///
+/// The mass-weighted rule above already knows how many votes a claim holds but
+/// not how tightly those voters agree: two claims can hold the same mass while
+/// one is a tight cluster and the other a loose coalition at the edge of the
+/// radius.  Each claim's *between-member variance* is the weighted mean squared
+/// distance of its own voters from the claim position,
+///
+/// ```text
+/// b_c = Σ_{i∈V_c} (w_i/mass_c) ‖x_i − x_c‖²,
+/// ```
+/// and it is normalised by `s²`, the row's total member variance about its mean,
+/// so the term is a fraction of the spread the radius is already a multiple of.
+/// The combination then weights each claim by
+///
+/// ```text
+/// W_c = mass_c / (damping + b_c/s²),
+/// ```
+/// so a claim whose voters sit exactly on it keeps full weight and one whose
+/// voters are spread across the full spread is divided by `1 + damping` at most.
+/// `damping` is a declared noise floor in units of `s²`: it keeps a claim with a
+/// single voter (`b_c = 0` exactly, which otherwise has infinite precision) from
+/// dominating, and `damping → ∞` recovers [`claim_vote`] exactly, which is the
+/// control arm.
+pub fn claim_vote_with_between_variance(
+    preds: &[Vec<f64>],
+    weights: &[f64],
+    radius: f64,
+    rounds: usize,
+    seed: u64,
+    damping: f64,
+) -> Result<VoteOutcome, String> {
+    if !(damping.is_finite() && damping > 0.0) {
+        return Err("distill: the between-variance damping must be finite and positive".into());
+    }
+    claim_vote_core(preds, weights, radius, rounds, seed, Some(damping))
+}
+
+fn claim_vote_core(
+    preds: &[Vec<f64>],
+    weights: &[f64],
+    radius: f64,
+    rounds: usize,
+    seed: u64,
+    damping: Option<f64>,
 ) -> Result<VoteOutcome, String> {
     let m = preds.len();
     if m == 0 {
@@ -1311,16 +1503,78 @@ pub fn claim_vote(
     if !(total > 0.0) {
         return Err("distill: no vote mass was assigned".into());
     }
+    let mut share: Vec<f64> = mass.iter().map(|m| m / total).collect();
+    if let Some(damping) = damping {
+        // The row's total member variance about its mean, per coordinate — the
+        // scale the between-claim term is expressed in.
+        let mut centre = vec![0.0; q];
+        for p in preds {
+            for c in 0..q {
+                centre[c] += p[c] / m as f64;
+            }
+        }
+        let spread_sq: f64 = preds
+            .iter()
+            .map(|p| {
+                p.iter()
+                    .zip(&centre)
+                    .map(|(v, c)| (v - c) * (v - c))
+                    .sum::<f64>()
+            })
+            .sum::<f64>()
+            / (m * q) as f64;
+        // Within-claim variance: the weighted mean squared distance of a claim's
+        // own voters from that claim's weighted centroid (not from the claim
+        // position, which is one voter's output and so sits at an extreme).
+        let mut between = vec![0.0f64; claims.len()];
+        for c in 0..claims.len() {
+            if mass[c] <= 0.0 {
+                continue;
+            }
+            let mut centroid = vec![0.0; q];
+            for (i, &a) in assign.iter().enumerate() {
+                if a != c {
+                    continue;
+                }
+                for k in 0..q {
+                    centroid[k] += weights[i] / mass[c] * preds[i][k];
+                }
+            }
+            for (i, &a) in assign.iter().enumerate() {
+                if a != c {
+                    continue;
+                }
+                let d2: f64 = preds[i]
+                    .iter()
+                    .zip(&centroid)
+                    .map(|(v, m)| (v - m) * (v - m))
+                    .sum();
+                between[c] += weights[i] / mass[c] * d2;
+            }
+        }
+        let floor = if spread_sq > 0.0 { spread_sq } else { 1.0 };
+        let raw: Vec<f64> = mass
+            .iter()
+            .zip(&between)
+            .map(|(m, b)| m / (damping + b / floor))
+            .collect();
+        let raw_total: f64 = raw.iter().sum();
+        if !(raw_total > 0.0) {
+            return Err("distill: the between-variance weights are all zero".into());
+        }
+        share = raw.iter().map(|v| v / raw_total).collect();
+    }
     let mut mean = vec![0.0; q];
     for (c, claim) in claims.iter().enumerate() {
         for (a, b) in mean.iter_mut().zip(claim) {
-            *a += mass[c] / total * b;
+            *a += share[c] * b;
         }
     }
     Ok(VoteOutcome {
         mean,
         claims,
         mass,
+        share,
         votes,
     })
 }
@@ -1381,6 +1635,111 @@ mod r15_tests {
     }
 
     #[test]
+    fn per_row_head_recovers_a_known_log_linear_scale_map() {
+        // `q = 1`, so the shared shape is the scalar `1` and the head's model
+        // variance is exactly its input `v`; a target member covariance of
+        // `c²v` then makes the KL-optimal per-row calibration exactly `c²`.
+        // Three points on a line in `(ln v, ln c²)` are fitted exactly by the
+        // two-coefficient log-linear map.
+        let mut rows = Vec::new();
+        let mut variances = Vec::new();
+        let mut targets = Vec::new();
+        for v in [0.6f64, 0.9, 1.4, 2.0, 2.7] {
+            let c2 = (0.2 + 0.5 * v.ln()).exp();
+            let c = (c2 * v).sqrt();
+            // `[-1, 0, 1]` has unit sample variance, so the member covariance is
+            // exactly `c²` in one dimension.
+            rows.push(vec![vec![-c], vec![0.0], vec![c]]);
+            variances.push(vec![v]);
+            targets.push(c2);
+        }
+        let head = PerRowScaleHead::fit(&rows, &variances, 1, 0.0).unwrap();
+        for (r, var) in variances.iter().enumerate() {
+            let got = head.scale_sq(var).unwrap();
+            assert!(
+                (got / targets[r] - 1.0).abs() < 1e-9,
+                "row {r}: c² = {got} vs {}",
+                targets[r]
+            );
+        }
+        // The identifiable coefficients: slope on `ln v` and the intercept.
+        assert!(
+            (head.weights()[1] - 0.5).abs() < 1e-9,
+            "{:?}",
+            head.weights()
+        );
+        assert!(
+            (head.weights()[0] - 0.2).abs() < 1e-9,
+            "{:?}",
+            head.weights()
+        );
+        // One global calibration cannot represent the map: its single `c²` is the
+        // arithmetic mean and misses the smallest row by ~30%.
+        let joint = JointScaleShapeHead::fit(&rows, &variances, 1, 0.0).unwrap();
+        let worst = (0..5)
+            .map(|r| (joint.scale() * joint.scale() / targets[r] - 1.0).abs())
+            .fold(0.0, f64::max);
+        assert!(
+            worst > 0.2,
+            "global c² = {}, worst relative error {worst}",
+            joint.scale() * joint.scale()
+        );
+    }
+
+    #[test]
+    fn per_row_head_refuses_degenerate_requests() {
+        let rows = vec![vec![vec![0.0, 0.0], vec![1.0, 1.0]]];
+        let var = vec![vec![1.0, 1.0]];
+        assert!(PerRowScaleHead::fit(&rows, &var, 1, 0.01).is_ok());
+        assert!(PerRowScaleHead::fit(&[], &[], 1, 0.01).is_err());
+        assert!(PerRowScaleHead::fit(&rows, &[], 1, 0.01).is_err());
+        assert!(PerRowScaleHead::fit(&rows, &[vec![0.0, 1.0]], 1, 0.01).is_err());
+        assert!(PerRowScaleHead::fit(&rows, &[vec![1.0, f64::NAN]], 1, 0.01).is_err());
+        let head = PerRowScaleHead::fit(&rows, &var, 1, 0.01).unwrap();
+        assert!(head.scale_sq(&[1.0]).is_err());
+        assert!(head.scale_sq(&[1.0, -1.0]).is_err());
+    }
+
+    #[test]
+    fn between_variance_term_rejects_a_loose_claim() {
+        // Two claims of equal mass, the second spread across the whole radius.
+        let preds = vec![vec![0.0], vec![0.2], vec![5.0], vec![6.0]];
+        let w = [0.25; 4];
+        let mass_weighted = claim_vote(&preds, &w, 1.2, 2, 5).unwrap();
+        assert_eq!(mass_weighted.claims.len(), 2);
+        let tight = claim_vote_with_between_variance(&preds, &w, 1.2, 2, 5, 0.5).unwrap();
+        assert_eq!(tight.claims.len(), 2);
+        // The loose claim keeps its vote mass but loses combination weight.
+        assert_eq!(tight.mass, mass_weighted.mass);
+        assert_eq!(tight.share.len(), 2);
+        let loose = (0..2).min_by(|&a, &b| {
+            (tight.claims[a][0] - 5.5)
+                .abs()
+                .partial_cmp(&(tight.claims[b][0] - 5.5).abs())
+                .unwrap()
+        });
+        let loose = loose.unwrap();
+        let total: f64 = tight.mass.iter().sum();
+        assert!(
+            tight.share[loose] < tight.mass[loose] / total,
+            "share {} vs mass {}",
+            tight.share[loose],
+            tight.mass[loose] / total
+        );
+        assert!(tight.share[1 - loose] > tight.mass[1 - loose] / total);
+        assert!(tight.mean[0].is_finite());
+        // A large damping floor is the control arm.
+        let damped = claim_vote_with_between_variance(&preds, &w, 1.2, 2, 5, 1e12).unwrap();
+        assert!((damped.mean[0] - mass_weighted.mean[0]).abs() < 1e-9);
+        assert!(claim_vote_with_between_variance(&preds, &w, 1.2, 2, 5, 0.0).is_err());
+        // All-equal members: the term is exactly the mass-weighted mean.
+        let equal = vec![vec![1.0, 1.0], vec![1.0, 1.0]];
+        let a = claim_vote(&equal, &[0.5, 0.5], 1.0, 2, 1).unwrap();
+        let b = claim_vote_with_between_variance(&equal, &[0.5, 0.5], 1.0, 2, 1, 0.5).unwrap();
+        assert_eq!(a.mean, b.mean);
+    }
+
+    #[test]
     fn claim_vote_reproduces_the_uniform_mean_when_the_members_agree() {
         let preds = vec![vec![1.0, 2.0], vec![1.1, 2.1], vec![0.9, 1.9]];
         let w = vec![1.0 / 3.0; 3];
@@ -1413,7 +1772,11 @@ mod r15_tests {
         assert!(out.mean[0] >= 3.3 && out.mean[0] <= 3.4, "{}", out.mean[0]);
         // A zero weight removes the far claim's mass entirely.
         let out = claim_vote(&preds, &[0.4, 0.4, 0.0], 0.5, 2, 11).unwrap();
-        assert!(out.mean[0] >= 0.0 && out.mean[0] <= 0.1 + 1e-12, "{}", out.mean[0]);
+        assert!(
+            out.mean[0] >= 0.0 && out.mean[0] <= 0.1 + 1e-12,
+            "{}",
+            out.mean[0]
+        );
     }
 
     #[test]
@@ -1486,14 +1849,7 @@ mod r15_tests {
             &[1.0, 0.0, 0.0, 3.0],
         )
         .unwrap();
-        let rows = gaussian_kl_rows(
-            &[1.0, 2.0],
-            &[2.0, 2.0],
-            &[0.0, 0.0],
-            &[1.0, 3.0],
-            2,
-        )
-        .unwrap();
+        let rows = gaussian_kl_rows(&[1.0, 2.0], &[2.0, 2.0], &[0.0, 0.0], &[1.0, 3.0], 2).unwrap();
         assert!((kl - rows).abs() < 1e-12, "dense {kl} vs rows {rows}");
         // A covariance that is not positive definite is refused, not approximated.
         assert!(gaussian_kl_dense(&[0.0], &[1.0], &[0.0], &[-1.0]).is_err());
@@ -1521,7 +1877,10 @@ mod r15_tests {
         assert_eq!(head.rank(), 2);
         let shape = head.shape();
         let corr = shape[1] / (shape[0] * shape[3]).sqrt();
-        assert!(corr > 0.4, "pooled correlation {corr} did not survive the fit");
+        assert!(
+            corr > 0.4,
+            "pooled correlation {corr} did not survive the fit"
+        );
         // Unit mean eigenvalue after the row-wise normalisation.
         let mean_eig = 0.5 * (shape[0] + shape[3]);
         assert!((mean_eig - 1.0).abs() < 0.25, "mean eigenvalue {mean_eig}");
@@ -1540,7 +1899,8 @@ mod r15_tests {
         .unwrap();
         let kl = head.kl_to_covariance(&[1.0, 1.0], &target).unwrap();
         // Best diagonal (unit variances): KL(N(0,I) ‖ N(0,Σ)) > 0 for any off-diagonal.
-        let diagonal = gaussian_kl_dense(&[0.0; 2], &[1.0, 0.0, 0.0, 1.0], &[0.0; 2], &target).unwrap();
+        let diagonal =
+            gaussian_kl_dense(&[0.0; 2], &[1.0, 0.0, 0.0, 1.0], &[0.0; 2], &target).unwrap();
         assert!(kl < diagonal, "shared {kl} should beat diagonal {diagonal}");
         assert!(diagonal > 0.1);
     }
@@ -1562,7 +1922,7 @@ mod r15_tests {
         let got = member_covariance(&draws).unwrap();
         // rank 1 with one member pattern: correlation is ±1 by construction.
         let corr = |c: &[f64]| c[1] / (c[0] * c[3]).sqrt();
-        assert!((corr(&got) - corr(&want)).abs() < 0.05, "{}" , corr(&got));
+        assert!((corr(&got) - corr(&want)).abs() < 0.05, "{}", corr(&got));
         assert!((got[0] / want[0] - 1.0).abs() < 0.15);
     }
 
@@ -1652,7 +2012,10 @@ mod r15_tests {
         assert!(JointScaleShapeHead::fit(&rows, &nan, 2, 0.0).is_err());
         let head = JointScaleShapeHead::fit(&rows, &var, 2, 0.0).unwrap();
         assert!(head.covariance(&[1.0]).is_err());
-        assert!(head.kl_to_covariance(&[1.0, 1.0], &[1.0, 0.0, 0.0]).is_err());
+        assert!(
+            head.kl_to_covariance(&[1.0, 1.0], &[1.0, 0.0, 0.0])
+                .is_err()
+        );
     }
 
     #[test]

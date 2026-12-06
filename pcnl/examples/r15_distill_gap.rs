@@ -89,9 +89,10 @@ use std::collections::BTreeMap;
 
 use candle_core::{DType, Device, Tensor, Var};
 use pcnl::distill::{
-    JointScaleShapeHead, SharedStateHead, SpreadHead, TransferPool, claim_vote,
-    gauss_kl_per_transfer, gaussian_kl_dense, gaussian_kl_rows, kish_ess, labeled_unlabeled_pool,
-    member_covariance, mixup_jitter_pool, seed_importance_weights, wilks_weights,
+    JointScaleShapeHead, PerRowScaleHead, SharedStateHead, SpreadHead, TransferPool, claim_vote,
+    claim_vote_with_between_variance, gauss_kl_per_transfer, gaussian_kl_dense, gaussian_kl_rows,
+    kish_ess, labeled_unlabeled_pool, member_covariance, mixup_jitter_pool,
+    seed_importance_weights, wilks_weights,
 };
 use pcnl::ensemble::{KneeRule, WarmEntryConfig, member_record, warm_entry};
 use pcnl::ensemble_diag::{gaussian_nll, normal_coverage, rmse as rmse_of};
@@ -766,7 +767,12 @@ const SHARED_RANK: usize = 2;
 const SHARED_FLOOR: f64 = 0.01;
 
 /// `rows × members × q` member outputs on one split.
-fn member_cube(weights: &[Vec<f32>], shapes: &VectorShapes, split: &EvalSplit, q: usize) -> Vec<Vec<Vec<f64>>> {
+fn member_cube(
+    weights: &[Vec<f32>],
+    shapes: &VectorShapes,
+    split: &EvalSplit,
+    q: usize,
+) -> Vec<Vec<Vec<f64>>> {
     let preds: Vec<Vec<f64>> = weights
         .iter()
         .map(|w| member_prediction(shapes, w, split))
@@ -801,7 +807,8 @@ fn gauss_mean_var(shapes: &VectorShapes, theta: &[f32], split: &EvalSplit) -> (V
     for r in 0..split.rows {
         for c in 0..q {
             mean.push(f64::from(raw[r * 2 * q + c]));
-            let lv = f64::from(raw[r * 2 * q + q + c]).clamp(LOG_VAR_FLOOR as f64, LOG_VAR_CEIL as f64);
+            let lv =
+                f64::from(raw[r * 2 * q + q + c]).clamp(LOG_VAR_FLOOR as f64, LOG_VAR_CEIL as f64);
             var.push(lv.exp() + 1e-6);
         }
     }
@@ -831,7 +838,15 @@ fn concat_pools(a: &TransferPool, b: &TransferPool) -> TransferPool {
     }
 }
 
-fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: usize, n_rounds: usize) {
+fn run_coherent(
+    fit: EvalSplit,
+    eval: EvalSplit,
+    eval_name: &str,
+    input: usize,
+    q: usize,
+    members: usize,
+    n_rounds: usize,
+) {
     let full = VectorShapes::new(input, q).expect("full shapes");
     let full_gauss = VectorShapes::new(input, 2 * q).expect("full gaussian shapes");
     let config = SatisficingConfig {
@@ -866,10 +881,15 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
         .map(|s| PRIOR_SIGMA * PRIOR_SIGMA * s * s)
         .collect();
 
+    let sname = if eval_name.is_empty() {
+        String::new()
+    } else {
+        format!("split={eval_name} ")
+    };
     println!(
-        "r15_7=protocol fixture=ultrabert_20ng4 fit_rows={} test_rows={} members={members} seeds={} shared_rank={SHARED_RANK} shared_floor={SHARED_FLOOR} correction_rounds={n_rounds} top_fraction={CORRECTION_TOP_FRACTION} adam_steps={ADAM_STEPS} jitter_sigma={JITTER_SIGMA}",
+        "r15_7=protocol {sname}fixture=ultrabert_20ng4 fit_rows={} test_rows={} members={members} seeds={} shared_rank={SHARED_RANK} shared_floor={SHARED_FLOOR} correction_rounds={n_rounds} top_fraction={CORRECTION_TOP_FRACTION} adam_steps={ADAM_STEPS} jitter_sigma={JITTER_SIGMA}",
         fit.rows,
-        id.rows,
+        eval.rows,
         SEED_FAMILIES.len()
     );
 
@@ -893,9 +913,9 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
             members,
         );
         let fit_cube = member_cube(&teacher.weights, &full, &fit, q);
-        let id_cube = member_cube(&teacher.weights, &full, &id, q);
+        let eval_cube = member_cube(&teacher.weights, &full, &eval, q);
         let (fit_mean, fit_var) = teacher_stats(&teacher.weights, &full, &fit);
-        let (_, _id_var) = teacher_stats(&teacher.weights, &full, &id);
+        let (_, _eval_var) = teacher_stats(&teacher.weights, &full, &eval);
 
         // The marginal head: q independent variances, affine in the row's mean.
         let mean_rows: Vec<Vec<f64>> = (0..fit.rows)
@@ -914,7 +934,7 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
         let fit_corrs = row_correlations(&fit_cube);
         let (fit_corr_mean, fit_corr_sd) = mean_se(&fit_corrs);
         println!(
-            "r15_7=head fit family={family} rank={} shape_diag0={:.6} shape_diag1={:.6} shape_corr={shape_corr:.6} corr_fit_mean={fit_corr_mean:.6} corr_fit_sd={:.6}",
+            "r15_7=head {sname}fit family={family} rank={} shape_diag0={:.6} shape_diag1={:.6} shape_corr={shape_corr:.6} corr_fit_mean={fit_corr_mean:.6} corr_fit_sd={:.6}",
             shared.rank(),
             shape[0],
             shape[q + 1],
@@ -926,14 +946,14 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
         let mut kl_shared = 0.0;
         let mut kl_const = 0.0;
         let mut scale_mean = 0.0;
-        let test_corrs = row_correlations(&id_cube);
+        let test_corrs = row_correlations(&eval_cube);
         let (corr_mean_measured, corr_se) = mean_se(&test_corrs);
         let corr_sd = corr_se * (test_corrs.len() as f64).sqrt();
         let zero = vec![0.0f64; q];
-        for r in 0..id.rows {
-            let target = member_covariance(&id_cube[r]).expect("member covariance");
+        for r in 0..eval.rows {
+            let target = member_covariance(&eval_cube[r]).expect("member covariance");
             let row_mean: Vec<f64> = (0..q)
-                .map(|c| id_cube[r].iter().map(|m| m[c]).sum::<f64>() / members as f64)
+                .map(|c| eval_cube[r].iter().map(|m| m[c]).sum::<f64>() / members as f64)
                 .collect();
             let scales: Vec<f64> = marginal
                 .variance(&row_mean)
@@ -946,16 +966,20 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
                 diag[c * q + c] = scales[c] * scales[c];
             }
             kl_marginal += gaussian_kl_dense(&zero, &target, &zero, &diag).expect("marginal kl");
-            kl_shared += shared.kl_to_covariance(&scales, &target).expect("shared kl");
+            kl_shared += shared
+                .kl_to_covariance(&scales, &target)
+                .expect("shared kl");
             let constant = (0..q)
                 .map(|c| (target[c * q + c]).sqrt())
                 .collect::<Vec<f64>>();
-            kl_const += shared.kl_to_covariance(&constant, &target).expect("const kl");
+            kl_const += shared
+                .kl_to_covariance(&constant, &target)
+                .expect("const kl");
             scale_mean += (0..q).map(|c| scales[c]).sum::<f64>() / q as f64;
         }
-        let n = id.rows as f64;
+        let n = eval.rows as f64;
         println!(
-            "r15_7=coherence family={family} kl_marginal={:.6} kl_shared={:.6} kl_oracle_scale={:.6} corr_mean={corr_mean_measured:.6} corr_sd={corr_sd:.6} corr_rows={} scale_mean={:.6}",
+            "r15_7=coherence {sname}family={family} kl_marginal={:.6} kl_shared={:.6} kl_oracle_scale={:.6} corr_mean={corr_mean_measured:.6} corr_sd={corr_sd:.6} corr_rows={} scale_mean={:.6}",
             kl_marginal / n,
             kl_shared / n,
             kl_const / n,
@@ -969,7 +993,9 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
             .push(fit_corr_sd * (fit_corrs.len() as f64).sqrt());
         coh.entry("kl_marginal").or_default().push(kl_marginal / n);
         coh.entry("kl_shared").or_default().push(kl_shared / n);
-        coh.entry("kl_shared_rmscale").or_default().push(kl_const / n);
+        coh.entry("kl_shared_rmscale")
+            .or_default()
+            .push(kl_const / n);
 
         // ---- Correction rounds -------------------------------------------
         let teacher_at = |x: &[f32]| -> Option<(Vec<f64>, Vec<f64>)> {
@@ -1034,27 +1060,18 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
             };
             let theta0 = init_flat_prior(&full_gauss, PRIOR_SIGMA, family + 17 * round as u64);
             let student = fit_gauss_kl(
-                full_gauss,
-                &pool,
-                theta0,
-                ADAM_STEPS,
-                dev_start,
-                false,
-                "r15_1c",
+                full_gauss, &pool, theta0, ADAM_STEPS, dev_start, false, "r15_1c",
             );
-            let (mean, var) = gauss_mean_var(&full_gauss, &student.theta, &id);
-            let metrics = score(&mean, &var, &id);
+            let (mean, var) = gauss_mean_var(&full_gauss, &student.theta, &eval);
+            let metrics = score(&mean, &var, &eval);
             let selected = if round == 0 {
                 0
             } else {
                 ((fit.rows as f64 * CORRECTION_TOP_FRACTION).round() as usize).max(1)
             };
             println!(
-                "r15_1c=round family={family} round={round} pool_rows={} selected={selected} rmse={:.6} cov90={:.6} nll={:.6}",
-                pool.rows,
-                metrics.rmse,
-                metrics.cov[2],
-                metrics.nll
+                "r15_1c=round {sname}family={family} round={round} pool_rows={} selected={selected} rmse={:.6} cov90={:.6} nll={:.6}",
+                pool.rows, metrics.rmse, metrics.cov[2], metrics.nll
             );
             round_metrics.push(metrics);
             round_thetas.push(student.theta.clone());
@@ -1100,8 +1117,14 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
         // on the other).  The scales are the target's own diagonal throughout, so
         // only the *shape* is being compared.
         let halves: Vec<Vec<Vec<Vec<f64>>>> = vec![
-            (0..id.rows).step_by(2).map(|r| id_cube[r].clone()).collect(),
-            (1..id.rows).step_by(2).map(|r| id_cube[r].clone()).collect(),
+            (0..eval.rows)
+                .step_by(2)
+                .map(|r| eval_cube[r].clone())
+                .collect(),
+            (1..eval.rows)
+                .step_by(2)
+                .map(|r| eval_cube[r].clone())
+                .collect(),
         ];
         let heads = halves
             .iter()
@@ -1109,14 +1132,14 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
             .collect::<Result<Vec<_>, _>>()
             .ok();
         match heads {
-            None => println!("r15_7=shape_xfit family={family} skipped=degenerate_halves"),
+            None => println!("r15_7=shape_xfit {sname}family={family} skipped=degenerate_halves"),
             Some(heads) => {
                 let in_sample =
-                    SharedStateHead::fit_from_members(&id_cube, SHARED_RANK, SHARED_FLOOR)
+                    SharedStateHead::fit_from_members(&eval_cube, SHARED_RANK, SHARED_FLOOR)
                         .expect("in-sample shape");
                 let (mut kl_diag_only, mut kl_xfit, mut kl_insample) = (0.0, 0.0, 0.0);
-                for r in 0..id.rows {
-                    let target = member_covariance(&id_cube[r]).expect("member covariance");
+                for r in 0..eval.rows {
+                    let target = member_covariance(&eval_cube[r]).expect("member covariance");
                     let scales: Vec<f64> = (0..q).map(|c| target[c * q + c].sqrt()).collect();
                     let mut diag = vec![0.0; q * q];
                     for c in 0..q {
@@ -1137,7 +1160,7 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
                     s[1] / (s[0] * s[q + 1]).sqrt()
                 };
                 println!(
-                    "r15_7=shape_xfit family={family} kl_diag_oracle_scale={:.6} kl_xfit={:.6} kl_insample={:.6} corr_half0={:.6} corr_half1={:.6}",
+                    "r15_7=shape_xfit {sname}family={family} kl_diag_oracle_scale={:.6} kl_xfit={:.6} kl_insample={:.6} corr_half0={:.6} corr_half1={:.6}",
                     kl_diag_only / n,
                     kl_xfit / n,
                     kl_insample / n,
@@ -1158,35 +1181,44 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
         // misfit the test rows badly (the `kl_marginal` above).  The student that
         // `R15.1` actually deploys predicts `log v` from `x`, so the fair
         // comparison of *shape* uses its scales and changes only the correlation.
-        let (g_mean, g_var) = gauss_mean_var(&full_gauss, &round_thetas[0], &id);
+        let (g_mean, g_var) = gauss_mean_var(&full_gauss, &round_thetas[0], &eval);
         let mut g_marginal = 0.0;
         let mut g_shared = 0.0;
         let mut g_oracle = 0.0;
         let mut target_scale = 0.0;
-        for r in 0..id.rows {
-            let target = member_covariance(&id_cube[r]).expect("member covariance");
+        for r in 0..eval.rows {
+            let target = member_covariance(&eval_cube[r]).expect("member covariance");
             let scales: Vec<f64> = (0..q).map(|c| g_var[r * q + c].sqrt()).collect();
             let oracle: Vec<f64> = (0..q).map(|c| target[c * q + c].sqrt()).collect();
             let mut diag = vec![0.0; q * q];
             for c in 0..q {
                 diag[c * q + c] = scales[c] * scales[c];
             }
-            g_marginal += gaussian_kl_dense(&zero, &target, &zero, &diag).expect("gauss marginal kl");
-            g_shared += shared.kl_to_covariance(&scales, &target).expect("gauss shared kl");
-            g_oracle += shared.kl_to_covariance(&oracle, &target).expect("oracle kl");
+            g_marginal +=
+                gaussian_kl_dense(&zero, &target, &zero, &diag).expect("gauss marginal kl");
+            g_shared += shared
+                .kl_to_covariance(&scales, &target)
+                .expect("gauss shared kl");
+            g_oracle += shared
+                .kl_to_covariance(&oracle, &target)
+                .expect("oracle kl");
             target_scale += oracle.iter().sum::<f64>() / q as f64;
         }
         let _ = g_mean;
         println!(
-            "r15_7=coherence_scale family={family} source=gauss_kl kl_marginal={:.6} kl_shared={:.6} kl_oracle_scale={:.6} target_scale={:.6}",
+            "r15_7=coherence_scale {sname}family={family} source=gauss_kl kl_marginal={:.6} kl_shared={:.6} kl_oracle_scale={:.6} target_scale={:.6}",
             g_marginal / n,
             g_shared / n,
             g_oracle / n,
             target_scale / n
         );
-        coh.entry("gauss_kl_marginal").or_default().push(g_marginal / n);
+        coh.entry("gauss_kl_marginal")
+            .or_default()
+            .push(g_marginal / n);
         coh.entry("gauss_kl_shared").or_default().push(g_shared / n);
-        coh.entry("gauss_kl_oracle_scale").or_default().push(g_oracle / n);
+        coh.entry("gauss_kl_oracle_scale")
+            .or_default()
+            .push(g_oracle / n);
 
         // ---- The joint (scale + shape) head --------------------------------
         //
@@ -1201,21 +1233,27 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
         let fit_var_rows: Vec<Vec<f64>> = (0..fit.rows)
             .map(|r| (0..q).map(|c| fit_var_pred[r * q + c]).collect())
             .collect();
-        let id_var_rows: Vec<Vec<f64>> = (0..id.rows)
+        let eval_var_rows: Vec<Vec<f64>> = (0..eval.rows)
             .map(|r| (0..q).map(|c| g_var[r * q + c]).collect())
             .collect();
         let half_cubes: Vec<Vec<Vec<Vec<f64>>>> = vec![
-            (0..id.rows).step_by(2).map(|r| id_cube[r].clone()).collect(),
-            (1..id.rows).step_by(2).map(|r| id_cube[r].clone()).collect(),
+            (0..eval.rows)
+                .step_by(2)
+                .map(|r| eval_cube[r].clone())
+                .collect(),
+            (1..eval.rows)
+                .step_by(2)
+                .map(|r| eval_cube[r].clone())
+                .collect(),
         ];
         let half_vars: Vec<Vec<Vec<f64>>> = vec![
-            (0..id.rows)
+            (0..eval.rows)
                 .step_by(2)
-                .map(|r| id_var_rows[r].clone())
+                .map(|r| eval_var_rows[r].clone())
                 .collect(),
-            (1..id.rows)
+            (1..eval.rows)
                 .step_by(2)
-                .map(|r| id_var_rows[r].clone())
+                .map(|r| eval_var_rows[r].clone())
                 .collect(),
         ];
         let joint_fit =
@@ -1223,16 +1261,14 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
         let joint_halves: Option<Vec<JointScaleShapeHead>> = half_cubes
             .iter()
             .zip(&half_vars)
-            .map(|(cube, var)| {
-                JointScaleShapeHead::fit(cube, var, SHARED_RANK, SHARED_FLOOR).ok()
-            })
+            .map(|(cube, var)| JointScaleShapeHead::fit(cube, var, SHARED_RANK, SHARED_FLOOR).ok())
             .collect();
         match (joint_fit, joint_halves) {
             (Ok(jf), Some(jh)) => {
                 let (mut kl_diag, mut kl_fit, mut kl_xfit) = (0.0, 0.0, 0.0);
-                for r in 0..id.rows {
-                    let target = member_covariance(&id_cube[r]).expect("member covariance");
-                    let scales: Vec<f64> = (0..q).map(|c| id_var_rows[r][c].sqrt()).collect();
+                for r in 0..eval.rows {
+                    let target = member_covariance(&eval_cube[r]).expect("member covariance");
+                    let scales: Vec<f64> = (0..q).map(|c| eval_var_rows[r][c].sqrt()).collect();
                     let mut diag = vec![0.0; q * q];
                     for c in 0..q {
                         diag[c * q + c] = scales[c] * scales[c];
@@ -1247,7 +1283,7 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
                         .expect("joint xfit kl");
                 }
                 println!(
-                    "r15_7=joint family={family} kl_diag_student_scale={:.6} kl_joint_fit={:.6} kl_joint_xfit={:.6} scale_fit={:.6} scale_half0={:.6} scale_half1={:.6}",
+                    "r15_7=joint {sname}family={family} kl_diag_student_scale={:.6} kl_joint_fit={:.6} kl_joint_xfit={:.6} scale_fit={:.6} scale_half0={:.6} scale_half1={:.6}",
                     kl_diag / n,
                     kl_fit / n,
                     kl_xfit / n,
@@ -1262,7 +1298,47 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
                 coh.entry("kl_joint_xfit").or_default().push(kl_xfit / n);
                 coh.entry("joint_scale_fit").or_default().push(jf.scale());
             }
-            _ => println!("r15_7=joint family={family} skipped=degenerate"),
+            _ => println!("r15_7=joint {sname}family={family} skipped=degenerate"),
+        }
+
+        // ---- The per-row scale head ----------------------------------------
+        //
+        // `R15.7c` leaves the per-row relative level as the binding error: one
+        // global `c` cannot represent it.  The same shape and the same deployed
+        // variances, but the level is a log-linear map of the row's predicted
+        // variance instead of a constant, fitted on the fit rows (deployable)
+        // and on the other test half (where used).  The diagonal control is the
+        // `kl_diag_student_scale` printed above, so the three numbers share a
+        // denominator.
+        let perrow_fit = PerRowScaleHead::fit(&fit_cube, &fit_var_rows, SHARED_RANK, SHARED_FLOOR);
+        let perrow_halves: Option<Vec<PerRowScaleHead>> = half_cubes
+            .iter()
+            .zip(&half_vars)
+            .map(|(cube, var)| PerRowScaleHead::fit(cube, var, SHARED_RANK, SHARED_FLOOR).ok())
+            .collect();
+        match (perrow_fit, perrow_halves) {
+            (Ok(pf), Some(ph)) => {
+                let (mut kl_fit, mut kl_xfit) = (0.0, 0.0);
+                for r in 0..eval.rows {
+                    let target = member_covariance(&eval_cube[r]).expect("member covariance");
+                    let var = &eval_var_rows[r];
+                    kl_fit += pf.kl_to_covariance(var, &target).expect("perrow fit kl");
+                    kl_xfit += ph[(r + 1) % 2]
+                        .kl_to_covariance(var, &target)
+                        .expect("perrow xfit kl");
+                }
+                println!(
+                    "r15_7=joint_perrow {sname}family={family} kl_perrow_fit={:.6} kl_perrow_xfit={:.6} w_fit={:?} w_half0={:?} w_half1={:?}",
+                    kl_fit / n,
+                    kl_xfit / n,
+                    pf.weights(),
+                    ph[0].weights(),
+                    ph[1].weights()
+                );
+                coh.entry("kl_perrow_fit").or_default().push(kl_fit / n);
+                coh.entry("kl_perrow_xfit").or_default().push(kl_xfit / n);
+            }
+            _ => println!("r15_7=joint_perrow {sname}family={family} skipped=degenerate"),
         }
 
         let first = round_metrics[0].rmse;
@@ -1276,16 +1352,16 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
                 .entry((round, "nll_delta"))
                 .or_default()
                 .push(m.nll - first_nll);
-            rounds
-                .entry((round, "cov90"))
-                .or_default()
-                .push(m.cov[2]);
+            rounds.entry((round, "cov90")).or_default().push(m.cov[2]);
         }
     }
 
     for (name, series) in &coh {
         let (m, se) = mean_se(series);
-        println!("r15_7=summary metric={name} mean={m:.6} se={se:.6} families={}", series.len());
+        println!(
+            "r15_7=summary {sname}metric={name} mean={m:.6} se={se:.6} families={}",
+            series.len()
+        );
     }
     for ((round, name), series) in &rounds {
         let (m, se) = mean_se(series);
@@ -1307,6 +1383,12 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
 const VOTE_RADII: [f64; 3] = [0.25, 0.5, 1.0];
 const VOTE_KS: [usize; 3] = [1, 2, 8];
 const VOTE_ROUNDS: [usize; 2] = [1, 2];
+/// Declared before the run: the between-member variance term's damping floor, in
+/// units of the row's own member variance.  `damping = 0.25` lets a loose claim
+/// lose at most four fifths of its mass weight, `1.0` at most half; both run
+/// only at the rule's two rounds, and the mass-weighted arms above stay the
+/// control.
+const VOTE_DAMPING: [f64; 2] = [0.25, 1.0];
 
 /// `evals` is the scored side: the ID campaign passes its single test split
 /// under the empty name (so its recorded lines are unchanged) and the
@@ -1368,14 +1450,24 @@ fn run_vote(
         fit.rows,
         SEED_FAMILIES.len()
     );
+    println!(
+        "{prefix}=protocol_vt fixture=ultrabert_20ng4 fit_rows={} {split_rows}members={members} seeds={} damping={VOTE_DAMPING:?} rounds={} paired_against=uniform_mixture",
+        fit.rows,
+        SEED_FAMILIES.len(),
+        VOTE_ROUNDS[1]
+    );
 
     // (split, k, z, rounds) → per-family rmse deltas vs the uniform mixture.
     let mut deltas: BTreeMap<(&'static str, usize, usize, usize), Vec<f64>> = BTreeMap::new();
     let mut covs: BTreeMap<(&'static str, usize, usize, usize), Vec<f64>> = BTreeMap::new();
     let mut nlls: BTreeMap<(&'static str, usize, usize, usize), Vec<f64>> = BTreeMap::new();
-    let mut claim_counts: BTreeMap<(&'static str, usize, usize, usize), Vec<f64>> =
-        BTreeMap::new();
+    let mut claim_counts: BTreeMap<(&'static str, usize, usize, usize), Vec<f64>> = BTreeMap::new();
     let mut uniform_series: BTreeMap<&'static str, Vec<f64>> = BTreeMap::new();
+    // The between-member variance arms: (split, k, z·100, damping·1000).
+    let mut vt_deltas: BTreeMap<(&'static str, usize, usize, usize), Vec<f64>> = BTreeMap::new();
+    let mut vt_covs: BTreeMap<(&'static str, usize, usize, usize), Vec<f64>> = BTreeMap::new();
+    let mut vt_nlls: BTreeMap<(&'static str, usize, usize, usize), Vec<f64>> = BTreeMap::new();
+    let mut vt_claims: BTreeMap<(&'static str, usize, usize, usize), Vec<f64>> = BTreeMap::new();
 
     for &family in &SEED_FAMILIES {
         let teacher = fit_teacher(
@@ -1399,12 +1491,13 @@ fn run_vote(
             };
             let (uniform_mean, split_var) = teacher_stats(&teacher.weights, &full, split);
             let uniform = score(&uniform_mean, &split_var, split);
-            uniform_series.entry(split_name).or_default().push(uniform.rmse);
+            uniform_series
+                .entry(split_name)
+                .or_default()
+                .push(uniform.rmse);
             println!(
                 "{prefix}=reference family={family} {sname}arm=uniform_mixture rmse={:.6} cov90={:.6} nll={:.6}",
-                uniform.rmse,
-                uniform.cov[2],
-                uniform.nll
+                uniform.rmse, uniform.cov[2], uniform.nll
             );
             // Per-row member outputs and their own spread, which sets the radius.
             let cube = member_cube(&teacher.weights, &full, split, q);
@@ -1442,10 +1535,61 @@ fn run_vote(
                             metrics.rmse - uniform.rmse
                         );
                         let key = (split_name, k, (z * 100.0) as usize, rounds);
-                        deltas.entry(key).or_default().push(metrics.rmse - uniform.rmse);
+                        deltas
+                            .entry(key)
+                            .or_default()
+                            .push(metrics.rmse - uniform.rmse);
                         covs.entry(key).or_default().push(metrics.cov[2]);
                         nlls.entry(key).or_default().push(metrics.nll);
                         claim_counts
+                            .entry(key)
+                            .or_default()
+                            .push(claims_per_row / split.rows as f64);
+                    }
+                    // The between-member variance term, on the same rows and at
+                    // the rule's two rounds only.
+                    for &damping in &VOTE_DAMPING {
+                        let rounds = VOTE_ROUNDS[1];
+                        let mut mean = Vec::with_capacity(split.rows * q);
+                        let mut claims_per_row = 0.0;
+                        for (r, row) in cube.iter().enumerate() {
+                            let cov = member_covariance(row).expect("member covariance");
+                            let spread =
+                                ((0..q).map(|c| cov[c * q + c]).sum::<f64>() / q as f64).sqrt();
+                            let out = claim_vote_with_between_variance(
+                                row,
+                                &weights,
+                                z * spread,
+                                rounds,
+                                family + 104_729 * r as u64,
+                                damping,
+                            )
+                            .expect("claim vote with between variance");
+                            claims_per_row += out.claims.len() as f64;
+                            mean.extend_from_slice(&out.mean);
+                        }
+                        let metrics = score(&mean, &split_var, split);
+                        println!(
+                            "{prefix}=arm_vt family={family} {sname}k={k} z={z} rounds={rounds} damping={damping} weight_spread={weight_spread:.6} claims_mean={:.6} rmse={:.6} cov90={:.6} nll={:.6} rmse_delta={:.6}",
+                            claims_per_row / split.rows as f64,
+                            metrics.rmse,
+                            metrics.cov[2],
+                            metrics.nll,
+                            metrics.rmse - uniform.rmse
+                        );
+                        let key = (
+                            split_name,
+                            k,
+                            (z * 100.0) as usize,
+                            (damping * 1000.0) as usize,
+                        );
+                        vt_deltas
+                            .entry(key)
+                            .or_default()
+                            .push(metrics.rmse - uniform.rmse);
+                        vt_covs.entry(key).or_default().push(metrics.cov[2]);
+                        vt_nlls.entry(key).or_default().push(metrics.nll);
+                        vt_claims
                             .entry(key)
                             .or_default()
                             .push(claims_per_row / split.rows as f64);
@@ -1476,9 +1620,25 @@ fn run_vote(
         };
         println!(
             "{prefix}=summary {sname}k={} z={} rounds={} rmse_delta={dm:.6} se={dse:.6} claims_mean={cm:.6} cov90={vm:.6} nll={nm:.6}",
+            key.1, key.2, key.3
+        );
+    }
+    for (key, series) in &vt_deltas {
+        let (dm, dse) = mean_se(series);
+        let (cm, _) = mean_se(&vt_claims[key]);
+        let (vm, _) = mean_se(&vt_covs[key]);
+        let (nm, _) = mean_se(&vt_nlls[key]);
+        let sname = if key.0.is_empty() {
+            String::new()
+        } else {
+            format!("split={} ", key.0)
+        };
+        println!(
+            "{prefix}=summary_vt {sname}k={} z={} rounds={} damping={:.3} rmse_delta={dm:.6} se={dse:.6} claims_mean={cm:.6} cov90={vm:.6} nll={nm:.6}",
             key.1,
             key.2,
-            key.3
+            VOTE_ROUNDS[1],
+            key.3 as f64 / 1000.0
         );
     }
     println!("runtime_ok");
@@ -1604,15 +1764,32 @@ fn main() {
             // splits, so the teacher and the test rows are the ones §R15.1 uses.
             // An optional second argument widens the ensemble (`coherent 5`) and
             // drops the correction rounds, which are independent of `M`.
-            let fit = pick(&|row| row.3);
-            let id = pick(&|row| !row.3);
+            //
+            // `coherent ood [M]` runs the same heads on the declared
+            // class-holdout split — the teacher refit on the classes-0..2 train
+            // rows as the `ood` campaign does, scored on the class-3 rows — so
+            // the joint and per-row heads are measured off-support rather than
+            // only on the rows they could have been fitted to.
+            let held_out = std::env::args().nth(2).as_deref() == Some("ood");
             let members = std::env::args()
-                .nth(2)
+                .nth(if held_out { 3 } else { 2 })
                 .and_then(|a| a.parse::<usize>().ok())
                 .unwrap_or(MEMBERS)
                 .max(2);
-            let rounds = if members == MEMBERS { CORRECTION_ROUNDS } else { 0 };
-            run_coherent(fit, id, input, q, members, rounds);
+            let rounds = if members == MEMBERS {
+                CORRECTION_ROUNDS
+            } else {
+                0
+            };
+            if held_out {
+                let fit = pick(&|row| row.3 && row.2 != HELD_OUT_CLASS);
+                let ood = pick(&|row| row.2 == HELD_OUT_CLASS);
+                run_coherent(fit, ood, "ood", input, q, members, rounds);
+            } else {
+                let fit = pick(&|row| row.3);
+                let id = pick(&|row| !row.3);
+                run_coherent(fit, id, "", input, q, members, rounds);
+            }
         }
         other => {
             eprintln!(
