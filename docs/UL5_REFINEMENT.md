@@ -383,9 +383,31 @@ is the link `UL4b` left open, now closed: `HardwareBoundsGate.plan_json`'s
 21 residual premises, 14 proved theorems, no `sorry`; `mm0-rs` compiles the pair and
 `mm0-c` re-checks it (measured: `[ok] mm0-rs compiled and mm0-c accepted the pair`),
 and it is registered in `mm0-comparator`'s `EMITTERS` and in that plan's W3 table, so
-the gate re-derives it. What it does **not** give: a row producer. No pass emits these
-rows yet, so the artifact is the arithmetic a producer must instantiate, which is the
-same status `liquid_split.mm0` had before the pilot reported its own evidence.
+the gate re-derives it.
+
+### 8.2 The first produced rows are checked
+
+P3 and P6 now have a producer, so the artifact is no longer arithmetic waiting for
+one. `HardwareBoundsGate.refinement_rows_json` reports the rows a build's placement
+plan already implies — each `reg` tile's constant index as a byte span with its
+extent, and the compiler arena the plan charges — and writes them as JSON when
+`AUSTRAL_REFINEMENT_ROWS` names the file (`AUSTRAL_COMPILER_ARENA` is the host's
+`CompilerArena`; with no ceiling the row says `null` rather than inventing one).
+`../australVM/scripts/refinement-ledger-rows` then decides the figures' arithmetic
+(`off + size <= extent`, `off == index * size`, `bytes <= cap`, refusing loudly when
+they do not hold), emits an instance of the clauses, and `mm0-rs` + `mm0-c`
+re-check it. The committed instance is `../australVM/mm0/rows/Tiles.{mm0,mm1}`,
+generated from `mm0/rows/Tiles.json`, with the schema in `mm0/rows/README.md`.
+
+What it is worth, said plainly: MM0's `Idx` is uninterpreted, so the *comparisons*
+are decided by the script — that is the trusted edge §8 names, and the instance
+ties the build's figures to the clauses and re-derives each span's containment
+through `le_sum_bound`, so a producer that drops a fact cannot produce the
+instance. What it is not: a decision procedure inside MM0, and not a producer for
+the other four clauses. P1, P2, P4 and P5 rows still have none — P1's measure is
+not exported to CPS (§6.1), P2's target edge count is not reported per row, P4's
+erasure is measured per build rather than per pass, and P5's bounds come from the
+Why3 leg and the trusted edges.
 
 ---
 
