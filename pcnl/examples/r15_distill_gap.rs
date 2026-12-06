@@ -62,29 +62,36 @@
 //! student, and four disagreement-guided correction rounds reported as paired
 //! round-`0` vs round-`k` deltas.  Prefixes `r15_7=` / `r15_1c=`, log
 //! `logs/pcnl_r15_gates/coherent_draws.log`, results in `docs/PCNL_STATUS.md`
-//! §R15.7.  It is a recorded campaign, not a CI gate row.
+//! §R15.7.  It is a recorded campaign, not a CI gate row.  The same campaign
+//! prints the two `R15.7` follow-ups as extra blocks: `r15_7=shape_xfit` (the
+//! shape estimated where it is used, §R15.7b) and `r15_7=joint` (the joint
+//! scale + shape head, `distill::JointScaleShapeHead`, §R15.7c), both scored
+//! against the member covariance on the same split.
 //!
 //! A fourth campaign, **`vote`**, tests the `R15.8` combination rule: Wilks-weighted
 //! claim-and-vote over the member outputs, two rounds, declared radius/`k`/round
 //! grid, scored against the uniform mixture on the same teacher rows.  Prefix
 //! `r15_8=`, log `logs/pcnl_r15_gates/vote_m3.log` (`vote 5` for `M = 5`), results
 //! in `docs/PCNL_STATUS.md` §R15.8.  Both extra campaigns take an optional member
-//! count as the second argument.
+//! count as the second argument; `vote ood [M]` repeats the rule on the declared
+//! class-holdout pair, scoring the `id` and `ood` splits against the uniform
+//! mixture (§R15.8a, prefix `r15_8_ood`).
 //!
 //! ```text
 //! cargo run --offline --release -p pcnl --example r15_distill_gap
 //! cargo run --offline --release -p pcnl --example r15_distill_gap -- ood
 //! cargo run --offline --release -p pcnl --example r15_distill_gap -- coherent [M]
 //! cargo run --offline --release -p pcnl --example r15_distill_gap -- vote [M]
+//! cargo run --offline --release -p pcnl --example r15_distill_gap -- vote ood [M]
 //! ```
 
 use std::collections::BTreeMap;
 
 use candle_core::{DType, Device, Tensor, Var};
 use pcnl::distill::{
-    SharedStateHead, SpreadHead, TransferPool, claim_vote, gauss_kl_per_transfer,
-    gaussian_kl_dense, gaussian_kl_rows, kish_ess, labeled_unlabeled_pool, member_covariance,
-    mixup_jitter_pool, seed_importance_weights, wilks_weights,
+    JointScaleShapeHead, SharedStateHead, SpreadHead, TransferPool, claim_vote,
+    gauss_kl_per_transfer, gaussian_kl_dense, gaussian_kl_rows, kish_ess, labeled_unlabeled_pool,
+    member_covariance, mixup_jitter_pool, seed_importance_weights, wilks_weights,
 };
 use pcnl::ensemble::{KneeRule, WarmEntryConfig, member_record, warm_entry};
 use pcnl::ensemble_diag::{gaussian_nll, normal_coverage, rmse as rmse_of};
@@ -1181,6 +1188,83 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
         coh.entry("gauss_kl_shared").or_default().push(g_shared / n);
         coh.entry("gauss_kl_oracle_scale").or_default().push(g_oracle / n);
 
+        // ---- The joint (scale + shape) head --------------------------------
+        //
+        // Finding 2's arm: the deployed `x`-conditioned scale, one shared shape
+        // and one fitted calibration, so scale and correlation are measured
+        // together instead of holding either at an oracle.  Two fits — the
+        // deployable one (shape and `c` on the `240` fit rows, scored on the test
+        // rows) and the where-used one (shape and `c` on the other half of the
+        // test rows) — against the same diagonal control, so the shape's and the
+        // calibration's contributions are separable from the scale's.
+        let (_, fit_var_pred) = gauss_mean_var(&full_gauss, &round_thetas[0], &fit);
+        let fit_var_rows: Vec<Vec<f64>> = (0..fit.rows)
+            .map(|r| (0..q).map(|c| fit_var_pred[r * q + c]).collect())
+            .collect();
+        let id_var_rows: Vec<Vec<f64>> = (0..id.rows)
+            .map(|r| (0..q).map(|c| g_var[r * q + c]).collect())
+            .collect();
+        let half_cubes: Vec<Vec<Vec<Vec<f64>>>> = vec![
+            (0..id.rows).step_by(2).map(|r| id_cube[r].clone()).collect(),
+            (1..id.rows).step_by(2).map(|r| id_cube[r].clone()).collect(),
+        ];
+        let half_vars: Vec<Vec<Vec<f64>>> = vec![
+            (0..id.rows)
+                .step_by(2)
+                .map(|r| id_var_rows[r].clone())
+                .collect(),
+            (1..id.rows)
+                .step_by(2)
+                .map(|r| id_var_rows[r].clone())
+                .collect(),
+        ];
+        let joint_fit =
+            JointScaleShapeHead::fit(&fit_cube, &fit_var_rows, SHARED_RANK, SHARED_FLOOR);
+        let joint_halves: Option<Vec<JointScaleShapeHead>> = half_cubes
+            .iter()
+            .zip(&half_vars)
+            .map(|(cube, var)| {
+                JointScaleShapeHead::fit(cube, var, SHARED_RANK, SHARED_FLOOR).ok()
+            })
+            .collect();
+        match (joint_fit, joint_halves) {
+            (Ok(jf), Some(jh)) => {
+                let (mut kl_diag, mut kl_fit, mut kl_xfit) = (0.0, 0.0, 0.0);
+                for r in 0..id.rows {
+                    let target = member_covariance(&id_cube[r]).expect("member covariance");
+                    let scales: Vec<f64> = (0..q).map(|c| id_var_rows[r][c].sqrt()).collect();
+                    let mut diag = vec![0.0; q * q];
+                    for c in 0..q {
+                        diag[c * q + c] = scales[c] * scales[c];
+                    }
+                    kl_diag +=
+                        gaussian_kl_dense(&zero, &target, &zero, &diag).expect("joint diag kl");
+                    kl_fit += jf.kl_to_covariance(&scales, &target).expect("joint fit kl");
+                    // `half_cubes[0]` is the even rows, so an even row is scored
+                    // by the head fitted on the odd rows.
+                    kl_xfit += jh[(r + 1) % 2]
+                        .kl_to_covariance(&scales, &target)
+                        .expect("joint xfit kl");
+                }
+                println!(
+                    "r15_7=joint family={family} kl_diag_student_scale={:.6} kl_joint_fit={:.6} kl_joint_xfit={:.6} scale_fit={:.6} scale_half0={:.6} scale_half1={:.6}",
+                    kl_diag / n,
+                    kl_fit / n,
+                    kl_xfit / n,
+                    jf.scale(),
+                    jh[0].scale(),
+                    jh[1].scale()
+                );
+                coh.entry("kl_diag_student_scale")
+                    .or_default()
+                    .push(kl_diag / n);
+                coh.entry("kl_joint_fit").or_default().push(kl_fit / n);
+                coh.entry("kl_joint_xfit").or_default().push(kl_xfit / n);
+                coh.entry("joint_scale_fit").or_default().push(jf.scale());
+            }
+            _ => println!("r15_7=joint family={family} skipped=degenerate"),
+        }
+
         let first = round_metrics[0].rmse;
         let first_nll = round_metrics[0].nll;
         for (round, m) in round_metrics.iter().enumerate() {
@@ -1224,7 +1308,18 @@ const VOTE_RADII: [f64; 3] = [0.25, 0.5, 1.0];
 const VOTE_KS: [usize; 3] = [1, 2, 8];
 const VOTE_ROUNDS: [usize; 2] = [1, 2];
 
-fn run_vote(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: usize) {
+/// `evals` is the scored side: the ID campaign passes its single test split
+/// under the empty name (so its recorded lines are unchanged) and the
+/// class-holdout campaign passes the `id` and `ood` splits, both against the
+/// same uniform-mixture reference on the same teacher.
+fn run_vote(
+    prefix: &str,
+    fit: EvalSplit,
+    evals: &[(&'static str, &EvalSplit)],
+    input: usize,
+    q: usize,
+    members: usize,
+) {
     let full = VectorShapes::new(input, q).expect("full shapes");
     let config = SatisficingConfig {
         tau: 0.75,
@@ -1258,19 +1353,29 @@ fn run_vote(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: usiz
         .map(|s| PRIOR_SIGMA * PRIOR_SIGMA * s * s)
         .collect();
 
+    let split_rows: String = evals
+        .iter()
+        .map(|(name, split)| {
+            if name.is_empty() {
+                format!("test_rows={} ", split.rows)
+            } else {
+                format!("{name}_rows={} ", split.rows)
+            }
+        })
+        .collect();
     println!(
-        "r15_8=protocol fixture=ultrabert_20ng4 fit_rows={} test_rows={} members={members} seeds={} radii={VOTE_RADII:?} ks={VOTE_KS:?} rounds={VOTE_ROUNDS:?} paired_against=uniform_mixture",
+        "{prefix}=protocol fixture=ultrabert_20ng4 fit_rows={} {split_rows}members={members} seeds={} radii={VOTE_RADII:?} ks={VOTE_KS:?} rounds={VOTE_ROUNDS:?} paired_against=uniform_mixture",
         fit.rows,
-        id.rows,
         SEED_FAMILIES.len()
     );
 
-    // (k, z, rounds) → per-family rmse deltas vs the uniform mixture.
-    let mut deltas: BTreeMap<(usize, usize, usize), Vec<f64>> = BTreeMap::new();
-    let mut covs: BTreeMap<(usize, usize, usize), Vec<f64>> = BTreeMap::new();
-    let mut nlls: BTreeMap<(usize, usize, usize), Vec<f64>> = BTreeMap::new();
-    let mut claim_counts: BTreeMap<(usize, usize, usize), Vec<f64>> = BTreeMap::new();
-    let mut uniform_series: Vec<f64> = Vec::new();
+    // (split, k, z, rounds) → per-family rmse deltas vs the uniform mixture.
+    let mut deltas: BTreeMap<(&'static str, usize, usize, usize), Vec<f64>> = BTreeMap::new();
+    let mut covs: BTreeMap<(&'static str, usize, usize, usize), Vec<f64>> = BTreeMap::new();
+    let mut nlls: BTreeMap<(&'static str, usize, usize, usize), Vec<f64>> = BTreeMap::new();
+    let mut claim_counts: BTreeMap<(&'static str, usize, usize, usize), Vec<f64>> =
+        BTreeMap::new();
+    let mut uniform_series: BTreeMap<&'static str, Vec<f64>> = BTreeMap::new();
 
     for &family in &SEED_FAMILIES {
         let teacher = fit_teacher(
@@ -1286,72 +1391,94 @@ fn run_vote(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: usiz
             &prior_c,
             members,
         );
-        let (uniform_mean, id_var) = teacher_stats(&teacher.weights, &full, &id);
-        let uniform = score(&uniform_mean, &id_var, &id);
-        uniform_series.push(uniform.rmse);
-        println!(
-            "r15_8=reference family={family} arm=uniform_mixture rmse={:.6} cov90={:.6} nll={:.6}",
-            uniform.rmse, uniform.cov[2], uniform.nll
-        );
-        // Per-row member outputs and their own spread, which sets the radius.
-        let cube = member_cube(&teacher.weights, &full, &id, q);
+        for &(split_name, split) in evals {
+            let sname = if split_name.is_empty() {
+                String::new()
+            } else {
+                format!("split={split_name} ")
+            };
+            let (uniform_mean, split_var) = teacher_stats(&teacher.weights, &full, split);
+            let uniform = score(&uniform_mean, &split_var, split);
+            uniform_series.entry(split_name).or_default().push(uniform.rmse);
+            println!(
+                "{prefix}=reference family={family} {sname}arm=uniform_mixture rmse={:.6} cov90={:.6} nll={:.6}",
+                uniform.rmse,
+                uniform.cov[2],
+                uniform.nll
+            );
+            // Per-row member outputs and their own spread, which sets the radius.
+            let cube = member_cube(&teacher.weights, &full, split, q);
 
-        for &k in &VOTE_KS {
-            let weights = wilks_weights(&teacher.losses, k).expect("wilks weights");
-            let weight_spread = weights.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
-                - weights.iter().cloned().fold(f64::INFINITY, f64::min);
-            for &z in &VOTE_RADII {
-                for &rounds in &VOTE_ROUNDS {
-                    let mut mean = Vec::with_capacity(id.rows * q);
-                    let mut claims_per_row = 0.0;
-                    for (r, row) in cube.iter().enumerate() {
-                        let cov = member_covariance(row).expect("member covariance");
-                        let spread = ((0..q).map(|c| cov[c * q + c]).sum::<f64>() / q as f64).sqrt();
-                        let out = claim_vote(
-                            row,
-                            &weights,
-                            z * spread,
-                            rounds,
-                            family + 104_729 * r as u64,
-                        )
-                        .expect("claim vote");
-                        claims_per_row += out.claims.len() as f64;
-                        mean.extend_from_slice(&out.mean);
+            for &k in &VOTE_KS {
+                let weights = wilks_weights(&teacher.losses, k).expect("wilks weights");
+                let weight_spread = weights.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+                    - weights.iter().cloned().fold(f64::INFINITY, f64::min);
+                for &z in &VOTE_RADII {
+                    for &rounds in &VOTE_ROUNDS {
+                        let mut mean = Vec::with_capacity(split.rows * q);
+                        let mut claims_per_row = 0.0;
+                        for (r, row) in cube.iter().enumerate() {
+                            let cov = member_covariance(row).expect("member covariance");
+                            let spread =
+                                ((0..q).map(|c| cov[c * q + c]).sum::<f64>() / q as f64).sqrt();
+                            let out = claim_vote(
+                                row,
+                                &weights,
+                                z * spread,
+                                rounds,
+                                family + 104_729 * r as u64,
+                            )
+                            .expect("claim vote");
+                            claims_per_row += out.claims.len() as f64;
+                            mean.extend_from_slice(&out.mean);
+                        }
+                        let metrics = score(&mean, &split_var, split);
+                        println!(
+                            "{prefix}=arm family={family} {sname}k={k} z={z} rounds={rounds} weight_spread={weight_spread:.6} claims_mean={:.6} rmse={:.6} cov90={:.6} nll={:.6} rmse_delta={:.6}",
+                            claims_per_row / split.rows as f64,
+                            metrics.rmse,
+                            metrics.cov[2],
+                            metrics.nll,
+                            metrics.rmse - uniform.rmse
+                        );
+                        let key = (split_name, k, (z * 100.0) as usize, rounds);
+                        deltas.entry(key).or_default().push(metrics.rmse - uniform.rmse);
+                        covs.entry(key).or_default().push(metrics.cov[2]);
+                        nlls.entry(key).or_default().push(metrics.nll);
+                        claim_counts
+                            .entry(key)
+                            .or_default()
+                            .push(claims_per_row / split.rows as f64);
                     }
-                    let metrics = score(&mean, &id_var, &id);
-                    println!(
-                        "r15_8=arm family={family} k={k} z={z} rounds={rounds} weight_spread={weight_spread:.6} claims_mean={:.6} rmse={:.6} cov90={:.6} nll={:.6} rmse_delta={:.6}",
-                        claims_per_row / id.rows as f64,
-                        metrics.rmse,
-                        metrics.cov[2],
-                        metrics.nll,
-                        metrics.rmse - uniform.rmse
-                    );
-                    let key = (k, (z * 100.0) as usize, rounds);
-                    deltas.entry(key).or_default().push(metrics.rmse - uniform.rmse);
-                    covs.entry(key).or_default().push(metrics.cov[2]);
-                    nlls.entry(key).or_default().push(metrics.nll);
-                    claim_counts
-                        .entry(key)
-                        .or_default()
-                        .push(claims_per_row / id.rows as f64);
                 }
             }
         }
     }
 
-    let (u_mean, u_se) = mean_se(&uniform_series);
-    println!("r15_8=summary arm=uniform_mixture rmse={u_mean:.6} se={u_se:.6}");
+    for (split_name, series) in &uniform_series {
+        let (u_mean, u_se) = mean_se(series);
+        let sname = if split_name.is_empty() {
+            String::new()
+        } else {
+            format!("split={split_name} ")
+        };
+        println!("{prefix}=summary {sname}arm=uniform_mixture rmse={u_mean:.6} se={u_se:.6}");
+    }
     for (key, series) in &deltas {
         let (dm, dse) = mean_se(series);
         let (cm, _) = mean_se(&claim_counts[key]);
         let (vm, _) = mean_se(&covs[key]);
         let (nm, _) = mean_se(&nlls[key]);
+        let sname = if key.0.is_empty() {
+            String::new()
+        } else {
+            format!("split={} ", key.0)
+        };
         println!(
-            "r15_8=summary k={} z={} rounds={} rmse_delta={dm:.6} se={dse:.6} claims_mean={cm:.6} cov90={vm:.6} nll={nm:.6}",
-            key.0,
+            "{prefix}=summary {sname}k={} z={} rounds={} rmse_delta={dm:.6} se={dse:.6} claims_mean={cm:.6} cov90={vm:.6} nll={nm:.6}",
             key.1,
-            key.2
+            key.2,
+            key.3
         );
     }
     println!("runtime_ok");
@@ -1445,14 +1572,32 @@ fn main() {
         "vote" => {
             // R15.8: Wilks-weighted claim-and-vote combination, scored against
             // the uniform mixture on the same teacher and the same test rows.
-            let fit = pick(&|row| row.3);
-            let id = pick(&|row| !row.3);
+            // `vote ood [M]` repeats it on the declared class-holdout pair, with
+            // the teacher refit on the classes-0..2 train rows exactly as the
+            // `ood` campaign does.
+            let held_out = std::env::args().nth(2).as_deref() == Some("ood");
             let members = std::env::args()
-                .nth(2)
+                .nth(if held_out { 3 } else { 2 })
                 .and_then(|a| a.parse::<usize>().ok())
                 .unwrap_or(MEMBERS)
                 .max(2);
-            run_vote(fit, id, input, q, members);
+            if held_out {
+                let fit = pick(&|row| row.3 && row.2 != HELD_OUT_CLASS);
+                let id = pick(&|row| !row.3 && row.2 != HELD_OUT_CLASS);
+                let ood = pick(&|row| row.2 == HELD_OUT_CLASS);
+                run_vote(
+                    "r15_8_ood",
+                    fit,
+                    &[("id", &id), ("ood", &ood)],
+                    input,
+                    q,
+                    members,
+                );
+            } else {
+                let fit = pick(&|row| row.3);
+                let id = pick(&|row| !row.3);
+                run_vote("r15_8", fit, &[("", &id)], input, q, members);
+            }
         }
         "coherent" => {
             // R15.7 coherence + R15.1 correction rounds: the ID campaign's
@@ -1471,7 +1616,7 @@ fn main() {
         }
         other => {
             eprintln!(
-                "r15_distill_gap: unknown campaign '{other}' (expected no argument, 'ood' or 'coherent')"
+                "r15_distill_gap: unknown campaign '{other}' (expected no argument, 'ood', 'coherent' or 'vote')"
             );
             std::process::exit(2);
         }

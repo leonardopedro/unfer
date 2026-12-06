@@ -21,7 +21,9 @@
 //! [`SharedStateHead`] whose covariance is `D_s (B Bᵀ) D_s` with one factor `B`
 //! shared by all rows and one random state `ξ` shared by all coordinates of a
 //! draw, plus [`gaussian_kl_dense`] to score it against a member covariance that
-//! a diagonal model cannot represent.
+//! a diagonal model cannot represent.  [`JointScaleShapeHead`] is the same shape
+//! on top of a predicted scale, with one closed-form calibration, because §R15.7
+//! found the scale — not the correlation — to be the binding error.
 
 use crate::ensemble_diag::kl_divergence;
 use nalgebra::DMatrix;
@@ -1000,6 +1002,103 @@ impl SharedStateHead {
     }
 }
 
+/// The **joint** head `R15.7` Finding 2 asks for: a row's own scales come from
+/// the deployed `x`-conditioned variance model (as the `gauss-kl` student
+/// already predicts them), the correlation shape is one shared factor, and a
+/// single global calibration `c` corrects the level, so
+///
+/// ```text
+/// Σ_row = c² · D_s (B Bᵀ + floor·I) D_s.
+/// ```
+///
+/// Splitting it this way is what separates the two errors §R15.7 measured: the
+/// marginal head's *scale* is `~4×` too small while its correlation is absent,
+/// so a shape on top of the wrong level cannot help and a level on top of no
+/// shape can.  With `Σ_row` fixed up to `c`, the KL to a row's member covariance
+/// is `½(c⁻² a_row + q ln c² + const)` with `a_row = tr(Σ_row⁻¹ Σ_target)`, and
+/// summing over rows gives the closed-form minimiser
+/// `c² = Σ_r a_row / (n·q)` — one calibration, fitted where it is used, not a
+/// per-row oracle.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct JointScaleShapeHead {
+    q: usize,
+    shape: SharedStateHead,
+    /// The global scale `c` (`√` of the fitted `c²`).
+    scale: f64,
+}
+
+impl JointScaleShapeHead {
+    /// Fit the shape from member draws and the calibration from the rows'
+    /// predicted variances.  `predicted_variance[r][c]` is the deployed model's
+    /// variance at row `r`, coordinate `c` — a *model* output, so a caller that
+    /// wants an honest estimate must fit on rows it does not score.
+    pub fn fit(
+        rows: &[Vec<Vec<f64>>],
+        predicted_variance: &[Vec<f64>],
+        rank: usize,
+        floor: f64,
+    ) -> Result<Self, String> {
+        if rows.is_empty() || rows.len() != predicted_variance.len() {
+            return Err("distill: joint head needs one predicted variance per row".into());
+        }
+        let q = rows[0][0].len();
+        let shape = SharedStateHead::fit_from_members(rows, rank, floor)?;
+        let mut acc = 0.0;
+        for (draws, var) in rows.iter().zip(predicted_variance) {
+            if var.len() != q || var.iter().any(|v| !(v.is_finite() && *v > 0.0)) {
+                return Err("distill: joint head variance must be positive and match q".into());
+            }
+            let scales: Vec<f64> = var.iter().map(|v| v.sqrt()).collect();
+            let cov = DMatrix::from_row_slice(q, q, &shape.covariance(&scales)?);
+            let target = DMatrix::from_row_slice(q, q, &member_covariance(draws)?);
+            let chol = cov
+                .cholesky()
+                .ok_or("distill: joint head covariance is not positive definite")?;
+            let solved = chol.solve(&target);
+            acc += (0..q).map(|i| solved[(i, i)]).sum::<f64>();
+        }
+        let n = rows.len() as f64;
+        let c2 = acc / (n * q as f64);
+        if !(c2.is_finite() && c2 > 0.0) {
+            return Err("distill: joint-head calibration is not finite and positive".into());
+        }
+        Ok(Self {
+            q,
+            shape,
+            scale: c2.sqrt(),
+        })
+    }
+
+    pub fn q(&self) -> usize {
+        self.q
+    }
+
+    pub fn scale(&self) -> f64 {
+        self.scale
+    }
+
+    pub fn shape(&self) -> &SharedStateHead {
+        &self.shape
+    }
+
+    /// `c² · D_s (B Bᵀ + floor·I) D_s` for one row's scales.
+    pub fn covariance(&self, scales: &[f64]) -> Result<Vec<f64>, String> {
+        let mut cov = self.shape.covariance(scales)?;
+        for v in cov.iter_mut() {
+            *v *= self.scale * self.scale;
+        }
+        Ok(cov)
+    }
+
+    /// `KL(N(0, Σ_target) ‖ N(0, Σ_row))`, the same covariance-only comparison
+    /// [`SharedStateHead::kl_to_covariance`] makes.
+    pub fn kl_to_covariance(&self, scales: &[f64], target_cov: &[f64]) -> Result<f64, String> {
+        let cov = self.covariance(scales)?;
+        let zero = vec![0.0; self.q];
+        gaussian_kl_dense(&zero, target_cov, &zero, &cov)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // R15.8 — Wilks-weighted claim-and-vote combination of the member outputs.
 // ---------------------------------------------------------------------------
@@ -1483,6 +1582,77 @@ mod r15_tests {
         assert!(head.draw(&[1.0], &[0.0]).is_err());
         assert!(head.covariance(&[1.0, f64::NAN]).is_err());
         assert!(member_covariance(&[vec![1.0, 1.0]]).is_err());
+    }
+
+    /// Eight rows, twenty members each, one true correlation `0.5` and per-row
+    /// scales that differ by row — `0.5` and `2` on the second coordinate — so a
+    /// test exercises both the pooled shape and `D_s`.
+    fn correlated_rows(seed: u64) -> Vec<Vec<Vec<f64>>> {
+        let mut n = normal_stream(seed);
+        (0..8)
+            .map(|k| {
+                let s = 1.0 + 0.15 * k as f64;
+                (0..20)
+                    .map(|_| {
+                        let a = n();
+                        let b = 0.5 * a + 0.75f64.sqrt() * n();
+                        vec![s * a, 2.0 * s * b]
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn joint_head_calibrates_a_miscalibrated_scale() {
+        // The true variance is what the head is told, times a factor `f`; the KL
+        // minimiser is then exactly `c² = 1/f`, so the test states the answer.
+        let rows = correlated_rows(23);
+        let truth: Vec<Vec<f64>> = rows
+            .iter()
+            .map(|d| {
+                let c = member_covariance(d).unwrap();
+                vec![c[0], c[3]]
+            })
+            .collect();
+        for (factor, want) in [(1.0, 1.0), (4.0, 0.5), (0.25, 2.0)] {
+            let predicted: Vec<Vec<f64>> = truth
+                .iter()
+                .map(|v| vec![factor * v[0], factor * v[1]])
+                .collect();
+            let joint = JointScaleShapeHead::fit(&rows, &predicted, 2, 0.01).unwrap();
+            assert_eq!(joint.q(), 2);
+            assert_eq!(joint.shape().rank(), 2);
+            assert!(
+                (joint.scale() / want - 1.0).abs() < 0.2,
+                "factor {factor}: scale {} vs {want}",
+                joint.scale()
+            );
+            // The calibration can only help: the uncalibrated shape sits at `c = 1`.
+            let plain = joint.shape();
+            let mut regret = 0.0;
+            for (r, draws) in rows.iter().enumerate() {
+                let target = member_covariance(draws).unwrap();
+                let scales: Vec<f64> = predicted[r].iter().map(|v| v.sqrt()).collect();
+                regret += joint.kl_to_covariance(&scales, &target).unwrap()
+                    - plain.kl_to_covariance(&scales, &target).unwrap();
+            }
+            assert!(regret <= 1e-9, "factor {factor}: calibration lost {regret}");
+        }
+    }
+
+    #[test]
+    fn joint_head_refuses_degenerate_requests() {
+        let rows = correlated_rows(29);
+        let var: Vec<Vec<f64>> = rows.iter().map(|_| vec![1.0, 1.0]).collect();
+        assert!(JointScaleShapeHead::fit(&rows, &var[..rows.len() - 1], 2, 0.0).is_err());
+        let zero = vec![vec![1.0, 0.0]; rows.len()];
+        assert!(JointScaleShapeHead::fit(&rows, &zero, 2, 0.0).is_err());
+        let nan = vec![vec![1.0, f64::NAN]; rows.len()];
+        assert!(JointScaleShapeHead::fit(&rows, &nan, 2, 0.0).is_err());
+        let head = JointScaleShapeHead::fit(&rows, &var, 2, 0.0).unwrap();
+        assert!(head.covariance(&[1.0]).is_err());
+        assert!(head.kl_to_covariance(&[1.0, 1.0], &[1.0, 0.0, 0.0]).is_err());
     }
 
     #[test]
