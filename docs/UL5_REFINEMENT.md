@@ -338,14 +338,19 @@ The trust split is the same as memsafe §5: MM0 checks the *ledger*, the ledger'
 production is a trusted edge named in `trusted_edges.json`, and the negative controls
 (§9) are what keep that edge from being a licence.
 
-### 8.1 The first row is checked
+### 8.1 Every clause now has a row
 
-The P2 and P3 rows' arithmetic cores exist as a generated MM0 pair,
+All six clauses' arithmetic cores exist as one generated MM0 pair,
 `../australVM/mm0/refinement_ledger.mm0` (with its proof file
 `refinement_ledger.mm1`), emitted by
 `../australVM/scripts/refinement-ledger-mm0` (statements and proofs from one source,
-so they cannot drift). It states the two cores over nothing but the row:
+so they cannot drift). It states the six cores over nothing but the row:
 
+* **P1** — a loop row reports its `measure`, the `steps` it took and the declared
+`StepMax`. The row says one iteration spends one unit of the measure, so the count is
+inside the measure (`p1_the_iterations_are_within_measure`) and, since the measure is
+declared inside `StepMax`, inside the bound too (`p1_a_loop_fits_the_step_bound`) —
+the ground `ult` arithmetic `bvcert` does, per loop rather than per grammar (N1).
 * **P2** — a row reports its source consumer count (`uses`) and the target edge count
 the lowering emitted (`edges`); the labelling axiom says the two are the same figure,
 and a settled row has exactly one, so `p2_a_settled_row_has_one_target_edge` is the
@@ -355,6 +360,18 @@ the source consumed once, this says the lowering emitted once for it.
 first beginning at zero and the last ending at the extent, cover it
 (`p3_halves_cover_the_extent`), and each half is within it. This is the exact instance
 `liquid_split.mm0`'s law is applied to once the halves are the target's own spans.
+* **P4** — a row naming an erased value reports the bytes its build emits and the
+bytes the same build emits stripped (`ghost_bytes`). The row's claim is that the two
+are one figure — the statement `LiquidErasureTest` measures — and
+`p4_two_erased_passes_compose` is why it can be checked per pass: the per-row
+equalities telescope across a pass sequence instead of forcing a whole-program
+re-measurement.
+* **P5** — a row whose value carries an enclosure reports the two bounds the trusted
+edge declared (`lo`, `hi`). What is proved is their arithmetic consequence — the
+range is non-empty (`p5_an_enclosed_range_is_not_empty`), and a non-negative range
+holds a non-negative value — and *not* anything about `au_f64_*`: the enclosure is
+inherited from the edge named in `trusted_edges.json`, which is §6.5's condition
+written down rather than assumed.
 * **P6** — a compiler pass's row reports the bytes its own walk allocates (`arena`)
 against the declared `CompilerArena` (`arena_cap`). The row is the `E6009` shape
 applied to the compiler itself: a budget that covers the passes charged together
@@ -363,7 +380,7 @@ so the compiler does not escape the bound it imposes on the programs it admits. 
 is the link `UL4b` left open, now closed: `HardwareBoundsGate.plan_json`'s
 `arena_bytes` is the figure the row reports.
 
-17 residual premises, 8 proved theorems, no `sorry`; `mm0-rs` compiles the pair and
+21 residual premises, 14 proved theorems, no `sorry`; `mm0-rs` compiles the pair and
 `mm0-c` re-checks it (measured: `[ok] mm0-rs compiled and mm0-c accepted the pair`),
 and it is registered in `mm0-comparator`'s `EMITTERS` and in that plan's W3 table, so
 the gate re-derives it. What it does **not** give: a row producer. No pass emits these
@@ -407,6 +424,7 @@ name). P6's refusal is already `E6009` (`build_gate_validation.rs`, whose 8-byte
 `test_a_dynamic_index_is_not_a_tile`; both now also have their ledger rows (§8.1).
 
 With §8.1's P2/P3/P6 cores checked and §9's refusals executable, the relation has moved
-from a design decision to a partially-checked one — but only partially: P1, P4 and P5
-still have no ledger row, and no pass produces rows yet. UL5 therefore stays
+from a design decision to a partially-checked one — but only partially: every clause
+now has a row core, yet no pass produces rows, so the artifact is the arithmetic a
+producer must instantiate and not the relation itself. UL5 therefore stays
 **proposed**.
