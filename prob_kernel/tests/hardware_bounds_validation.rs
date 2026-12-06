@@ -26,7 +26,9 @@ fn host() -> HostProfile {
 
 /// A `StateDictionary` is `m` modes of `2M` mirror amplitudes; the Gram and
 /// whitened matrices are `m × m` rationals (6 significant decimals is plenty
-/// for the byte budget), and a `(M + 1)` sharp-ceiling tile is one column.
+/// for the byte budget), and a `2M`-dimensional tent tile is one column of the
+/// active `±1`-commutator ladder (the `(M + 1)` sharp-ceiling tile it replaced
+/// is not in `TRL-U`'s axiom profile).
 #[test]
 fn sirk_buffers_fit_the_declared_spaces() {
     let m: u64 = 128;
@@ -43,11 +45,9 @@ fn sirk_buffers_fit_the_declared_spaces() {
         .unwrap();
     machine.check_capacity(MemSpace::Hbm, gram).unwrap();
 
-    // The (M + 1) sharp-ceiling tiles are staged through shared memory.
-    let sharp_ceiling_tile = (4096 + 1) * f64_bytes;
-    machine
-        .check_capacity(MemSpace::Smem, sharp_ceiling_tile)
-        .unwrap();
+    // The `2M`-dimensional tent tiles are staged through shared memory.
+    let tent_2m_tile = two_m * f64_bytes;
+    machine.check_capacity(MemSpace::Smem, tent_2m_tile).unwrap();
 
     // Host -> GPU staging is an explicit, declared transfer, then the device
     // stages it into SMEM; every hop is an edge.
@@ -69,11 +69,12 @@ fn sirk_buffers_beyond_hbm_fail() {
 }
 
 #[test]
-fn sharp_ceiling_tile_beyond_smem_fails() {
+fn tent_2m_tile_beyond_smem_fails() {
     let machine = h100();
-    // M = 65536 sharp-ceiling tile at f64 does not fit 228 KiB.
+    // M = 32768, so the `2M` tent tile is 65536 f64 values: half a MiB does
+    // not fit the H100's 228 KiB of shared memory.
     let err = machine
-        .check_capacity(MemSpace::Smem, (65536 + 1) * 8)
+        .check_capacity(MemSpace::Smem, (2 * 32768) * 8)
         .unwrap_err();
     assert_eq!(err.code, E_CAPACITY, "{err}");
 }
