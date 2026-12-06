@@ -399,15 +399,31 @@ they do not hold), emits an instance of the clauses, and `mm0-rs` + `mm0-c`
 re-check it. The committed instance is `../australVM/mm0/rows/Tiles.{mm0,mm1}`,
 generated from `mm0/rows/Tiles.json`, with the schema in `mm0/rows/README.md`.
 
+**P1 has a producer too, from the other end of the pipeline.** §6.1's worry was
+that the measure lives in `TotalityCheck`, which reads the typed AST, while the
+rows come from the plan. It does — but the count does not have to come from the
+measure: the mono stage has no `MFor` left (`LiftControlPass` rewrites `for` into a
+`while` whose guard is a spilled temporary), while the **CPS** lowering keeps the
+comparison and aliases both endpoints to lets. `RefinementRows.loop_rows`
+(`../australVM/lib/RefinementRows.ml`) resolves those aliases and reports
+`B - A + 1` iterations for `for i from A to B` (`CmpLte`'s inclusive endpoint) when
+both are literals; the measure is `iterations + 1`, which is the premise
+`p1_the_iterations_are_within_measure` takes, and the script refuses a row whose
+`measure != iterations + 1` or `measure > step_max`. A loop whose bound is a
+runtime value produces **no row** — `Totality` rule 1 admits exactly that shape,
+and its count is not a number, so rounding it to the type's range would certify a
+claim nobody made. `../australVM/mm0/rows/LoopRows.{mm0,mm1}` is the instance.
+
 What it is worth, said plainly: MM0's `Idx` is uninterpreted, so the *comparisons*
 are decided by the script — that is the trusted edge §8 names, and the instance
 ties the build's figures to the clauses and re-derives each span's containment
-through `le_sum_bound`, so a producer that drops a fact cannot produce the
-instance. What it is not: a decision procedure inside MM0, and not a producer for
-the other four clauses. P1, P2, P4 and P5 rows still have none — P1's measure is
-not exported to CPS (§6.1), P2's target edge count is not reported per row, P4's
-erasure is measured per build rather than per pass, and P5's bounds come from the
-Why3 leg and the trusted edges.
+through `le_sum_bound` (and each loop's bound through the ledger's two P1 cores),
+so a producer that drops a fact cannot produce the instance. What it is not: a
+decision procedure inside MM0, and not a producer for the remaining clauses. P2,
+P4 and P5 rows still have none — P2's target edge count is not reported per row
+(`Compiler_cps` decides releases per function, not per value), P4's erasure is
+measured per build rather than per pass, and P5's bounds come from the Why3 leg
+and the trusted edges.
 
 ---
 
