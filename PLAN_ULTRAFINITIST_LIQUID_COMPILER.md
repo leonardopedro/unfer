@@ -502,8 +502,8 @@ recognizer have **landed** (`UL4b`).
 | **`UL2`** | **Partial (Rust + Why3 landed)** | [usmk.rs](prob_kernel/src/usmk.rs) (`Rat`, `Enclosure`, `decide_gram`, `GramWitness::recheck`, `isometry_defect`), [usmk_validation.rs](prob_kernel/tests/usmk_validation.rs), [whyml.rs](prob_kernel/src/whyml.rs) (`trl_u_emit` + `WhymlOp::Prove` Alt-Ergo). | Extract `decideGram` OCaml plugin via `unfer_ocaml.drv` into [Compiler_plugin.ml](../australVM/lib/Compiler_plugin.ml) and emit TRL-U VCs in [LiquidConstraints.ml](../australVM/lib/liquid/LiquidConstraints.ml). |
 | **`UL3`** | **Partial (`2M` Lean + Rust gap typing landed; cleanup open)** | `usmk.rs` `ConditionalGap::certify` → `CertifiedGap` (private constructor, three N4 checks); `../timepiece/BookProof/Ultrafinitism/ChapterUltrafinitistSirk.lean` §8 (`2M` `±1`-commutator U-SIRK: `tentNumMat`, `tentCommMat`, `tentShiftInvert_mirror_bound`, `tent_uSirk_*`). | **Retire `LadderKind::{Krawtchouk, SharpCeiling}`** from `usmk.rs` / `usmk_validation.rs` / docs so only `Tent2M` remains; add `Tent2M` U-SIRK `1/(M+γ)` / U4 / C6 Rust parity tests + `.aui` wrappers (`fock_sirk`, `ode_sirk`, `sirk_core_model`). |
 | **`UL4`** | **Partial (Rust witnesses + R15 replay landed)** | `usmk.rs` (`ProbVec`, `tv_distance`, `kl`, `entropy`, `mixture`, `pinsker_holds`, `ln_enclosure`/`ln2_enclosure`, `SupportTag`, `TransferPool`, `swa_mean`, `VectorDistillTarget::certify_uncertainty`); R15.2/R15.3/byte-exact replay in `pcnl/`. | Add `.aui` `TRL-U` wrappers for `pcnl/src/` and coupled Rust + `TRL-U` `r15_parity` test. |
-| **`UL4b`** | **Largely Implemented** | [hwprofile.rs](prob_kernel/src/hwprofile.rs), `prob_kernel/fleet_profiles/*.json`, `whyml::hw_emit`, [bvcert.rs](prob_kernel/src/bvcert.rs), [lrat.rs](prob_kernel/src/lrat.rs), [buildgate.rs](prob_kernel/src/buildgate.rs), [hardware.rs](logos/src/austral_codegen/hardware.rs), [HardwareBoundsGate.ml](../australVM/lib/HardwareBoundsGate.ml), [LratBvCheck.ml](../australVM/lib/LratBvCheck.ml), [hardware_gate.rs](../australVM/safestos/cranelift/src/hardware_gate.rs), `RegTile`/`E6033` ([CpsLoopLoweringTest.ml](../australVM/test/CpsLoopLoweringTest.ml)). | Replace `sharp_ceiling_tile` in [hardware_bounds_validation.rs](prob_kernel/tests/hardware_bounds_validation.rs) with `tent_2m_tile`; document or close `Memory.allocateBuffer` register-claim gap; tie `CompilerArena` into `UL5` P6. |
-| **`UL5`** | **Partial (relation + P2/P3 cores landed; UL5 still proposed)** | [UL5_REFINEMENT.md](docs/UL5_REFINEMENT.md); [refinement_ledger.mm0](../australVM/mm0/refinement_ledger.mm0) + [refinement_ledger.mm1](../australVM/mm0/refinement_ledger.mm1) (P2/P3 arithmetic cores, 5 theorems, 0 `sorry`); [RefinementCounterexamplesTest.ml](../australVM/test/RefinementCounterexamplesTest.ml); [LiquidErasureTest.ml](../australVM/test/LiquidErasureTest.ml). | Add P1, P4, P5, P6 ledger rows and build the compiler-pass row producer emitting ledger artifacts for `mm0-rs`/`mm0-c`. |
+| **`UL4b`** | **Implemented (one `UL5` link open)** | [hwprofile.rs](prob_kernel/src/hwprofile.rs), `prob_kernel/fleet_profiles/*.json`, `whyml::hw_emit`, [bvcert.rs](prob_kernel/src/bvcert.rs), [lrat.rs](prob_kernel/src/lrat.rs), [buildgate.rs](prob_kernel/src/buildgate.rs), [hardware.rs](logos/src/austral_codegen/hardware.rs), [HardwareBoundsGate.ml](../australVM/lib/HardwareBoundsGate.ml), [LratBvCheck.ml](../australVM/lib/LratBvCheck.ml), [hardware_gate.rs](../australVM/safestos/cranelift/src/hardware_gate.rs), `RegTile`/`E6033` ([CpsLoopLoweringTest.ml](../australVM/test/CpsLoopLoweringTest.ml)). | The fixture is `tent_2m_tile` and its oversize control is `tent_2m_tile_beyond_smem_fails`; the `Memory.allocateBuffer` register-claim gap is documented and pinned by `test_a_source_allocator_buffer_makes_no_register_claim`. Remaining: tie `CompilerArena` into `UL5` P6 (the arena row). |
+| **`UL5`** | **Partial (relation + P2/P3 cores landed; UL5 still proposed)** | [UL5_REFINEMENT.md](docs/UL5_REFINEMENT.md); [refinement_ledger.mm0](../australVM/mm0/refinement_ledger.mm0) + [refinement_ledger.mm1](../australVM/mm0/refinement_ledger.mm1) (P2/P3/P6 arithmetic cores, 8 theorems, 0 `sorry`); [RefinementCounterexamplesTest.ml](../australVM/test/RefinementCounterexamplesTest.ml); [LiquidErasureTest.ml](../australVM/test/LiquidErasureTest.ml). | Add P1, P4 and P5 ledger rows and build the compiler-pass row producer emitting ledger artifacts for `mm0-rs`/`mm0-c`. |
 | **`UL6`** | **Proposed** | Baseline `clif.mm0`, `isa.mm0`, `mlir_pass.mm0`, `layout_certificate.mm0`, `COMPOSITION.md` exist in `../australVM`. | Emit `SourceSafe ∧ Refines ⇒ TargetSafe` backend transfer certificates + `trusted_edges.json`. |
 | **`UL7`** | **Proposed** | [WHYML_CYCLE](docs/WHYML_CYCLE.md) subprocess pattern verified for `trl_u_emit` / `hw_emit`. | Close self-extension round trip (`why3 prove` + `unfer_ocaml.drv` + `mm0-c` + optional `nanoda` `rfl`) for the 4 gates with `UL5` self-bounds. |
 | **`UL8`** | **Partial (`unfer` CI gate landed)** | `scripts/check-ultrafinitist-usmk` CI job in `unfer` runs MM0 + Rust + Why3 + `hwprofile` + `buildgate` + `lrat`/`bvcert`. | Unified 3-workspace CI matrix covering positive `Tent2M` SIRK / PCNL / multi-chip builds and all **N1–N11** negative controls. |
@@ -538,16 +538,18 @@ recognizer have **landed** (`UL4b`).
   and Austral `.aui` interfaces; add coupled Rust + `TRL-U` parity tests aligned with `pcnl` R15
   suites ensuring unaligned SWA, mean-only vector distillation, `TestSplit` leaks, and canary-to-DT
   coercions fail compilation.
-- **`UL4b` (Cleanup & Gap Closure):** Replace `sharp_ceiling_tile` /
-  `sharp_ceiling_tile_beyond_smem_fails` in
-  [hardware_bounds_validation.rs](prob_kernel/tests/hardware_bounds_validation.rs) with `2M` tent
-  tile fixtures (`(2 * M) * sizeof(f64)`); resolve or explicitly document the `Memory.allocateBuffer`
-  register-claim limitation noted in [ULTRAFINITIST_LIQUID_COMPILER.md](docs/ULTRAFINITIST_LIQUID_COMPILER.md).
+- **`UL4b` (Cleanup & Gap Closure — done, one link open):** The `2M` tent tile replaced the
+  sharp-ceiling fixture in [hardware_bounds_validation.rs](prob_kernel/tests/hardware_bounds_validation.rs)
+  (`tent_2m_tile`, and `tent_2m_tile_beyond_smem_fails` for the over-SMEM control), and the
+  `Memory.allocateBuffer` register-claim limitation is documented in
+  [ULTRAFINITIST_LIQUID_COMPILER.md](docs/ULTRAFINITIST_LIQUID_COMPILER.md) and pinned by
+  `test_a_source_allocator_buffer_makes_no_register_claim`. Remaining: tie `CompilerArena` into
+  `UL5` P6.
 - **`UL5` (Front-End MM0 Refinement):** Keep [refinement_ledger.mm0](../australVM/mm0/refinement_ledger.mm0)
-  (P2/P3 arithmetic cores) and extend it with P1 (loop measure bounded by `StepMax`), P4 (ghost
-  erasure rows), P5 (`Int64` / `Enclosure` with explicit `au_f64_*` trusted edges), and P6
-  (`HardwareBoundsGate` `arena_bytes <= CompilerArena` row); wire compiler passes to emit the
-  ledger verified by `mm0-rs` + `mm0-c`.
+  (P2/P3 arithmetic cores done; P6's `HardwareBoundsGate` `arena_bytes <= CompilerArena` row
+  added) and extend it with P1 (loop measure bounded by `StepMax`), P4 (ghost erasure rows), and
+  P5 (`Int64` / `Enclosure` with explicit `au_f64_*` trusted edges); wire compiler passes to emit
+  the ledger verified by `mm0-rs` + `mm0-c`.
 - **`UL6`–`UL8` (Backend Composition, Why3 Self-Extension & Cross-Repo CI):** Implement
   `SourceSafe ∧ Refines ⇒ TargetSafe` transfer certificates (`clif.mm0`, `isa.mm0`, `mlir_pass.mm0`,
   `layout_certificate.mm0`, `trusted_edges.json`), close the Why3 subprocess extraction + `mm0-c` +

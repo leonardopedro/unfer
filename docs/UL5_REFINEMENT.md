@@ -355,8 +355,15 @@ the source consumed once, this says the lowering emitted once for it.
 first beginning at zero and the last ending at the extent, cover it
 (`p3_halves_cover_the_extent`), and each half is within it. This is the exact instance
 `liquid_split.mm0`'s law is applied to once the halves are the target's own spans.
+* **P6** — a compiler pass's row reports the bytes its own walk allocates (`arena`)
+against the declared `CompilerArena` (`arena_cap`). The row is the `E6009` shape
+applied to the compiler itself: a budget that covers the passes charged together
+covers each pass (`p6_a_pass_in_a_shared_arena_fits`, `p6_the_second_pass_fits_too`),
+so the compiler does not escape the bound it imposes on the programs it admits. This
+is the link `UL4b` left open, now closed: `HardwareBoundsGate.plan_json`'s
+`arena_bytes` is the figure the row reports.
 
-15 residual premises, 5 proved theorems, no `sorry`; `mm0-rs` compiles the pair and
+17 residual premises, 8 proved theorems, no `sorry`; `mm0-rs` compiles the pair and
 `mm0-c` re-checks it (measured: `[ok] mm0-rs compiled and mm0-c accepted the pair`),
 and it is registered in `mm0-comparator`'s `EMITTERS` and in that plan's W3 table, so
 the gate re-derives it. What it does **not** give: a row producer. No pass emits these
@@ -395,10 +402,11 @@ quietly widening the claim:
 P4 and P5 have no source refusal to test, and the table says so rather than implying
 one: P4 is the erasure measurement (`LiquidErasureTest`), and P5's two cases are goals
 the Why3 leg must fail to prove (`whyml::hw_emit`, which refuses the wrapping budget by
-name). P6 and E6033 are already refused (`build_gate_validation.rs`;
-`test_a_dynamic_index_is_not_a_tile`).
+name). P6's refusal is already `E6009` (`build_gate_validation.rs`, whose 8-byte
+`CompilerArena` refuses the plan), and E6033's is
+`test_a_dynamic_index_is_not_a_tile`; both now also have their ledger rows (§8.1).
 
-With §8.1's P2/P3 cores checked and §9's refusals executable, the relation has moved
-from a design decision to a partially-checked one — but only partially: P1, P4, P5 and
-P6 still have no ledger row, and no pass produces rows yet. UL5 therefore stays
+With §8.1's P2/P3/P6 cores checked and §9's refusals executable, the relation has moved
+from a design decision to a partially-checked one — but only partially: P1, P4 and P5
+still have no ledger row, and no pass produces rows yet. UL5 therefore stays
 **proposed**.
