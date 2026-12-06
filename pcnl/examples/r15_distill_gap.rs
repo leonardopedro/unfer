@@ -1083,6 +1083,68 @@ fn run_coherent(fit: EvalSplit, id: EvalSplit, input: usize, q: usize, members: 
                 }
             }
         }
+        // ---- Is the shape absent, or merely untransferable? ------------------
+        //
+        // The pooled factor is fit on the fit rows and scored on the test rows, so
+        // a negative answer there cannot tell "no coherence" from "the shape does
+        // not travel".  Two extra estimates separate them: the same rows used to
+        // fit (an in-sample bound) and a split-half cross-fit inside the test
+        // split (an honest local estimate, with each half scored by the head fit
+        // on the other).  The scales are the target's own diagonal throughout, so
+        // only the *shape* is being compared.
+        let halves: Vec<Vec<Vec<Vec<f64>>>> = vec![
+            (0..id.rows).step_by(2).map(|r| id_cube[r].clone()).collect(),
+            (1..id.rows).step_by(2).map(|r| id_cube[r].clone()).collect(),
+        ];
+        let heads = halves
+            .iter()
+            .map(|h| SharedStateHead::fit_from_members(h, SHARED_RANK, SHARED_FLOOR))
+            .collect::<Result<Vec<_>, _>>()
+            .ok();
+        match heads {
+            None => println!("r15_7=shape_xfit family={family} skipped=degenerate_halves"),
+            Some(heads) => {
+                let in_sample =
+                    SharedStateHead::fit_from_members(&id_cube, SHARED_RANK, SHARED_FLOOR)
+                        .expect("in-sample shape");
+                let (mut kl_diag_only, mut kl_xfit, mut kl_insample) = (0.0, 0.0, 0.0);
+                for r in 0..id.rows {
+                    let target = member_covariance(&id_cube[r]).expect("member covariance");
+                    let scales: Vec<f64> = (0..q).map(|c| target[c * q + c].sqrt()).collect();
+                    let mut diag = vec![0.0; q * q];
+                    for c in 0..q {
+                        diag[c * q + c] = scales[c] * scales[c];
+                    }
+                    kl_diag_only +=
+                        gaussian_kl_dense(&zero, &target, &zero, &diag).expect("diag kl");
+                    // `halves[0]` is the even rows, so an even row `r` is scored by
+                    // `heads[1]` — no row contributes to the shape it is scored by.
+                    let other = &heads[(r + 1) % 2];
+                    kl_xfit += other.kl_to_covariance(&scales, &target).expect("xfit kl");
+                    kl_insample += in_sample
+                        .kl_to_covariance(&scales, &target)
+                        .expect("in-sample kl");
+                }
+                let corr = |h: &SharedStateHead| {
+                    let s = h.shape();
+                    s[1] / (s[0] * s[q + 1]).sqrt()
+                };
+                println!(
+                    "r15_7=shape_xfit family={family} kl_diag_oracle_scale={:.6} kl_xfit={:.6} kl_insample={:.6} corr_half0={:.6} corr_half1={:.6}",
+                    kl_diag_only / n,
+                    kl_xfit / n,
+                    kl_insample / n,
+                    corr(&heads[0]),
+                    corr(&heads[1])
+                );
+                coh.entry("kl_diag_oracle_scale")
+                    .or_default()
+                    .push(kl_diag_only / n);
+                coh.entry("kl_xfit").or_default().push(kl_xfit / n);
+                coh.entry("kl_insample").or_default().push(kl_insample / n);
+            }
+        }
+
         // ---- The same coherence question with an x-conditioned scale model ----
         //
         // `SpreadHead` is R14's affine-in-the-mean variance map, and its scales

@@ -10644,7 +10644,68 @@ signal does not change between rounds, which is the concrete reason this port
 does not transfer.
 
 **Not executed by this entry:** the class-holdout (`ood`) version of either arm,
-a ξ head with a jointly trained scale, `R15.3`–`R15.5`, and `R15.4` Phase 2.
+a ξ head with a jointly trained scale, a shape estimated where it is used (run
+separately as §R15.7b below), `R15.3`–`R15.5`, and `R15.4` Phase 2.
+
+### R15.7b — the shape estimated where it is used (2026-12-06)
+
+**Executed, not CI-gated.** Same ID split, teacher and campaign as §R15.7
+(`r15_distill_gap coherent`; logs `coherent_xfit.log`, `coherent_m5_xfit.log`).
+Finding 1b left the shape question open in one specific way: the pooled factor is
+fit on the fit rows and scored on the test rows, so a negative result cannot
+distinguish "the coherence is absent" from "the pooled estimate does not
+travel". Three arms separate them, all scored with `gaussian_kl_dense` against
+the member covariance with the **target's own diagonal** as the scale source, so
+only the shape varies:
+
+- `diag` — the zero-correlation control (no shape);
+- `xfit` — split-half: `halves[0]` is the even rows, so an even row is scored by
+the head fit on `halves[1]` and vice versa, and no row contributes to the shape
+it is scored by;
+- `insample` — a head fit on all `120` test rows and scored on the same rows (a
+bound, not a deployable model).
+
+| `M` | `KL(diag)` | `KL(xfit)` | paired `xfit − diag` | `KL(insample)` |
+|---|---|---|---|---|
+| `3` | `0.709135 ± 0.066708` | `0.699443 ± 0.073461` | `−0.009692 ± 0.008260` (`−1.4%`) | `0.695562 ± 0.076284` |
+| `5` | `0.250992 ± 0.015171` | `0.231546 ± 0.023775` | `−0.019447 ± 0.032489` (`−7.8%`) | `0.229026 ± 0.024295` |
+
+The paired standard errors are recomputed across the three families (they are not
+printed by the campaign); with `3` families they are `2`-df.
+
+**Finding — the shape is estimable, cheap, and not the binding term.** `xfit`
+lands within `0.003–0.004` nats/row of `insample` at both `M`, so the split-half
+estimate is nearly as good as fitting on the rows it scores: a rank-≤2 shape *is*
+learnable from `~60` rows. What it buys is `1.4%` (`1.2 se`) of the diagonal KL at
+`M = 3` and `7.8%` (`0.6 se`) at `M = 5` — below the gate's `≥ 2 se`, and an order
+of magnitude under the scale term (`0.022` vs `0.521` nats/row at `M = 5`;
+`0.036` vs `0.805` at `M = 3`, the latter under the `gauss_kl` convention). No `ξ`
+head is promoted on covariance accuracy.
+
+The family structure explains the rest. Family `303` is *worse* with the shape in
+both runs (`0.794813 → 0.801225`; `0.250295 → 0.276280`) and its half-to-half
+correlations are `0.064921`/`0.058614` at `M = 3` — there is no shape there to
+estimate. At `M = 5` the halves agree (`0.346405`/`0.392258`,
+`0.121601`/`0.200096`, `0.221342`/`0.247668`) where `M = 3`'s first family did not
+(`0.291637`/`0.152572`), so the shape is stationary **within** a family once the
+member covariance is well enough determined; the variation that remains is
+between teachers, which a per-family head can follow and a single pooled head
+cannot. This supersedes §R15.7's "a *transfer* failure, not an absence of
+coherence" framing in its second half only: the transfer failure was of the
+pooled fit-split estimate, and the coherence that survives is family-specific and
+worth a few percent of KL.
+
+**What the arm now bounds.** Even with oracle scales and the best available shape,
+the dense KL at `M = 5` is `0.229` nats/row (`0.696` at `M = 3`). A jointly
+trained scale head therefore has to close the gap to `~0.25`/`~0.70`, and cannot
+reach zero or beat those numbers by carrying a richer correlation model.
+
+**Reproduction.** The new block is inert to the rest of the campaign: every
+`r15_1`, `r15_1c`, `r15_4` and `r15_6` line reproduces the committed
+`coherent_draws.log` and `coherent_m5.log` byte-identically at both `M`.
+
+**Not executed by this entry:** the class-holdout (`ood`) version; a joint
+scale+shape head; a per-family (rather than split-half) shape.
 
 ## R15.8 — Wilks-weighted claim-and-vote combination of the member outputs (2026-12-06)
 

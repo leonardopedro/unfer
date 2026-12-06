@@ -29,7 +29,7 @@ system by resolving the concrete bottlenecks exposed in R14 and R15.4 Phase 1:
    the `Scores` and `Choice` heads (`R15.1`, `R15.2`, `R15.7` below), following
    [Jeveration](https://arxiv.org/abs/2611.24738v2).
 
-This single document unifies research specification and engineering packets (`R15.0–R15.7`;
+This single document unifies research specification and engineering packets (`R15.0–R15.8`;
 [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) is retained only as a redirect stub). R15 governs
 all new implementation and acceptance (`unfer` `74a7ef8` baseline), grounded in the **landed
 and axiom-audited Lean 4 `S0–S6` suite** (`timepiece` `6721fa8`: all 7 packets `S0–S6`
@@ -51,9 +51,11 @@ ledger 2026-12-06):** `R15.0`, `R15.1` + `R15.1a`, `R15.2` + `R15.2a–d`, `R15.
 recorded** in [PCNL_STATUS.md](../docs/PCNL_STATUS.md), with the failing and negative
 gates reported verbatim (`R15.1` misses the RMSE criterion, the categorical track loses to
 label-`Brier` training, the thickness law does not appear); `R15.1` item 5 and `R15.7` item 3
+(including its shape-estimated-where-used re-specification, §R15.7b)
 have since been run and both come back **negative** (§R15.7 of the ledger, plus the execution
-notes under `R15.1` item 5 and `R15.7` item 3); **`R15.4` Phase 2, `R15.5`, `R15.7` items
-1–2 and 4, `R15.8`, and `S7–S11` remain proposed** and no unrun experiments or new Lean
+notes under `R15.1` item 5 and `R15.7` item 3), as has `R15.8` (§R15.8 of the ledger, also
+negative on all three families); **`R15.4` Phase 2, `R15.5`, `R15.7` items 1–2 and 4, and
+`S7–S11` remain proposed** and no unrun experiments or new Lean
 builds are claimed. The packets below are left in their original wording — they are the specifications
 the executed runs were held to — with execution notes added where a measurement changed the
 premise (see `R15.1`, `R15.3`).
@@ -627,6 +629,41 @@ task is nearly free. Everything here is **proposed**.
    oracle-scale control is still `0.281460` at `M = 5`, so about a third of the residual is
    scale. A rank-≤2 shape is also not a constraint at `q = 2` for any `M`, so `M ≥ 5` buys
    estimation accuracy only — the rank argument is retired from this item.
+
+   *Execution note (2026-12-06, §R15.7b — the shape estimated where it is used).* The
+   re-specified arm is run (`r15_distill_gap coherent`, logs `coherent_xfit.log` /
+   `coherent_m5_xfit.log`). The factor is now fit on the rows it scores, in two ways: on
+   all `120` test rows (an in-sample bound, not a deployable model) and split-half — the
+   even rows scored by the head fit on the odd rows and the odd rows by the head fit on
+   the even rows, so no row contributes to the shape it is scored by. The scales are the
+   target's own diagonal in all three arms, so only the *shape* is compared. The penalty
+   was the pooled estimate rather than an absence of coherence, but the recoverable gain
+   is small:
+
+   | `M` | `KL(diag)` | split-half shape | in-sample shape |
+   |---|---|---|---|
+   | `3` | `0.709135 ± 0.066708` | `0.699443 ± 0.073461` (`−0.009692 ± 0.008260`) | `0.695562 ± 0.076284` |
+   | `5` | `0.250992 ± 0.015171` | `0.231546 ± 0.023775` (`−0.019447 ± 0.032489`) | `0.229026 ± 0.024295` |
+
+   The cross-fit recovers nearly all of the in-sample gain (only `0.004` of `0.014`
+   nats/row at `M = 3`, `0.003` of `0.022` at `M = 5` is left on the table), so a rank-≤2
+   shape **is** estimable from `~60` rows — the earlier "does not transfer" reading was
+   about the *pooled fit split*, not about local estimability. But the gain is `−1.4%`
+   (`M = 3`, `1.2 se`) and `−7.8%` (`M = 5`, `0.6 se`) of the diagonal KL at `3` families,
+   and its sign is family-dependent: family `303` is *worse* with the shared shape in both
+   runs (`0.794813 → 0.801225`, `0.250295 → 0.276280`), and its half-to-half correlations
+   are `0.065`/`0.059` at `M = 3` — that family has no shape to estimate. The halves agree
+   at `M = 5` (`0.346`/`0.392`, `0.122`/`0.200`, `0.221`/`0.248`) where `M = 3`'s first
+   family did not (`0.292`/`0.153`), so the shape is stationary *within* a family once the
+   members are few-degrees-of-freedom enough; what remains is variation *between*
+   teachers, which a per-family head can capture and a shared one cannot. Item 3's shape
+   half is therefore **measured negative** and no `ξ` head is promoted on covariance
+   accuracy: `8%` of KL is not the `≥ 2 se` the gate asks for, and it is an order of
+   magnitude below the scale term (`0.022` vs `0.521` nats/row at `M = 5`, `0.036` vs
+   `0.805` at `M = 3`). The scale half of Finding 2 is what stands, and this experiment
+   bounds its ceiling: even with *oracle* scales and the best shape available, the dense
+   KL at `M = 5` is `0.229`, so a jointly trained scale head has to close the gap to
+   `~0.25`, not to zero.
 4. **Fix the speedup denominator.** `serving_bench.log` divides by **one** teacher forward.
    The pipeline's honest denominator is the `M`-member ensemble *including* warm entry; the
    numerator is the whole student path (trunk, both heads, `ξ` draw). Report end-to-end
