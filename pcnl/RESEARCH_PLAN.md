@@ -53,8 +53,8 @@ gates reported verbatim (`R15.1` misses the RMSE criterion, the categorical trac
 label-`Brier` training, the thickness law does not appear); `R15.1` item 5 and `R15.7` item 3
 have since been run and both come back **negative** (§R15.7 of the ledger, plus the execution
 notes under `R15.1` item 5 and `R15.7` item 3); **`R15.4` Phase 2, `R15.5`, `R15.7` items
-1–2 and 4, and `S7–S11` remain proposed** and no unrun experiments or new Lean builds are
-claimed. The packets below are left in their original wording — they are the specifications
+1–2 and 4, `R15.8`, and `S7–S11` remain proposed** and no unrun experiments or new Lean
+builds are claimed. The packets below are left in their original wording — they are the specifications
 the executed runs were held to — with execution notes added where a measurement changed the
 premise (see `R15.1`, `R15.3`).
 [Results ledger](../docs/PCNL_STATUS.md) ·
@@ -266,6 +266,70 @@ the objective:
 **A joint-draw arm is *not* on this list.** Fitting `ξ` (the Jeveration shared state) targets
 the coherence of the student's samples, which the RMSE gate does not measure; it belongs with
 `R15.7`'s serving claim, where a single-pass student's draws have to stand in for `M` members.
+
+### R15.8 — Wilks-weighted claim-and-vote combination of the member outputs
+
+Every current pooling rule averages the members' *numbers*: `weighted_stats` takes the uniform
+mixture mean, `seed_importance_weights` (S10) reweights members by `w_m ∝ exp(−Φ(θ_m))`, and
+the spread heads fit the mixture variance. This packet tests a rule that averages *decisions*
+instead, and it is a declared proposal, not a paper port.
+
+The rule, stated completely so a run is reproducible:
+
+1. Draw a random permutation of the `M` members and let the first member's output stand as the
+   first **claim**. Each following member either **votes** for an existing claim (its own output
+   is within the agreement radius of that claim's output) or **creates a claim** of its own. The
+   radius is declared as a multiple of the row's member spread (`z ∈ {0.25, 0.5, 1.0}`), never
+   fitted.
+2. Run **two rounds**. Round 1 fixes the proposal set. Round 2 re-votes in a second random order
+   with every claim visible, which is the property the rule is named for: each member sees *all*
+   proposed outputs at least once before its vote is counted. A one-round variant is the
+   ablation.
+3. Weight each vote by the member's probability, taken from **Wilks' theorem applied to the
+   penalty being optimised**: if `Φ` is the member's loss, `2(Φ_m − Φ_min) ~ χ²_k` and the weight
+   is its survival function, `p_m = Q(k/2, Φ_m − Φ_min)`. `k` is swept at `{1, 2, 8}` (declared),
+   because at `k = 57,378` (the student's parameter count) every `p_m ≈ 1` and the rule collapses
+   to the uniform mean — a degenerate limit worth *measuring*, not assuming.
+4. The combined output is the **vote-mass-weighted mean of the claims**, so a claim that attracted
+   no votes contributes nothing and a `1/1/1` split reproduces the uniform mean exactly. The rule
+   changes the mean only; the variance stays the mixture variance, so a gain cannot come from
+   recalibrating.
+
+**Why it might beat averaging.** The uniform mean is not a member of the ensemble and can sit in a
+region no basin supports; vote-mass averaging keeps the combined output inside the convex hull of
+the *surviving* claims and gives a zero vote to a member whose loss is visibly worse. With `M = 3`
+the claim set is at most three elements, so this is a soft medoid — the informative regime is
+`M ≥ 5`, which is the same enlargement `R15.7` item 3 now needs.
+
+**Acceptance.** On §R15.1's ID and class-holdout OOD splits, three seed families: the
+`rounds = 2` rule beats the uniform mixture on RMSE at `≥ 2 se` **and** does not lose `cov90` or
+NLL, at some `(z, k)` on the declared grid, for both `M = 3` and `M = 5`. The comparison is
+paired per row and per family. If no grid point clears it, the packet is recorded as a negative
+with the claim count it produced — a rule that returns one claim on every row *is* the uniform
+mean, and saying so is the result.
+
+**Prerequisite.** It needs the member **losses** to be comparable: `Teacher::losses` holds them
+for the fit split only, so an OOD version must refit the teacher on the `180`-row fit pool (the
+existing `ood` campaign already does this).
+
+*Execution note (2026-12-06, §R15.8).* Implemented (`distill::gamma_q`, `wilks_weights`,
+`claim_vote`, six tests) and measured at `M = 3` and `M = 5` on the declared grid; the arm
+**fails acceptance** and the reason is diagnostic rather than statistical. No `(z, k)` cell
+clears `≥ 2 se` in either direction — best `−0.000243 ± 0.000397` (`k=2, z=0.5`) at `M = 3`
+and `−0.000004 ± 0.000096` at `M = 5`, worst `+0.0019 ± 0.0013` — and the rule tracks the
+uniform mean to within `0.002` RMSE because it *is* very nearly the uniform mean: the claim
+count is `2.59–2.98` of `3` and `3.51–4.82` of `5`, so the members are further apart than
+one row-spread and almost every member creates its own claim. Widening the radius therefore
+monotonically **hurts** (`+0.000009 → +0.000249 → +0.001895` at `M = 5`), since merging two
+distinct members discards the between-member variance term. `k` is inert on this range:
+`k = 1` and `k = 8` agree to two digits because `2ΔΦ ≪ k` for members within `~0.2` of each
+other, which is the `k = 57,378` uniform limit reached much earlier than expected. The two
+rounds are a no-op: identical to every printed digit at `M = 3`, and differing only in the
+fourth decimal at `M = 5`, because with `claims ≈ M` the proposal set is complete after one
+pass. The packet stays open only for regimes it was not tested in — `z ≥ 2` (a tighter
+ensemble where members can actually agree), discrete/token outputs where two members can
+propose the same value, and a vote that keeps the between-member variance — and the
+`z ∈ {0.25, 0.5, 1.0}` grid should not be re-run as though a wider one had been declared.
 
 ### R15.2 — Executing P4(b): categorical sequence transformer and real-label KL
 
@@ -547,10 +611,22 @@ task is nearly free. Everything here is **proposed**.
    are `0.024` against a target RMS spread of `0.089–0.119`, ~`4×` too small. The arm is
    therefore re-specified as (a) a **joint** scale+shape head whose scales are predicted
    directly from `x` (as the `gauss-kl` head already does) rather than borrowed from a
-   mean-affine map, tested at `M ≥ 5` members where a rank-`≤ 2` shape is not the whole
-   covariance, and (b) scored with `gaussian_kl_dense` against the member covariance, which
-   the marginal `cov90` cannot substitute for. Nothing here closes item 3; it makes the
-   next run a joint-head question, not a `ξ`-versus-diagonal question.
+   mean-affine map, and (b) scored with `gaussian_kl_dense` against the member covariance,
+   which the marginal `cov90` cannot substitute for.
+
+   The `M = 5` enlargement has since been run (`coherent 5`, log
+   `logs/pcnl_r15_gates/coherent_m5.log`) and it **confirms the negative while correcting its
+   cause**: with four degrees of freedom the test-row correlation is larger and better
+   resolved (`+0.287 ± 0.073`, row `sd 0.458`) but the fit-row pooled shape stays negative
+   (`−0.127`/`−0.067`/`−0.048`), so `KL(shared)` still exceeds `KL(diag)` (`13.282428 ±
+   1.006256` vs `12.626660 ± 0.817592`; `0.802577 ± 0.055028` vs `0.761931 ± 0.038002`
+   `x`-conditioned), worse in all three families. The coherence is therefore **real on the
+   held-out rows and absent on the fit rows** — a *transfer* failure, not an absence of
+   coherence — which makes the next arm a shape estimated where it is used (a per-split or
+   online factor) rather than a pooled one, and keeps the joint-scale requirement: the
+   oracle-scale control is still `0.281460` at `M = 5`, so about a third of the residual is
+   scale. A rank-≤2 shape is also not a constraint at `q = 2` for any `M`, so `M ≥ 5` buys
+   estimation accuracy only — the rank argument is retired from this item.
 4. **Fix the speedup denominator.** `serving_bench.log` divides by **one** teacher forward.
    The pipeline's honest denominator is the `M`-member ensemble *including* warm entry; the
    numerator is the whole student path (trunk, both heads, `ξ` draw). Report end-to-end

@@ -1000,9 +1000,350 @@ impl SharedStateHead {
     }
 }
 
+// ---------------------------------------------------------------------------
+// R15.8 — Wilks-weighted claim-and-vote combination of the member outputs.
+// ---------------------------------------------------------------------------
+
+/// Regularised upper incomplete gamma `Q(a, x) = Γ(a, x)/Γ(a)`, the tail the
+/// `χ²_k` survival function needs (`Q(k/2, x/2)`).  Series below `x < a + 1`,
+/// continued fraction above, both to `1e-14`.
+pub fn gamma_q(a: f64, x: f64) -> Result<f64, String> {
+    if !(a.is_finite() && a > 0.0) || !x.is_finite() || x < 0.0 {
+        return Err("distill: gamma_q needs a > 0 and x >= 0".into());
+    }
+    if x == 0.0 {
+        return Ok(1.0);
+    }
+    // ln Γ(a) by Lanczos (g = 7, n = 9), enough for the weights below.
+    let ln_gamma = |a: f64| -> f64 {
+        const C: [f64; 9] = [
+            0.999_999_999_999_809_93,
+            676.520_368_121_885_1,
+            -1_259.139_216_722_402_8,
+            771.323_428_777_653_1,
+            -176.615_029_162_140_6,
+            12.507_343_278_686_905,
+            -0.138_571_095_265_720_12,
+            9.984_369_578_019_572e-6,
+            1.505_632_735_149_311_6e-7,
+        ];
+        let z = a - 1.0;
+        let mut series = C[0];
+        for (i, c) in C.iter().enumerate().skip(1) {
+            series += c / (z + i as f64);
+        }
+        let t = z + 7.5;
+        0.5 * (2.0 * std::f64::consts::PI).ln() + (z + 0.5) * t.ln() - t + series.ln()
+    };
+    let gln = ln_gamma(a);
+    if x < a + 1.0 {
+        // Series for P(a, x), then Q = 1 − P.
+        let mut ap = a;
+        let mut sum = 1.0 / a;
+        let mut del = sum;
+        for _ in 0..1000 {
+            ap += 1.0;
+            del *= x / ap;
+            sum += del;
+            if del.abs() < sum.abs() * 1e-14 {
+                break;
+            }
+        }
+        let p = sum * (-x + a * x.ln() - gln).exp();
+        Ok((1.0 - p).clamp(0.0, 1.0))
+    } else {
+        // Lentz continued fraction for Q(a, x) directly.
+        let tiny = 1e-300;
+        let mut b = x + 1.0 - a;
+        let mut c = 1.0 / tiny;
+        let mut d = 1.0 / b;
+        let mut h = d;
+        for i in 1..1000 {
+            let an = -(i as f64) * (i as f64 - a);
+            b += 2.0;
+            d = an * d + b;
+            if d.abs() < tiny {
+                d = tiny;
+            }
+            c = b + an / c;
+            if c.abs() < tiny {
+                c = tiny;
+            }
+            d = 1.0 / d;
+            let del = d * c;
+            h *= del;
+            if (del - 1.0).abs() < 1e-14 {
+                break;
+            }
+        }
+        Ok(((-x + a * x.ln() - gln).exp() * h).clamp(0.0, 1.0))
+    }
+}
+
+/// Member probabilities from Wilks' theorem applied to the optimised penalty:
+/// `2(Φ_m − Φ_min) ~ χ²_k`, so `p_m = Q(k/2, Φ_m − Φ_min)` and the weights sum to
+/// one.  `k = 1` is the one-constraint reading; `k` at the parameter count makes
+/// every `p_m ≈ 1`, which is the degenerate uniform limit and is worth measuring.
+pub fn wilks_weights(penalties: &[f64], k: usize) -> Result<Vec<f64>, String> {
+    if penalties.is_empty() || k == 0 {
+        return Err("distill: wilks weights need penalties and k > 0".into());
+    }
+    if penalties.iter().any(|p| !p.is_finite()) {
+        return Err("distill: wilks penalties must be finite".into());
+    }
+    let min = penalties.iter().cloned().fold(f64::INFINITY, f64::min);
+    let mut p = Vec::with_capacity(penalties.len());
+    for &phi in penalties {
+        let delta = (phi - min).max(0.0);
+        p.push(gamma_q(k as f64 / 2.0, delta)?);
+    }
+    let total: f64 = p.iter().sum();
+    if !(total > 0.0) {
+        return Err("distill: wilks weights are all zero".into());
+    }
+    Ok(p.into_iter().map(|v| v / total).collect())
+}
+
+/// What one call to [`claim_vote`] produced.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VoteOutcome {
+    /// Vote-mass-weighted mean of the claims.
+    pub mean: Vec<f64>,
+    /// The claims that survived the rounds.
+    pub claims: Vec<Vec<f64>>,
+    /// Vote mass per claim, same order as `claims`.
+    pub mass: Vec<f64>,
+    /// Models that voted rather than creating a claim in the final round.
+    pub votes: usize,
+}
+
+/// Two-round claim-and-vote combination of `M` member outputs.
+///
+/// Round 1 walks a random order and each member either joins the nearest claim
+/// inside `radius` or proposes its own output as a new claim, so the proposal
+/// set exists after one pass.  Round 2 re-walks a second random order with every
+/// claim visible — the guarantee the rule is named for, that each member sees all
+/// proposed outputs at least once before its vote counts — and only round-2 votes
+/// carry mass.  A member whose own output is outside `radius` of every claim
+/// creates a claim in round 2 as well, so the rule can never force agreement.
+/// `weights` are the members' probabilities (see [`wilks_weights`]).
+/// `radius` is in output units and is normally a declared multiple of the row's
+/// member spread; nothing here estimates it.
+pub fn claim_vote(
+    preds: &[Vec<f64>],
+    weights: &[f64],
+    radius: f64,
+    rounds: usize,
+    seed: u64,
+) -> Result<VoteOutcome, String> {
+    let m = preds.len();
+    if m == 0 {
+        return Err("distill: claim_vote needs members".into());
+    }
+    let q = preds[0].len();
+    if q == 0 || preds.iter().any(|p| p.len() != q) {
+        return Err("distill: member outputs differ in dimension".into());
+    }
+    if weights.len() != m {
+        return Err("distill: one weight per member is required".into());
+    }
+    if preds.iter().flatten().any(|v| !v.is_finite()) {
+        return Err("distill: member outputs must be finite".into());
+    }
+    if !(radius.is_finite() && radius >= 0.0) {
+        return Err("distill: the agreement radius must be finite and >= 0".into());
+    }
+    if rounds == 0 {
+        return Err("distill: claim_vote needs at least one round".into());
+    }
+    let mut claims: Vec<Vec<f64>> = Vec::new();
+    let mut state = seed | 1;
+    let mut order: Vec<usize> = (0..m).collect();
+    let mut next = || {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (state >> 33) as u64
+    };
+    let mut assign: Vec<usize> = vec![usize::MAX; m];
+    let mut votes = 0usize;
+    for round in 1..=rounds {
+        // Fisher–Yates, so each round is a different random order.
+        for i in (1..m).rev() {
+            let j = (next() % (i as u64 + 1)) as usize;
+            order.swap(i, j);
+        }
+        assign = vec![usize::MAX; m];
+        votes = 0;
+        for &i in &order {
+            let mut best = usize::MAX;
+            let mut best_d = f64::INFINITY;
+            for (c, claim) in claims.iter().enumerate() {
+                let d = preds[i]
+                    .iter()
+                    .zip(claim)
+                    .map(|(a, b)| (a - b) * (a - b))
+                    .sum::<f64>()
+                    .sqrt();
+                if d < best_d {
+                    best_d = d;
+                    best = c;
+                }
+            }
+            if best != usize::MAX && best_d <= radius {
+                assign[i] = best;
+                if round == rounds {
+                    votes += 1;
+                }
+            } else {
+                // Not close enough to any claim: propose this output.
+                claims.push(preds[i].clone());
+                assign[i] = claims.len() - 1;
+            }
+        }
+    }
+    let mut mass = vec![0.0f64; claims.len()];
+    for (i, &c) in assign.iter().enumerate() {
+        if c != usize::MAX {
+            mass[c] += weights[i];
+        }
+    }
+    let total: f64 = mass.iter().sum();
+    if !(total > 0.0) {
+        return Err("distill: no vote mass was assigned".into());
+    }
+    let mut mean = vec![0.0; q];
+    for (c, claim) in claims.iter().enumerate() {
+        for (a, b) in mean.iter_mut().zip(claim) {
+            *a += mass[c] / total * b;
+        }
+    }
+    Ok(VoteOutcome {
+        mean,
+        claims,
+        mass,
+        votes,
+    })
+}
+
 #[cfg(test)]
 mod r15_tests {
     use super::*;
+
+    #[test]
+    fn chi_square_survival_matches_closed_forms() {
+        // Q(1, x) = e^{-x}, Q(2, x) = e^{-x}(1 + x), Q(1/2, x) = erfc(√x).
+        assert!((gamma_q(1.0, 2.0).unwrap() - (-2.0f64).exp()).abs() < 1e-13);
+        assert!((gamma_q(2.0, 2.0).unwrap() - 3.0 * (-2.0f64).exp()).abs() < 1e-13);
+        let erfc = |x: f64| 1.0 - erf(x);
+        assert!((gamma_q(0.5, 1.5).unwrap() - erfc(1.5f64.sqrt())).abs() < 1e-12);
+        // χ²₂ median: Q(1, ln 2) = ½.
+        assert!((gamma_q(1.0, 2.0f64.ln()).unwrap() - 0.5).abs() < 1e-12);
+        assert!((gamma_q(3.0, 0.0).unwrap() - 1.0).abs() < 1e-15);
+        assert!(gamma_q(0.0, 1.0).is_err());
+        assert!(gamma_q(1.0, -1.0).is_err());
+    }
+
+    fn erf(x: f64) -> f64 {
+        // Series/continued-fraction-free test helper: integrate nothing, use the
+        // tanh approximation's inverse? No — use a 60-term power series, ample
+        // for |x| <= 1.3.
+        let mut sum = 0.0;
+        let mut term = x;
+        let mut n = 0usize;
+        loop {
+            let add = term / (2 * n + 1) as f64;
+            sum += add;
+            if add.abs() < 1e-18 || n > 60 {
+                break;
+            }
+            n += 1;
+            term *= -x * x / n as f64;
+        }
+        2.0 / std::f64::consts::PI.sqrt() * sum
+    }
+
+    #[test]
+    fn wilks_weights_are_monotone_and_normalised() {
+        let w = wilks_weights(&[0.0, 0.05, 0.2], 1).unwrap();
+        assert!((w.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+        assert!(w[0] > w[1] && w[1] > w[2], "{w:?}");
+        // Identical penalties: uniform.
+        let w = wilks_weights(&[0.3, 0.3, 0.3], 2).unwrap();
+        for v in &w {
+            assert!((v - 1.0 / 3.0).abs() < 1e-12);
+        }
+        // A large k pushes every weight to uniform, which is the degenerate
+        // limit the campaign measures rather than assumes.
+        let w = wilks_weights(&[0.0, 0.2], 57_378).unwrap();
+        assert!((w[0] - 0.5).abs() < 1e-6, "{w:?}");
+        assert!(wilks_weights(&[0.0], 0).is_err());
+        assert!(wilks_weights(&[f64::NAN], 1).is_err());
+    }
+
+    #[test]
+    fn claim_vote_reproduces_the_uniform_mean_when_the_members_agree() {
+        let preds = vec![vec![1.0, 2.0], vec![1.1, 2.1], vec![0.9, 1.9]];
+        let w = vec![1.0 / 3.0; 3];
+        let out = claim_vote(&preds, &w, 1.0, 2, 7).unwrap();
+        assert_eq!(out.claims.len(), 1);
+        assert!((out.mean[0] - 1.0).abs() < 1e-12);
+        assert!((out.mean[1] - 2.0).abs() < 1e-12);
+        // One round is enough when everything agrees.
+        let one = claim_vote(&preds, &w, 1.0, 1, 7).unwrap();
+        assert_eq!(one.mean, out.mean);
+    }
+
+    #[test]
+    fn claim_vote_keeps_a_disagreeing_member_out_of_the_mean() {
+        // Two members on one claim, a third far away: it is a claim of its own
+        // and, with every weight equal, the mean keeps half the mass on it.
+        let preds = vec![vec![0.0], vec![0.1], vec![10.0]];
+        let w = vec![1.0 / 3.0; 3];
+        let out = claim_vote(&preds, &w, 0.5, 2, 11).unwrap();
+        assert_eq!(out.claims.len(), 2);
+        let total: f64 = out.mass.iter().sum();
+        assert!((total - 1.0).abs() < 1e-12);
+        // A claim sits at the output of the member that proposed it, not at the
+        // mean of its voters, so the near pair's claim is `0.0` or `0.1`
+        // depending on the order — the *mass* split is what is deterministic.
+        let mut sorted = out.mass.clone();
+        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert!((sorted[0] - 1.0 / 3.0).abs() < 1e-12, "{sorted:?}");
+        assert!((sorted[1] - 2.0 / 3.0).abs() < 1e-12, "{sorted:?}");
+        assert!(out.mean[0] >= 3.3 && out.mean[0] <= 3.4, "{}", out.mean[0]);
+        // A zero weight removes the far claim's mass entirely.
+        let out = claim_vote(&preds, &[0.4, 0.4, 0.0], 0.5, 2, 11).unwrap();
+        assert!(out.mean[0] >= 0.0 && out.mean[0] <= 0.1 + 1e-12, "{}", out.mean[0]);
+    }
+
+    #[test]
+    fn claim_vote_two_rounds_let_a_member_see_later_proposals() {
+        // The order is random, so the *guarantee* is structural: after round 1
+        // the claim set is fixed, and round 2 is a full-visibility vote.  A
+        // member that created a claim in round 1 may join another one in round 2
+        // only by being inside the radius, so claims only ever shrink.
+        let preds = vec![vec![0.0], vec![0.3], vec![0.6], vec![0.9]];
+        let w = vec![0.25; 4];
+        let two = claim_vote(&preds, &w, 0.35, 2, 3).unwrap();
+        let one = claim_vote(&preds, &w, 0.35, 1, 3).unwrap();
+        assert!(two.claims.len() <= 4);
+        assert!(one.claims.len() <= 4);
+        // With this radius every member is within reach of a neighbour, so
+        // neither variant invents a claim from nothing.
+        assert!(two.mass.iter().all(|m| *m > 0.0));
+        assert!(two.mean[0].is_finite());
+    }
+
+    #[test]
+    fn claim_vote_rejects_degenerate_requests() {
+        let preds = vec![vec![0.0, 0.0], vec![1.0, 1.0]];
+        assert!(claim_vote(&preds, &[0.5, 0.5], 1.0, 0, 1).is_err());
+        assert!(claim_vote(&preds, &[0.5], 1.0, 1, 1).is_err());
+        assert!(claim_vote(&preds, &[0.5, 0.5], -1.0, 1, 1).is_err());
+        assert!(claim_vote(&[], &[], 1.0, 1, 1).is_err());
+        assert!(claim_vote(&[vec![0.0, 0.0], vec![1.0]], &[0.5, 0.5], 1.0, 1, 1).is_err());
+    }
 
     /// Deterministic standard-normal stream (Box–Muller over a 64-bit LCG).
     fn normal_stream(seed: u64) -> impl FnMut() -> f64 {

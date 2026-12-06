@@ -10582,10 +10582,16 @@ changing only the correlation, the shared shape *costs* KL rather than saving it
 | `gauss-kl` student (`x`-conditioned) | `1.536305 ± 0.083042` | `1.571397 ± 0.074968` | — |
 
 Every family is individually worse in both rows, so this is not an averaging
-artefact. `R15.7` item 3's premise — that a marginal spread cannot represent
-coherence and a shared state must therefore win — is **not supported** at `M = 3`:
-the member coherence here is small, varies in sign between rows, and does not
-survive pooling from fit rows.
+artefact. The per-row spread of that correlation is large relative to its mean —
+`+0.177` with a sample standard deviation of `0.697` across the `120` test rows (and
+`0.705` across the fit rows) — so the sign is not a property of a row. `R15.7`
+item 3's premise — that a marginal spread cannot represent coherence and a shared
+state must therefore win — is **not supported** at `M = 3`: the pooled fit-row
+shape has the opposite sign to the test rows and costs KL.
+
+The `kl_oracle_scale` column is the control, not a model: it substitutes the target
+row's own diagonal for the predicted scales (the `kl_shared_rmscale` summary key
+names the same quantity) and shows how much of the misfit is scale.
 
 **Finding 2 — the row scale, not the correlation, is the remaining error.** With
 the `x`-conditioned head the joint KL is `1.536` nats/row, and replacing the
@@ -10596,6 +10602,24 @@ scale is `0.024004` / `0.025472` / `0.024574` against a target RMS spread of
 `21`-nat row measures. A shared state imported on top of that head cannot help,
 and the ξ arm is worth testing again only as a *joint* (scale + shape) head, or
 after the scale model is fixed.
+
+**Finding 1b — five members make the shared shape worse, not better.** `M = 5`
+(the same seeds plus two more, so the `M = 3` ensemble is contained exactly; log
+`logs/pcnl_r15_gates/coherent_m5.log`, correction rounds not run) *sharpens* the
+negative:
+
+| `M` | fit-row shape corr | test-row corr (mean ± sd) | `KL(diag)` | `KL(shared)` | `KL(oracle scale)` |
+|---|---|---|---|---|---|
+| `3` | `−0.115` / `−0.092` / `−0.043` | `+0.177 ± 0.062` (`sd 0.697`) | `21.744236 ± 3.210652` | `22.611232 ± 3.152012` | `0.731680 ± 0.058010` |
+| `5` | `−0.127` / `−0.067` / `−0.048` | `+0.287 ± 0.073` (`sd 0.458`) | `12.626660 ± 0.817592` | `13.282428 ± 1.006256` | `0.281460 ± 0.030340` |
+
+With four degrees of freedom instead of two the test-row correlation is *larger* and
+better resolved (`+0.287`, `sd 0.458`), while the fit-row pooled shape stays
+negative — so the coherence is real on the held-out rows and the fit rows simply do
+not carry it. The `x`-conditioned comparison says the same: `0.761931 ± 0.038002`
+diagonal against `0.802577 ± 0.055028` shared, worse in all three families. The
+oracle-scale column also stays non-zero (`0.281`), so even at `M = 5` about a third
+of the residual is the scale model, not the correlation.
 
 **Finding 3 — four correction rounds buy nothing, and the selection never
 moves.** Base mixup pool `480` rows; each round appends `2 × 120` augmented rows
@@ -10621,3 +10645,58 @@ does not transfer.
 
 **Not executed by this entry:** the class-holdout (`ood`) version of either arm,
 a ξ head with a jointly trained scale, `R15.3`–`R15.5`, and `R15.4` Phase 2.
+
+## R15.8 — Wilks-weighted claim-and-vote combination of the member outputs (2026-12-06)
+
+**Executed, not CI-gated.** New library code in `src/distill.rs`: `gamma_q` (regularised
+upper incomplete gamma, so `χ²_k` survival is `Q(k/2, x/2)`), `wilks_weights` (`p_m ∝
+Q(k/2, Φ_m − Φ_min)` from `2ΔΦ ~ χ²_k`, normalised) and `claim_vote` (two-round
+claim-and-vote, vote mass weighted by `p_m`, combined output = mass-weighted mean of the
+claims). Six unit tests: the χ² closed forms (`Q(1,x)=e^{−x}`, `Q(2,x)=e^{−x}(1+x)`,
+`Q(½,x)=erfc√x`, the `χ²₂` median at `ln 2`), monotone/normalised weights including the
+`k = 57,378` uniform limit, agreement reproducing the uniform mean exactly, a disagreeing
+member being kept out, claim sets only shrinking across rounds, and the degenerate
+refusals. Campaigns `r15_distill_gap vote` / `vote 5`, logs
+`logs/pcnl_r15_gates/vote_m3.log` / `vote_m5.log`. Declared grid, fixed before the run:
+radius `z ∈ {0.25, 0.5, 1.0} × σ_row`, `k ∈ {1, 2, 8}`, `rounds ∈ {1, 2}`; the reference
+is the uniform mixture on the same teacher and the same test rows, and only the mean
+changes, so the variance — and `cov90` with it — is held fixed.
+
+**The rule does not beat the uniform mean, and it is never close.** Paired deltas against
+the uniform mixture, three seed families:
+
+| `M` | uniform RMSE | best vote delta | worst vote delta | `cov90` range |
+|---|---|---|---|---|
+| `3` | `0.090030 ± 0.005660` | `−0.000243 ± 0.000397` (`k=2, z=0.5`) | `+0.001034 ± 0.001018` (`k=1, z=1.0`) | `0.900–0.904` |
+| `5` | `0.079833 ± 0.002041` | `−0.000004 ± 0.000096` (`k=2, z=0.25`) | `+0.001897 ± 0.001310` (`k=1, z=1.0`) | `0.960–0.967` |
+
+No cell clears `≥ 2 se` in either direction, and the sign is not even consistent at the
+smallest radius. `NLL` stays within `0.025` of the uniform value in every cell (`M = 3`:
+`−0.0677` … `−0.0267` against `−0.0423`; `M = 5`: `−1.9168` … `−1.8954` against
+`−1.9164`), and `cov90` is unchanged at the printed precision because the variance is
+not part of this rule. `k` is irrelevant in this regime —
+`k = 1` and `k = 8` produce the same sign and the same magnitude to two digits, because a
+Wilks weight from a penalty whose members sit within `~0.2` of each other is essentially
+uniform at every `k` on the grid. **The mechanism never engaged**: `claims_mean` is
+`2.59–2.98` of `3` at `M = 3` and `3.51–4.82` of `5` at `M = 5`, i.e. the members are
+further apart than one row-spread, so almost every member creates its own claim and the
+combined output is a reweighted mean of *all* members — which is why the rule tracks the
+uniform mean to within `0.002` and why widening the radius monotonically *hurts* (at
+`M = 5`: `+0.000009` at `z = 0.25`, `+0.000249` at `z = 0.5`, `+0.001895` at `z = 1.0`).
+Merging two distinct members into one claim discards the law of total variance's between-
+member term, so the direction is the one the deltas show.
+
+**The two rounds are nearly a no-op here.** At `M = 3` `rounds = 1` and `rounds = 2` agree
+to every printed digit; at `M = 5` they differ in the fourth decimal from `z = 0.5` on
+(`+0.000249` vs `+0.000212`, `+0.001895` vs `+0.001897`). The guarantee — every member
+sees all proposals — is satisfied structurally, but with `claims ≈ M` the proposal set is
+already complete after one pass, so the second round has nothing to revise.
+
+**What would have to change for the rule to be interesting:** the members must sometimes
+*agree*, i.e. the ensemble must be tighter than one row-spread (`z ≥ 2`), or the outputs
+must be discrete so two members can propose the same token. Neither holds on this fixture,
+which is the same order-of-spread reason `R15.7`'s shared `ξ` shape does not transfer.
+
+**Not executed by this entry:** the `z ≥ 2` end of the radius grid, the class-holdout
+(`ood`) version, discrete/token outputs, and any weighting that combines a Wilks vote with
+the between-member variance term.
