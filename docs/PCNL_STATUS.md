@@ -10553,3 +10553,71 @@ checks.
 `gauss-kl`/mixup students under these samplers, and `R15.4` Phase 2 / `R15.5`.
 The `57k`-dim student is still fitted by point Adam at a `400`-step cap, so `τ`
 is defined at a capped loss rather than at a converged one.
+
+## R15.7 — the shared-state (`ξ`) covariance head and the disagreement-guided correction rounds (2026-12-06)
+
+**Executed, not CI-gated.** Both arms run on §R15.1's ID splits (240 fit / 120 test
+rows, `ultrabert_20ng4`, the same `M = 3` satisficing-hit-run teacher and the same
+`400`-step Gaussian-KL student). New library code: `distill::SharedStateHead`
+(`Σ_row = D_s (B Bᵀ + floor·I) D_s`; the `q × rank` factor is fit by pooling each
+row's member covariance normalised to unit mean eigenvalue, `rank = 2`,
+`floor = 0.01`, so one random state `ξ` generates a whole coherent output),
+`distill::gaussian_kl_dense` (teacher-first `q×q` KL, the generalisation of
+`gaussian_kl`) and `distill::member_covariance`; five unit tests cover the scalar
+reduction, pooled-correlation recovery, shared-vs-diagonal on a correlated target,
+draw/covariance agreement and the degenerate refusals. Campaign
+`r15_distill_gap coherent`, log `logs/pcnl_r15_gates/coherent_draws.log`. The
+`distill-gap` / `distill-ood` campaigns are untouched and still validate
+byte-exactly.
+
+**Finding 1 — the shared shape does not transfer on this fixture.** The pooled
+train-row correlation is negative in every family (`−0.114576`, `−0.092158`,
+`−0.042592`), while the mean per-test-row member correlation is positive
+(`+0.176811 ± 0.061534`, `n = 3` families). Holding the row scales fixed and
+changing only the correlation, the shared shape *costs* KL rather than saving it:
+
+| scale source | `KL(target ‖ diag)` | `KL(target ‖ shared)` | `KL(target ‖ oracle scale)` |
+|---|---|---|---|
+| `SpreadHead` (R14, mean-affine) | `21.744236 ± 3.210652` | `22.611232 ± 3.152012` | `0.731680 ± 0.058010` |
+| `gauss-kl` student (`x`-conditioned) | `1.536305 ± 0.083042` | `1.571397 ± 0.074968` | — |
+
+Every family is individually worse in both rows, so this is not an averaging
+artefact. `R15.7` item 3's premise — that a marginal spread cannot represent
+coherence and a shared state must therefore win — is **not supported** at `M = 3`:
+the member coherence here is small, varies in sign between rows, and does not
+survive pooling from fit rows.
+
+**Finding 2 — the row scale, not the correlation, is the remaining error.** With
+the `x`-conditioned head the joint KL is `1.536` nats/row, and replacing the
+predicted scales by the target's own diagonal drops it to `0.732`: half the misfit
+is scale, not shape. The legacy mean-affine `SpreadHead` is much worse — its mean
+scale is `0.024004` / `0.025472` / `0.024574` against a target RMS spread of
+`0.089485` / `0.118692` / `0.101576`, about `4×` too small, which is what the
+`21`-nat row measures. A shared state imported on top of that head cannot help,
+and the ξ arm is worth testing again only as a *joint* (scale + shape) head, or
+after the scale model is fixed.
+
+**Finding 3 — four correction rounds buy nothing, and the selection never
+moves.** Base mixup pool `480` rows; each round appends `2 × 120` augmented rows
+(the least-confident half of the fit set, re-augmented), `720` rows total. Paired
+against round 0 across the three families:
+
+| round | `rmse_delta` | `nll_delta` | `cov90` |
+|---|---|---|---|
+| 1 | `+0.006358 ± 0.007046` | `−0.090576 ± 0.177395` | `0.745833` |
+| 2 | `−0.022285 ± 0.037447` | `−0.352673 ± 0.543679` | `0.780556` |
+| 3 | `−0.005530 ± 0.023561` | `−0.282814 ± 0.444536` | `0.781944` |
+| 4 | `−0.001510 ± 0.044915` | `+0.053652 ± 0.683276` | `0.751389` |
+
+Every round is inside one standard error of round 0 (`0.736111 ± 0.047771`
+coverage), and with `3` families the intervals are `2`-df. The re-selection is
+identical every round — `jaccard_vs_prev = 1.000000` in all `9` transitions — so
+the student's disagreement ranking is the teacher's row structure, not its own:
+"round `k`" is round 0 plus the same `120` rows augmented again, never a
+shrinking correction set. The paper's arm re-masks positions inside a *generated
+sequence* where the first-phase model's own uncertainty is the signal; here the
+signal does not change between rounds, which is the concrete reason this port
+does not transfer.
+
+**Not executed by this entry:** the class-holdout (`ood`) version of either arm,
+a ξ head with a jointly trained scale, `R15.3`–`R15.5`, and `R15.4` Phase 2.

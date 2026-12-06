@@ -16,8 +16,15 @@
 //! Distillation transfers functions only on the transfer input support; the
 //! campaigns must check OOD fidelity separately, and teacher outputs never
 //! enter the evidence log.
+//!
+//! R15.7 adds the **joint** counterpart to the per-coordinate spread: a
+//! [`SharedStateHead`] whose covariance is `D_s (B Bᵀ) D_s` with one factor `B`
+//! shared by all rows and one random state `ξ` shared by all coordinates of a
+//! draw, plus [`gaussian_kl_dense`] to score it against a member covariance that
+//! a diagonal model cannot represent.
 
 use crate::ensemble_diag::kl_divergence;
+use nalgebra::DMatrix;
 use serde::{Deserialize, Serialize};
 
 /// Numerically stable softmax.
@@ -729,9 +736,413 @@ pub fn importance_weighted_teacher(
     Some((mean, var))
 }
 
+// ---------------------------------------------------------------------------
+// R15.7 — the shared-state (`ξ`) covariance head.
+// ---------------------------------------------------------------------------
+
+/// Sample covariance (`ddof = 1`) of `draws`, one `q`-vector per member, in
+/// row-major `q×q` form.  A covariance needs at least two members.
+pub fn member_covariance(draws: &[Vec<f64>]) -> Result<Vec<f64>, String> {
+    let m = draws.len();
+    if m < 2 {
+        return Err("distill: a covariance needs at least two members".into());
+    }
+    let q = draws[0].len();
+    if q == 0 || draws.iter().any(|d| d.len() != q) {
+        return Err("distill: member draws differ in dimension".into());
+    }
+    if draws.iter().flatten().any(|v| !v.is_finite()) {
+        return Err("distill: member draws must be finite".into());
+    }
+    let mut mean = vec![0.0; q];
+    for d in draws {
+        for c in 0..q {
+            mean[c] += d[c] / m as f64;
+        }
+    }
+    let mut cov = vec![0.0; q * q];
+    for d in draws {
+        for i in 0..q {
+            for j in 0..q {
+                cov[i * q + j] += (d[i] - mean[i]) * (d[j] - mean[j]);
+            }
+        }
+    }
+    let denom = (m - 1) as f64;
+    for v in cov.iter_mut() {
+        *v /= denom;
+    }
+    Ok(cov)
+}
+
+/// Exact `KL(N(μ_t, Σ_t) ‖ N(μ_s, Σ_s))` in nats, both covariances row-major
+/// `q×q` and positive definite.  Teacher first, like [`gaussian_kl`] and
+/// [`gaussian_kl_rows`], whose diagonal case this generalises: a diagonal
+/// covariance cannot see a correlation at all, which is why `R15.7` needs this.
+pub fn gaussian_kl_dense(
+    mean_teacher: &[f64],
+    cov_teacher: &[f64],
+    mean_student: &[f64],
+    cov_student: &[f64],
+) -> Result<f64, String> {
+    let q = mean_teacher.len();
+    if q == 0
+        || mean_student.len() != q
+        || cov_teacher.len() != q * q
+        || cov_student.len() != q * q
+    {
+        return Err("distill: dense KL dimensions disagree".into());
+    }
+    let t = DMatrix::from_row_slice(q, q, cov_teacher);
+    let s = DMatrix::from_row_slice(q, q, cov_student);
+    let chol_t = t
+        .clone()
+        .cholesky()
+        .ok_or("distill: teacher covariance is not positive definite")?;
+    let chol_s = s
+        .clone()
+        .cholesky()
+        .ok_or("distill: student covariance is not positive definite")?;
+    // tr(Σ_s⁻¹ Σ_t)
+    let solved = chol_s.solve(&t);
+    let mut tr = 0.0;
+    for i in 0..q {
+        tr += solved[(i, i)];
+    }
+    let mut diff = nalgebra::DVector::from_row_slice(mean_teacher);
+    diff -= nalgebra::DVector::from_row_slice(mean_student);
+    // `z = Σ_s⁻¹ d`, so the quadratic form is `dᵀ z` — not `zᵀ z`, which would be
+    // `dᵀ Σ_s⁻² d`.
+    let z = chol_s.solve(&diff);
+    let quad = diff.dot(&z);
+    let mut ln_det_t = 0.0;
+    let mut ln_det_s = 0.0;
+    for i in 0..q {
+        ln_det_t += 2.0 * chol_t.l()[(i, i)].abs().ln();
+        ln_det_s += 2.0 * chol_s.l()[(i, i)].abs().ln();
+    }
+    let kl = 0.5 * (tr + quad - q as f64 + ln_det_s - ln_det_t);
+    if kl.is_finite() {
+        Ok(kl)
+    } else {
+        Err("distill: dense KL is not finite".into())
+    }
+}
+
+/// A **joint** output covariance that a single forward pass can sample:
+/// `Σ_row = D_s·(B Bᵀ + floor·I)·D_s`, where `D_s` holds the row's own
+/// per-coordinate scales and `B` is a `q × rank` factor **shared by every row**.
+///
+/// The distinction from [`SpreadHead`] is the point of the type.  `SpreadHead`
+/// fits `q` independent variances, so its covariance is diagonal and its draw is
+/// `q` independent numbers; when the ensemble's members disagree *together*
+/// (member 1 high on both coordinates, member 2 low on both), no diagonal model
+/// can represent that, and a single-pass student built on it emits an incoherent
+/// sample.  `B Bᵀ` carries exactly that shared part, and `ξ ∼ N(0, I_rank)` is
+/// the state all coordinates of one draw are conditioned on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SharedStateHead {
+    q: usize,
+    rank: usize,
+    /// `q × rank` factor `B`, row-major.
+    factor: Vec<f64>,
+    /// Numerical floor added to the shape's diagonal (kept out of [`Self::draw`]).
+    floor: f64,
+}
+
+impl SharedStateHead {
+    /// Fit the shared shape from member draws, one `Vec<Vec<f64>>` of `q`-vectors
+    /// per row.  Each row's covariance is normalised to unit mean eigenvalue
+    /// before pooling, so a row with a large overall spread does not dominate the
+    /// *shape*; the row's own scale is then supplied at serving time by `D_s`.
+    pub fn fit_from_members(
+        rows: &[Vec<Vec<f64>>],
+        rank: usize,
+        floor: f64,
+    ) -> Result<Self, String> {
+        if rows.is_empty() {
+            return Err("distill: shared-state fit needs rows".into());
+        }
+        if rank == 0 {
+            return Err("distill: shared-state rank must be positive".into());
+        }
+        if !floor.is_finite() || floor < 0.0 {
+            return Err("distill: shared-state floor must be finite and >= 0".into());
+        }
+        let q = rows[0][0].len();
+        let mut acc = vec![0.0; q * q];
+        let mut used = 0usize;
+        for draws in rows {
+            let cov = member_covariance(draws)?;
+            if cov.len() != q * q {
+                return Err("distill: shared-state rows differ in dimension".into());
+            }
+            let tr: f64 = (0..q).map(|i| cov[i * q + i]).sum();
+            if !(tr > 0.0) {
+                continue;
+            }
+            let unit = q as f64 / tr;
+            for (a, c) in acc.iter_mut().zip(&cov) {
+                *a += c * unit;
+            }
+            used += 1;
+        }
+        if used == 0 {
+            return Err("distill: every row has a degenerate member covariance".into());
+        }
+        for a in acc.iter_mut() {
+            *a /= used as f64;
+        }
+        // Symmetrise before the eigendecomposition (the pool is symmetric up to
+        // floating point, and `symmetric_eigen` reads only one triangle).
+        for i in 0..q {
+            for j in (i + 1)..q {
+                let m = 0.5 * (acc[i * q + j] + acc[j * q + i]);
+                acc[i * q + j] = m;
+                acc[j * q + i] = m;
+            }
+        }
+        let shape = DMatrix::from_row_slice(q, q, &acc);
+        let eig = shape.symmetric_eigen();
+        let mut order: Vec<usize> = (0..q).collect();
+        order.sort_by(|&a, &b| {
+            eig.eigenvalues[b]
+                .partial_cmp(&eig.eigenvalues[a])
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let r = rank.min(q);
+        let mut factor = vec![0.0; q * r];
+        for (k, &j) in order.iter().take(r).enumerate() {
+            let lam = eig.eigenvalues[j].max(0.0).sqrt();
+            for i in 0..q {
+                factor[i * r + k] = eig.eigenvectors[(i, j)] * lam;
+            }
+        }
+        Ok(Self {
+            q,
+            rank: r,
+            factor,
+            floor,
+        })
+    }
+
+    pub fn q(&self) -> usize {
+        self.q
+    }
+
+    pub fn rank(&self) -> usize {
+        self.rank
+    }
+
+    pub fn floor(&self) -> f64 {
+        self.floor
+    }
+
+    /// `B Bᵀ` — the shared correlation shape, unit mean eigenvalue at fit time.
+    pub fn shape(&self) -> Vec<f64> {
+        let mut s = vec![0.0; self.q * self.q];
+        for i in 0..self.q {
+            for j in 0..self.q {
+                s[i * self.q + j] = (0..self.rank)
+                    .map(|k| self.factor[i * self.rank + k] * self.factor[j * self.rank + k])
+                    .sum();
+            }
+        }
+        s
+    }
+
+    /// `Σ = D_s (B Bᵀ + floor·I) D_s` for one row's per-coordinate scales.
+    pub fn covariance(&self, scales: &[f64]) -> Result<Vec<f64>, String> {
+        if scales.len() != self.q || scales.iter().any(|s| !s.is_finite() || *s <= 0.0) {
+            return Err("distill: shared-state scales must be positive and match q".into());
+        }
+        let mut s = self.shape();
+        for i in 0..self.q {
+            s[i * self.q + i] += self.floor;
+        }
+        for i in 0..self.q {
+            for j in 0..self.q {
+                s[i * self.q + j] *= scales[i] * scales[j];
+            }
+        }
+        Ok(s)
+    }
+
+    /// One joint draw: `y_c = s_c·(B ξ)_c`, all coordinates conditioned on the
+    /// same `ξ`.
+    pub fn draw(&self, scales: &[f64], xi: &[f64]) -> Result<Vec<f64>, String> {
+        if xi.len() != self.rank {
+            return Err("distill: shared state has the wrong length".into());
+        }
+        if scales.len() != self.q || scales.iter().any(|s| !s.is_finite() || *s <= 0.0) {
+            return Err("distill: shared-state scales must be positive and match q".into());
+        }
+        if xi.iter().any(|v| !v.is_finite()) {
+            return Err("distill: shared state must be finite".into());
+        }
+        Ok((0..self.q)
+            .map(|i| {
+                scales[i]
+                    * (0..self.rank)
+                        .map(|k| self.factor[i * self.rank + k] * xi[k])
+                        .sum::<f64>()
+            })
+            .collect())
+    }
+
+    /// `KL(N(0, Σ_target) ‖ N(0, Σ_row))` — the covariance-only comparison, with
+    /// the mean left out because a distilled student's mean error is measured
+    /// separately and this asks only about coherence.
+    pub fn kl_to_covariance(&self, scales: &[f64], target_cov: &[f64]) -> Result<f64, String> {
+        let cov = self.covariance(scales)?;
+        let zero = vec![0.0; self.q];
+        gaussian_kl_dense(&zero, target_cov, &zero, &cov)
+    }
+}
+
 #[cfg(test)]
 mod r15_tests {
     use super::*;
+
+    /// Deterministic standard-normal stream (Box–Muller over a 64-bit LCG).
+    fn normal_stream(seed: u64) -> impl FnMut() -> f64 {
+        let mut state = seed | 1;
+        let mut spare: Option<f64> = None;
+        move || {
+            if let Some(s) = spare.take() {
+                return s;
+            }
+            let mut uniform = || {
+                state = state
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                ((state >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+            };
+            let (u, v) = (uniform(), uniform());
+            let r = (-2.0 * u.ln()).sqrt();
+            spare = Some(r * (2.0 * std::f64::consts::PI * v).sin());
+            r * (2.0 * std::f64::consts::PI * v).cos()
+        }
+    }
+
+    #[test]
+    fn dense_kl_reduces_to_the_scalar_form() {
+        // q = 1 is the marginal identity, signs and constants included.
+        let dense = gaussian_kl_dense(&[0.0], &[4.0], &[0.0], &[1.0]).unwrap();
+        assert!((dense - gaussian_kl(0.0, 4.0, 0.0, 1.0).unwrap()).abs() < 1e-12);
+        // Equal covariances: 0 for any q.
+        let cov = vec![2.0, 0.3, 0.3, 1.0];
+        assert!(
+            gaussian_kl_dense(&[1.0, -1.0], &cov, &[1.0, -1.0], &cov)
+                .unwrap()
+                .abs()
+                < 1e-12
+        );
+        // Diagonal teacher and student: exactly the sum of the per-coordinate KLs.
+        let kl = gaussian_kl_dense(
+            &[1.0, 2.0],
+            &[2.0, 0.0, 0.0, 2.0],
+            &[0.0, 0.0],
+            &[1.0, 0.0, 0.0, 3.0],
+        )
+        .unwrap();
+        let rows = gaussian_kl_rows(
+            &[1.0, 2.0],
+            &[2.0, 2.0],
+            &[0.0, 0.0],
+            &[1.0, 3.0],
+            2,
+        )
+        .unwrap();
+        assert!((kl - rows).abs() < 1e-12, "dense {kl} vs rows {rows}");
+        // A covariance that is not positive definite is refused, not approximated.
+        assert!(gaussian_kl_dense(&[0.0], &[1.0], &[0.0], &[-1.0]).is_err());
+    }
+
+    #[test]
+    fn shared_state_fit_recovers_a_pooled_correlation() {
+        // Ten rows, three members each, common correlation 0.8 on the pool: the
+        // fit must see the shape through the row-wise normalisation.
+        let mut n = normal_stream(7);
+        let rows: Vec<Vec<Vec<f64>>> = (0..10)
+            .map(|k| {
+                (0..3)
+                    .map(|_| {
+                        let a = n();
+                        let b = 0.8 * a + 0.6 * n();
+                        let scale = 1.0 + 0.1 * k as f64;
+                        vec![scale * a, scale * b]
+                    })
+                    .collect()
+            })
+            .collect();
+        let head = SharedStateHead::fit_from_members(&rows, 2, 0.0).unwrap();
+        assert_eq!(head.q(), 2);
+        assert_eq!(head.rank(), 2);
+        let shape = head.shape();
+        let corr = shape[1] / (shape[0] * shape[3]).sqrt();
+        assert!(corr > 0.4, "pooled correlation {corr} did not survive the fit");
+        // Unit mean eigenvalue after the row-wise normalisation.
+        let mean_eig = 0.5 * (shape[0] + shape[3]);
+        assert!((mean_eig - 1.0).abs() < 0.25, "mean eigenvalue {mean_eig}");
+    }
+
+    #[test]
+    fn shared_state_beats_the_diagonal_on_a_correlated_target() {
+        // The target disagrees with itself coherently: a diagonal model is the
+        // best it can do, and the shared factor is exact.
+        let target = vec![1.0, 0.9, 0.9, 1.0];
+        let head = SharedStateHead::fit_from_members(
+            &[vec![vec![1.0, 1.0], vec![-1.0, -1.0], vec![0.0, 0.0]]],
+            1,
+            0.05,
+        )
+        .unwrap();
+        let kl = head.kl_to_covariance(&[1.0, 1.0], &target).unwrap();
+        // Best diagonal (unit variances): KL(N(0,I) ‖ N(0,Σ)) > 0 for any off-diagonal.
+        let diagonal = gaussian_kl_dense(&[0.0; 2], &[1.0, 0.0, 0.0, 1.0], &[0.0; 2], &target).unwrap();
+        assert!(kl < diagonal, "shared {kl} should beat diagonal {diagonal}");
+        assert!(diagonal > 0.1);
+    }
+
+    #[test]
+    fn shared_state_draws_reproduce_its_covariance() {
+        let head = SharedStateHead::fit_from_members(
+            &[vec![vec![1.0, -1.0], vec![-1.0, 1.0], vec![0.0, 0.0]]],
+            1,
+            0.0,
+        )
+        .unwrap();
+        let scales = [1.0, 2.0];
+        let want = head.covariance(&scales).unwrap();
+        let mut n = normal_stream(11);
+        let draws: Vec<Vec<f64>> = (0..2000)
+            .map(|_| head.draw(&scales, &[n()]).unwrap())
+            .collect();
+        let got = member_covariance(&draws).unwrap();
+        // rank 1 with one member pattern: correlation is ±1 by construction.
+        let corr = |c: &[f64]| c[1] / (c[0] * c[3]).sqrt();
+        assert!((corr(&got) - corr(&want)).abs() < 0.05, "{}" , corr(&got));
+        assert!((got[0] / want[0] - 1.0).abs() < 0.15);
+    }
+
+    #[test]
+    fn shared_state_rejects_degenerate_requests() {
+        let rows = [vec![vec![0.0, 0.0], vec![0.0, 0.0]]];
+        assert!(SharedStateHead::fit_from_members(&rows, 1, 0.0).is_err());
+        assert!(SharedStateHead::fit_from_members(&rows, 0, 0.0).is_err());
+        let head = SharedStateHead::fit_from_members(
+            &[vec![vec![1.0, 0.0], vec![-1.0, 0.0], vec![0.0, 1.0]]],
+            1,
+            0.0,
+        )
+        .unwrap();
+        assert!(head.draw(&[1.0, 1.0], &[]).is_err());
+        assert!(head.draw(&[0.0, 1.0], &[0.0]).is_err());
+        assert!(head.draw(&[1.0], &[0.0]).is_err());
+        assert!(head.covariance(&[1.0, f64::NAN]).is_err());
+        assert!(member_covariance(&[vec![1.0, 1.0]]).is_err());
+    }
 
     #[test]
     fn gaussian_kl_matches_its_closed_forms() {
