@@ -10892,6 +10892,67 @@ which retires the "the rule needs off-support rows" explanation along with the `
 discrete-output ones. **Not executed by this entry:** `M > 5`, `z ≥ 2`, and a vote that
 retains the between-member variance.
 
+### R15.8b — the all-see-all two-round probability vote (planned, not executed)
+
+**Not executed.** The rule below changes the *unit* of the vote: round 1 still
+puts one answer per model on the table, but round 2 asks every model for a
+probability over **all** of those answers, so the combination is a weighted
+average of distributions rather than a weighted average of claim positions.
+It also drops the teacher/sampler machinery entirely — the members are `K =
+10` independently trained models, not an ensemble drawn from one pcnl run.
+
+**Protocol.**
+
+1. **Members.** Train `K = 10` standard transformers, one per random seed: the
+   parameter initialisation and the minibatch order are independent, and no
+   member is warm-started from another. Each model carries the penalty
+   `Φ_m` its own training minimised. No pcnl sampler, no shared teacher, no
+   `WarmEntry`/`satisficing` pool.
+2. **Round 1 — proposals.** Visit the models in a uniformly random order.
+   Model `m` emits one answer `a_m` (its own decoded output). Proposals
+   accumulate as the order is walked, so a late model sees the earlier
+   proposals but not the later ones, and the order is the only randomness the
+   structure adds.
+3. **Round 2 — scores.** Every model `m` returns `q_m ∈ Δ^{K}`, a probability
+   for each answer `a_1 … a_K`. This round starts only after all `K`
+   proposals exist, so **every model sees every proposed answer at least
+   once** — that is the guarantee the two rounds buy, and the reason round 1
+   is ordered while round 2 is not.
+4. **Member weight.** `p_m ∝ Q(k/2, Φ_m − Φ_min)`, the same `χ²_k` survival
+   (Wilks) weight as `wilks_weights`, normalised over the `K` members. It is
+   the only place the models' own penalties enter; the answers' content never
+   changes a weight.
+5. **Combination.** `q = Σ_m p_m q_m`, then report `argmax q` together with
+   the distribution (entropy and top probability are the natural agreement
+   statistics). A plain answer vote is the special case where each `q_m` is
+   one-hot on that model's preferred proposal; scoring all `K` answers is the
+   point of round 2, so the full `q_m` is the declared arm.
+
+**Why this is a different packet from §R15.8/§R15.8a.** In `claim_vote` a member
+chooses between *joining one claim* or *creating one*, membership is binary and
+the vote mass of a claim is a sum of member weights; here a member scores every
+proposal, so two models that rank the proposals differently still contribute a
+full comparison rather than one bucket each. There is no radius/`z` grid and no
+claim count to interpret: the diagnostics are the entropy of `q` and the
+per-model agreement matrix `q_m`, and a claim-like "how many distinct answers"
+is just the support of the round-1 proposal set. It also has no pcnl
+dependency at all, so it can be run on any `K`-model harness without the
+`gauss-kl` student, the `ultrabert_20ng4` fixture, or a CUDA build.
+
+**What the code would need.** `distill` currently exposes `claim_vote` /
+`claim_vote_with_between_variance` only, and both take member *positions* and
+build claims internally; this rule instead needs a function over a precomputed
+`K × K` score matrix plus the `p` vector (the `wilks_weights` half already
+exists and is reusable unchanged). That function does not exist yet, and no
+campaign/log records it, so the packet is declared here and not measured.
+
+**Acceptance, to be fixed before the run.** The comparison is the equal-weight
+mixture of the same `K` answers (the `q_m = one-hot` control) on the same rows;
+the packet is a positive only if the paired delta clears `≥ 2 se` across the
+seed families and the direction reproduces at a second `K` — the same two-
+member-count rule §R15.8a was held to after its single-`M` cells failed to
+replicate.
+
 ## R15.4 Phase 2 and R15.5 — status reconciled against this ledger (2026-12-06)
 
 **Not executed.** Recorded as an entry of its own because the plan's status table listed both
