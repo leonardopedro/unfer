@@ -136,6 +136,11 @@ scripts/gen-phi4-fixtures
 cargo test -p fock_sirk --test phi4_momentum_sirk   # 19 tests; 32.8 s test time
                                                     # (64 s wall) in release on the host of record
 
+# the timings quoted in this note against the checked-in record — the `cargo
+# test` half of `scripts/check-phi4-doc-timings.py` (that script also hashes
+# the §2 digest rows and reads the §8.5 tables)
+cargo test -p fock_sirk --test phi4_doc_timings
+
 # the counts stated above (and in §1 and §8.9/§8.10) are gated against the
 # `#[test]` counts in the two sources; a drift is a failure, not a typo
 scripts/check-phi4-doc-counts.py
