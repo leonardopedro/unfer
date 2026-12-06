@@ -22,6 +22,8 @@
 #   PHI4_OUT         accumulated record (default target/tmp/phi4_cells.json)
 #   PHI4_BIN         example binary (default target/release/examples/phi4_momentum_sirk)
 #   PHI4_CELLS       comma list of cells to *re-run* even if already recorded
+#   PHI4_EXTENDED_CUTOFFS  set to 1 to sweep the `C = 26 ... 44` extension cells;
+#                    without it this script refuses to run one and says so
 #   PHI4_IDLE_MAX    load1 below which the host counts as idle (default 2.5)
 #   PHI4_BURST_MAX   load1 at which the cell is abandoned (default 6.0)
 #   PHI4_IDLE_SAMPLES consecutive idle samples required (default 10, 30 s apart)
@@ -46,6 +48,12 @@ IDLE_MAX="${PHI4_IDLE_MAX:-2.5}"
 BURST_MAX="${PHI4_BURST_MAX:-6.0}"
 IDLE_SAMPLES="${PHI4_IDLE_SAMPLES:-10}"
 REDO="${PHI4_CELLS:-}"
+# Mirrors `SWEEP_CUTOFF_CEILING` in fock_sirk/examples/phi4_momentum_sirk.rs.
+# Above it the example declines to measure a cell unless PHI4_EXTENDED_CUTOFFS=1
+# and instead reuses (or marks as "not run") its selection, which the driver
+# would happily merge and log as measured — the silent carry-over this guard
+# exists to stop.
+EXTENDED_CUTOFF_CEILING=24
 LOGDIR="$(dirname "$OUT")/phi4_cells_log"
 mkdir -p "$LOGDIR" "$(dirname "$OUT")"
 
@@ -127,12 +135,35 @@ if [ "${#cells[@]}" -eq 0 ]; then
     exit 1
 fi
 
-pending=0
+pending_cells=()
 for cell in "${cells[@]}"; do
     # Skip a recorded cell unless PHI4_CELLS explicitly asks to re-run it.
     if has_cell "$cell" && { [ -z "$REDO" ] || [[ ",$REDO," != *",$cell,"* ]]; }; then
         continue
     fi
+    pending_cells+=("$cell")
+done
+
+# Refuse an extension cell up front, before any base cell burns a quiet window:
+# the example would not measure it without the flag.
+if [ "${PHI4_EXTENDED_CUTOFFS:-}" != 1 ]; then
+    for cell in "${pending_cells[@]}"; do
+        if [[ "$cell" =~ \.C([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" -gt "$EXTENDED_CUTOFF_CEILING" ]; then
+            cat >&2 <<EOF
+PHI4_EXTENDED_CUTOFFS is unset, but $cell is above the C = $EXTENDED_CUTOFF_CEILING
+ceiling: the example would carry that cell over (or record it as "not run")
+instead of measuring it, and this driver would log it as measured.
+Set PHI4_EXTENDED_CUTOFFS=1 to sweep the extension cells:
+
+    PHI4_EXTENDED_CUTOFFS=1 $0
+EOF
+            exit 1
+        fi
+    done
+fi
+
+pending=0
+for cell in "${pending_cells[@]}"; do
     pending=$((pending + 1))
     run_cell "$cell"
     rc=$?
