@@ -414,16 +414,36 @@ runtime value produces **no row** — `Totality` rule 1 admits exactly that shap
 and its count is not a number, so rounding it to the type's range would certify a
 claim nobody made. `../australVM/mm0/rows/LoopRows.{mm0,mm1}` is the instance.
 
+**P2's target half has a producer, from the same walk.** The gap §8.1 left was
+that `Compiler_cps` decides releases per function, so nothing carried a per-value
+edge count. It does not need to carry one: a release is a *statement* in the CPS
+— `Discard (App ("<symbol>__free", [Var value]))`, emitted at the `match` on a
+checked-adapter union and after a cross-module call — so `RefinementRows.release_rows`
+(`../australVM/lib/RefinementRows.ml`) walks the lowered functions and reports one
+row per (function, released value): the symbol the edge calls, the number of edges,
+and `settled` when there is exactly one. That is the hypothesis
+`p2_a_settled_row_has_one_target_edge` takes, and
+`../australVM/mm0/rows/Release.{mm0,mm1}` is the instance; the test that produces
+it (`test/CpsLoopLoweringTest.ml`) lowers an `rs_*` import whose declared result
+is `Option[Int64]`, so the row comes from real lowered code rather than a
+hand-built CPS.
+
+What the row does *not* carry is `uses`: which source consumption the edge belongs
+to is `linearity_certificate.mm0`'s timeline, and the producer does not invent a
+second count for it. So the script pins the target half — `edges == 1` for a
+settled row, refusing a value released twice — and the pairing of the two counts
+stays the labelling §8 describes. A value the lowering does not release produces
+**no row**, for the same reason a runtime-bound loop does not.
+
 What it is worth, said plainly: MM0's `Idx` is uninterpreted, so the *comparisons*
 are decided by the script — that is the trusted edge §8 names, and the instance
 ties the build's figures to the clauses and re-derives each span's containment
 through `le_sum_bound` (and each loop's bound through the ledger's two P1 cores),
 so a producer that drops a fact cannot produce the instance. What it is not: a
-decision procedure inside MM0, and not a producer for the remaining clauses. P2,
-P4 and P5 rows still have none — P2's target edge count is not reported per row
-(`Compiler_cps` decides releases per function, not per value), P4's erasure is
-measured per build rather than per pass, and P5's bounds come from the Why3 leg
-and the trusted edges.
+decision procedure inside MM0, and not a producer for the remaining clauses. P4
+and P5 rows still have none — P4's erasure is measured per build rather than per
+pass, and P5's bounds come from the Why3 leg and the trusted edges — and P2's
+`uses` half is the certificate's, not the producer's.
 
 ---
 
@@ -447,8 +467,8 @@ without a counterexample is not a claim:
 and requires the *named* refusal, so weakening the check turns it red rather than
 quietly widening the claim:
 
-* P1 — a `while` loop is refused by the package totality pass ("`while` loop is not
-  bounded"), so an unbounded loop cannot reach the relation at all;
+* P1 — a `while` loop is refused by the package totality pass ("package modules
+  iterate by fold only"), so an unbounded loop cannot reach the relation at all;
 * P2 — a linear record destructured twice and a release written before a `return` that
   also consumes it are both refused "has already been consumed";
 * P3 — one `&![Pointer[T], R]` handed to two `spanWrite`s is refused, naming the borrow
