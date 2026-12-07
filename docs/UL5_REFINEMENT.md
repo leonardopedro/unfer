@@ -468,6 +468,36 @@ proves is unchanged and deliberately thin: the range is non-empty, and a
 non-negative range holds a non-negative value — nothing about `au_f64_*`.
 `../australVM/mm0/rows/Enclosure.{mm0,mm1}` is the instance.
 
+**The row set states its own denominator.** A row's arithmetic can hold row by
+row while the build is missing subjects: a walk that skips a branch reports one
+fewer loop, and every row it does report is true. So each producer returns its
+rows *with* a denominator, and the two are checked against each other before
+anything is stated. `RefinementRows.count_loops`/`count_discards`
+(`../australVM/lib/RefinementRows.ml`) walk the statement tree knowing only its
+shape — no literal environment, no release-symbol test — and the producing walks
+must have visited exactly that many subjects, or `loop_rows`/`release_rows`
+raise `Incomplete` rather than return a shorter set. `RefinementRows.merge`
+re-checks the pairing it is handed (a caller that filtered rows after the
+producer measured them is refused), and the denominator travels into the rows
+document as `coverage`:
+
+```json
+"coverage": {"loops": {"visited": 2, "rows": 2, "uncountable": 0}}
+```
+
+`scripts/refinement-ledger-rows` re-derives that arithmetic (`check_coverage`):
+each clause's `rows` must equal the rows actually emitted, loops must satisfy
+`visited = rows + uncountable`, releases must name no more values than the
+release sites the lowering emitted, and a non-empty row group with no `coverage`
+entry is refused — a build that emits fewer rows than it accounted for is caught
+here even when the producer did not run on this tree. The `uncountable` figure is
+the honest half of P1's runtime-bound case: the loop is counted, and the absence
+of a row is a stated number rather than a silent one. Three suite tests pin the
+producer side (`../australVM/test/CpsLoopLoweringTest.ml`: the fixture's two loops
+are both accounted for, a runtime bound reports `uncountable: 1`, and `merge`
+refuses a row set shorter than its denominator), and the script's selftest
+refuses each way a document can be short.
+
 **The pass-emission edge is written down.** §8 says the ledger's production is a
 trusted edge; `../australVM/mm0/trusted_edges.json` is where it is named, and
 `scripts/check-trusted-edges` holds the file to the tree. Each edge records what
@@ -480,10 +510,13 @@ that has moved fails instead of trusting nothing. The same script resolves every
 committed P5 row's `origin`: `proved`, or `trusted:<edge>` naming an edge of kind
 `native_bridge` in that file — a row inheriting an enclosure from an edge nobody
 declared is refused rather than trusted, which is how §6.5's condition stops
-being prose. `verify-invariants` runs the checker and its selftest. What stays
-open is row *completeness*: a producer that silently emitted fewer rows is not
-something MM0 — or this file — can see, which is why the falsification table in
-§9 stays mandatory in CI.
+being prose. `verify-invariants` runs the checker and its selftest. Row *completeness* is
+checked next to the figures instead of left to the falsification table: the
+producers' denominators, `merge`'s re-check and `check_coverage` above make a
+build that emits fewer rows than it accounted for a refusal rather than a
+shorter artifact. What that cannot do is invent a subject the tree itself does
+not have — a loop the lowering never emitted is not a row anybody can count — so
+the falsification table in §9 stays mandatory in CI.
 
 What it is worth, said plainly: MM0's `Idx` is uninterpreted, so the *comparisons*
 are decided by the script — that is the trusted edge §8 names, and the instance
