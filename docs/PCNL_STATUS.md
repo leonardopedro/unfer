@@ -11336,7 +11336,7 @@ caps, a non-diagonal Gaussian carry inside the kernel, and any Lean obligation (
 
 ## R15.4 Phase 2 — the scaled transformer-RL campaign (executed 2026-12-07)
 
-`examples/r15_transformer_rl.rs` → `logs/pcnl_r15_gates/transformer_rl.log` (144 printed
+`examples/r15_transformer_rl.rs` → `logs/pcnl_r15_gates/transformer_rl.log` (157 printed
 lines, exit 0; the replay on this host is `~3 min`). Declared before the first run and widened
 only in the seed count: corpus `(96, 16, 16)` trajectories of horizon `8` = `768` train / `128`
 test transitions against `704` (`d = 8`) / `224` (`d = 4`) parameters — `1.09` transitions per
@@ -11416,15 +11416,21 @@ metric-dependent rather than settled.
 
 ### Per-step BMA against once-per-episode member draws
 
+Both readouts score the same objects, so both contrasts are paired and clustered on the seed
+family rather than built from the two arms' separate SEs: the NLL pair is one scored
+sequence per family, and the return pair shares the rollout starts and action-noise seeds
+(`family * 131 + i`). The `±` below is the SE of the five family deltas.
+
 Per-step mixture NLL is below the once-per-episode draw in `5/5` families
-(`−0.054000` / `−0.037556` / `−0.032542` / `−0.080012` / `−0.063983`), but the return delta is
-`−0.045047 ± 0.117112` — BMA *worse* on return, better in only `2/5` families
-(`+0.078532` / `+0.286592` / `−0.001987` / `−0.401547` / `−0.186826`), the opposite sign from
-the three-family run's `+0.121046 ± 0.085975`. Neither metric clears `2 se` and the two now
-disagree in sign, so the honest record is that the per-step mixture buys a consistent small NLL
-improvement and no measurable return, and that the earlier "both metrics agree" reading was a
-three-family artifact. On the length-1 tier the two readouts coincide by construction (one
-scored pair per sequence), which the log prints as `bma_minus_episode=+0.000000`.
+(`−0.054000` / `−0.037556` / `−0.032542` / `−0.080012` / `−0.063983`, clustered
+`−0.053619 ± 0.008679`, `6.2 se`), but the return delta is `−0.045047 ± 0.117112`
+(`0.38 se`) — BMA *worse* on return, better in only `2/5` families (`+0.078532` / `+0.286592` /
+`−0.001987` / `−0.401547` / `−0.186826`), the opposite sign from the three-family run's
+`+0.121046 ± 0.085975`. The two now disagree in sign, so the honest record is that the per-step
+mixture buys a consistent small NLL improvement — the only contrast here that clears `2 se` —
+and no measurable return, and that the earlier "both metrics agree" reading was a three-family
+artifact. On the length-1 tier the two readouts coincide by construction (one scored pair per
+sequence), which the log prints as `bma_minus_episode=+0.000000`.
 
 ### Mixed-pool distillation does not close the gap, and `S5`'s bound does not bind
 
@@ -11439,12 +11445,22 @@ factor is `36`):
 | `compressed` (`224`) | mixed | `0.003009 ± 0.000310` | `0.019479–0.023837` | `0.013685–0.074497` | `32.19–75.10` |
 
 - **The mixed pool does not close Phase 1's off-visitation gap** — if anything it is nominally
-  worse: mixed minus visited is `+0.000126` at the same width (mixed better in `2/5` families)
-  and `+0.000359` compressed (mixed better in `2/5`), `0.4` and `0.7` naive SEs of the
-  difference. Adding perturbed copies and one DAgger round of the initial student's own rollout
-  states (pool sizes `61–72` → `232–260`) does not measurably move the visitation-weighted KL,
-  so the Phase 1 deficit is not a "the pool only contains states the teacher visits" problem at
-  this scale.
+  worse. Both pools train the same student seed inside a family, so the contrast is paired on
+  the family (`mixed − visited`, one delta per family):
+
+  | student | `701` | `702` | `703` | `704` | `705` | aggregate | better in |
+  |---|---|---|---|---|---|---|---|
+  | `same` | `−0.000019` | `+0.000078` | `+0.000575` | `−0.000082` | `+0.000079` | `+0.000126 ± 0.000116` (`1.09 se`) | `2/5` |
+  | `compressed` | `−0.000139` | `+0.000252` | `−0.000060` | `+0.000519` | `+0.001221` | `+0.000359 ± 0.000245` (`1.46 se`) | `2/5` |
+
+  The earlier `0.4` / `0.7` naive SEs combined the two pooled arm SEs as if independent
+  (`0.000319` and `0.000546`). Pairing tightens that to `0.000116` and `0.000245` — the same
+  direction the return contrast moved — but the point estimate is unchanged, so the honest
+  reading is a `1.09` / `1.46 se` wash, not the stronger "no effect" the pooled SEs implied.
+  Adding perturbed copies and one DAgger round of the initial student's own rollout states
+  (pool sizes `61–72` → `232–260`) does not measurably move the visitation-weighted KL, so the
+  Phase 1 deficit is not a "the pool only contains states the teacher visits" problem at this
+  scale.
 - All `20` student rows satisfy `kl_vis ≤ τ` (`τ = 0.811–0.831`). At `KL ≤ 0.003` that clause
   is not a discriminating test and is recorded as passed-but-uninformative, not as a win.
 - **The bound is valid and non-identifying at `H = 8`.** With `worst_kl` in
@@ -11476,14 +11492,15 @@ replayed by name. Its `shape_ok` asserts the declared campaign rather than "one 
 line": the exact protocol line (corpus, widths, Adam/rollout/visitation budgets, fixed
 `return_span = 10.809000`), `4` arm rows for each of `701`–`705` and `20` in total, `40`
 return rows, `5` BMA rows, `20` diversity rows, `20` distillation rows all with
-`kl_le_tau=true`, `10` paired rows, `2` paired aggregates pinned at `families=5`, `4`/`8`/`4`
-NLL/return/bound aggregates and `runtime_ok families=5`; the per-family loop is what keeps a
+`kl_le_tau=true`, `10` paired rows, `10` paired distillation rows, `2` paired aggregates, one
+BMA NLL contrast and two distillation contrasts pinned at `families=5` — `3` contrast
+aggregates in total — `4`/`8`/`4` NLL/return/bound aggregates and `runtime_ok families=5`; the per-family loop is what keeps a
 rerun that quietly drops two seeds from passing on aggregate counts alone. The `r15_4b=`
 prefix was added to the shared summary regex in both the shell filter and the `--compare-only`
 Python comparator, so these lines are compared rather than silently dropped. Measured:
 `./scripts/check-pcnl-r15-gates --check-manifest` exit `0` (`r14 gate evidence ok:
 transformer-rl`, all eleven rows) and `./scripts/check-pcnl-r15-gates transformer-rl` →
-`transformer-rl ok (144 summary lines)`, exit `0`. The row is not in the plain R14 sweep nor in the default `R15_ROWS` dispatch set —
+`transformer-rl ok (157 summary lines)`, exit `0`. The row is not in the plain R14 sweep nor in the default `R15_ROWS` dispatch set —
 it is replayed only when named, like every other R15 row.
 
 `R15.5` is no longer in this reconciliation: it is executed above, and its two runs are

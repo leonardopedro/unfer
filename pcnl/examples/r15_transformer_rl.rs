@@ -24,12 +24,17 @@
 //! * **BMA vs once-per-episode member draws.** With two independently
 //!   initialised members per family, the readout is compared as a per-step
 //!   Bayesian model average (every member votes at every step) against drawing
-//!   one member per episode and using it for the whole rollout.
+//!   one member per episode and using it for the whole rollout.  The two share
+//!   the rollout starts, so the contrast is paired per start and clustered by
+//!   seed family, like the return-aware one.
 //! * **Mixed-pool distillation.** Visited-only against visited + perturbed +
 //!   one DAgger round of the student's own rollout states, for two student
 //!   widths.  Reported with the visitation-weighted KL/TV, the per-step
 //!   worst-case KL, and the exact horizon-scaled `S5` bound
-//!   `½·R_span·H(H+1)·√(KL/2)` — the `½H(H+1)` factor Phase 1 omitted.
+//!   `½·R_span·H(H+1)·√(KL/2)` — the `½H(H+1)` factor Phase 1 omitted.  Both
+//!   pools train the same student seed inside a family, so the mixed-minus-
+//!   visited difference is reported per family and clustered on the family
+//!   rather than rebuilt from the two pooled arm SEs.
 //!
 //! Declared reductions, fixed before the run: five seed families × two
 //! members, `250` Adam steps at `lr = 2e-3`, no hit-and-run or constrained
@@ -550,6 +555,13 @@ fn main() {
     let mut start_returns: BTreeMap<(String, &'static str, u64), Vec<f64>> = BTreeMap::new();
     let mut paired_rows: BTreeMap<(String, String), Vec<(f64, usize)>> = BTreeMap::new();
     let mut distill_rows: BTreeMap<(String, String), Vec<f64>> = BTreeMap::new();
+    // Mixed-minus-visited visitation-weighted KL, one value per family (both
+    // pools train the same student seed), so the aggregate interval is
+    // clustered on the family instead of a difference of pooled arm SEs.
+    let mut distill_delta_rows: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    // BMA-minus-episode NLL on the sequence tier, one value per family, so the
+    // readability contrast is clustered on the family like the return one.
+    let mut bma_nll_deltas: Vec<f64> = Vec::new();
     let mut diversity: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     let mut bounds: BTreeMap<String, Vec<f64>> = BTreeMap::new();
 
@@ -685,6 +697,13 @@ fn main() {
                 sh.flat_size(),
                 bma - episode
             );
+            // The length-1 tiers score one pair per sequence, so the two
+            // readouts coincide there by construction; the sequence tier is
+            // where the per-step mixture and the episode draw differ, and its
+            // per-family deltas are what the clustered aggregate summarises.
+            if *name == "fullseq-nll" {
+                bma_nll_deltas.push(bma - episode);
+            }
 
             // Nominal and shifted returns of the BMA policy, clustered by start.
             for (kind, nominal) in [("nominal", true), ("shifted", false)] {
@@ -782,6 +801,7 @@ fn main() {
         }
         let teacher_mixed = teacher_at(&fullseq_nll, &shapes, &mixed_states);
 
+        let mut family_kl: BTreeMap<(&'static str, &'static str), f64> = BTreeMap::new();
         for (sname, sh) in [("same", &shapes), ("compressed", &small)] {
             for (pool, states, weights, teacher) in [
                 ("visited", &vis_states, &vis_w, &teacher_vis),
@@ -815,7 +835,16 @@ fn main() {
                     .entry(format!("{sname}-{pool}"))
                     .or_default()
                     .push(bound);
+                family_kl.insert((sname, pool), kl);
             }
+        }
+        for sname in ["same", "compressed"] {
+            let delta = family_kl[&(sname, "mixed")] - family_kl[&(sname, "visited")];
+            println!("r15_4b=mixed_vs_visited family={family} student={sname} delta={delta:+.6}");
+            distill_delta_rows
+                .entry(sname.to_string())
+                .or_default()
+                .push(delta);
         }
     }
 
@@ -873,6 +902,20 @@ fn main() {
         let (m, se) = mean_se(values);
         println!(
             "r15_4b=aggregate student={sname} pool={pool} metric=kl_vis mean={m:.6} se={se:.6}"
+        );
+    }
+    for (sname, values) in &distill_delta_rows {
+        let (m, se) = mean_se(values);
+        println!(
+            "r15_4b=aggregate contrast=mixed_vs_visited student={sname} delta_mean={m:+.6} se={se:.6} families={}",
+            values.len()
+        );
+    }
+    {
+        let (m, se) = mean_se(&bma_nll_deltas);
+        println!(
+            "r15_4b=aggregate contrast=bma_nll_vs_episode delta_mean={m:+.6} se={se:.6} families={}",
+            bma_nll_deltas.len()
         );
     }
     for (arm, values) in &diversity {

@@ -575,6 +575,12 @@ shape_ok() {
     # `families=5` is what keeps a shrunken rerun from passing.
     [ "$(grep -cE '^r15_4b=paired family=[0-9]+ split=(nominal|shifted) contrast=per-step-return_vs-per-step-nll delta=[-+0-9.]+ se=[0-9.]+ starts=24$' "$file")" -eq 10 ] || return 1
     [ "$(grep -cE '^r15_4b=paired_contrast contrast=per-step-return_vs-per-step-nll split=(nominal|shifted) delta_mean=[-+0-9.]+ se=[0-9.]+ families=5 starts=24 separates=(true|false)$' "$file")" -eq 2 ] || return 1
+    # Mixed-pool distillation paired by family: both pools train the same
+    # student seed, so the contrast is ten per-family deltas plus two
+    # family-clustered aggregates -- not the difference of two pooled arm SEs.
+    [ "$(grep -cE '^r15_4b=mixed_vs_visited family=[0-9]+ student=(same|compressed) delta=[-+0-9.]+$' "$file")" -eq 10 ] || return 1
+    [ "$(grep -cE '^r15_4b=aggregate contrast=mixed_vs_visited student=(same|compressed) delta_mean=[-+0-9.]+ se=[0-9.]+ families=5$' "$file")" -eq 2 ] || return 1
+    [ "$(grep -cE '^r15_4b=aggregate contrast=bma_nll_vs_episode delta_mean=[-+0-9.]+ se=[0-9.]+ families=5$' "$file")" -eq 1 ] || return 1
     [ "$(grep -cE '^r15_4b=aggregate arm=[a-z0-9-]+ split=test metric=test_nll ' "$file")" -eq 4 ] || return 1
     [ "$(grep -cE '^r15_4b=aggregate arm=[a-z0-9-]+ split=(nominal|shifted) metric=return ' "$file")" -eq 8 ] || return 1
     [ "$(grep -cE '^r15_4b=aggregate bound=' "$file")" -eq 4 ] || return 1
