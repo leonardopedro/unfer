@@ -853,7 +853,7 @@ fn main() {
     // action-noise seed (`family * 131 + i`), so the estimand is the mean of
     // the per-start differences rather than a difference of pooled means:
     // pairing removes the start-to-start variance that dominates the unpaired
-    // SEs.  The aggregate is the mean of the three family deltas with the
+    // SEs.  The aggregate is the mean of the five family deltas with the
     // family as the cluster; `separates` is the declared rule that this
     // interval excludes zero at two standard errors.
     for split in ["nominal", "shifted"] {
@@ -881,7 +881,7 @@ fn main() {
         );
     }
 
-    // --- Aggregates over the three families.
+    // --- Aggregates over the five families.
     for ((arm, split), values) in &nll_rows {
         let (m, se) = mean_se(values);
         println!("r15_4b=aggregate arm={arm} split={split} metric=test_nll mean={m:.6} se={se:.6}");
