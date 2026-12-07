@@ -273,7 +273,11 @@ jobs:
           if [ "$status" -ne 0 ]; then
             echo "X9: re-checking out pinned ../timepiece and retrying once" >&2
             rm -rf ../timepiece
-            bash scripts/checkout-sibling timepiece ../timepiece >> /tmp/attribution.log 2>&1
+            # The redirect sits on a group, not on the helper line: X7 reads the
+            # invocation's arguments and a `>>` there looks like a third one.
+            {
+              bash scripts/checkout-sibling timepiece ../timepiece
+            } >> /tmp/attribution.log 2>&1
             bash scripts/check-attribution >> /tmp/attribution.log 2>&1
             status=$?
           fi

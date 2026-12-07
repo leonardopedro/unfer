@@ -38,8 +38,20 @@
 # check, and nothing is under safestos/gpu, so the workspace builds exactly the
 # avm-gpu sources it built before. master's tip the same day (cdb954f7) is
 # deliberately NOT picked up: a pin that chases the tip is not a pin.
+#
+# Bumped australVM to c4afe7c3 on 2026-12-07, because b1388646 no longer
+# describes the dependency graph `Cargo.lock` resolves. `safestos/gpu` gained
+# an optional `winit 0.30` under its `device` feature in 7e480cc2, and
+# `fock_sirk` path-deps that crate with `features = ["device"]`, so the lock
+# carries the 68-package winit/wayland/objc2 subtree the older pin does not
+# declare. Every `--locked` job then died before compiling anything:
+# `cannot update the lock file ... because --locked was passed` (reproduced in
+# a worktree: `cargo metadata --offline --locked` exits 101 at b1388646 and 0
+# at c4afe7c3, against this file's dynamic-arctic row). c4afe7c3 is the
+# published merge on origin/master that contains 7e480cc2 -- a commit, not a
+# branch tip, so this is still a pin.
 dynamic-arctic https://github.com/leonardopedro/dynamic-arctic.git main   ced862d689940f7abca9bb2bf38f3f32cb398793
-australVM      https://github.com/leonardopedro/australVM.git      master b13886461d350155a8e4e5a34355d8852ed87df3
+australVM      https://github.com/leonardopedro/australVM.git      master c4afe7c3617d05a0df6bbbeb5adf420b2e20abe8
 velysterm      https://github.com/leonardopedro/velysterm.git      main   d21e008a52bb61bc4d471898f7fd198ce89db5ed
 timepiece      https://github.com/leonardopedro/timepiece.git      main   586b659acc54c0af03de5892560ad4d3245e5c67
 emthin         https://github.com/leonardopedro/emthin.git         main   79a517cf7c1ab887e4934c297bcbd229c2106244
