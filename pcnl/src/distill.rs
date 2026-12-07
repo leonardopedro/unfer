@@ -1609,10 +1609,7 @@ fn soft_vote_outcome(
         }
     }
     let argmax = (0..q.len())
-        .max_by(|&a, &b| {
-            q[a].partial_cmp(&q[b])
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
+        .max_by(|&a, &b| q[a].partial_cmp(&q[b]).unwrap_or(std::cmp::Ordering::Equal))
         .unwrap_or(0);
     let entropy = -q
         .iter()
@@ -1946,11 +1943,7 @@ mod r15_tests {
         // uniform distribution, which is the most spread a three-point vote can
         // be.  Warm: every row is nearly flat, so the mixture stays near uniform
         // but leans toward each member's own answer, so its entropy is lower.
-        assert!(
-            (cold.entropy - 3f64.ln()).abs() < 1e-8,
-            "{}",
-            cold.entropy
-        );
+        assert!((cold.entropy - 3f64.ln()).abs() < 1e-8, "{}", cold.entropy);
         let warm = soft_vote(&scores, &positions, &[0.0, 0.0, 0.0], 2, 4.0).unwrap();
         assert!(
             warm.entropy < cold.entropy - 1e-6 && warm.top > 1.0 / 3.0,

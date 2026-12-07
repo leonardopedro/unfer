@@ -43,9 +43,7 @@ use pcnl::policy_rl::{
     member_return_states, policy_at, probs_of, state_batch, visitation,
 };
 use pcnl::rl_track::action_distribution_diversity;
-use pcnl::vector_model::{
-    EnergyTarget, HitRunConfig, run_chain_with_covariances, run_hit_and_run,
-};
+use pcnl::vector_model::{EnergyTarget, HitRunConfig, run_chain_with_covariances, run_hit_and_run};
 use std::time::Instant;
 
 const ACTIONS: usize = 5;
@@ -56,7 +54,6 @@ type PolicyArm = Box<dyn Fn(&Context) -> Vec<f64>>;
 fn dev() -> Device {
     Device::Cpu
 }
-
 
 /// Plain Adam over a flat parameter vector with a tensor-gradient closure.
 fn adam(
@@ -86,9 +83,6 @@ fn adam(
     }
     Some(last)
 }
-
-
-
 
 /// Plain gradient descent (`theta -= lr * grad`), used only for the κ_R curve
 /// so the gradient magnitude κ_R scales is not normalised away.
@@ -142,8 +136,6 @@ fn mean_se(xs: &[f64]) -> (f64, f64) {
     let var = xs.iter().map(|x| (x - m).powi(2)).sum::<f64>() / (xs.len() - 1) as f64;
     (m, (var / xs.len() as f64).sqrt())
 }
-
-
 
 fn main() {
     let started = Instant::now();

@@ -57,9 +57,9 @@ use pcnl::normalize::NormGrad;
 use pcnl::policy_model::{DtBatch, DtShapes, dt_loss_and_grad, init_flat};
 use pcnl::policy_readout::dt_step_distributions;
 use pcnl::policy_rl::{TransformerReturnTarget, policy_at, state_batch};
+use pcnl::rl_track::action_distribution_diversity;
 use pcnl::vector_model::EnergyTarget;
 use rand::SeedableRng;
-use pcnl::rl_track::action_distribution_diversity;
 
 const HORIZON: usize = 8;
 const TRAIN: usize = 96;
@@ -84,7 +84,10 @@ fn dev() -> Device {
 }
 
 fn flat(t: &Tensor) -> Vec<f32> {
-    t.flatten_all().expect("flat").to_vec1::<f32>().expect("vec")
+    t.flatten_all()
+        .expect("flat")
+        .to_vec1::<f32>()
+        .expect("vec")
 }
 
 fn mean(xs: &[f64]) -> f64 {
@@ -188,7 +191,11 @@ fn trajectory_batch(corpus: &Corpus, edges: &[f32]) -> DtBatch {
     for traj in &corpus.trajectories {
         // `Corpus` records `horizon + 1` states (the terminal one is not a
         // scored step), so the sequence is the `horizon` scored transitions.
-        assert_eq!(traj.actions.len(), t, "corpus trajectories are horizon-long");
+        assert_eq!(
+            traj.actions.len(),
+            t,
+            "corpus trajectories are horizon-long"
+        );
         for i in 0..traj.actions.len() {
             state.extend_from_slice(&traj.states[i]);
             rtg.push(bin_of(traj.rtgs[i], edges));
@@ -280,7 +287,9 @@ fn episode_probs(
     let mut chosen = vec![0usize; b];
     let mut s = seed ^ 0x9e37_79b9_7f4a_7c15;
     for c in chosen.iter_mut() {
-        s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         *c = (s >> 33) as usize % members.len().max(1);
     }
     let mut all: Vec<Vec<Vec<f64>>> = Vec::with_capacity(members.len());
@@ -309,10 +318,7 @@ fn rollout(
     let mut x = start;
     let mut total = 0.0;
     for _ in 0..HORIZON {
-        let probs: Vec<Vec<f64>> = members
-            .iter()
-            .map(|m| policy_at(m, shapes, x))
-            .collect();
+        let probs: Vec<Vec<f64>> = members.iter().map(|m| policy_at(m, shapes, x)).collect();
         let p = mean_probs(&probs);
         let u: f64 = rand::Rng::random(&mut rng);
         let mut acc = 0.0;
@@ -395,10 +401,7 @@ fn visited(
             let key = ((x[0] * 4.0).round() as i32, (x[1] * 4.0).round() as i32);
             counts.entry(key).or_insert((0, x)).0 += 1;
             total += 1;
-            let probs: Vec<Vec<f64>> = members
-                .iter()
-                .map(|m| policy_at(m, shapes, x))
-                .collect();
+            let probs: Vec<Vec<f64>> = members.iter().map(|m| policy_at(m, shapes, x)).collect();
             let p = mean_probs(&probs);
             let u: f64 = rand::Rng::random(&mut rng);
             let mut acc = 0.0;
@@ -447,7 +450,11 @@ fn train_student(
     let n = states.len();
     let a = shapes.action_vocab;
     let tt = Tensor::from_vec(
-        teacher.iter().flatten().map(|v| *v as f32).collect::<Vec<f32>>(),
+        teacher
+            .iter()
+            .flatten()
+            .map(|v| *v as f32)
+            .collect::<Vec<f32>>(),
         (n, a),
         &dev(),
     )
@@ -584,8 +591,8 @@ fn main() {
         let mut train_nlls = Vec::new();
         for th in &per_step_ref {
             let t = Tensor::from_vec(th.clone(), th.len(), &dev()).expect("theta");
-            let d = dt_step_distributions(&t, &shapes, Variant::Standard, &step_batch)
-                .expect("dists");
+            let d =
+                dt_step_distributions(&t, &shapes, Variant::Standard, &step_batch).expect("dists");
             train_nlls.push(nll_of(&d, &targets));
         }
         let tau = mean(&train_nlls) + 0.05;
@@ -657,14 +664,11 @@ fn main() {
                 // same state/action pairs from the per-step batch instead.
                 let t: Vec<Tensor> = members
                     .iter()
-                    .map(|th| {
-                        Tensor::from_vec(th.clone(), th.len(), &dev()).expect("theta")
-                    })
+                    .map(|th| Tensor::from_vec(th.clone(), th.len(), &dev()).expect("theta"))
                     .collect();
                 let mut dists: Vec<Vec<f64>> = Vec::new();
                 for tt in &t {
-                    let d = dt_step_distributions(tt, sh, Variant::Standard, eval)
-                        .expect("dists");
+                    let d = dt_step_distributions(tt, sh, Variant::Standard, eval).expect("dists");
                     if dists.is_empty() {
                         dists = d;
                     } else {
@@ -731,7 +735,13 @@ fn main() {
                     for (i, x) in starts_here.iter().enumerate() {
                         let pick = ((rng_seed >> 3) as usize + i) % members.len();
                         rng_seed = rng_seed.wrapping_mul(6364136223846793005).wrapping_add(1);
-                        single.push(rollout(&env, &[members[pick].clone()], sh, *x, family * 131 + i as u64));
+                        single.push(rollout(
+                            &env,
+                            &[members[pick].clone()],
+                            sh,
+                            *x,
+                            family * 131 + i as u64,
+                        ));
                     }
                     let cluster: Vec<usize> = (0..ROLLOUTS).collect();
                     let (delta, dse) = clustered_delta(&values, &single, &cluster);
@@ -750,15 +760,9 @@ fn main() {
         for (name, sh, members, _) in &arms {
             let policies: Vec<Vec<Vec<f64>>> = members
                 .iter()
-                .map(|th| {
-                    test_states
-                        .iter()
-                        .map(|x| policy_at(th, sh, *x))
-                        .collect()
-                })
+                .map(|th| test_states.iter().map(|x| policy_at(th, sh, *x)).collect())
                 .collect();
-            let (mean_tv, worst_tv) =
-                action_distribution_diversity(&policies).expect("diversity");
+            let (mean_tv, worst_tv) = action_distribution_diversity(&policies).expect("diversity");
             println!(
                 "r15_4b=diversity family={family} arm={name} mean_tv={mean_tv:.6} worst_tv={worst_tv:.6}"
             );
@@ -778,7 +782,9 @@ fn main() {
         let mut s = family ^ 0x00c0_ffee;
         for (x, w) in vis_states.iter().zip(&vis_w) {
             for j in 0..2 {
-                s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
                 let u = ((s >> 11) as f64 / (1u64 << 53) as f64) - 0.5;
                 let v = (((s >> 33) as f64 / (1u64 << 31) as f64) - 0.5) as f32;
                 mixed_states.push([
@@ -793,8 +799,13 @@ fn main() {
         // add the states it visits, so the pool covers where a distilled policy
         // would actually go rather than only where the teacher goes.
         let student_zero = flat(&init_flat(&shapes, 0.1, family + 55));
-        let (dagger_states, _) =
-            visited(&env, &[student_zero], &shapes, VISIT_EPISODES / 2, family + 41);
+        let (dagger_states, _) = visited(
+            &env,
+            &[student_zero],
+            &shapes,
+            VISIT_EPISODES / 2,
+            family + 41,
+        );
         for (i, x) in dagger_states.iter().enumerate() {
             mixed_states.push(*x);
             mixed_w.push(vis_w[i % vis_w.len()] * 0.25);
@@ -819,8 +830,8 @@ fn main() {
                 let kl_max = worst_kl(teacher, &got);
                 // `S5`: `½·R_span·H(H+1)·√(KL_max/2)`, with the per-step
                 // worst-case KL over the pool's own states.
-                let bound = pinsker_return_bound(span, HORIZON, (kl_max / 2.0).sqrt())
-                    .expect("bound");
+                let bound =
+                    pinsker_return_bound(span, HORIZON, (kl_max / 2.0).sqrt()).expect("bound");
                 println!(
                     "r15_4b=distill family={family} student={sname} params={} pool={pool} states={} kl_vis={kl:.6} tv_vis={tv:.6} worst_kl={kl_max:.6} bound={bound:.6} kl_le_tau={} tau={tau:.6}",
                     sh.flat_size(),

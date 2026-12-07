@@ -120,7 +120,9 @@ impl<T: EnergyTarget + ?Sized> EnergyTarget for PerRow<'_, T> {
         let (u, g) = self.inner.energy_and_grad(theta)?;
         Some((
             u / self.n,
-            g.into_iter().map(|x| (f64::from(x) / self.n) as f32).collect(),
+            g.into_iter()
+                .map(|x| (f64::from(x) / self.n) as f32)
+                .collect(),
         ))
     }
 }
@@ -271,10 +273,7 @@ fn main() {
                 by.extend(t.iter().map(|v| f64::from(*v)));
             }
             assert!(!by.is_empty(), "{name} class {class} block is empty");
-            blocks.push(Block {
-                x: bx,
-                y: by,
-            });
+            blocks.push(Block { x: bx, y: by });
 
             let mut sx = Vec::new();
             let mut sy = Vec::new();
@@ -440,8 +439,8 @@ fn main() {
                 .push(arm_started.elapsed().as_secs_f64());
 
             // The posterior summary and the next round's carry.
-            let q = DiagonalPosterior::from_particles(&particles, SUMMARY_STD_FLOOR)
-                .expect("summary");
+            let q =
+                DiagonalPosterior::from_particles(&particles, SUMMARY_STD_FLOOR).expect("summary");
             let mut c_next = Vec::with_capacity(dim);
             for (s, c0) in q.std().iter().zip(&prior_c0) {
                 let var = f64::from(*s).powi(2);
@@ -731,7 +730,11 @@ fn main() {
         let nlls = &agg.nll[&(arm.clone(), round, slice)];
         let (mean, se) = mean_se(values);
         let (nll_mean, nll_se) = mean_se(nlls);
-        let kind = if slice == round { "current" } else { "retained" };
+        let kind = if slice == round {
+            "current"
+        } else {
+            "retained"
+        };
         println!(
             "r15_5=aggregate arm={arm} round={round} test_slice={slice} kind={kind} rmse_mean={mean:.6} rmse_se={se:.6} nll_mean={nll_mean:.6} nll_se={nll_se:.6} seeds={}",
             values.len()

@@ -426,7 +426,11 @@ fn main() {
         let (mean, se) = mean_se(per_family);
         let (uniform_mean, _) = mean_se(&uniform_by_family[k_members]);
         let negative = per_family.iter().filter(|d| **d < 0.0).count();
-        let se_units = if se > 0.0 { (mean / se).abs() } else { f64::INFINITY };
+        let se_units = if se > 0.0 {
+            (mean / se).abs()
+        } else {
+            f64::INFINITY
+        };
         println!(
             "r15_8b=summary K={k_members} {arm} rmse_mean={:.6} se={se:.6} \
              delta_mean={mean:+.6} delta_se={se:.6} se_units={se_units:.2} \
@@ -436,5 +440,8 @@ fn main() {
         );
     }
 
-    println!("r15_8b=runtime_ok families={} params={params}", FAMILIES.len());
+    println!(
+        "r15_8b=runtime_ok families={} params={params}",
+        FAMILIES.len()
+    );
 }

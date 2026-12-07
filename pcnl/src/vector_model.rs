@@ -2883,7 +2883,14 @@ pub fn run_hit_and_run<T: EnergyTarget>(
     theta0: Vec<f32>,
     seed: u64,
 ) -> candle_core::Result<HmcChain> {
-    run_hit_and_run_at(target, &vec![0.0; prior_c.len()], prior_c, config, theta0, seed)
+    run_hit_and_run_at(
+        target,
+        &vec![0.0; prior_c.len()],
+        prior_c,
+        config,
+        theta0,
+        seed,
+    )
 }
 
 /// Hit-and-run with a **non-zero prior mean** `N(prior_mu, diag prior_c)`.
@@ -2936,7 +2943,15 @@ pub fn run_subspace_hit_and_run<T: EnergyTarget>(
     seed: u64,
 ) -> candle_core::Result<HmcChain> {
     let rays = RayFamily::with_basis(prior_c, basis, tangent_prob)?;
-    run_slice_chain(target, &vec![0.0; prior_c.len()], prior_c, &rays, config, theta0, seed)
+    run_slice_chain(
+        target,
+        &vec![0.0; prior_c.len()],
+        prior_c,
+        &rays,
+        config,
+        theta0,
+        seed,
+    )
 }
 
 #[cfg(test)]
@@ -3099,15 +3114,8 @@ mod tests {
             max_expand: 32,
             max_shrink: 32,
         };
-        let out = run_hit_and_run_at(
-            &target,
-            &prior_mu,
-            &prior_c,
-            cfg,
-            vec![0.0, 0.0],
-            31,
-        )
-        .unwrap();
+        let out =
+            run_hit_and_run_at(&target, &prior_mu, &prior_c, cfg, vec![0.0, 0.0], 31).unwrap();
         quadratic_draws_agree(&out.draws, &mean, &cov, 0.1);
     }
 
@@ -3142,8 +3150,7 @@ mod tests {
         assert_eq!(a.grad_evals, b.grad_evals);
         // A wrong-sized or non-finite mean is refused, not silently ignored.
         assert!(
-            run_hit_and_run_at(&target, &[0.0], &prior_c, cfg.clone(), vec![0.0, 0.0], 5)
-                .is_err()
+            run_hit_and_run_at(&target, &[0.0], &prior_c, cfg.clone(), vec![0.0, 0.0], 5).is_err()
         );
         assert!(
             run_hit_and_run_at(&target, &[f64::NAN, 0.0], &prior_c, cfg, vec![0.0, 0.0], 5)

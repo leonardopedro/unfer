@@ -442,10 +442,10 @@ mod tests {
         assert!(gauss_kl_diag(&[0.0], &[1.0], &[0.0, 1.0], &[1.0, 1.0]).is_none());
 
         // The summary method agrees with the free function on a 2-D case.
-        let a = DiagonalPosterior::from_particles(&[vec![0.0f32, 1.0], vec![2.0, 3.0]], 0.25)
-            .unwrap();
-        let b = DiagonalPosterior::from_particles(&[vec![0.0f32, 1.0], vec![1.0, 1.0]], 0.25)
-            .unwrap();
+        let a =
+            DiagonalPosterior::from_particles(&[vec![0.0f32, 1.0], vec![2.0, 3.0]], 0.25).unwrap();
+        let b =
+            DiagonalPosterior::from_particles(&[vec![0.0f32, 1.0], vec![1.0, 1.0]], 0.25).unwrap();
         let direct = gauss_kl_diag(&[1.0, 2.0], &[2.0, 2.0], &[0.5, 1.0], &[0.5, 0.0625]).unwrap();
         let method = a.kl_to(&b).unwrap();
         // `f32` summaries lose a few digits against the exact `f64` inputs.

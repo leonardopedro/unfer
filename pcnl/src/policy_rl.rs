@@ -62,11 +62,7 @@ pub fn state_batch(states: &[[f32; 2]], acts: &[u32]) -> DtBatch {
 }
 
 /// `[n, action_vocab]` policy probabilities at the state slot.
-pub fn probs_of(
-    theta: &Tensor,
-    shapes: &DtShapes,
-    batch: &DtBatch,
-) -> candle_core::Result<Tensor> {
+pub fn probs_of(theta: &Tensor, shapes: &DtShapes, batch: &DtBatch) -> candle_core::Result<Tensor> {
     let logits = dt_forward(theta, shapes, Variant::Standard, batch, NormGrad::Stopped)?;
     let n = batch.batch_size();
     softmax(
@@ -506,12 +502,7 @@ mod tests {
     }
 
     fn corpus() -> (Vec<[f32; 2]>, Vec<u32>) {
-        let states = vec![
-            [0.1f32, -0.2],
-            [-0.3, 0.4],
-            [0.0, 0.0],
-            [0.5, 0.1],
-        ];
+        let states = vec![[0.1f32, -0.2], [-0.3, 0.4], [0.0, 0.0], [0.5, 0.1]];
         let acts = vec![0u32, 3, 1, 4];
         (states, acts)
     }
