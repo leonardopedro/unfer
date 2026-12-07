@@ -1,0 +1,151 @@
+r15_8=protocol fixture=ultrabert_20ng4 fit_rows=240 test_rows=120 members=3 seeds=3 radii=[0.25, 0.5, 1.0] ks=[1, 2, 8] rounds=[1, 2] paired_against=uniform_mixture
+r15_8=protocol_vt fixture=ultrabert_20ng4 fit_rows=240 test_rows=120 members=3 seeds=3 damping=[0.25, 1.0] rounds=2 paired_against=uniform_mixture
+r15_8=reference family=101 arm=uniform_mixture rmse=0.086230 cov90=0.891667 nll=0.087883
+r15_8=arm family=101 k=1 z=0.25 rounds=1 weight_spread=0.086952 claims_mean=2.983333 rmse=0.088792 cov90=0.891667 nll=0.102673 rmse_delta=0.002563
+r15_8=arm family=101 k=1 z=0.25 rounds=2 weight_spread=0.086952 claims_mean=2.983333 rmse=0.088792 cov90=0.891667 nll=0.102673 rmse_delta=0.002563
+r15_8=arm_vt family=101 k=1 z=0.25 rounds=2 damping=0.25 weight_spread=0.086952 claims_mean=2.983333 rmse=0.088822 cov90=0.891667 nll=0.102474 rmse_delta=0.002592
+r15_8=arm_vt family=101 k=1 z=0.25 rounds=2 damping=1 weight_spread=0.086952 claims_mean=2.983333 rmse=0.088800 cov90=0.891667 nll=0.102622 rmse_delta=0.002570
+r15_8=arm family=101 k=1 z=0.5 rounds=1 weight_spread=0.086952 claims_mean=2.933333 rmse=0.088729 cov90=0.891667 nll=0.043228 rmse_delta=0.002499
+r15_8=arm family=101 k=1 z=0.5 rounds=2 weight_spread=0.086952 claims_mean=2.933333 rmse=0.088729 cov90=0.891667 nll=0.043228 rmse_delta=0.002499
+r15_8=arm_vt family=101 k=1 z=0.5 rounds=2 damping=0.25 weight_spread=0.086952 claims_mean=2.933333 rmse=0.088745 cov90=0.891667 nll=0.045629 rmse_delta=0.002515
+r15_8=arm_vt family=101 k=1 z=0.5 rounds=2 damping=1 weight_spread=0.086952 claims_mean=2.933333 rmse=0.088729 cov90=0.891667 nll=0.043799 rmse_delta=0.002499
+r15_8=arm family=101 k=1 z=1 rounds=1 weight_spread=0.086952 claims_mean=2.658333 rmse=0.089268 cov90=0.887500 nll=0.049506 rmse_delta=0.003038
+r15_8=arm family=101 k=1 z=1 rounds=2 weight_spread=0.086952 claims_mean=2.658333 rmse=0.089268 cov90=0.887500 nll=0.049506 rmse_delta=0.003038
+r15_8=arm_vt family=101 k=1 z=1 rounds=2 damping=0.25 weight_spread=0.086952 claims_mean=2.658333 rmse=0.093291 cov90=0.879167 nll=0.087873 rmse_delta=0.007061
+r15_8=arm_vt family=101 k=1 z=1 rounds=2 damping=1 weight_spread=0.086952 claims_mean=2.658333 rmse=0.090183 cov90=0.883333 nll=0.058361 rmse_delta=0.003953
+r15_8=arm family=101 k=2 z=0.25 rounds=1 weight_spread=0.014294 claims_mean=2.983333 rmse=0.086724 cov90=0.895833 nll=0.091421 rmse_delta=0.000494
+r15_8=arm family=101 k=2 z=0.25 rounds=2 weight_spread=0.014294 claims_mean=2.983333 rmse=0.086724 cov90=0.895833 nll=0.091421 rmse_delta=0.000494
+r15_8=arm_vt family=101 k=2 z=0.25 rounds=2 damping=0.25 weight_spread=0.014294 claims_mean=2.983333 rmse=0.086751 cov90=0.895833 nll=0.091212 rmse_delta=0.000521
+r15_8=arm_vt family=101 k=2 z=0.25 rounds=2 damping=1 weight_spread=0.014294 claims_mean=2.983333 rmse=0.086731 cov90=0.895833 nll=0.091366 rmse_delta=0.000501
+r15_8=arm family=101 k=2 z=0.5 rounds=1 weight_spread=0.014294 claims_mean=2.933333 rmse=0.086666 cov90=0.895833 nll=0.037606 rmse_delta=0.000437
+r15_8=arm family=101 k=2 z=0.5 rounds=2 weight_spread=0.014294 claims_mean=2.933333 rmse=0.086666 cov90=0.895833 nll=0.037606 rmse_delta=0.000437
+r15_8=arm_vt family=101 k=2 z=0.5 rounds=2 damping=0.25 weight_spread=0.014294 claims_mean=2.933333 rmse=0.086654 cov90=0.895833 nll=0.040015 rmse_delta=0.000424
+r15_8=arm_vt family=101 k=2 z=0.5 rounds=2 damping=1 weight_spread=0.014294 claims_mean=2.933333 rmse=0.086658 cov90=0.895833 nll=0.038173 rmse_delta=0.000429
+r15_8=arm family=101 k=2 z=1 rounds=1 weight_spread=0.014294 claims_mean=2.658333 rmse=0.087220 cov90=0.891667 nll=0.044729 rmse_delta=0.000990
+r15_8=arm family=101 k=2 z=1 rounds=2 weight_spread=0.014294 claims_mean=2.658333 rmse=0.087220 cov90=0.891667 nll=0.044729 rmse_delta=0.000990
+r15_8=arm_vt family=101 k=2 z=1 rounds=2 damping=0.25 weight_spread=0.014294 claims_mean=2.658333 rmse=0.091186 cov90=0.883333 nll=0.083097 rmse_delta=0.004956
+r15_8=arm_vt family=101 k=2 z=1 rounds=2 damping=1 weight_spread=0.014294 claims_mean=2.658333 rmse=0.088095 cov90=0.891667 nll=0.053515 rmse_delta=0.001866
+r15_8=arm family=101 k=8 z=0.25 rounds=1 weight_spread=0.000000 claims_mean=2.983333 rmse=0.086373 cov90=0.891667 nll=0.090390 rmse_delta=0.000143
+r15_8=arm family=101 k=8 z=0.25 rounds=2 weight_spread=0.000000 claims_mean=2.983333 rmse=0.086373 cov90=0.891667 nll=0.090390 rmse_delta=0.000143
+r15_8=arm_vt family=101 k=8 z=0.25 rounds=2 damping=0.25 weight_spread=0.000000 claims_mean=2.983333 rmse=0.086399 cov90=0.891667 nll=0.090181 rmse_delta=0.000170
+r15_8=arm_vt family=101 k=8 z=0.25 rounds=2 damping=1 weight_spread=0.000000 claims_mean=2.983333 rmse=0.086379 cov90=0.891667 nll=0.090336 rmse_delta=0.000149
+r15_8=arm family=101 k=8 z=0.5 rounds=1 weight_spread=0.000000 claims_mean=2.933333 rmse=0.086318 cov90=0.891667 nll=0.037513 rmse_delta=0.000088
+r15_8=arm family=101 k=8 z=0.5 rounds=2 weight_spread=0.000000 claims_mean=2.933333 rmse=0.086318 cov90=0.891667 nll=0.037513 rmse_delta=0.000088
+r15_8=arm_vt family=101 k=8 z=0.5 rounds=2 damping=0.25 weight_spread=0.000000 claims_mean=2.933333 rmse=0.086301 cov90=0.891667 nll=0.039940 rmse_delta=0.000071
+r15_8=arm_vt family=101 k=8 z=0.5 rounds=2 damping=1 weight_spread=0.000000 claims_mean=2.933333 rmse=0.086308 cov90=0.891667 nll=0.038084 rmse_delta=0.000078
+r15_8=arm family=101 k=8 z=1 rounds=1 weight_spread=0.000000 claims_mean=2.658333 rmse=0.086874 cov90=0.891667 nll=0.044842 rmse_delta=0.000644
+r15_8=arm family=101 k=8 z=1 rounds=2 weight_spread=0.000000 claims_mean=2.658333 rmse=0.086874 cov90=0.891667 nll=0.044842 rmse_delta=0.000644
+r15_8=arm_vt family=101 k=8 z=1 rounds=2 damping=0.25 weight_spread=0.000000 claims_mean=2.658333 rmse=0.090803 cov90=0.879167 nll=0.083175 rmse_delta=0.004573
+r15_8=arm_vt family=101 k=8 z=1 rounds=2 damping=1 weight_spread=0.000000 claims_mean=2.658333 rmse=0.087735 cov90=0.891667 nll=0.053632 rmse_delta=0.001505
+r15_8=reference family=202 arm=uniform_mixture rmse=0.101164 cov90=0.883333 nll=0.119534
+r15_8=arm family=202 k=1 z=0.25 rounds=1 weight_spread=0.106427 claims_mean=2.958333 rmse=0.099861 cov90=0.891667 nll=0.115776 rmse_delta=-0.001303
+r15_8=arm family=202 k=1 z=0.25 rounds=2 weight_spread=0.106427 claims_mean=2.958333 rmse=0.099861 cov90=0.891667 nll=0.115776 rmse_delta=-0.001303
+r15_8=arm_vt family=202 k=1 z=0.25 rounds=2 damping=0.25 weight_spread=0.106427 claims_mean=2.958333 rmse=0.099939 cov90=0.891667 nll=0.113732 rmse_delta=-0.001225
+r15_8=arm_vt family=202 k=1 z=0.25 rounds=2 damping=1 weight_spread=0.106427 claims_mean=2.958333 rmse=0.099880 cov90=0.891667 nll=0.115252 rmse_delta=-0.001284
+r15_8=arm family=202 k=1 z=0.5 rounds=1 weight_spread=0.106427 claims_mean=2.816667 rmse=0.099237 cov90=0.887500 nll=0.081507 rmse_delta=-0.001927
+r15_8=arm family=202 k=1 z=0.5 rounds=2 weight_spread=0.106427 claims_mean=2.816667 rmse=0.099237 cov90=0.887500 nll=0.081507 rmse_delta=-0.001927
+r15_8=arm_vt family=202 k=1 z=0.5 rounds=2 damping=0.25 weight_spread=0.106427 claims_mean=2.816667 rmse=0.100584 cov90=0.887500 nll=0.081444 rmse_delta=-0.000580
+r15_8=arm_vt family=202 k=1 z=0.5 rounds=2 damping=1 weight_spread=0.106427 claims_mean=2.816667 rmse=0.099556 cov90=0.887500 nll=0.081381 rmse_delta=-0.001608
+r15_8=arm family=202 k=1 z=1 rounds=1 weight_spread=0.106427 claims_mean=2.566667 rmse=0.100888 cov90=0.883333 nll=0.144206 rmse_delta=-0.000276
+r15_8=arm family=202 k=1 z=1 rounds=2 weight_spread=0.106427 claims_mean=2.566667 rmse=0.100888 cov90=0.883333 nll=0.144206 rmse_delta=-0.000276
+r15_8=arm_vt family=202 k=1 z=1 rounds=2 damping=0.25 weight_spread=0.106427 claims_mean=2.566667 rmse=0.102999 cov90=0.887500 nll=0.126880 rmse_delta=0.001835
+r15_8=arm_vt family=202 k=1 z=1 rounds=2 damping=1 weight_spread=0.106427 claims_mean=2.566667 rmse=0.101102 cov90=0.883333 nll=0.135979 rmse_delta=-0.000062
+r15_8=arm family=202 k=2 z=0.25 rounds=1 weight_spread=0.019533 claims_mean=2.958333 rmse=0.100953 cov90=0.887500 nll=0.114736 rmse_delta=-0.000211
+r15_8=arm family=202 k=2 z=0.25 rounds=2 weight_spread=0.019533 claims_mean=2.958333 rmse=0.100953 cov90=0.887500 nll=0.114736 rmse_delta=-0.000211
+r15_8=arm_vt family=202 k=2 z=0.25 rounds=2 damping=0.25 weight_spread=0.019533 claims_mean=2.958333 rmse=0.101042 cov90=0.887500 nll=0.112874 rmse_delta=-0.000122
+r15_8=arm_vt family=202 k=2 z=0.25 rounds=2 damping=1 weight_spread=0.019533 claims_mean=2.958333 rmse=0.100975 cov90=0.887500 nll=0.114260 rmse_delta=-0.000189
+r15_8=arm family=202 k=2 z=0.5 rounds=1 weight_spread=0.019533 claims_mean=2.816667 rmse=0.100224 cov90=0.887500 nll=0.085793 rmse_delta=-0.000940
+r15_8=arm family=202 k=2 z=0.5 rounds=2 weight_spread=0.019533 claims_mean=2.816667 rmse=0.100224 cov90=0.887500 nll=0.085793 rmse_delta=-0.000940
+r15_8=arm_vt family=202 k=2 z=0.5 rounds=2 damping=0.25 weight_spread=0.019533 claims_mean=2.816667 rmse=0.101847 cov90=0.887500 nll=0.086687 rmse_delta=0.000683
+r15_8=arm_vt family=202 k=2 z=0.5 rounds=2 damping=1 weight_spread=0.019533 claims_mean=2.816667 rmse=0.100616 cov90=0.887500 nll=0.085908 rmse_delta=-0.000548
+r15_8=arm family=202 k=2 z=1 rounds=1 weight_spread=0.019533 claims_mean=2.566667 rmse=0.101808 cov90=0.883333 nll=0.144975 rmse_delta=0.000644
+r15_8=arm family=202 k=2 z=1 rounds=2 weight_spread=0.019533 claims_mean=2.566667 rmse=0.101808 cov90=0.883333 nll=0.144975 rmse_delta=0.000644
+r15_8=arm_vt family=202 k=2 z=1 rounds=2 damping=0.25 weight_spread=0.019533 claims_mean=2.566667 rmse=0.104226 cov90=0.879167 nll=0.128583 rmse_delta=0.003062
+r15_8=arm_vt family=202 k=2 z=1 rounds=2 damping=1 weight_spread=0.019533 claims_mean=2.566667 rmse=0.102085 cov90=0.883333 nll=0.136610 rmse_delta=0.000921
+r15_8=arm family=202 k=8 z=0.25 rounds=1 weight_spread=0.000000 claims_mean=2.958333 rmse=0.101230 cov90=0.883333 nll=0.114803 rmse_delta=0.000066
+r15_8=arm family=202 k=8 z=0.25 rounds=2 weight_spread=0.000000 claims_mean=2.958333 rmse=0.101230 cov90=0.883333 nll=0.114803 rmse_delta=0.000066
+r15_8=arm_vt family=202 k=8 z=0.25 rounds=2 damping=0.25 weight_spread=0.000000 claims_mean=2.958333 rmse=0.101320 cov90=0.883333 nll=0.112980 rmse_delta=0.000156
+r15_8=arm_vt family=202 k=8 z=0.25 rounds=2 damping=1 weight_spread=0.000000 claims_mean=2.958333 rmse=0.101252 cov90=0.883333 nll=0.114337 rmse_delta=0.000088
+r15_8=arm family=202 k=8 z=0.5 rounds=1 weight_spread=0.000000 claims_mean=2.816667 rmse=0.100479 cov90=0.883333 nll=0.086923 rmse_delta=-0.000685
+r15_8=arm family=202 k=8 z=0.5 rounds=2 weight_spread=0.000000 claims_mean=2.816667 rmse=0.100479 cov90=0.883333 nll=0.086923 rmse_delta=-0.000685
+r15_8=arm_vt family=202 k=8 z=0.5 rounds=2 damping=0.25 weight_spread=0.000000 claims_mean=2.816667 rmse=0.102146 cov90=0.883333 nll=0.088001 rmse_delta=0.000983
+r15_8=arm_vt family=202 k=8 z=0.5 rounds=2 damping=1 weight_spread=0.000000 claims_mean=2.816667 rmse=0.100882 cov90=0.883333 nll=0.087086 rmse_delta=-0.000281
+r15_8=arm family=202 k=8 z=1 rounds=1 weight_spread=0.000000 claims_mean=2.566667 rmse=0.102042 cov90=0.879167 nll=0.145242 rmse_delta=0.000878
+r15_8=arm family=202 k=8 z=1 rounds=2 weight_spread=0.000000 claims_mean=2.566667 rmse=0.102042 cov90=0.879167 nll=0.145242 rmse_delta=0.000878
+r15_8=arm_vt family=202 k=8 z=1 rounds=2 damping=0.25 weight_spread=0.000000 claims_mean=2.566667 rmse=0.104513 cov90=0.875000 nll=0.129114 rmse_delta=0.003349
+r15_8=arm_vt family=202 k=8 z=1 rounds=2 damping=1 weight_spread=0.000000 claims_mean=2.566667 rmse=0.102333 cov90=0.879167 nll=0.136891 rmse_delta=0.001169
+r15_8=reference family=303 arm=uniform_mixture rmse=0.082695 cov90=0.925000 nll=-0.334384
+r15_8=arm family=303 k=1 z=0.25 rounds=1 weight_spread=0.099162 claims_mean=2.983333 rmse=0.081809 cov90=0.929167 nll=-0.341230 rmse_delta=-0.000887
+r15_8=arm family=303 k=1 z=0.25 rounds=2 weight_spread=0.099162 claims_mean=2.983333 rmse=0.081809 cov90=0.929167 nll=-0.341230 rmse_delta=-0.000887
+r15_8=arm_vt family=303 k=1 z=0.25 rounds=2 damping=0.25 weight_spread=0.099162 claims_mean=2.983333 rmse=0.081805 cov90=0.929167 nll=-0.341023 rmse_delta=-0.000891
+r15_8=arm_vt family=303 k=1 z=0.25 rounds=2 damping=1 weight_spread=0.099162 claims_mean=2.983333 rmse=0.081807 cov90=0.929167 nll=-0.341179 rmse_delta=-0.000888
+r15_8=arm family=303 k=1 z=0.5 rounds=1 weight_spread=0.099162 claims_mean=2.900000 rmse=0.081737 cov90=0.929167 nll=-0.327885 rmse_delta=-0.000959
+r15_8=arm family=303 k=1 z=0.5 rounds=2 weight_spread=0.099162 claims_mean=2.900000 rmse=0.081737 cov90=0.929167 nll=-0.327885 rmse_delta=-0.000959
+r15_8=arm_vt family=303 k=1 z=0.5 rounds=2 damping=0.25 weight_spread=0.099162 claims_mean=2.900000 rmse=0.081612 cov90=0.929167 nll=-0.327509 rmse_delta=-0.001083
+r15_8=arm_vt family=303 k=1 z=0.5 rounds=2 damping=1 weight_spread=0.099162 claims_mean=2.900000 rmse=0.081681 cov90=0.929167 nll=-0.327882 rmse_delta=-0.001014
+r15_8=arm family=303 k=1 z=1 rounds=1 weight_spread=0.099162 claims_mean=2.550000 rmse=0.083034 cov90=0.929167 nll=-0.277497 rmse_delta=0.000339
+r15_8=arm family=303 k=1 z=1 rounds=2 weight_spread=0.099162 claims_mean=2.550000 rmse=0.083034 cov90=0.929167 nll=-0.277497 rmse_delta=0.000339
+r15_8=arm_vt family=303 k=1 z=1 rounds=2 damping=0.25 weight_spread=0.099162 claims_mean=2.550000 rmse=0.086585 cov90=0.933333 nll=-0.294502 rmse_delta=0.003890
+r15_8=arm_vt family=303 k=1 z=1 rounds=2 damping=1 weight_spread=0.099162 claims_mean=2.550000 rmse=0.083683 cov90=0.929167 nll=-0.286337 rmse_delta=0.000987
+r15_8=arm family=303 k=2 z=0.25 rounds=1 weight_spread=0.016857 claims_mean=2.983333 rmse=0.082467 cov90=0.925000 nll=-0.336105 rmse_delta=-0.000228
+r15_8=arm family=303 k=2 z=0.25 rounds=2 weight_spread=0.016857 claims_mean=2.983333 rmse=0.082467 cov90=0.925000 nll=-0.336105 rmse_delta=-0.000228
+r15_8=arm_vt family=303 k=2 z=0.25 rounds=2 damping=0.25 weight_spread=0.016857 claims_mean=2.983333 rmse=0.082464 cov90=0.925000 nll=-0.335852 rmse_delta=-0.000231
+r15_8=arm_vt family=303 k=2 z=0.25 rounds=2 damping=1 weight_spread=0.016857 claims_mean=2.983333 rmse=0.082466 cov90=0.925000 nll=-0.336043 rmse_delta=-0.000229
+r15_8=arm family=303 k=2 z=0.5 rounds=1 weight_spread=0.016857 claims_mean=2.900000 rmse=0.082470 cov90=0.929167 nll=-0.321720 rmse_delta=-0.000225
+r15_8=arm family=303 k=2 z=0.5 rounds=2 weight_spread=0.016857 claims_mean=2.900000 rmse=0.082470 cov90=0.929167 nll=-0.321720 rmse_delta=-0.000225
+r15_8=arm_vt family=303 k=2 z=0.5 rounds=2 damping=0.25 weight_spread=0.016857 claims_mean=2.900000 rmse=0.082359 cov90=0.925000 nll=-0.320982 rmse_delta=-0.000336
+r15_8=arm_vt family=303 k=2 z=0.5 rounds=2 damping=1 weight_spread=0.016857 claims_mean=2.900000 rmse=0.082418 cov90=0.929167 nll=-0.321631 rmse_delta=-0.000278
+r15_8=arm family=303 k=2 z=1 rounds=1 weight_spread=0.016857 claims_mean=2.550000 rmse=0.083693 cov90=0.929167 nll=-0.271959 rmse_delta=0.000998
+r15_8=arm family=303 k=2 z=1 rounds=2 weight_spread=0.016857 claims_mean=2.550000 rmse=0.083693 cov90=0.929167 nll=-0.271959 rmse_delta=0.000998
+r15_8=arm_vt family=303 k=2 z=1 rounds=2 damping=0.25 weight_spread=0.016857 claims_mean=2.550000 rmse=0.087734 cov90=0.925000 nll=-0.287497 rmse_delta=0.005039
+r15_8=arm_vt family=303 k=2 z=1 rounds=2 damping=1 weight_spread=0.016857 claims_mean=2.550000 rmse=0.084485 cov90=0.929167 nll=-0.280543 rmse_delta=0.001789
+r15_8=arm family=303 k=8 z=0.25 rounds=1 weight_spread=0.000000 claims_mean=2.983333 rmse=0.082687 cov90=0.925000 nll=-0.334317 rmse_delta=-0.000008
+r15_8=arm family=303 k=8 z=0.25 rounds=2 weight_spread=0.000000 claims_mean=2.983333 rmse=0.082687 cov90=0.925000 nll=-0.334317 rmse_delta=-0.000008
+r15_8=arm_vt family=303 k=8 z=0.25 rounds=2 damping=0.25 weight_spread=0.000000 claims_mean=2.983333 rmse=0.082685 cov90=0.925000 nll=-0.334055 rmse_delta=-0.000010
+r15_8=arm_vt family=303 k=8 z=0.25 rounds=2 damping=1 weight_spread=0.000000 claims_mean=2.983333 rmse=0.082686 cov90=0.925000 nll=-0.334252 rmse_delta=-0.000009
+r15_8=arm family=303 k=8 z=0.5 rounds=1 weight_spread=0.000000 claims_mean=2.900000 rmse=0.082705 cov90=0.929167 nll=-0.319742 rmse_delta=0.000010
+r15_8=arm family=303 k=8 z=0.5 rounds=2 weight_spread=0.000000 claims_mean=2.900000 rmse=0.082705 cov90=0.929167 nll=-0.319742 rmse_delta=0.000010
+r15_8=arm_vt family=303 k=8 z=0.5 rounds=2 damping=0.25 weight_spread=0.000000 claims_mean=2.900000 rmse=0.082600 cov90=0.925000 nll=-0.318926 rmse_delta=-0.000095
+r15_8=arm_vt family=303 k=8 z=0.5 rounds=2 damping=1 weight_spread=0.000000 claims_mean=2.900000 rmse=0.082654 cov90=0.929167 nll=-0.319633 rmse_delta=-0.000041
+r15_8=arm family=303 k=8 z=1 rounds=1 weight_spread=0.000000 claims_mean=2.550000 rmse=0.083911 cov90=0.929167 nll=-0.270093 rmse_delta=0.001216
+r15_8=arm family=303 k=8 z=1 rounds=2 weight_spread=0.000000 claims_mean=2.550000 rmse=0.083911 cov90=0.929167 nll=-0.270093 rmse_delta=0.001216
+r15_8=arm_vt family=303 k=8 z=1 rounds=2 damping=0.25 weight_spread=0.000000 claims_mean=2.550000 rmse=0.088038 cov90=0.925000 nll=-0.285263 rmse_delta=0.005343
+r15_8=arm_vt family=303 k=8 z=1 rounds=2 damping=1 weight_spread=0.000000 claims_mean=2.550000 rmse=0.084732 cov90=0.929167 nll=-0.278568 rmse_delta=0.002037
+r15_8=summary arm=uniform_mixture rmse=0.090030 se=0.005660
+r15_8=summary k=1 z=25 rounds=1 rmse_delta=0.000124 se=0.001225 claims_mean=2.975000 cov90=0.904167 nll=-0.040927
+r15_8=summary k=1 z=25 rounds=2 rmse_delta=0.000124 se=0.001225 claims_mean=2.975000 cov90=0.904167 nll=-0.040927
+r15_8=summary k=1 z=50 rounds=1 rmse_delta=-0.000129 se=0.001343 claims_mean=2.883333 cov90=0.902778 nll=-0.067717
+r15_8=summary k=1 z=50 rounds=2 rmse_delta=-0.000129 se=0.001343 claims_mean=2.883333 cov90=0.902778 nll=-0.067717
+r15_8=summary k=1 z=100 rounds=1 rmse_delta=0.001034 se=0.001018 claims_mean=2.591667 cov90=0.900000 nll=-0.027928
+r15_8=summary k=1 z=100 rounds=2 rmse_delta=0.001034 se=0.001018 claims_mean=2.591667 cov90=0.900000 nll=-0.027928
+r15_8=summary k=2 z=25 rounds=1 rmse_delta=0.000018 se=0.000238 claims_mean=2.975000 cov90=0.902778 nll=-0.043316
+r15_8=summary k=2 z=25 rounds=2 rmse_delta=0.000018 se=0.000238 claims_mean=2.975000 cov90=0.902778 nll=-0.043316
+r15_8=summary k=2 z=50 rounds=1 rmse_delta=-0.000243 se=0.000397 claims_mean=2.883333 cov90=0.904167 nll=-0.066107
+r15_8=summary k=2 z=50 rounds=2 rmse_delta=-0.000243 se=0.000397 claims_mean=2.883333 cov90=0.904167 nll=-0.066107
+r15_8=summary k=2 z=100 rounds=1 rmse_delta=0.000877 se=0.000117 claims_mean=2.591667 cov90=0.901389 nll=-0.027418
+r15_8=summary k=2 z=100 rounds=2 rmse_delta=0.000877 se=0.000117 claims_mean=2.591667 cov90=0.901389 nll=-0.027418
+r15_8=summary k=8 z=25 rounds=1 rmse_delta=0.000067 se=0.000044 claims_mean=2.975000 cov90=0.900000 nll=-0.043041
+r15_8=summary k=8 z=25 rounds=2 rmse_delta=0.000067 se=0.000044 claims_mean=2.975000 cov90=0.900000 nll=-0.043041
+r15_8=summary k=8 z=50 rounds=1 rmse_delta=-0.000196 se=0.000246 claims_mean=2.883333 cov90=0.901389 nll=-0.065102
+r15_8=summary k=8 z=50 rounds=2 rmse_delta=-0.000196 se=0.000246 claims_mean=2.883333 cov90=0.901389 nll=-0.065102
+r15_8=summary k=8 z=100 rounds=1 rmse_delta=0.000913 se=0.000166 claims_mean=2.591667 cov90=0.900000 nll=-0.026670
+r15_8=summary k=8 z=100 rounds=2 rmse_delta=0.000913 se=0.000166 claims_mean=2.591667 cov90=0.900000 nll=-0.026670
+r15_8=summary_vt k=1 z=25 rounds=2 damping=0.250 rmse_delta=0.000159 se=0.001221 claims_mean=2.975000 cov90=0.904167 nll=-0.041606
+r15_8=summary_vt k=1 z=25 rounds=2 damping=1.000 rmse_delta=0.000133 se=0.001224 claims_mean=2.975000 cov90=0.904167 nll=-0.041102
+r15_8=summary_vt k=1 z=50 rounds=2 damping=0.250 rmse_delta=0.000284 se=0.001125 claims_mean=2.883333 cov90=0.902778 nll=-0.066812
+r15_8=summary_vt k=1 z=50 rounds=2 damping=1.000 rmse_delta=-0.000041 se=0.001282 claims_mean=2.883333 cov90=0.902778 nll=-0.067568
+r15_8=summary_vt k=1 z=100 rounds=2 damping=0.250 rmse_delta=0.004262 se=0.001520 claims_mean=2.591667 cov90=0.900000 nll=-0.026583
+r15_8=summary_vt k=1 z=100 rounds=2 damping=1.000 rmse_delta=0.001626 se=0.001202 claims_mean=2.591667 cov90=0.898611 nll=-0.030666
+r15_8=summary_vt k=2 z=25 rounds=2 damping=0.250 rmse_delta=0.000056 se=0.000235 claims_mean=2.975000 cov90=0.902778 nll=-0.043922
+r15_8=summary_vt k=2 z=25 rounds=2 damping=1.000 rmse_delta=0.000028 se=0.000237 claims_mean=2.975000 cov90=0.902778 nll=-0.043472
+r15_8=summary_vt k=2 z=50 rounds=2 damping=0.250 rmse_delta=0.000257 se=0.000306 claims_mean=2.883333 cov90=0.902778 nll=-0.064760
+r15_8=summary_vt k=2 z=50 rounds=2 damping=1.000 rmse_delta=-0.000132 se=0.000291 claims_mean=2.883333 cov90=0.904167 nll=-0.065850
+r15_8=summary_vt k=2 z=100 rounds=2 damping=0.250 rmse_delta=0.004353 se=0.000646 claims_mean=2.591667 cov90=0.895833 nll=-0.025272
+r15_8=summary_vt k=2 z=100 rounds=2 damping=1.000 rmse_delta=0.001525 se=0.000303 claims_mean=2.591667 cov90=0.901389 nll=-0.030139
+r15_8=summary_vt k=8 z=25 rounds=2 damping=0.250 rmse_delta=0.000105 se=0.000058 claims_mean=2.975000 cov90=0.900000 nll=-0.043631
+r15_8=summary_vt k=8 z=25 rounds=2 damping=1.000 rmse_delta=0.000076 se=0.000046 claims_mean=2.975000 cov90=0.900000 nll=-0.043193
+r15_8=summary_vt k=8 z=50 rounds=2 damping=0.250 rmse_delta=0.000319 se=0.000335 claims_mean=2.883333 cov90=0.900000 nll=-0.063661
+r15_8=summary_vt k=8 z=50 rounds=2 damping=1.000 rmse_delta=-0.000081 se=0.000106 claims_mean=2.883333 cov90=0.901389 nll=-0.064821
+r15_8=summary_vt k=8 z=100 rounds=2 damping=0.250 rmse_delta=0.004422 se=0.000581 claims_mean=2.591667 cov90=0.893056 nll=-0.024325
+r15_8=summary_vt k=8 z=100 rounds=2 damping=1.000 rmse_delta=0.001570 se=0.000253 claims_mean=2.591667 cov90=0.900000 nll=-0.029348
+runtime_ok

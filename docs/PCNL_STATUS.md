@@ -10643,9 +10643,10 @@ sequence* where the first-phase model's own uncertainty is the signal; here the
 signal does not change between rounds, which is the concrete reason this port
 does not transfer.
 
-**Not executed by this entry:** the class-holdout (`ood`) version of either arm,
-a ξ head with a jointly trained scale, a shape estimated where it is used (run
-separately as §R15.7b below), `R15.3`–`R15.5`, and `R15.4` Phase 2.
+**Not executed by this entry:** `R15.3`–`R15.5` and `R15.4` Phase 2. The arms
+declared here were taken up later: a shape estimated where it is used in
+§R15.7b, a jointly calibrated scale in §R15.7c, the per-row level in §R15.7d,
+and the class-holdout (`ood`) version of every head also in §R15.7d.
 
 ### R15.7b — the shape estimated where it is used (2026-12-06)
 
@@ -10704,9 +10705,9 @@ reach zero or beat those numbers by carrying a richer correlation model.
 `r15_1`, `r15_1c`, `r15_4` and `r15_6` line reproduces the committed
 `coherent_draws.log` and `coherent_m5.log` byte-identically at both `M`.
 
-**Not executed by this entry:** the class-holdout (`ood`) version; a joint
-scale+shape head (run separately as §R15.7c below); a per-family (rather than
-split-half) shape.
+**Not executed by this entry:** a per-family (rather than split-half) shape.
+The joint scale+shape head is §R15.7c (below) and the class-holdout (`ood`)
+version of these arms is §R15.7d.
 
 ### R15.7c — the joint (scale + shape) head (2026-12-06)
 
@@ -10787,9 +10788,93 @@ gate is still open in the strict sense — `≥ 2 se` holds at `M = 3` only, and
 `cov90` is not part of this arm — but the measured ceiling (`0.23` nats at
 `M = 5`) says closing it is a scale-estimation problem, not a `ξ`-head problem.
 
-**Not executed by this entry:** a per-row (rather than global) calibration, a
-per-family shape, the class-holdout version of the joint arm, and the `M > 5`
-enlargement.
+**Not executed by this entry:** a per-family shape and the `M > 5`
+enlargement. The per-row calibration and the class-holdout version of the
+joint arm are §R15.7d.
+
+### R15.7d — the per-row scale head, and both heads on the class holdout (2026-12-06)
+
+**Executed, not CI-gated.** §R15.7c's Finding 2 named the *per-row relative*
+scale as the binding term and left it unmeasured. New library code
+`distill::PerRowScaleHead`: the same shared shape and the same deployed
+`x`-conditioned variances as the joint head, but the level is a **map** of the
+row's predicted variance instead of one constant,
+`log c_r² = w₀ + Σ_c w_c log v_c(x)`, with `w` the least-squares fit to each
+row's KL-optimal calibration `c_r² = tr(Σ_row⁻¹ Σ_target)/q` (the joint head's
+closed form taken row by row). The exponent is clipped to `c² ∈ [1e-4,
+1e4]`, so an extrapolation cannot paper over two decades of error, and the
+statement "`w_c = 0`, `w₀ = ln c²` recovers the joint head" is what makes the
+two arms comparable. Three unit tests: an **exact** recovery on a `q = 1`
+construction where the closed form is provably `c²` (the fit recovers the
+slope `0.5` and intercept `0.2` to `1e-9`, and the global head is shown to miss
+the smallest row by `>20%`, which is the reason the type exists), the degenerate
+refusals, and the loose-claim shrink for the vote term of §R15.8c. The `distill`
+suite is `24` passing.
+
+Two campaign changes, both additive: the block `r15_7=joint_perrow` in
+`coherent` (logs `coherent_perrow.log`, `coherent_m5_perrow.log`) and a new
+campaign `coherent ood [M]`, which refits the teacher on the `180` classes-0..2
+train rows — the `ood` campaign's pool — and scores **every** head on the `90`
+class-3 rows (log `coherent_ood_m5.log`, lines carry `split=ood`). Every
+previously recorded line of `coherent_joint.log` and `coherent_m5_joint.log`
+reproduces byte-identically, so the new block and the split token are inert to
+§R15.7–§R15.7c.
+
+| split, `M` | diagonal, student scale | joint, where used | per-row, where used | per-row, fit split | ceiling |
+|---|---|---|---|---|---|
+| ID, `3` | `1.536305 ± 0.083042` | `1.485631 ± 0.083900` | `1.499541 ± 0.107318` | `10.999413 ± 1.580118` | `0.699443` |
+| ID, `5` | `0.761931 ± 0.038002` | `0.724210 ± 0.016571` | `0.663430 ± 0.003704` | `9.038425 ± 0.299093` | `0.231546` |
+| OOD, `5` | `0.984887 ± 0.034993` | `0.806686 ± 0.080063` | `0.647139 ± 0.038781` | `11.320484 ± 1.264184` | `0.208482` |
+
+Paired deltas (three families, `2`-df): per-row − diagonal is
+`+0.036764 ± 0.029491` (`1.3 se`) at ID `M = 3`, `+0.098501 ± 0.037498`
+(`2.6 se`) at ID `M = 5` and `+0.337748 ± 0.032055` (`10.5 se`) on the class
+holdout; per-row − joint is `−0.013910 ± 0.024191` (`0.6 se` **worse**) at
+`M = 3`, `+0.060780 ± 0.018808` (`3.2 se`, all three families negative) at
+`M = 5` and `+0.159547 ± 0.051281` (`3.1 se`) on OOD. The OOD ceiling is
+§R15.7b's shape-estimated-where-used arm at oracle scales (`kl_xfit`), the same
+ceiling the ID rows use.
+
+**Finding 1 — the per-row level is real at `M = 5` and is the largest `ξ`
+result so far.** It closes `18.6%` of the ID `M = 5` gap and `43.5%` of the
+class-holdout gap, against the joint head's `7.1%` / `23.0%`, and it is the
+first arm that beats the *joint* head at `≥ 2 se` — which is the comparison
+§R15.7c's Finding 2 asked for. It is also the first arm whose family spread is
+not the binding uncertainty (`0.003704` of standard error against the diagonal's
+`0.038002`): the three families agree about the per-row level to a few
+hundredths of a nat, where they disagree by an order of magnitude about the
+shape.
+
+**Finding 2 — at `M = 3` there is nothing to identify, as predicted.**
+`3` members give a rank-`≤ 2` member covariance and `2` degrees of freedom, so
+the per-row arm is `0.6 se` *worse* than the joint head and closes less of the
+gap (`4.4%` against `6.1%`). The `M = 3` null is therefore structural rather
+than a failed fit, and it is the reason the packet's promotion gate has to be
+stated per `M`.
+
+**Finding 3 — the deployable form is worse than the joint head's, and by more.**
+Fitted on the `240` fit rows the map is `7.2×` / `11.9×` / `11.5×` the diagonal
+control, with intercepts `−7.2…−6.0` against the test halves' `−6.3…−2.3` — below
+the level the halves need; the joint head's fit-split form was `4.4×` / `8.4×`. So the
+per-row gains are a **where-used** upper bound in the strongest sense measured
+so far: the head is estimated on the rows it scores, and what it needs there is
+not what `240` fit rows produce. The residual error is a property of the split,
+not of the ensemble — §R15.7c's Finding 3, confirmed on the head that was
+supposed to fix it.
+
+**Verdict.** The per-row log-linear level is the correct functional form for
+the remaining scale error at `M ≥ 5` and the best `ξ` arm on every split it was
+measured on, but its deployable form fails harder than the joint head's, so no
+`ξ` head is promoted and the `R15.7` item 3 gate still does not close (it now
+has arms at `≥ 2 se` on two of three split/`M` combinations, all where-used).
+The class-holdout numbers are the largest in the R15.7 record and belong to the
+same caveat: off-support rows are where the deployed variance is *most* wrong,
+which is exactly where a head fitted on those rows flatters itself.
+
+**Not executed by this entry:** a per-family shape, `M > 5`, and any variant
+that fits the scale map on the fit rows with regularisation toward the global
+head (the measured fit-split failure is an extrapolation failure, so a shrunk
+map is the natural next form).
 
 ## R15.8 — Wilks-weighted claim-and-vote combination of the member outputs (2026-12-06)
 
@@ -10829,7 +10914,7 @@ combined output is a reweighted mean of *all* members — which is why the rule 
 uniform mean to within `0.002` and why widening the radius monotonically *hurts* (at
 `M = 5`: `+0.000009` at `z = 0.25`, `+0.000249` at `z = 0.5`, `+0.001895` at `z = 1.0`).
 Merging two distinct members into one claim discards the law of total variance's between-
-member term, so the direction is the one the deltas show.
+member term, so the direction is the one the deltas show (§R15.8c measures the fix).
 
 **The two rounds are nearly a no-op here.** At `M = 3` `rounds = 1` and `rounds = 2` agree
 to every printed digit; at `M = 5` they differ in the fourth decimal from `z = 0.5` on
@@ -10843,8 +10928,8 @@ must be discrete so two members can propose the same token. Neither holds on thi
 which is the same order-of-spread reason `R15.7`'s shared `ξ` shape does not transfer.
 
 **Not executed by this entry:** the `z ≥ 2` end of the radius grid, the class-holdout
-(`ood`) version, discrete/token outputs, and any weighting that combines a Wilks vote with
-the between-member variance term.
+(`ood`) version (executed in §R15.8a), discrete/token outputs, and any weighting that
+combines a Wilks vote with the between-member variance term (executed in §R15.8c).
 
 ### R15.8a — the class-holdout OOD repeat (2026-12-06)
 
@@ -10889,8 +10974,8 @@ split) is the shared student's, not this rule's.
 **What OOD does add:** the held-out class is where the uniform mean is farthest from any
 member and where a soft medoid had its best chance; it still cannot beat averaging there,
 which retires the "the rule needs off-support rows" explanation along with the `z ≥ 2` and
-discrete-output ones. **Not executed by this entry:** `M > 5`, `z ≥ 2`, and a vote that
-retains the between-member variance.
+discrete-output ones. **Not executed by this entry:** `M > 5` and `z ≥ 2`; the vote that
+retains the between-member variance is §R15.8c.
 
 ### R15.8b — the all-see-all two-round probability vote (planned, not executed)
 
@@ -10952,6 +11037,74 @@ the packet is a positive only if the paired delta clears `≥ 2 se` across the
 seed families and the direction reproduces at a second `K` — the same two-
 member-count rule §R15.8a was held to after its single-`M` cells failed to
 replicate.
+
+### R15.8c — the between-member variance term in the vote (2026-12-06)
+
+**Executed, not CI-gated.** §R15.8's diagnostic said merging two members into
+one claim discards the law of total variance's between-member term and left a
+vote that keeps it open. `distill::claim_vote_with_between_variance` adds it as
+a **combination** weight, never as a radius: a claim's within-member variance is
+`b_c = Σ_{i∈V_c} (p_i/mass_c) ‖x_i − x̄_c‖²` about its own voters' weighted
+centroid (not about the claim position, which is one voter's output and so sits
+at an extreme), normalised by the row's total member variance `s²`, and the claim
+contributes with `W_c = mass_c / (damping + b_c/s²)` instead of `mass_c`. The
+`damping` floor is declared before the run (`{0.25, 1.0}`, at the rule's two
+rounds only) and keeps a single-voter claim — `b_c = 0` exactly, hence infinite
+precision — from dominating; `damping → ∞` recovers `claim_vote`, which stays the
+control in the same log. `VoteOutcome` gained a public `share` field (the
+normalised combination weight per claim), so the mass and the share are both
+recorded; one unit test pins the shrink, one pins the `damping → ∞` control, and
+one pins the all-equal-members identity.
+
+Campaigns: `r15_distill_gap vote` / `vote ood [M]` in their existing modes, with
+new blocks `arm_vt` / `summary_vt` and a `protocol_vt` line carrying the declared
+damping grid (logs `vote_vt_m3.log`, `vote_ood_vt_m3.log`, `vote_ood_vt_m5.log`;
+`summary_vt` is `paired_against=uniform_mixture` on the same rows as the
+control). The control lines of all three logs are byte-identical to
+`vote_m3.log` / `vote_ood_m3.log` / `vote_ood_m5.log`, and `claims_mean` is
+identical between a control cell and its two variance cells — the term re-weights
+claims, it does not move them.
+
+| `M` | split | cells | non-negative deltas | largest delta |
+|---|---|---|---|---|
+| `3` | ID | `18` | `18` | `+0.003509` (`k=8, z=1, d=0.25`) |
+| `3` | `id` / `ood` | `36` | `35` (one `−0.000007`) | `+0.004260` (`ood`, `k=1, z=1, d=0.25`) |
+| `5` | `id` / `ood` | `36` | `36` | `+0.007649` (`ood`, `k=1, z=1, d=0.25`) |
+
+**Finding 1 — the term never helps, in any declared cell.** `89` of the `90`
+cells are non-negative RMSE deltas against the mass-weighted control, and the
+remaining one is `−0.000007`, below anything this campaign resolves. At `M = 5`
+all `36` are non-negative, worth `+0.000016…+0.007649`, i.e. up to `+1.1%` of
+the uniform RMSE; there is no `(k, z, damping)` at which discounting a loose
+claim pays.
+
+**Finding 2 — the degradation is ordered exactly by how much the rule merges.**
+The largest cells are all at `z = 1` (`+0.0055…+0.0076` at `damping = 0.25`,
+`+0.0013…+0.0019` at `damping = 1.0`), and the `z ≤ 0.5` cells are `≤ +0.0009`
+(`≤ +0.00025` at `damping = 1.0`), because with `claims ≈ M` there is almost
+nothing to re-weight. The term therefore acts precisely where the packet's
+diagnosis said the error was, and it makes that error *larger*.
+
+**Finding 3 — a loose claim is the rule's evidence, not its noise.** Since the
+term can only move weight away from claims with above-average within-claim
+spread, and that movement always costs accuracy, the between-member spread of a
+claim is **signal**: it marks a row where the ensemble genuinely disagrees, and
+the mass-weighted mean already handles such a row by averaging across that
+disagreement. Down-weighting the loose claim pulls the output toward the tight
+cluster and throws the disagreement away. This is the mechanism reading of the
+`z`-monotonicity §R15.8/§R15.8a reported, now measured directly rather than
+inferred from the radius sweep.
+
+**Verdict.** The between-member variance term is a **negative** result and closes
+the last mechanism the `R15.8` packet left open on its declared grid: the rule's
+remaining untested readings are the soft `q_m` of §R15.8b, `z ≥ 2`, discrete
+outputs, and `K = 10` members — none of which this term advances, and the
+`z ≥ 2` / discrete-output regimes are now the only places where claim merging
+could still pay.
+
+**Not executed by this entry:** `M = 10`, `z ≥ 2`, a between-*group* variance
+term (variance of the claims' positions, rather than of each claim's voters),
+and any damping that adapts per row instead of being a declared constant.
 
 ## R15.4 Phase 2 and R15.5 — status reconciled against this ledger (2026-12-06)
 

@@ -1,0 +1,44 @@
+r15_7=protocol fixture=ultrabert_20ng4 fit_rows=240 test_rows=120 members=5 seeds=3 shared_rank=2 shared_floor=0.01 correction_rounds=0 top_fraction=0.5 adam_steps=400 jitter_sigma=0.01
+r15_7=head fit family=101 rank=2 shape_diag0=0.948066 shape_diag1=1.051934 shape_corr=-0.126756 corr_fit_mean=-0.138167 corr_fit_sd=0.495753
+r15_7=coherence family=101 kl_marginal=11.832218 kl_shared=12.778965 kl_oracle_scale=0.340140 corr_mean=0.421094 corr_sd=0.400525 corr_rows=120 scale_mean=0.030074
+r15_1c=round family=101 round=0 pool_rows=480 selected=0 rmse=0.146854 cov90=0.854167 nll=-1.338158
+r15_7=shape_xfit family=101 kl_diag_oracle_scale=0.277612 kl_xfit=0.195217 kl_insample=0.193859 corr_half0=0.346405 corr_half1=0.392258
+r15_7=coherence_scale family=101 source=gauss_kl kl_marginal=0.837535 kl_shared=0.910664 kl_oracle_scale=0.340140 target_scale=0.101201
+r15_7=joint family=101 kl_diag_student_scale=0.837535 kl_joint_fit=6.820254 kl_joint_xfit=0.750699 scale_fit=0.369021 scale_half0=1.027680 scale_half1=1.128042
+r15_7=joint_perrow family=101 kl_perrow_fit=8.857816 kl_perrow_xfit=0.664040 w_fit=[-6.916029288132686, -0.483918151258944, -0.5633894663249946] w_half0=[-4.841572503279759, -0.7741444454797113, -0.2907740053160434] w_half1=[-4.912828169365588, -0.6209028044252537, -0.44439884000997104]
+r15_7=head fit family=202 rank=2 shape_diag0=1.027412 shape_diag1=0.972588 shape_corr=-0.066771 corr_fit_mean=-0.074661 corr_fit_sd=0.511135
+r15_7=coherence family=202 kl_marginal=11.786134 kl_shared=11.846692 kl_oracle_scale=0.238740 corr_mean=0.168772 corr_sd=0.505176 corr_rows=120 scale_mean=0.031540
+r15_1c=round family=202 round=0 pool_rows=480 selected=0 rmse=0.192123 cov90=0.800000 nll=-1.051641
+r15_7=shape_xfit family=202 kl_diag_oracle_scale=0.225070 kl_xfit=0.223140 kl_insample=0.217570 corr_half0=0.121601 corr_half1=0.200096
+r15_7=coherence_scale family=202 source=gauss_kl kl_marginal=0.717387 kl_shared=0.730585 kl_oracle_scale=0.238740 target_scale=0.112763
+r15_7=joint family=202 kl_diag_student_scale=0.717387 kl_joint_fit=6.162906 kl_joint_xfit=0.728213 scale_fit=0.361284 scale_half0=0.976210 scale_half1=1.111805
+r15_7=joint_perrow family=202 kl_perrow_fit=8.634862 kl_perrow_xfit=0.656731 w_fit=[-6.080563502805792, -0.4822916789235343, -0.3952668031401898] w_half0=[-2.800020610731496, -0.21194853279128015, -0.3898173587872063] w_half1=[-3.6242858472311825, -0.3056149650302321, -0.5173426254737078]
+r15_7=head fit family=303 rank=2 shape_diag0=0.904024 shape_diag1=1.095976 shape_corr=-0.037425 corr_fit_mean=-0.037365 corr_fit_sd=0.494134
+r15_7=coherence family=303 kl_marginal=14.261628 kl_shared=15.221626 kl_oracle_scale=0.265500 corr_mean=0.270544 corr_sd=0.468578 corr_rows=120 scale_mean=0.031128
+r15_1c=round family=303 round=0 pool_rows=480 selected=0 rmse=0.265831 cov90=0.691667 nll=-0.171222
+r15_7=shape_xfit family=303 kl_diag_oracle_scale=0.250295 kl_xfit=0.276280 kl_insample=0.275648 corr_half0=0.221342 corr_half1=0.247668
+r15_7=coherence_scale family=303 source=gauss_kl kl_marginal=0.730870 kl_shared=0.766482 kl_oracle_scale=0.265500 target_scale=0.113515
+r15_7=joint family=303 kl_diag_student_scale=0.730870 kl_joint_fit=6.161030 kl_joint_xfit=0.693717 scale_fit=0.375869 scale_half0=1.062249 scale_half1=1.148292
+r15_7=joint_perrow family=303 kl_perrow_fit=9.622596 kl_perrow_xfit=0.669519 w_fit=[-7.212889979952678, -0.4542866096385164, -0.6697496555177802] w_half0=[-2.7311411961200736, -0.1753896013134744, -0.42279257669557446] w_half1=[-3.2418632279997546, -0.5057560882810133, -0.2609938668276939]
+r15_7=summary metric=corr_fit_sd mean=0.500341 se=0.005418 families=3
+r15_7=summary metric=corr_mean mean=0.286804 se=0.073291 families=3
+r15_7=summary metric=corr_sd mean=0.458093 se=0.030662 families=3
+r15_7=summary metric=gauss_kl_marginal mean=0.761931 se=0.038002 families=3
+r15_7=summary metric=gauss_kl_oracle_scale mean=0.281460 se=0.030340 families=3
+r15_7=summary metric=gauss_kl_shared mean=0.802577 se=0.055028 families=3
+r15_7=summary metric=joint_scale_fit mean=0.368725 se=0.004213 families=3
+r15_7=summary metric=kl_diag_oracle_scale mean=0.250992 se=0.015171 families=3
+r15_7=summary metric=kl_diag_student_scale mean=0.761931 se=0.038002 families=3
+r15_7=summary metric=kl_insample mean=0.229026 se=0.024295 families=3
+r15_7=summary metric=kl_joint_fit mean=6.381397 se=0.219429 families=3
+r15_7=summary metric=kl_joint_xfit mean=0.724210 se=0.016570 families=3
+r15_7=summary metric=kl_marginal mean=12.626660 se=0.817592 families=3
+r15_7=summary metric=kl_perrow_fit mean=9.038425 se=0.299092 families=3
+r15_7=summary metric=kl_perrow_xfit mean=0.663430 se=0.003704 families=3
+r15_7=summary metric=kl_shared mean=13.282428 se=1.006256 families=3
+r15_7=summary metric=kl_shared_rmscale mean=0.281460 se=0.030340 families=3
+r15_7=summary metric=kl_xfit mean=0.231546 se=0.023775 families=3
+r15_1c=summary round=0 metric=cov90 mean=0.781944 se=0.047771 families=3
+r15_1c=summary round=0 metric=nll_delta mean=0.000000 se=0.000000 families=3
+r15_1c=summary round=0 metric=rmse_delta mean=0.000000 se=0.000000 families=3
+runtime_ok

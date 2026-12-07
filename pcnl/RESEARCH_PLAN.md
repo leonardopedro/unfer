@@ -52,11 +52,13 @@ recorded** in [PCNL_STATUS.md](../docs/PCNL_STATUS.md), with the failing and neg
 gates reported verbatim (`R15.1` misses the RMSE criterion, the categorical track loses to
 label-`Brier` training, the thickness law does not appear); `R15.1` item 5 and `R15.7` item 3
 (including its shape-estimated-where-used re-specification, §R15.7b)
-have since been run and both come back **negative** (§R15.7, §R15.7b and §R15.7c of the
-ledger, plus the execution notes under `R15.1` item 5 and `R15.7` item 3 — the joint head
-clears `≥ 2 se` at one `M` only), as has `R15.8` (§R15.8 of the ledger, negative on all
-three families, and §R15.8a, its class-holdout OOD repeat, which fails the same two-`M`
-clause); **`R15.4` Phase 2, `R15.5`, `R15.7` items 1–2 and 4, and
+have since been run and both come back **negative** (§R15.7, §R15.7b, §R15.7c and §R15.7d
+of the ledger, plus the execution notes under `R15.1` item 5 and `R15.7` item 3 — the joint
+head clears `≥ 2 se` at one `M` only, and the per-row head that turns significant at
+`M = 5` and on the class holdout is only usable fitted where it is scored), as has `R15.8`
+(§R15.8 of the ledger, negative on all three families, §R15.8a, its class-holdout OOD
+repeat, which fails the same two-`M` clause, and §R15.8c, whose between-member variance
+term never helps); **`R15.4` Phase 2, `R15.5`, `R15.7` items 1–2 and 4, and
 `S7–S11` remain proposed** and no unrun experiments or new Lean
 builds are claimed. For the two unrun packets the reconciliation is also negative in the
 ledger: there is no §R15.4 Phase 2 entry and no §R15.5 entry, and neither
@@ -74,7 +76,7 @@ premise (see `R15.1`, `R15.3`).
 | Track / Modules | Verified current state (`74a7ef8` / `6721fa8` / `ba734fa`) | Open gap / active disposition |
 |---|---|---|
 | **R15.4 Phase 1** (`examples/r15_policy_scaling.rs`, `src/constrained.rs`, `scripts/check-pcnl-r15-gates`, `logs/pcnl_r15_gates/policy_scaling.log`) | **Executed & CI-gated (2026-11-30).** Per-step DT (`d=8`, `680` params, 192 train / 64 test transitions): softened hit-and-run `in_region = 0.500` (no return gain `−0.0015 ± 0.0028` / `−0.0029 ± 0.0040`), pCNL `0/80` stall, non-monotone `κ_R × H` curve, hard-constrained `FeasibleReturn` (`in_region = 1.000`, `80/80` accepted, TV `0.0025 → 0.0437` via adaptive trust radius + `jittered_feasible_start` + `RETURN_FOLDS = 2`, held-out NLL `2.04`, no return gain), visited distillation (`KL 0.002756` visited / `0.068018` uniform, Pinsker `3.10` / `15.51`, paired rollout `−0.1650 ± 0.0771`). | Keep frozen as CI regression gate; resolve small-corpus overfitting and off-visitation covariate shift in **R15.4 Phase 2** (`examples/r15_transformer_rl.rs`), adding the missing `½ H(H+1)` horizon factor and halting constrained-wall heuristics (`S9`). Four follow-up diagnostics (2026-11-30: full-`n` bootstrap folds, `10×` move budget, held trust radius, `RETURN_FOLDS = 4`) each left both members at `L ≈ τ` and made them *more* alike (finer folds `TV 0.0437 → 0.0415`), so `RETURN_FOLDS = 2` is the recorded configuration and the wall is not an unexplored-direction problem. |
-| **R15 (`R15.4` Ph. 2, `R15.5`)** | **Proposed; the rest of R15 is executed.** `R15.0`, `R15.1`+`R15.1a`, `R15.2`+`R15.2a–d`, `R15.3`+`R15.3a–e`, `R15.4` Phase 1, `R15.6`, `R15.7`+`R15.7b` and `R15.8` each carry a ledger entry (reconciled 2026-12-06). `R15.4` Phase 2 and `R15.5` carry none, and neither `examples/r15_transformer_rl.rs` nor `examples/r15_shift_stream.rs` exists. | Execute the two remaining packets below; record outcomes in `docs/PCNL_STATUS.md` §R15 only after runs exist. `S7–S11` stay with `timepiece`. |
+| **R15 (`R15.4` Ph. 2, `R15.5`)** | **Proposed; the rest of R15 is executed.** `R15.0`, `R15.1`+`R15.1a`, `R15.2`+`R15.2a–d`, `R15.3`+`R15.3a–e`, `R15.4` Phase 1, `R15.6`, `R15.7`+`R15.7b`–`R15.7d` and `R15.8`+`R15.8a`/`R15.8c` each carry a ledger entry (reconciled 2026-12-06); `R15.8b` (the `K = 10` soft probability vote) is declared there and unrun. `R15.4` Phase 2 and `R15.5` carry none, and neither `examples/r15_transformer_rl.rs` nor `examples/r15_shift_stream.rs` exists. | Execute the two remaining packets below; record outcomes in `docs/PCNL_STATUS.md` §R15 only after runs exist. `S7–S11` stay with `timepiece`. |
 | **R14 mechanics & P1 quadrature** (`src/{satisficing,swa,ensemble,ensemble_diag,distill,rl_track,constrained}.rs`, `tests/r14.rs`, `plateau_quadrature.log`) | **PASS.** `tests/r14.rs` passes **27/27** deterministic checks (`368` total `pcnl` tests, including 4 in `src/constrained.rs`). 1-D plateau-vs-spike clears `R̂ ≤ 1.00062` and bulk ESS `3981.8–25052.2` at $T \in \{0.5, 1.0, 2.0\}$ (`broad 0.580–0.588`, `spike 0.080–0.082`, within 3 MCSE); sharp Gibbs collapses `0.999975` onto spike; convex SWA barrier `0.000000` vs. unaligned two-basin barrier `1.000000`. | Pin automated numerical parity (`R15.0`) across `S0–S6` (including Dec 2 §3 `pcnSweep_tv_contraction` and `pcnSampler_mcError_le`) + `S10` `posterior_expectation_eq_seed_ratio`, and add transfer-pool provenance to `src/manifest.rs`. |
 | **R14 P4(a) declared ID + OOD + stream + serving** (`supervised_declared.log`, `continual_stream.log`, `serving_bench.log`) | **MIXED.** On 240 train / 120 test (`57,378` params), knee-stopped (`RMSE 0.089806`, 90% cov `0.896`, rank `1.894`) and hit-and-run (`0.090030`, cov `0.900`, rank `1.897`) decisively beat radical single (`0.374121`, cov `0.196`) and radical deep (`0.194833`), and beat `point-prefix` by `0.12–0.17` RMSE across the class-incremental stream with zero forgetting. Serving benchmarks measure `3.02×` speedup (full student, `107.4` vs `326.4 µs`) and `5.8×–8.0×` (`width-8, 2 layers, ff-16` compressed `25,618`-param student via `VectorShapes::with_width(768, 2, 8, 16, 2, 4)`, `54.2 µs` single / `5.0 µs` batched at `B=64`; one-fit 120/60 test RMSE `0.47950` vs `0.69367` full student vs `0.15276` ensemble). Both 20 Newsgroups (`ultrabert_20ng4_embeddings.safetensors`) and AG News (`ultrabert_agnews_embeddings.safetensors`) 240/120 fixtures are committed in `docs/fixtures/`. | **Critical gaps:** (1) isotropic pCNL stalled `0/1800` on the curved `L = τ` shell, and `run_hit_and_run` calls `energy_and_grad` (wasting backward passes); (2) hit-and-run (`κ = 2e6`) trailed knee by `+0.001978 ± 0.000275` RMSE on class-holdout OOD; (3) the distilled student memorized 240 fit rows (**test RMSE `0.387652`, cov `0.178`**), `src/distill.rs` only has linear `SoftmaxStudent` + affine `SpreadHead`, and multi-seed compressed-student accuracy/coverage/NLL remain unmeasured; (4) `r14_continual_stream` carried only `theta` warm starts (`36/36` non-binding ceiling stops) without `DiagonalPosterior` prior carry (`run_hit_and_run` hardcodes a zero-mean prior); (5) **P4(b) (nGPT-lite / categorical KL) was not executed.** |
 | **R14 P5, P6, P7 & R15 CI rows** (`rl_multiseed.log`, `return_aware*.log`, [PCNL_P6_REVIEW.md](../docs/PCNL_P6_REVIEW.md), `scripts/check-pcnl-r14-gates`, `scripts/check-pcnl-r15-gates`, `.github/workflows/pcnl-gates.yml`) | **H=2 WIN; P6 NEGATIVE & BLOCKED; CI LIVE.** R14 `RlReturnTarget::with_multistep` (`H = 2, γ = 0.95`) on the 15-param linear policy restored `in_region = 1.000`, kept diversity `0.217`, and beat knee (`−5.5425`, paired `+0.4774 ± 0.0786`). Width heterogeneity (`12/17/19` vs `16/16/16`) failed in-region (`0.778`), rank (`1.812`), and latency (`+3.5%`, verdict `not supported`). `check-pcnl-r14-gates` + `check-pcnl-r15-gates` cover **5 fast + 5 slow rows** (`declared`, `stream`, `policy-scaling`, plus legacy Edge0 rows `rl-edge0-multiseed` and `rl-declared`, shape-checked per push; `r14-slow-rows-exact` awaits an `r13-reference` runner via `scripts/register-r13-runner`). | Keep P6 heterogeneity closed negative and promotion blocked; drop `rl-edge0-multiseed`, `rl-declared`, and `r14_rl_edge0_multiseed` from CI/gate scripts in **`R15.6`**, leaving non-RLCD `declared`, `stream`, and `policy-scaling` plus the R15 rows that exist (`categorical-kl`, `categorical-kl-cos`, `shell-*`, and `distill-gap` / `distill-ood` as opt-in); `R15.4` Phase 2 and `R15.5` have no row because they have not run. |
@@ -290,7 +292,9 @@ The rule, stated completely so a run is reproducible:
 2. Run **two rounds**. Round 1 fixes the proposal set. Round 2 re-votes in a second random order
    with every claim visible, which is the property the rule is named for: each member sees *all*
    proposed outputs at least once before its vote is counted. A one-round variant is the
-   ablation.
+   ablation. The **general** form of a round-2 vote is a probability over every proposed
+   answer rather than a single choice; the arm implemented and measured here is its one-hot
+   instance, and the soft form is specified separately (see below).
 3. Weight each vote by the member's probability, taken from **Wilks' theorem applied to the
    penalty being optimised**: if `Φ` is the member's loss, `2(Φ_m − Φ_min) ~ χ²_k` and the weight
    is its survival function, `p_m = Q(k/2, Φ_m − Φ_min)`. `k` is swept at `{1, 2, 8}` (declared),
@@ -300,6 +304,26 @@ The rule, stated completely so a run is reproducible:
    no votes contributes nothing and a `1/1/1` split reproduces the uniform mean exactly. The rule
    changes the mean only; the variance stays the mixture variance, so a gain cannot come from
    recalibrating.
+
+**What it needs, and what it does not.** Nothing in steps 1–4 is pcnl-specific, and the rule is
+not a distillation method: it needs `M` *independently trained* models and their losses. The
+minimal instantiation is ten ordinary transformer trainings from ten different random seeds and
+initialisations (the architecture, optimiser and schedule are the deployment's own), so the
+members differ only in where training landed — the same seed diversity the R14 evidence used,
+without pcnl's satisficing ensemble, warm entry or hit-and-run machinery. Each member produces
+one answer in round 1 (its proposal) and, in round 2, a **probability over every answer on the
+table** — including its own — which is the general form of the vote; the weights `p_m` from
+step 3 scale that probability vector, so the combined output is
+`Σ_c Σ_m p_m·q_m(c)·x_c / Σ_c Σ_m p_m·q_m(c)` for `q_m(c)` the member's probability of answer
+`c`. The implementation measured below is the **one-hot** instance of that vector: `q_m` puts
+all of its mass on the single claim inside the declared radius (or on a claim the member creates
+when none is), which is what makes the rule's two-round visibility guarantee testable at all.
+A soft `q_m` — a tempered softmax over claim distances, so a member can split its vote between
+two nearby answers — is the declared but **unrun** form; its protocol (the `K = 10` seed
+ensemble, the ordered proposal round, the full-visibility scoring round, `q = Σ_m p_m q_m`) is
+specified in [`docs/PCNL_STATUS.md`](../docs/PCNL_STATUS.md) §R15.8b, and no log records it.
+The pcnl ensembles used here are only a convenient source of diverse members (`M = 3, 5`), not
+a requirement of the rule.
 
 **Why it might beat averaging.** The uniform mean is not a member of the ensemble and can sit in a
 region no basin supports; vote-mass averaging keeps the combined output inside the convex hull of
@@ -351,6 +375,33 @@ rounds print identically. The held-out class is the natural habitat of a soft me
 still loses to averaging, which retires the "it needs off-support rows" reading of the
 negative. The ID campaign's own `r15_8` lines are unchanged (a replay today is byte-identical
 to `vote_m3.log`).
+
+*Execution note (2026-12-06, §R15.8c — the between-member variance term).* §R15.8's diagnostic
+named the missing term: widening the radius "discards the between-member variance", and a vote
+that keeps it was left open. `distill::claim_vote_with_between_variance` adds it as a
+**combination** weight, not a radius: a claim's within-member variance is
+`b_c = Σ_{i∈V_c}(p_i/mass_c)‖x_i − x̄_c‖²` about its own voters' weighted centroid, normalised by
+the row's total member variance `s²`, and the claim contributes with weight
+`W_c = mass_c/(damping + b_c/s²)` instead of `mass_c`. The `damping` floor is declared before
+the run (`{0.25, 1.0}`, two rounds only) and keeps a single-voter claim — `b_c = 0` exactly —
+from taking infinite precision; `damping → ∞` recovers the mass-weighted rule, which stays the
+control in the same log. Blocks are `arm_vt` / `summary_vt`; logs `vote_vt_m3.log`,
+`vote_ood_vt_m3.log`, `vote_ood_vt_m5.log`, each reproducing its campaign's control lines
+byte-identically.
+
+The term **never helps**: of the `90` declared cells (five split/`M` combinations × `3` `k` ×
+`3` `z` × `2` damping), `89` are non-negative RMSE deltas against the control and the remaining
+one is `−0.000007` — below any interval this campaign can resolve. At `M = 5` all `36` are
+non-negative, worth `+0.000016…+0.007649`; the large cells are exactly where claims actually
+merge (`z = 1`: `+0.0055…+0.0076` at `damping = 0.25`, `+0.0013…+0.0019` at `damping = 1.0`)
+and the `z ≤ 0.5` cells are `≤ +0.0009` (`≤ +0.00025` at `damping = 1.0`), because with
+`claims ≈ M` there is little to re-weight. Where the term does act it therefore *loses* ground: down-weighting a loose claim
+pulls the output toward the tight cluster, but a loose claim is the rule's evidence that the row
+is genuinely ambiguous, and the uniform mean already handles that by averaging both. So the
+open item from §R15.8 is closed negative: the between-member variance is **signal** in this
+regime, not noise to be discounted, and the claim set's spread should keep its vote mass. The
+remaining untested readings of the packet are unchanged (`z ≥ 2`, discrete outputs, `M = 10`),
+and none of them is advanced by this term.
 
 ### R15.2 — Executing P4(b): categorical sequence transformer and real-label KL
 
@@ -718,6 +769,42 @@ task is nearly free. Everything here is **proposed**.
    estimated where it is scored: a deployment constraint, not a teacher property. Item 3's
    `≥ 2 se` clause now holds at one `M` only, and no `ξ` head is promoted; the ceiling stays
    the argument that the remaining work is scale estimation.
+
+   *Execution note (2026-12-06, §R15.7d — the per-row scale head, and the heads on the
+   class-holdout split).* §R15.7c named the **per-row relative** scale as the binding term and
+   left it unmeasured. `distill::PerRowScaleHead` is that arm: the same shared shape and the
+   same deployed variances, but the level is fitted per row as `log c_r² = w₀ + Σ_c w_c log
+   v_c(x)`, a least-squares map onto each row's KL-optimal calibration `c_r² =
+   tr(Σ_row⁻¹Σ_target)/q` (unit-tested by exact recovery on a `q = 1` construction where the
+   closed form is provably `c²`, and compared against the global head on the same rows). The
+   campaign block is `r15_7=joint_perrow`; `coherent ood [M]` is a new campaign that refits the
+   teacher on the `180` classes-0..2 train rows (the `ood` campaign's pool) and scores every
+   head on the `90` class-3 rows, with all earlier `coherent` lines byte-identical. Logs
+   `coherent_m5_perrow.log`, `coherent_perrow.log`, `coherent_ood_m5.log`.
+
+   | split, `M` | diagonal, student scale | joint, where used | per-row, where used | per-row, fit split | ceiling |
+   |---|---|---|---|---|---|
+   | ID, `3` | `1.536305 ± 0.083042` | `1.485631 ± 0.083900` | `1.499541 ± 0.107318` | `10.999413` | `0.699443` |
+   | ID, `5` | `0.761931 ± 0.038002` | `0.724210 ± 0.016571` | `0.663430 ± 0.003704` | `9.038425` | `0.231546` |
+   | OOD, `5` | `0.984887 ± 0.034993` | `0.806686 ± 0.080063` | `0.647139 ± 0.038781` | `11.320484` | `0.208482` |
+
+   Paired against the joint head, the per-row arm is `+0.013910 ± 0.024191` (`0.6 se`
+   **worse**) at `M = 3`, `−0.060780 ± 0.018808` (`3.2 se` better, all three families
+   negative) at `M = 5`, and `−0.159547 ± 0.051281` (`3.1 se` better) on the class holdout;
+   paired against the diagonal it is `−0.036764 ± 0.029491` (`1.3 se`), `−0.098501 ±
+   0.037498` (`2.6 se`) and `−0.337748 ± 0.032055` (`10.5 se`). It closes `18.6%` of the ID
+   `M = 5` gap and `43.5%` of the OOD gap, against the joint head's `7.1%` / `23.0%`; at
+   `M = 3` it closes `4.4%`, i.e. **less** than the joint head's `6.1%`, and the null is the
+   expected one — `3` members give a rank-`≤ 2` member covariance and `2` degrees of freedom,
+   so there is no per-row level to identify. The deployable fit-split form is `7.2×` / `11.9×`
+   / `11.5×` worse than the diagonal control, with fit-split intercepts `−7.2…−6.0` against the
+   test halves' `−6.3…−2.3`, i.e. below the level the halves need, so the gain is again a
+   **where-used** upper bound: the map is estimated on the rows it scores, and the coefficients
+   it needs there are not the ones `240` fit rows produce. Read together with §R15.7c, the residual is not a missing functional form — a
+   per-row log-linear level does help at `M = 5` — it is that the level that helps is only
+   observable where the ensemble's member covariance is observable. No `ξ` head is promoted;
+   the `≥ 2 se` clause now has an arm that holds at two split/`M` combinations, and its
+   deployable form still fails.
 4. **Fix the speedup denominator.** `serving_bench.log` divides by **one** teacher forward.
    The pipeline's honest denominator is the `M`-member ensemble *including* warm entry; the
    numerator is the whole student path (trunk, both heads, `ξ` draw). Report end-to-end
