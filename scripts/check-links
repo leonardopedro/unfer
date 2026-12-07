@@ -14,6 +14,11 @@ Design notes:
     link);
   * external targets (http(s), mailto, protocol-relative) are skipped, since
     reachability of the wider web is not this repo's contract;
+  * gitignored markdown is outside the link graph: a paper extraction dropped
+    at the root (both reference extractions in this checkout are gitignored)
+    is local scratch, and the figure images it names are not this repo's
+    links. Tracked files and untracked-but-not-ignored ones are always
+    checked, so a typo in a real document still fails;
   * a relative target that escapes the checkout (`../../timepiece/...`) is a
     *workspace* reference, not a repo one. When the target is present it is
     checked like any other; when the layout does not have it, the link is
@@ -44,6 +49,7 @@ leaving it for CI to discover.
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import unquote
@@ -120,16 +126,47 @@ def strip_code_spans(text: str) -> str:
     return "".join(out)
 
 
+def tracked_looking(root: Path) -> set[Path] | None:
+    """Markdown git would carry: tracked plus untracked-but-not-ignored.
+
+    Returns None when git is unavailable or this is not a checkout, in which
+    case every file is checked — the checker must not silently pass merely
+    because `git` is missing from the runner.
+    """
+    try:
+        proc = subprocess.run(
+            [
+                "git", "-C", str(root), "ls-files", "-z", "--cached",
+                "--others", "--exclude-standard", "--", "*.md",
+            ],
+            capture_output=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    names = proc.stdout.decode("utf-8", "replace").split("\0")
+    return {root / name for name in names if name}
+
+
 def iter_markdown(root: Path, explicit: list[str]) -> list[Path]:
     if explicit:
         return [Path(p).resolve() for p in explicit]
+    keep = tracked_looking(root)
     out = []
     for p in sorted(root.rglob("*.md")):
         rel = p.relative_to(root)
         if any(part in SKIP_DIRS for part in rel.parts):
             continue
+        if keep is not None and p not in keep:
+            SKIPPED_IGNORED.append(rel)
+            continue
         out.append(p)
     return out
+
+
+# Gitignored markdown dropped by the default walk, reported by `main` so a
+# skipped file is never invisible.
+SKIPPED_IGNORED: list[Path] = []
 
 
 def targets_in(text: str) -> list[tuple[int, str]]:
@@ -318,6 +355,15 @@ def main(argv: list[str]) -> int:
         )
         for o in outside:
             print(f"  {o}", file=sys.stderr)
+
+    if SKIPPED_IGNORED:
+        print(
+            f"check-links: {len(SKIPPED_IGNORED)} gitignored document(s) "
+            "skipped (local scratch, not part of the tree):",
+            file=sys.stderr,
+        )
+        for p in SKIPPED_IGNORED:
+            print(f"  {p}", file=sys.stderr)
 
     print(
         f"check-links: OK — {len(docs)} document(s), {total} relative link(s) "
