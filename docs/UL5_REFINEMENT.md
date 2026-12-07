@@ -435,15 +435,97 @@ settled row, refusing a value released twice — and the pairing of the two coun
 stays the labelling §8 describes. A value the lowering does not release produces
 **no row**, for the same reason a runtime-bound loop does not.
 
+**P4's row is the erasure measurement, taken per pass instead of per program.**
+§6.4's statement is byte-indifference, `bytes(compile s) = bytes(compile ⌊s⌋)`, so
+the row needs two *serializations* and nothing else. `RefinementRows.erasure_rows`
+(`../australVM/lib/RefinementRows.ml`) takes the lowered functions of a build and
+of the same build with the TRL-U annotations stripped, and reports
+`CpsGen.serialize_functions`' length for each — the artifact the JIT decodes, so
+the figure is what would run rather than source text. `LiquidErasureTest` measures
+the same claim on whole builds; the row is that measurement per pass, which is
+exactly what lets `p4_two_erased_passes_compose` telescope across a pass sequence.
+The script refuses a row whose two figures differ, because the difference *is* an
+annotation reaching codegen, and refuses an empty artifact as a vacuous
+comparison. `../australVM/mm0/rows/Erasure.{mm0,mm1}` is the instance, produced by
+a real frontend run of `LiquidErasureTest`'s two-variant fixture. What it does not
+claim: byte-indifference for the AST-only stages, which have no serialization to
+compare, and which therefore produce no row.
+
+**P5's row is the Why3 leg's declaration, read back as data.** §8.1 said the rows
+are "the Why3 leg's integer goals, plus the trusted-edge declaration per row", so
+the producer is the leg itself: `LiquidConstraints.declared_ranges`
+(`../australVM/lib/liquid/LiquidConstraints.ml`) walks a contracted function's
+calls and returns each `§6` range goal's figures — the operation, the term, and
+the result type's bounds from `LiquidInfer.int_bounds_of_ty`. The goal is built
+from the same function (`range_decl`), so the row and the `.mlw` cannot state
+different bounds for one operation. `RefinementRows.enclosure_rows` shapes them,
+carrying `origin` — `proved` for a range goal the leg discharges as an integer,
+`trusted:<edge>` for an enclosure inherited from a bridge edge such as
+`au_f64_add` — which is §6.5's condition written into the row instead of assumed.
+The bounds are exact decimals because `Int64`'s lower bound is `-2^63`, which is
+not an OCaml `int`; the script parses them and refuses an empty range. What MM0
+proves is unchanged and deliberately thin: the range is non-empty, and a
+non-negative range holds a non-negative value — nothing about `au_f64_*`.
+`../australVM/mm0/rows/Enclosure.{mm0,mm1}` is the instance.
+
+**The row set states its own denominator.** A row's arithmetic can hold row by
+row while the build is missing subjects: a walk that skips a branch reports one
+fewer loop, and every row it does report is true. So each producer returns its
+rows *with* a denominator, and the two are checked against each other before
+anything is stated. `RefinementRows.count_loops`/`count_discards`
+(`../australVM/lib/RefinementRows.ml`) walk the statement tree knowing only its
+shape — no literal environment, no release-symbol test — and the producing walks
+must have visited exactly that many subjects, or `loop_rows`/`release_rows`
+raise `Incomplete` rather than return a shorter set. `RefinementRows.merge`
+re-checks the pairing it is handed (a caller that filtered rows after the
+producer measured them is refused), and the denominator travels into the rows
+document as `coverage`:
+
+```json
+"coverage": {"loops": {"visited": 2, "rows": 2, "uncountable": 0}}
+```
+
+`scripts/refinement-ledger-rows` re-derives that arithmetic (`check_coverage`):
+each clause's `rows` must equal the rows actually emitted, loops must satisfy
+`visited = rows + uncountable`, releases must name no more values than the
+release sites the lowering emitted, and a non-empty row group with no `coverage`
+entry is refused — a build that emits fewer rows than it accounted for is caught
+here even when the producer did not run on this tree. The `uncountable` figure is
+the honest half of P1's runtime-bound case: the loop is counted, and the absence
+of a row is a stated number rather than a silent one. Three suite tests pin the
+producer side (`../australVM/test/CpsLoopLoweringTest.ml`: the fixture's two loops
+are both accounted for, a runtime bound reports `uncountable: 1`, and `merge`
+refuses a row set shorter than its denominator), and the script's selftest
+refuses each way a document can be short.
+
+**The pass-emission edge is written down.** §8 says the ledger's production is a
+trusted edge; `../australVM/mm0/trusted_edges.json` is where it is named, and
+`scripts/check-trusted-edges` holds the file to the tree. Each edge records what
+is trusted (`statement`), the producers that make the figures, the artifact, the
+consumer and the checker, and — the half that keeps a declaration from becoming a
+licence — what the gate does **not** check. The file must carry exactly one
+`pass_emission` edge, its artifact must be `mm0/rows` (the directory the UL5
+checks read), and every path it names must exist, so an edge that points at code
+that has moved fails instead of trusting nothing. The same script resolves every
+committed P5 row's `origin`: `proved`, or `trusted:<edge>` naming an edge of kind
+`native_bridge` in that file — a row inheriting an enclosure from an edge nobody
+declared is refused rather than trusted, which is how §6.5's condition stops
+being prose. `verify-invariants` runs the checker and its selftest. Row *completeness* is
+checked next to the figures instead of left to the falsification table: the
+producers' denominators, `merge`'s re-check and `check_coverage` above make a
+build that emits fewer rows than it accounted for a refusal rather than a
+shorter artifact. What that cannot do is invent a subject the tree itself does
+not have — a loop the lowering never emitted is not a row anybody can count — so
+the falsification table in §9 stays mandatory in CI.
+
 What it is worth, said plainly: MM0's `Idx` is uninterpreted, so the *comparisons*
 are decided by the script — that is the trusted edge §8 names, and the instance
 ties the build's figures to the clauses and re-derives each span's containment
-through `le_sum_bound` (and each loop's bound through the ledger's two P1 cores),
-so a producer that drops a fact cannot produce the instance. What it is not: a
-decision procedure inside MM0, and not a producer for the remaining clauses. P4
-and P5 rows still have none — P4's erasure is measured per build rather than per
-pass, and P5's bounds come from the Why3 leg and the trusted edges — and P2's
-`uses` half is the certificate's, not the producer's.
+through `le_sum_bound` (each loop's bound through the ledger's two P1 cores, each
+enclosure's non-emptiness through the two P5 axioms), so a producer that drops a
+fact cannot produce the instance. What it is not: a decision procedure inside MM0.
+Two gaps stay open and named — P2's `uses` half is the certificate's, not the
+producer's, and P1's rows cover the literal-endpoint case only.
 
 ---
 
