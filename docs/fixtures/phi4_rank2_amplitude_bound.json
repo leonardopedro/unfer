@@ -1,0 +1,39 @@
+{
+  "amplitude_charge": "2535359/2500000000",
+  "arena": "full action on L2(R^3_k x R_phi); D = i V G - H V, seed = first Krylov column",
+  "compressed_amplitude_im": -0.02055808435005243,
+  "compressed_amplitude_re": 0.9987175772921512,
+  "compressed_return": 0.9978594340244478,
+  "leakage": "0",
+  "note": "|A_full - A_sirk| <= signed_overlap_upper + overlap_taylor_tail + replacement_upper; the signed overlap is the exact int_0^t <V e^{(t-s)G}c, D e^{sG}c> ds integrated coefficient-wise, so its phase is retained",
+  "overlap_taylor_tail": "1/10000000000",
+  "reference_interval": [
+    "319447/320000",
+    "39999/40000"
+  ],
+  "replacement_cells": [
+    2.3026821373042257,
+    2.3162695597915954,
+    2.331358767657926,
+    2.3479290556737227,
+    2.3659578548128395,
+    2.3854209393220347,
+    2.4062926377366365,
+    2.4285460444619016
+  ],
+  "replacement_steps": 8,
+  "replacement_upper": "3078563/10000000000",
+  "return_interval": [
+    "4979171737/5000000000",
+    "4999432889/5000000000"
+  ],
+  "schema": "phi4-rank2-amplitude-bound/v1",
+  "shift_norm_upper": "401/100",
+  "signed_overlap_im": -0.00048690035551002253,
+  "signed_overlap_re": -0.0005116341887232707,
+  "signed_overlap_upper": "882859/1250000000",
+  "state_norm_charge": "530977/20000000",
+  "t": "1/100",
+  "taylor_degree": 12,
+  "unsigned_overlap_upper": "177321/25000000"
+}

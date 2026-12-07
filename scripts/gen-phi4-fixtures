@@ -10,8 +10,12 @@ needs the engine):
 
   section 7   -> docs/fixtures/phi4_momentum_convolution.json
   section 2b  -> docs/fixtures/phi4_localized_quartic_gram.json
+  sections 4-5b -> docs/fixtures/phi4_rank2_amplitude_bound.json
 
-Usage: scripts/gen-phi4-fixtures [cdb] [--only conv|gram] [--check]
+Section 5b needs the window and the rank-2 Krylov data of sections 4 and 5, so
+its marker spans all three; that is also why it is the slowest entry here.
+
+Usage: scripts/gen-phi4-fixtures [cdb] [--only conv|gram|amp] [--check]
 
 `--check` writes nothing: it recomputes each payload, compares it with the
 committed fixture and exits non-zero if the fixture is stale.  That is the mode
@@ -45,6 +49,12 @@ SECTIONS = {
         "variable": "localized_gram_fixture",
         "out": "docs/fixtures/phi4_localized_quartic_gram.json",
     },
+    "amp": {
+        "start": "# 4. Unit-width model and the exact 11-mode S3-symmetric action.",
+        "end": "# 6. Outer quadratic ordering dGamma(h).",
+        "variable": "amplitude_fixture",
+        "out": "docs/fixtures/phi4_rank2_amplitude_bound.json",
+    },
 }
 
 PREAMBLE = """
@@ -77,6 +87,11 @@ def sstr(val):
 
 lam = sp.Symbol("lam", positive=True)
 v = sp.Symbol("v", positive=True)
+
+# Section 4 reads the field and momentum coordinates from the module top.
+x = sp.Symbol("x", real=True)
+k = sp.symbols("k1:4", real=True)
+gens = [x] + list(k)
 """
 
 

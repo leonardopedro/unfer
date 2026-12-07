@@ -50,10 +50,10 @@ different Hamiltonians.
    are gated behind `PHI4_EXTENDED_CUTOFFS=1`; a default run reuses skipped cells from the
    checked-in record via `scripts/sweep-phi4-cells`. Coordinate window solves, Givens GMRES,
    Lanczos seed-column references, and AVX2/NEON SIMD kernels (`scripts/check-phi4-cross-target`,
-   `scripts/compare-phi4-leaves`) produced the promoted 2026-12-02 44-cell record (`150.3 min`
-   cell time), gated against drift by `scripts/check-phi4-doc-timings.py`. The 19-test
+   `scripts/compare-phi4-leaves`) produced the promoted 2026-12-07 44-cell record (`154.2 min`
+   cell time), gated against drift by `scripts/check-phi4-doc-timings.py`. The 20-test
    integration suite [`tests/phi4_momentum_sirk.rs`](../fock_sirk/tests/phi4_momentum_sirk.rs)
-   finishes in `32.8 s` of test time (`64 s` wall) in release on the host of record;
+   finishes in `32.1 s` of test time (`64 s` wall) in release on the host of record;
    `scripts/check-phi4-doc-counts.py` keeps that count and the ones in
    [`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md) in step with the sources.
 2. **Duhamel conjugation fix & rigorous `amplitude_interval_terms` (`Q6`):**
@@ -102,8 +102,8 @@ different Hamiltonians.
    `cadabra2-cli`, the section was executed by `scripts/gen-phi4-fixtures` under plain
    `sympy 1.13.3`; the `.cdb` gate still needs the engine for its Cadabra checks, but without
    it the gate now records an engine-free verdict — `[ENGINE-FREE] phi4_momentum_nested` from
-   `scripts/gen-phi4-fixtures --check`, covering §2b/§7/§7b and requiring both fixtures
-   byte-identical (`VERIFY_PHI4_MOMENTUM.md` §8.9) — never counted as a Cadabra PASS. §2b computes the $2\times 2$ localized
+   `scripts/gen-phi4-fixtures --check`, covering §2b/§4–§5b/§7/§7b and requiring all three
+   fixtures byte-identical (`VERIFY_PHI4_MOMENTUM.md` §8.9/§8.11) — never counted as a Cadabra PASS. §2b computes the $2\times 2$ localized
    quartic Gram $W_{jk} = \lambda/4\int|\chi|^2 f_j^2 f_k^2$ (positive definite, entries verified
    against a direct 3-D Gaussian integral) and records the completed-chain forms in
    `docs/fixtures/phi4_localized_quartic_gram.json`; `localized_quartic_gram` and

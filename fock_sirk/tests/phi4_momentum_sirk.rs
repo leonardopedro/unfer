@@ -43,6 +43,12 @@
 //!     the localized quartic Gram `W` makes `Q_comp = Σ W_jk (a_k†)²(a_j)²`
 //!     positive on the same chain, and deleting `W_00, W_11` recovers the bare
 //!     `W_01·⟨ψ,Tψ⟩` exactly.
+//! 11. `rank_two_signed_amplitude_bound_binds_the_full_action` — `R5.3`: the
+//!     `.cdb`'s exact rational signed-overlap charge dominates the measured
+//!     full-action amplitude gap at this cell, sits below both the state-norm
+//!     charge and the Cauchy–Schwarz overlap it replaces, and its two-sided
+//!     return interval contains the converged return while tightening the
+//!     `39999/40000` ceiling (the variance floor stays the binding low end).
 
 use fock_sirk::joint_sirk::{
     JointKrylovMethod, JointSirkOptions, JointSirkResult, hashimoto_unitary_shifts,
@@ -414,6 +420,148 @@ fn rank_two_hashimoto_certificate_on_the_degree_two_window() {
     let (_, variance, outside) = model.seed_moments();
     assert_close(variance, 553.0 / 32.0, 1e-12, "full variance");
     assert_close(outside, 9.0 / 2.0, 1e-12, "analytic outside-window norm");
+}
+
+/// `R5.3`: the `.cdb`'s exact rational signed-Duhamel amplitude bound, checked
+/// against the live rank-2 cell. The bound is on the *amplitude* error of the
+/// compressed flow against the full action, so it has to dominate the measured
+/// full-action amplitude gap. It must also be strictly smaller than the
+/// state-norm charge it replaces — the sharpening the plan asks for — and than
+/// its own Cauchy–Schwarz predecessor, and its two-sided return interval must
+/// contain the converged window return while tightening the section-5 ceiling.
+/// The low end of that interval is looser than the variance floor: the
+/// amplitude route sharpens the ceiling, not the floor, and the test says so.
+#[test]
+fn rank_two_signed_amplitude_bound_binds_the_full_action() {
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../docs/fixtures/phi4_rank2_amplitude_bound.json"
+    ))
+    .expect("amplitude fixture is checked in");
+    let record: serde_json::Value = serde_json::from_str(&text).expect("fixture JSON");
+    assert_eq!(
+        record["schema"].as_str(),
+        Some("phi4-rank2-amplitude-bound/v1")
+    );
+    let rational_field = |name: &str| rational(record[name].as_str().expect(name));
+    let t = rational_field("t");
+    assert_close(t, 0.01, 0.0, "benchmark time");
+
+    let model = ScalarMomCont::unit();
+    let initial = seed(&model, &vacuum_support());
+    let result = solve(
+        &model.hamiltonian(),
+        &initial,
+        &physical_shifts(t, 15.0, 5.0, 2),
+        ScalarMomCont::window_labels(2),
+        shift_invert(),
+    );
+    assert_eq!(result.rank(), 2, "rank-2 Hashimoto subspace");
+
+    // The `.cdb` works on the S₃-symmetric block `{1, He₂(φ), K₂}` with gram
+    // `(1, 2, 6)`; the five-label window is the same invariant flow, so the
+    // compressed return must be the same number.
+    let p_sirk = return_probability(&result, &initial, t);
+    assert_close(
+        p_sirk,
+        record["compressed_return"]
+            .as_f64()
+            .expect("compressed return"),
+        1e-12,
+        "compressed return probability",
+    );
+
+    let charge = rational_field("amplitude_charge");
+    let state_charge = rational_field("state_norm_charge");
+    let unsigned = rational_field("unsigned_overlap_upper");
+    let signed = rational_field("signed_overlap_upper");
+    let interval: Vec<f64> = record["return_interval"]
+        .as_array()
+        .expect("return interval")
+        .iter()
+        .map(|value| rational(value.as_str().expect("interval endpoint")))
+        .collect();
+    assert_eq!(interval.len(), 2, "a two-sided interval");
+
+    // (i) Soundness. `C = 12` is the converged stand-in for the full action
+    // (the omitted tail is below `1e-10` of it, `VERIFY_PHI4_MOMENTUM.md` §5.1).
+    let converged = WindowOperator::build(&model.hamiltonian(), &ScalarMomCont::window_labels(12))
+        .reference_return(&initial, t);
+    let gap = (converged.sqrt() - p_sirk.sqrt()).abs();
+    assert!(
+        charge >= gap,
+        "the amplitude charge {charge:e} must dominate the measured full-action gap {gap:e}"
+    );
+
+    // (ii) The sharpening the plan asks for: the charge replaces the state-norm
+    // charge and beats the Cauchy–Schwarz overlap it descends from.
+    assert!(
+        charge < state_charge,
+        "the amplitude charge {charge:e} must be below the state-norm charge {state_charge:e}"
+    );
+    assert!(
+        charge < unsigned && signed < unsigned,
+        "the signed overlap {signed:e} and the charge {charge:e} must beat the Cauchy–Schwarz {unsigned:e}"
+    );
+    assert!(
+        state_charge / charge > 20.0,
+        "the state-norm charge is only {:.1}× the amplitude charge",
+        state_charge / charge
+    );
+
+    // (iii) Two-sided: the interval contains the converged return, tightens the
+    // section-5 ceiling, and leaves the variance floor binding.
+    for (name, value) in [("compressed", p_sirk), ("converged", converged)] {
+        assert!(
+            interval[0] <= value && value <= interval[1],
+            "the {name} return {value} must lie inside the amplitude interval {interval:?}"
+        );
+    }
+    let ceiling = 39_999.0 / 40_000.0;
+    let floor = 319_447.0 / 320_000.0;
+    assert!(
+        interval[1] < ceiling,
+        "the amplitude ceiling {} must tighten {ceiling}",
+        interval[1]
+    );
+    assert!(
+        interval[0] < floor,
+        "the amplitude floor {} is looser than the variance floor {floor}; the test records it",
+        interval[0]
+    );
+
+    // (iv) The live `f64` enclosure (`R7` path) is a different quantity — it
+    // bounds the compressed-vs-*window* amplitude gap, the exact one bounds
+    // compressed-vs-*full-action* — but both must dominate their own measured
+    // gap, which is the check that caught the `Q6` sign bug.
+    let window = WindowOperator::build(&model.hamiltonian(), &ScalarMomCont::window_labels(2));
+    let window_gap = window.amplitude_gap(&result, &initial, t);
+    let live = amplitude_interval_terms(
+        &result.orthonormal_basis,
+        &result.orthonormal_images,
+        &result.function_generator,
+        &initial,
+        t,
+        &result.shift_solve_error_bounds,
+        result.neumann_shift_margin,
+    );
+    assert!(
+        live.amplitude_bound.hi >= window_gap,
+        "the live enclosure {} must dominate the window amplitude gap {window_gap:e}",
+        live.amplitude_bound.hi
+    );
+    assert!(
+        live.amplitude_bound.hi > 0.0 && live.truncation_remainder.hi < 1e-12,
+        "the live enclosure must be informative and its Taylor tail negligible: {} / {}",
+        live.amplitude_bound.hi,
+        live.truncation_remainder.hi
+    );
+    eprintln!(
+        "NOTE R5.3: charge={charge:.6e} (state {state_charge:.6e}, unsigned {unsigned:.6e}, \
+         signed {signed:.6e}) full-action gap={gap:.3e} window gap={window_gap:.3e} \
+         live={:.6e} interval=[{:.9}, {:.9}]",
+        live.amplitude_bound.hi, interval[0], interval[1]
+    );
 }
 
 #[test]

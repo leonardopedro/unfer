@@ -28,11 +28,12 @@ The rational rank-two identities in the symbolic fixture are evaluated separatel
 | artifact | role |
 |---|---|
 | `nested_fock_algebra/src/phi4_momentum.rs` | `P11` operator: `ScalarMomCont`, `h_cont` on four continuous coordinates, Mehler widths, even/parity windows, `S₃` mode table, frozen comparisons, 14 unit tests |
-| `docs/phi4_momentum_nested.cdb` | Cadabra2 derivation of `h_cont`, the 11×3 `S₃` table, the seed moments and the rank-2 return interval |
+| `docs/phi4_momentum_nested.cdb` | Cadabra2 derivation of `h_cont`, the 11×3 `S₃` table, the seed moments, the rank-2 return interval and the exact rational signed Duhamel amplitude bound (`R5.3`, §5b) |
 | `docs/fixtures/phi4_localized_wall.json` | Classical two-packet localized wall, checked against a spatial Gaussian integral and replayed by Rust. |
 | `docs/fixtures/phi4_localized_quartic_gram.json` | `R6a` localized quartic Gram `W_jk = λ/4∫|χ|²f_j²f_k²`, its determinant and the completed-chain forms (schema `phi4-localized-quartic-gram/v1`) |
 | `docs/fixtures/phi4_momentum_mehler.json` | exact rational output of that `.cdb` (schema `phi4-momentum-cont-exact/v1`) |
 | `docs/fixtures/phi4_momentum_convolution.json` | exact continuous Mehler–Hermite pair convolutions (even and odd), Plancherel norms and the 3×3 Ψ overlap Gram (schema `phi4-momentum-convolution/v1`, `Q4`/`R6a`) |
+| `docs/fixtures/phi4_rank2_amplitude_bound.json` | exact rational signed-overlap / triangular-replacement charge and the two-sided full-action return interval at the rank-2 cell (schema `phi4-rank2-amplitude-bound/v1`, `R5.3`) |
 | `fock_sirk/tests/phi4_momentum_sirk.rs` | `P12` suite: rank-2 certificate, cutoff/rank sweeps, paired response estimates, parity + comparisons, fixture cross-check |
 | `fock_sirk/examples/phi4_momentum_sirk.rs` | `P13` runner writing the evidence record |
 | `docs/fixtures/phi4_momentum_sirk_sweep.json` | the evidence record itself (schema `phi4-momentum-sirk-sweep/v1`) |
@@ -52,12 +53,13 @@ The operator keeps the full nonnegative square including `λv⁴/4`, forms the
 
 | file | SHA-256 |
 |---|---|
-| `docs/phi4_momentum_nested.cdb` | `88e1a5dd69c53a9fe494195985cec2c7b18b34cd321c5980652788785b408ef4` |
+| `docs/phi4_momentum_nested.cdb` | `1efda66fc7abe7e9802b50bf54c4a683399eef7a6643676ef2cd5dfb81af6577` |
 | `docs/fixtures/phi4_localized_wall.json` | `9ede665e2a613d220afdad9495d83082e0a024d0bce27ec1157bf795aeb57d16` |
 | `docs/fixtures/phi4_momentum_mehler.json` | `9b1e9c15ccbb53c876a4818f8d2898d8faec5f26c54d0664406cbcc9912d15bb` |
 | `docs/fixtures/phi4_momentum_convolution.json` | `16628297941667b9411fdf55ac868cd78ad67df20e8380351e06c9615336af4a` |
-| `docs/fixtures/phi4_momentum_sirk_sweep.json` | `7f10e492b31a8e811304f7f53bfa462ff807b6e4e105312791eb8ddc55c86b60` |
+| `docs/fixtures/phi4_momentum_sirk_sweep.json` | `17c21a76039b61eb3adc57a86a09c0ba646cdb11541964a402a77af61002ddf8` |
 | `docs/fixtures/phi4_localized_quartic_gram.json` | `f91a19e0e859adafeb900a02e7b7e69c4d049d1c38aec5854c3ab03391cf892e` |
+| `docs/fixtures/phi4_rank2_amplitude_bound.json` | `b8324ce345e4adda5321c3f76ff7be492c8fb703336d7113f97202b2301166a8` |
 
 The measured cells come from a 2026-12-02 pass assembled one cell per
 invocation by `scripts/sweep-phi4-cells`, so `source_revision.git_head` is the
@@ -117,23 +119,26 @@ bash scripts/verify_cdb_modules.sh --strict  # PASS 27  FAIL 0  UNAVAILABLE 0  N
 # produced `ModuleNotFoundError: encodings` / `_struct`.
 
 # on a host without the engine the gate still reports a *recorded*, narrower
-# verdict for the sections that are plain sympy (§2b, §7, §7b), by running
-# `scripts/gen-phi4-fixtures --check` from its ENGINE_FREE_MODULES table:
+# verdict for the sections that are plain sympy (§2b, §4–§5b, §7, §7b), by
+# running `scripts/gen-phi4-fixtures --check` from its ENGINE_FREE_MODULES table:
 #   [ENGINE-FREE] phi4_momentum_nested — … certified by 'scripts/gen-phi4-fixtures --check'
 #   PASS 0   FAIL 0   ENGINE-FREE 1   UNAVAILABLE 1        (2026-12-05)
-# The harness re-derives the sections' "0 = ok" handles and requires both
+# The harness re-derives the sections' "0 = ok" handles and requires all three
 # fixtures byte-identical, so a stale fixture or a broken section is a FAIL and
-# exit 1.  `--strict` still exits 1: no module is Cadabra-certified.
+# exit 1.  `--strict` still exits 1: no module is Cadabra-certified.  The
+# `amp` entry spans §4–§5b because the amplitude bound consumes the rank-2
+# Krylov data, so it is the slow entry (~100 s of the ~160 s total).
 bash scripts/verify_cdb_modules.sh
 
 # unit tests for the continuous operator
 cargo test -p nested_fock_algebra phi4_momentum   # 14 tests, ~0.5 s
 
-# regenerate the convolution/overlap-Gram fixture without Cadabra2 (sympy 1.13.3)
+# regenerate the convolution/overlap-Gram and amplitude fixtures without
+# Cadabra2 (sympy 1.13.3); `--only=conv|gram|amp` runs one entry
 scripts/gen-phi4-fixtures
 
 # the P12 suite (needs a C compiler, e.g. via `nix shell nixpkgs#gcc`)
-cargo test -p fock_sirk --test phi4_momentum_sirk   # 19 tests; 32.8 s test time
+cargo test -p fock_sirk --test phi4_momentum_sirk   # 20 tests; 32.1 s test time
                                                     # (64 s wall) in release on the host of record
 
 # the timings quoted in this note against the checked-in record — the `cargo
@@ -145,16 +150,16 @@ cargo test -p fock_sirk --test phi4_doc_timings
 # `#[test]` counts in the two sources; a drift is a failure, not a typo
 scripts/check-phi4-doc-counts.py
 
-# regenerate the evidence record (163.0 min of cell time in release on the
+# regenerate the evidence record (154.2 min of cell time in release on the
 # x86_64 host of record; one invocation per cell, so a run is resumable and
 # loses at most the cell in flight). The seventeen cutoff cells cost 23 ms,
-# 124 ms, 436 ms, 1.82 s, 3.44 s, 6.12 s, 12.3 s, 17.7 s, 29.9 s, 53.7 s,
-# 82.5 s, 153.5 s, 253.2 s, 398.0 s, 615.7 s, 923.0 s and 1264.2 s at m = 2
-# and 35 ms, 222 ms, 784 ms, 1.84 s, 6.47 s, 10.7 s, 18.5 s, 33.3 s, 59.4 s,
-# 101.2 s, 146.7 s, 229.5 s, 370.2 s, 790.7 s, 880.3 s, 1322.3 s and
-# 1960.4 s at m = 4. The record's
+# 126 ms, 451 ms, 1.265 s, 3.666 s, 5.983 s, 10.22 s, 17.54 s, 28.60 s,
+# 50.77 s, 83.08 s, 131.7 s, 207.7 s, 319.5 s, 489.9 s, 736.6 s and 1071.6 s
+# at m = 2 and 36 ms, 193 ms, 643 ms, 1.826 s, 5.604 s, 11.43 s, 17.94 s,
+# 47.31 s, 51.01 s, 89.80 s, 153.2 s, 288.0 s, 376.3 s, 575.6 s, 934.2 s,
+# 1387.3 s and 2123.6 s at m = 4. The record's
 # root `runtime_ms` and `peak_rss_kb` describe its last invocation only
-# (1961 s, 4241 MB), never the whole regeneration. These are wall clocks on a
+# (0.524 s, 9 MB), never the whole regeneration. These are wall clocks on a
 # shared host, so they are upper bounds; the debug build is impractical here)
 PHI4_EXTENDED_CUTOFFS=1 scripts/sweep-phi4-cells
 
@@ -250,7 +255,11 @@ The module also certifies, and the units test, the following exact content:
 * the unconditional coercion square completion, value `7/64` at
   `λ = v = 1, α = 1/2`;
 * outer `dΓ(h)` vacuum annihilation, the shift lift `n·c`, and the nonzero
-  cross-particle defect `dΓ(B)² − dΓ(B²) = c²N(N−1)`.
+  cross-particle defect `dΓ(B)² − dΓ(B²) = c²N(N−1)`;
+* `R5.3`'s exact rational signed Duhamel bound (§5b, §8.11): the signed overlap
+  `|S| = 7.062872e−4`, the replacement `3.078563e−4`, the amplitude charge
+  `1.014144e−3` against the state-norm `2.654885e−2`, and the two-sided
+  full-action return interval `[0.9958343474, 0.9998865778]`.
 
 `mehler_fixture_matches_the_live_model` in the `P12` suite parses that fixture
 and compares it to the live operator entry by entry (3 columns, the 3×3 window,
@@ -308,22 +317,22 @@ order; the bounded-resolvent counts are in the record's
 | `C` | labels | tail | shift-solve steps | cell runtime |
 |---|---|---|---|---|
 | 4 | 15 | `1.7866` | `[6, 6]` | `23 ms` |
-| 8 | 70 | `1.4001` | `[17, 19]` | `124 ms` |
-| 12 | 210 | `0.8946` | `[38, 43]` | `436 ms` |
-| 16 | 495 | `0.5067` | `[70, 82]` | `1.82 s` |
-| 20 | 1001 | `0.3189` | `[112, 138]` | `3.44 s` |
-| 22 | 1365 | `0.2615` | `[138, 173]` | `6.12 s` |
-| 24 | 1820 | `0.2129` | `[163, 212]` | `12.3 s` |
-| 26 | 2380 | `0.1703` | `[190, 241]` | `17.7 s` |
-| 28 | 3060 | `0.1337` | `[213, 281]` | `29.9 s` |
-| 30 | 3876 | `0.1037` | `[240, 312]` | `53.7 s` |
-| 32 | 4845 | `0.0802` | `[266, 350]` | `82.5 s` |
-| 34 | 5985 | `0.0625` | `[289, 385]` | `153.5 s` |
-| 36 | 7315 | `0.0495` | `[315, 419]` | `253.2 s` |
-| 38 | 8855 | `0.0397` | `[340, 458]` | `398.0 s` |
-| 40 | 10626 | `0.0321` | `[367, 497]` | `615.7 s` |
-| 42 | 12650 | `0.0259` | `[393, 535]` | `923.0 s` |
-| 44 | 14950 | `0.0208` | `[419, 575]` | `1264.2 s` |
+| 8 | 70 | `1.4001` | `[17, 19]` | `126 ms` |
+| 12 | 210 | `0.8946` | `[38, 43]` | `451 ms` |
+| 16 | 495 | `0.5067` | `[70, 82]` | `1.265 s` |
+| 20 | 1001 | `0.3189` | `[112, 138]` | `3.666 s` |
+| 22 | 1365 | `0.2615` | `[138, 173]` | `5.983 s` |
+| 24 | 1820 | `0.2129` | `[163, 212]` | `10.22 s` |
+| 26 | 2380 | `0.1703` | `[190, 241]` | `17.54 s` |
+| 28 | 3060 | `0.1337` | `[213, 281]` | `28.60 s` |
+| 30 | 3876 | `0.1037` | `[240, 312]` | `50.77 s` |
+| 32 | 4845 | `0.0802` | `[266, 350]` | `83.08 s` |
+| 34 | 5985 | `0.0625` | `[289, 385]` | `131.7 s` |
+| 36 | 7315 | `0.0495` | `[315, 419]` | `207.7 s` |
+| 38 | 8855 | `0.0397` | `[340, 458]` | `319.5 s` |
+| 40 | 10626 | `0.0321` | `[367, 497]` | `489.9 s` |
+| 42 | 12650 | `0.0259` | `[393, 535]` | `736.6 s` |
+| 44 | 14950 | `0.0208` | `[419, 575]` | `1071.6 s` |
 
 The `C ≥ 16` cells solve to a `1e-10` relative residual with a 1024-step cap.
 This paragraph used to say that at `C = 20` the `1e-13` target stalls at
@@ -354,7 +363,7 @@ really does touch `n²` entries.
 Note the tail is a norm of the *action* outside `P_C`; it need not reach zero as
 the window grows, and it is still `0.021` at `C = 44` because `H` moves the seed
 to labels the window does not contain. The tail falls by only `0.32 → 0.021`
-from `C = 20` to `C = 44` while the cell cost grows `3.44 s → 1264 s`. That
+from `C = 20` to `C = 44` while the cell cost grows `3.67 s → 1072 s`. That
 cost is now the Arnoldi steps themselves, not the window and no longer the
 least squares: of the `C = 28` cell the exact reference is `4.7 s` and the Krylov
 solve `24.9 s` (§5.11), and the per-step least-squares stage is below the
@@ -843,7 +852,7 @@ cells came down with it (`aarch64`) — the `m = 2` cells are `21 ms, 0.12 s,
 0.49 s, 2.5 s, 14.0 s, 29.9 s, 58.8 s, 104.8 s` (the `C = 26` cell was `406.4 s`)
 and the `m = 4` cells `34 ms … 187.5 s` (was `46 ms … 534.3 s`), peak RSS
 `0.69 GB` (was `2.1 GB`), and the full run `18.5 min` (was `30.4 min`). The
-checked-in `x86_64` record's cells are §5.2's rows (`23 ms` … `1264.2 s` at
+checked-in `x86_64` record's cells are §5.2's rows (`23 ms` … `1071.6 s` at
 `m = 2`). §5.9 then halves those
 cells again and adds `C = 28` to the sweep itself, so the `C = 28` figures in the
 tables above are the *probe* measurement of a cell the record now contains as a
@@ -1655,21 +1664,21 @@ map-walk era of §5.6 and §5.9, the dense reference of §5.8, the before/after
 columns of §5.10 and §5.11, the NEON and A/B microbenchmarks of §5.12, and the
 `C = 34 … 44` campaign — are labelled as such in place.
 
-**The checked-in record is a 2026-12-06 resumable pass over all forty-four
+**The checked-in record is a 2026-12-07 resumable pass over all forty-four
 cells**, run with `PHI4_EXTENDED_CUTOFFS=1` so the `C > 24` extension cells were
 re-measured rather than carried over. `scripts/sweep-phi4-cells` runs one cell
 per invocation in a quiet window and merges it into the record, so the clock it
-can quote is the sum of the cell clocks: `9777464 ms` (`163.0 min`) across the
-forty-four cells, the largest being `1960 s` (`C = 44`, `m = 4`). Its root
+can quote is the sum of the cell clocks: `9251148 ms` (`154.2 min`) across the
+forty-four cells, the largest being `2124 s` (`C = 44`, `m = 4`). Its root
 `runtime_ms` and `peak_rss_kb` describe only the last invocation
-(`1960828 ms`, `4240908 kB`), never the whole regeneration. Against the record it
-replaced, exactly `55` leaves differ — the `48` `runtime_ms` values, the root
+(`524 ms`, `9108 kB`), never the whole regeneration. Against the record it
+replaced, exactly `52` leaves differ — the `48` `runtime_ms` values, the root
 `peak_rss_kb`, `source_revision.git_head`, `selection.merged_from`, and the
-`selection.cells` list (the last invocation's one cell, where the old record
-named four) —
+`selection.cells` list (now the single `parity_and_comparisons` cell, where the
+previous record's last invocation was `method_contrast_fixed_rank_4.C44`) —
 and no physics leaf moves: every `return_probability_*`, error, charge and
-`momentum_support` entry is byte-identical. `C = 44` reads `1961 s` at `m = 4`
-and `1264 s` at `m = 2`.
+`momentum_support` entry is byte-identical, and the two records have the same
+`3568` leaves. `C = 44` reads `2124 s` at `m = 4` and `1072 s` at `m = 2`.
 
 **The `aarch64` and `x86_64` tails differ by summation order, not by
 architecture or revision.** Comparing the clean `aarch64` record (`0e85e65`)
@@ -1931,13 +1940,13 @@ the suite's ten tests pass unchanged.
   recovers the rank-4 error: it is rank-limited, and more window buys tail only,
   at `1309 s` and `1951 s` per `m = 4` cell on the `x86_64` record of that
   campaign (re-timed since: the checked-in record's two widest `m = 4` cells
-  read `1322 s` and `1960 s`)
+  read `1387 s` and `2124 s`)
   (`686 s` and `1004 s` on the `aarch64` host that measured the campaign, from
   the quiet run of §5.12; the loaded runs it replaced read `717 s` and
   `1183 s`). That campaign's cell times were upper bounds — by at most `12 %`,
   measured across two reruns rather than assumed against its previous quiet run
   — until that sixth attempt replaced them.
-  The checked-in record holds all `44` cells, whose clocks sum to `163.0 min`;
+  The checked-in record holds all `44` cells, whose clocks sum to `154.2 min`;
   `scripts/sweep-phi4-cells` writes one cell per invocation, so its root
   `runtime_ms` and `peak_rss_kb` are the last invocation's, not the sweep's.
 * Measured and adopted: §3.4's change-of-basis control. The diagonal phase
@@ -2047,15 +2056,15 @@ This section records the work order items in
 Replay:
 
 ```bash
-# symbolic half: 64 zero checks in phi4_momentum_nested (the convolution and
-# overlap-Gram section emits 21, up from 7), and the whole gate
+# symbolic half: 67 zero checks in phi4_momentum_nested (the convolution and
+# overlap-Gram section emits 21, up from 7; the R5.3 amplitude section emits 3)
 CADABRA_CLI="$PWD/.nix-roots/cadabra/bin/cadabra2-cli" \
   bash scripts/verify_cdb_modules.sh --strict
-# last run: PASS 27  FAIL 0  UNAVAILABLE 0  NOTE 4 — the whole module, §7/§7b/§2b
-# included, under the flake's cadabra2 2.5.14 (2026-12-05)
+# last run: PASS 27  FAIL 0  UNAVAILABLE 0  NOTE 4 — the whole module, §5b/§7/§7b/§2b
+# included, under cadabra2 2.5.15 (2026-12-07)
 
 cargo test -p nested_fock_algebra --lib phi4_momentum
-cargo test -p fock_sirk --release --test phi4_momentum_sirk   # 19 tests, ~33 s test time
+cargo test -p fock_sirk --release --test phi4_momentum_sirk   # 20 tests, ~33 s test time
 cargo test -p fock_sirk --release --test sm_defect            # 3 tests
 ```
 
@@ -2504,8 +2513,9 @@ seven places rather than six:
    `fraction_tolerance = 1e-3`.
 
 `tighter_recording_tolerance_shrinks_the_leakage_floor_constant` keeps the
-same monotonicity check on the live functions alone; the suite is 19 tests when
-both pass (14 at the time this section was written; `R9` added five). Replay:
+same monotonicity check on the live functions alone; the suite is 20 tests when
+both pass (14 at the time this section was written; `R9` added five and `R5.3`
+one). Replay:
 
 ```bash
 cargo test -p fock_sirk --release --test phi4_momentum_sirk
@@ -2733,11 +2743,11 @@ phi4_momentum` is `14 passed` (was 12 at the start of `R6a`); counts elsewhere a
 (`./scripts/nix-tool-roots`, 2.5.14-p1) and the whole module was re-run under it on
 2026-12-05: `PASS 27  FAIL 0  UNAVAILABLE 0  NOTE 4`, with this section's
 `CHECK … (0 = ok)` rows (21, up from 7) certified by the engine itself — 64 zero-intent
-checks in the module. The engine run also exposed two defects the engine-free path could
+checks in the module at that run (67 once §5b was added). The engine run also exposed two defects the engine-free path could
 not reach (a `sstr` call before its definition, and a `for k` loop shadowing the
 momentum-symbol tuple), both fixed in the `.cdb`. The fixture digest is
 `16628297941667b9411fdf55ac868cd78ad67df20e8380351e06c9615336af4a`, unchanged by those
-fixes: `scripts/gen-phi4-fixtures --check` regenerates both fixtures byte-identically. On
+fixes: `scripts/gen-phi4-fixtures --check` regenerates every fixture byte-identically. On
 a host without the engine the gate still records the narrower `[ENGINE-FREE]
 phi4_momentum_nested` verdict (`PASS 0  FAIL 0  ENGINE-FREE 1  UNAVAILABLE 1`, 2026-12-05)
 from `scripts/gen-phi4-fixtures --check`; that certifies the same `0 = ok` rows and the
@@ -2790,12 +2800,88 @@ determinant, symmetry and the `λ`-linearity to the fixture (`1e-12`), and the `
 test above rebuilds `Q_comp` from the ladder operators, asserts the positive/negative
 contrast, binds the three completed/diagonal/bare rows, and checks the `W₀₀, W₁₁` deletion
 identity. `crates`-side counts: `nested_fock_algebra` `14 passed`, `fock_sirk`'s
-`phi4_momentum_sirk` binary `19 tests`.
+`phi4_momentum_sirk` binary `20 tests`.
 
 **Provenance.** Same engine run as §8.9: §2b is `PASS` under the flake's Cadabra2 2.5.14,
 and `scripts/gen-phi4-fixtures --only=gram` regenerates
 `docs/fixtures/phi4_localized_quartic_gram.json`
 (`f91a19e0e859adafeb900a02e7b7e69c4d049d1c38aec5854c3ab03391cf892e`) byte-identically
-under `sympy 1.13.3`. The `.cdb` digest is
-`88e1a5dd69c53a9fe494195985cec2c7b18b34cd321c5980652788785b408ef4`; the whole-module
-`verify_cdb_modules.sh --strict` run now covers §7b and §2b.
+under `sympy 1.13.3`. The whole-module `verify_cdb_modules.sh --strict` run now
+covers §7b, §2b and §5b; the `.cdb` digest is §2's row.
+
+### 8.11 `R5.3` — the exact rational signed Duhamel amplitude bound
+
+`docs/phi4_momentum_nested.cdb` §5b encloses the amplitude error of the rank-2
+compressed flow against the **full action** (no window is projected: `D` carries
+the whole action of `h` on modes 0–2, and `h` of those modes lies exactly in the
+11-mode table). With `W(t) = e^{-itH}V - V e^{tG}` and the §5 defect
+`D = i V G - H V`, `W' = D e^{tG} - i H W`, so `W(t)c = ∫₀ᵗ e^{-i(t-s)H} D e^{sG}c ds`
+and, splitting `e^{-iτH}ψ = V e^{τG}c + W(τ)c` with `||W(τ)c|| ≤ F(τ) = ∫₀^τ ||D e^{uG}c|| du`,
+
+```text
+|A(t) − A_sirk(t)| ≤ |∫₀ᵗ ⟨V e^{(t−s)G}c, D e^{sG}c⟩ ds|      (signed overlap)
+                   + ∫₀ᵗ F(t−s) ||D e^{sG}c|| ds               (triangular replacement)
+```
+
+The leakage term is exactly zero here (the seed is the first column of `V`).
+`e^{sG}` is truncated at degree `K = 12`, so both integrands are polynomials in
+`s` and every integral is a rational: `⟨u, r⟩` is integrated coefficient by
+coefficient (its phase is kept, which is the whole point), `||r||²` is an exact
+polynomial majorised cell by cell over eight cells of `[0, t]`, and the only
+allowances are the exponential tails `(s g)^K/K!/(1 − s g)` with
+`g = ||G|| ≤ 401/100` — `1.7e-27` on the overlap, so the reported `1e-10` is the
+rounding ceiling, not the analysis. At the benchmark (`t = 1/100`, shifts
+`(10, 5)`, degree-2 even window):
+
+| quantity | exact rational | value |
+|---|---|---|
+| signed overlap `S` | `−5.116341887e−4 − 4.869003555e−4 i` | `\|S\| = 7.062872e−4` |
+| Cauchy–Schwarz predecessor `√(t∫\|⟨u,r⟩\|²)` | `177321/25000000` | `7.092840e−3` |
+| replacement `∫F(t−s)‖r‖` | `3078563/10000000000` | `3.078563e−4` |
+| amplitude charge `a = \|S\| + tail + R` | `2535359/2500000000` | `1.014144e−3` |
+| state-norm charge `23/10·t + 177/10·(401/100)·t²/2` | `530977/20000000` | `2.654885e−2` |
+| compressed amplitude `\|A_sirk\|` | `0.9989291436` | `p_sirk = 0.9978594340` |
+| full-action return interval `[(A−a)², (A+a)²]` | `4979171737/5000000000 … 4999432889/5000000000` | `0.9958343474 … 0.9998865778` |
+
+**What it sharpens, and what it does not.** Three checks in the `.cdb` state the
+result: `signed-overlap-sharper-than-cauchy-schwarz` (`|S| = 7.06e−4` against
+`7.09e−3`, `10.0×`), `amplitude-charge-below-state-norm-charge`
+(`a = 1.01e−3` against `2.65e−2`, `26.2×`), and
+`amplitude-interval-tightens-the-return-ceiling`.
+
+The ceiling does tighten: `1 − 4999432889/5000000000 = 1.134e−4` against
+`1 − 39999/40000 = 2.5e−5`, i.e. the recorded top endpoint's slack shrinks by
+`4.54×`. The floor does **not** move: the amplitude interval's low end
+`0.9958343` sits `2.44e−3` *below* `319447/320000`, because the second-moment
+bound is about the exact window and the rank-2 flow is already `8.65e−4` below
+that window's own return (§5.1). The two intervals are therefore not nested,
+and the module says so (`assert amp_lo < Rational(319447, 320000)`); the honest
+statement is that the signed route replaces the *ceiling* and leaves the
+*variance* floor binding.
+
+The ceiling claim is also sharp enough to be falsifiable. It needs
+`a < √(39999/40000) − |A_sirk| = 1.058e−3`, and `a` is `1.014e−3`, a `4.2 %`
+margin. `|S|` alone is `0.667` of that threshold, so the replacement term
+(`3.08e−4`) is the only part that could still lose the claim, and no refinement
+of this bound at rank 2 could do better than roughly `1.5×` the recorded
+ceiling: the overlap term is irreducible and is two thirds of the budget.
+
+**Rust binding.** `rank_two_signed_amplitude_bound_binds_the_full_action` reads
+`docs/fixtures/phi4_rank2_amplitude_bound.json` and, at the same cell, (1) binds
+the compressed return to `1e-12` (the `.cdb`'s S₃-symmetric 3-mode block and the
+five-label window are the same invariant flow), (2) requires the charge to
+dominate the measured full-action amplitude gap to the `C = 12` window
+(`2.198e−4 < 1.014e−3`), (3) re-checks the two sharpening inequalities,
+(4) requires the interval to contain both the compressed and the converged
+return, to beat `39999/40000` and to stay below `319447/320000`, and (5) checks
+that the live `f64` `R7` enclosure dominates its own (different) quantity, the
+compressed-vs-window gap `7.723e−4`, reading `1.2569e−3`. The check that a
+defect-only enclosure must dominate a *measured* gap is the one that caught the
+`Q6` sign bug (§8.3), and it has the same role here.
+
+**Provenance.** `cadabra2-cli` 2.5.15 executed the module on 2026-12-07 with the
+three new handles at `0`; `scripts/gen-phi4-fixtures --only=amp` regenerates the
+fixture byte-identically under `sympy 1.13.3`
+(`b8324ce345e4adda5321c3f76ff7be492c8fb703336d7113f97202b2301166a8`). The
+harness entry spans §4–§5b because the bound consumes the rank-2 Krylov data, so
+it is the slow entry of the engine-free path (`~101 s` of `~161 s`).

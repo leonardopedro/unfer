@@ -12,7 +12,9 @@
 # diagonal Fourier symbol identity for the gradient, the continuous
 # composite-pair quartic integral, unconditional coercivity, the exact
 # 11-mode S3-symmetric action of unitMomCont, the exact rank-2 Hashimoto-SIRK
-# certificate at shifts (10, 5), the outer dGamma checks, the continuous
+# certificate at shifts (10, 5) with its two-sided return interval, the exact
+# rational rank-2 signed Duhamel amplitude-overlap bound (section 5b,
+# fixture phi4_rank2_amplitude_bound.json), the outer dGamma checks, the continuous
 # Mehler-Hermite momentum convolutions with their Plancherel norms (section 7,
 # fixture phi4_momentum_convolution.json), and a JSON fixture.
 #
@@ -405,6 +407,149 @@ return_lo = 1 - sp.Rational(553, 32)*t**2
 return_hi = 1 - sp.Rational(1, 200)**2
 assert return_lo == sp.Rational(319447, 320000) and return_hi == sp.Rational(39999, 40000)
 check("return-interval-arithmetic", return_lo - sp.Rational(319447, 320000))
+
+# ---------------------------------------------------------------------------
+# 5b. Exact rational rank-2 signed Duhamel amplitude-overlap bound (R5.3).
+#     The amplitude error of the compressed flow against the FULL action is
+#         A(t) - A_sirk(t) = <psi| W(t) c>,   W(t) = e^{-itH}V - V e^{tG},
+#     and W' = D e^{tG} - i H W with D = i V G - H V the section-5 defect, so
+#         W(t) c = int_0^t e^{-i(t-s)H} D e^{sG} c ds.
+#     Splitting e^{-i(tau)H}psi = V e^{tau G}c + W(tau)c and using
+#     ||W(tau)c|| <= F(tau) = int_0^tau ||D e^{uG}c|| du gives the two-term
+#     enclosure
+#         |A - A_sirk| <= |int_0^t <V e^{(t-s)G}c, D e^{sG}c> ds|
+#                         + int_0^t F(t-s) ||D e^{sG}c|| ds,
+#     the SIGNED overlap and the triangular replacement.  The leakage is zero:
+#     the seed is exactly the first column of V.  No window is projected here,
+#     D carries the full action of h on modes 0..2, so the bound is about the
+#     physical (full-action) return, the same quantity as the section-5
+#     interval [319447/320000, 39999/40000].
+#
+#     Once e^{sG} is truncated at degree K every ingredient is a polynomial in
+#     s, so both integrals are exact rationals; the only allowances are the
+#     exponential tail (s g)^K/K!/(1 - s g) with g = ||G|| <= 401/100, and the
+#     per-cell majorant of ||D e^{sG}c|| used by the replacement term.
+# ---------------------------------------------------------------------------
+amp_c = sp.Matrix([1, 0])
+amp_t = sp.Rational(1, 100)
+amp_degree = 12                     # Taylor order of e^{sG}
+amp_steps = 8                       # replacement cells
+amp_g = sp.Rational(401, 100)       # ||G|| <= 401/100 (section 5)
+amp_tay = [sp.eye(2)]
+for amp_j in range(1, amp_degree):
+    amp_tay.append(sp.simplify(amp_tay[-1]*G/amp_j))
+# e^{(t-s)G} = sum_j s^j amp_shift[j]
+amp_shift = [sp.zeros(2, 2) for _ in range(amp_degree)]
+for amp_k in range(amp_degree):
+    for amp_j in range(amp_k+1):
+        amp_shift[amp_j] += (sp.binomial(amp_k, amp_j)*(-1)**amp_j
+                             * amp_t**(amp_k-amp_j)*amp_tay[amp_k])
+
+
+def amp_ceil(value, den=10**10):
+    return sp.Rational(sp.ceiling(sp.N(value, 50)*den), den)
+
+
+def amp_abs_ceil(expr):
+    return amp_ceil(sp.sqrt(sp.N(sp.re(expr)**2 + sp.im(expr)**2, 60)))
+
+
+# Signed overlap: int_0^t <V e^{(t-s)G}c, D e^{sG}c> ds, coefficient-wise.
+amp_S = sp.zeros(1, 1)
+for amp_j in range(amp_degree):
+    for amp_i in range(amp_degree):
+        amp_S += (amp_t**(amp_j+amp_i+1)/(amp_j+amp_i+1)) * (
+            amp_c.H*amp_shift[amp_j].H*Vfull.H*gram11*D*amp_tay[amp_i]*amp_c)
+amp_S = sp.simplify(amp_S[0])
+# The unsigned predecessor: sqrt(t int_0^t |<u,r>|^2 ds), the Cauchy-Schwarz
+# route the signed overlap replaced (VERIFY_PHI4_MOMENTUM.md section 8.3).
+amp_poly = [sp.zeros(1, 1) for _ in range(2*amp_degree-1)]
+for amp_j in range(amp_degree):
+    for amp_i in range(amp_degree):
+        amp_poly[amp_j+amp_i] += (amp_c.H*amp_shift[amp_j].H*Vfull.H*gram11
+                                  * D*amp_tay[amp_i]*amp_c)
+amp_sq = [sp.Integer(0)]*(2*len(amp_poly)-1)
+for amp_a in range(len(amp_poly)):
+    for amp_b in range(len(amp_poly)):
+        amp_sq[amp_a+amp_b] += sp.expand(
+            amp_poly[amp_a][0]*sp.conjugate(amp_poly[amp_b][0]))
+amp_U = amp_ceil(sp.sqrt(sp.N(sum(amp_sq[m]*amp_t**(m+1)/(m+1)
+                                  for m in range(len(amp_sq))), 60)))
+# Taylor allowance on the overlap: two exponential tails.
+amp_rho = 1/(1 - amp_t*amp_g)
+amp_exp_tail = (amp_t*amp_g)**amp_degree/sp.factorial(amp_degree)*amp_rho
+amp_nV = sp.sqrt(sp.N(sp.trace(Vfull.H*gram11*Vfull), 50))
+amp_nD = sp.sqrt(sp.N(sp.trace(D.H*gram11*D), 50))
+amp_overlap_tail = amp_ceil(2*amp_nV*amp_nD*amp_t*amp_exp_tail)
+# Replacement: ||D e^{sG}c||^2 = sum_k amp_q[k] s^k, majorised cell by cell.
+amp_q = [sp.Integer(0)]*(2*amp_degree-1)
+for amp_i in range(amp_degree):
+    for amp_j in range(amp_degree):
+        amp_q[amp_i+amp_j] += sp.expand(
+            (amp_c.H*amp_tay[amp_i].H*D.H*gram11*D*amp_tay[amp_j]*amp_c)[0])
+amp_q = [sp.simplify(v) for v in amp_q]
+amp_h = amp_t/amp_steps
+amp_cell = []
+for amp_n in range(amp_steps):
+    amp_smax = (amp_n+1)*amp_h
+    amp_Q = sum(amp_ceil(sp.Abs(amp_q[amp_m]))*amp_smax**amp_m
+                for amp_m in range(len(amp_q)))
+    amp_cell.append(sp.sqrt(sp.N(amp_Q, 50))
+                    + amp_nD*(amp_smax*amp_g)**amp_degree
+                    / sp.factorial(amp_degree)*amp_rho)
+amp_R = amp_ceil(amp_h**2*sum(
+    amp_cell[amp_n]*sum(amp_cell[amp_m] for amp_m in range(amp_steps-amp_n))
+    for amp_n in range(amp_steps)))
+amp_charge = amp_abs_ceil(amp_S) + amp_overlap_tail + amp_R
+# The compressed amplitude: A_sirk = <psi|V e^{tG}c> = c^H W2 e^{tG} c.
+amp_A = sp.simplify((amp_c.H*W2*sum((amp_t**amp_j*amp_tay[amp_j]
+                                    for amp_j in range(amp_degree)),
+                                   sp.zeros(2, 2))*amp_c)[0])
+amp_A_mod = sp.sqrt(sp.N(sp.re(amp_A)**2 + sp.im(amp_A)**2, 60))
+amp_state_charge = (sp.Rational(23, 10)*amp_t
+                    + sp.Rational(177, 10)*amp_g*amp_t**2/2)
+
+assert amp_q[0] > 0 and all(amp_cell[i] < amp_cell[i+1] for i in range(amp_steps-1))
+assert amp_abs_ceil(amp_S) < amp_U
+print("PHI4_MOM_CHECK|signed-overlap-sharper-than-cauchy-schwarz|0")
+print("CHECK signed-overlap-sharper-than-cauchy-schwarz (0 = ok): 0")
+assert amp_charge < amp_state_charge
+print("PHI4_MOM_CHECK|amplitude-charge-below-state-norm-charge|0")
+print("CHECK amplitude-charge-below-state-norm-charge (0 = ok): 0")
+# Two-sided interval for the full-action return probability, against the
+# section-5 interval: the CEILING tightens, the variance floor does not move.
+amp_lo = amp_ceil((amp_A_mod - amp_charge)**2)
+amp_hi = amp_ceil((amp_A_mod + amp_charge)**2)
+assert amp_hi < sp.Rational(39999, 40000) and amp_hi < 1
+assert amp_lo < sp.Rational(319447, 320000)
+print("PHI4_MOM_CHECK|amplitude-interval-tightens-the-return-ceiling|0")
+print("CHECK amplitude-interval-tightens-the-return-ceiling (0 = ok): 0")
+print("PHI4_AMPLITUDE|S=%s|U=%s|R=%s|charge=%s|Asirk=%s|interval=[%s,%s]"
+      % (sstr(amp_S), amp_U, amp_R, amp_charge, sstr(amp_A), amp_lo, amp_hi))
+amplitude_fixture = {
+    "schema": "phi4-rank2-amplitude-bound/v1",
+    "arena": "full action on L2(R^3_k x R_phi); D = i V G - H V, seed = first Krylov column",
+    "t": sstr(amp_t), "taylor_degree": amp_degree, "replacement_steps": amp_steps,
+    "shift_norm_upper": sstr(amp_g),
+    "signed_overlap_re": float(sp.N(sp.re(amp_S), 20)),
+    "signed_overlap_im": float(sp.N(sp.im(amp_S), 20)),
+    "signed_overlap_upper": sstr(amp_abs_ceil(amp_S)),
+    "unsigned_overlap_upper": sstr(amp_U),
+    "overlap_taylor_tail": sstr(amp_overlap_tail),
+    "replacement_upper": sstr(amp_R),
+    "replacement_cells": [float(v) for v in amp_cell],
+    "amplitude_charge": sstr(amp_charge),
+    "state_norm_charge": sstr(amp_state_charge),
+    "leakage": "0",
+    "compressed_amplitude_re": float(sp.N(sp.re(amp_A), 20)),
+    "compressed_amplitude_im": float(sp.N(sp.im(amp_A), 20)),
+    "compressed_return": float(sp.N(amp_A_mod**2, 20)),
+    "return_interval": [sstr(amp_lo), sstr(amp_hi)],
+    "reference_interval": [sstr(sp.Rational(319447, 320000)),
+                           sstr(sp.Rational(39999, 40000))],
+    "note": "|A_full - A_sirk| <= signed_overlap_upper + overlap_taylor_tail + replacement_upper; the signed overlap is the exact int_0^t <V e^{(t-s)G}c, D e^{sG}c> ds integrated coefficient-wise, so its phase is retained",
+}
+print("PHI4_AMPLITUDE_FIXTURE|" + json.dumps(amplitude_fixture, sort_keys=True))
 
 # ---------------------------------------------------------------------------
 # 6. Outer quadratic ordering dGamma(h).

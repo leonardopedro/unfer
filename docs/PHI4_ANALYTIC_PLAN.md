@@ -86,15 +86,16 @@ reverses the sign of time: $e^{+i(t-s)h}\psi = \overline{e^{-i(t-s)h}\psi}$. `Q6
 implemented `conjugate_nested(&w)` and the step-wise Taylor interval enclosure
 `amplitude_interval_terms` in [`sm_defect.rs`](../fock_sirk/src/sm_defect.rs) (see
 [`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md) §8.2–§8.3); `R1`, `R5`, and `R7`
-next formalize this real-symmetric Duhamel amplitude bound in Lean 4, evaluate the exact
-rational rank-2 signed-overlap integral in Cadabra2, and harden the remaining Rust
-interval-hygiene checks.
+next formalize this real-symmetric Duhamel amplitude bound in Lean 4 and harden the
+remaining Rust interval-hygiene checks. The exact rational rank-2 signed-overlap
+integral that `R5.3` asked for is evaluated (§4 item 3, §8.11).
 
 ## 3. Completed Symbolic, Analytic & Lean Baseline (`Q3`–`Q5`, `Q8`, Dec 2026)
 
 The scalar Cadabra2 module [`phi4_momentum_nested.cdb`](phi4_momentum_nested.cdb)
-already passes all **41** `(0 = ok): 0` checks under `scripts/verify_cdb_modules.sh --strict`
-(`PASS 27 / FAIL 0`) and emits three exact/reference JSON fixtures:
+already passes all **67** `(0 = ok): 0` checks under `scripts/verify_cdb_modules.sh --strict`
+(`PASS 27 / FAIL 0`) and emits the exact/reference JSON fixtures below, the last two
+from the `R6a` and `R5.3` sections:
 - [`fixtures/phi4_momentum_mehler.json`](fixtures/phi4_momentum_mehler.json):
   continuous gradient check (6 expanded terms), retention of $\lambda v^4/4$ and all
   contractions, square completion for unit floor $7/64$, full 11-mode $S_3$ action of
@@ -117,6 +118,12 @@ already passes all **41** `(0 = ok): 0` checks under `scripts/verify_cdb_modules
   norms ($64\pi^{9/2}$, $48\pi^{9/2}$, $36\pi^{9/2}$) and the `drop-cross-coordinate-factor`
   mutation control, verified in [`nested_fock_algebra/src/phi4_momentum.rs`](../nested_fock_algebra/src/phi4_momentum.rs)
   (`continuous_mehler_convolution_matches_fixture` and continuous Simpson quadrature).
+- [`fixtures/phi4_localized_quartic_gram.json`](fixtures/phi4_localized_quartic_gram.json) (`R6a`):
+  §2b's continuous spatial quartic Gram $W_{jk}$ of the localized packets and the
+  completed-chain forms (see item 5 of §4).
+- [`fixtures/phi4_rank2_amplitude_bound.json`](fixtures/phi4_rank2_amplitude_bound.json) (`R5.3`):
+  §5b's exact rational signed Duhamel amplitude charge and the two-sided full-action
+  return interval (see item 3 of §4 and [`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md) §8.11).
 
 **Throughout, only the Krylov space in SIRK approximations is discrete, never momentum space.**
 
@@ -158,9 +165,9 @@ already passes all **41** `(0 = ok): 0` checks under `scripts/verify_cdb_modules
 | `dispersion_floor_of_momentum_and_field_support` | `k₀²(‖ψ‖² + ‖φψ‖²) ≤ ‖p_φψ‖² + ⟨ψ, \|k\|²φ²ψ⟩` |
 | `localizedWall_energy_nonneg` / `localizedWall_mixed_coefficient_nonneg` | `0 ≤ (λ/4) ∫ (χ (φ² − v²))²` and `0 ≤ ∫ (3/2) χ² f₀² f₁²` |
 
-**Promoted 2026-12-02 numerical sweep record:** all 44 cells of
+**Promoted 2026-12-07 numerical sweep record:** all 44 cells of
 [`fixtures/phi4_momentum_sirk_sweep.json`](fixtures/phi4_momentum_sirk_sweep.json) were
-re-measured on `x86_64` with AVX2 kernels (`150.3 min` total cell time via resumable
+re-measured on `x86_64` with AVX2 kernels (`154.2 min` total cell time via resumable
 `scripts/sweep-phi4-cells`, cross-checked against `aarch64` NEON via
 `scripts/check-phi4-cross-target` and `scripts/compare-phi4-leaves`), carrying `momentum_support`
 (`0.155876 × width_k` at $\delta = 10^{-3}$) and `momentum_support_tolerance_sweep`
@@ -197,6 +204,19 @@ theorems in `BookProof/Phi4/`, the next Cadabra2 and analytic derivations close 
    the signed overlap integral $|\int_0^t \langle \overline{w(t-s)}, r(s)\rangle\,ds|$ and
    triangular replacement term $\int_0^t F(t-s)\|r(s)\|\,ds$, quantifying how much the signed
    amplitude route sharpens `[319447/320000, 39999/40000]` over the state-norm bound.
+   **Done (2026-12-07).** `docs/phi4_momentum_nested.cdb` §5b integrates both terms exactly: the
+   signed overlap is $-5.116341887\times10^{-4} - 4.869003555\times10^{-4}\,i$
+   ($|S| = 7.062872\times10^{-4}$), the per-cell replacement is $3.078563\times10^{-4}$, and the
+   charge $a = 1.014144\times10^{-3}$ (leakage exactly $0$). That is $10.0\times$ below the
+   Cauchy–Schwarz overlap $7.092840\times10^{-3}$ and $26.2\times$ below the state-norm charge
+   $2.654885\times10^{-2}$. The two-sided full-action return interval tightens the **ceiling**
+   from $39999/40000$ to $4999432889/5000000000$ (slack $2.5\times10^{-5} \to 1.134\times10^{-4}$,
+   a $4.54\times$ tightening) but not the floor: its low end $0.9958343474$ sits below
+   `319447/320000`, because the second-moment floor is about the exact window while the rank-2
+   flow is already $8.65\times10^{-4}$ below that window's return. Bound by
+   `docs/fixtures/phi4_rank2_amplitude_bound.json` and the `fock_sirk` test
+   `rank_two_signed_amplitude_bound_binds_the_full_action`; see
+   [`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md) §8.11.
 4. **2-particle outer factorization check (`R5.4`, pairing with Lean `R3` & Rust `R9`):**
    Extend §6 of `phi4_momentum_nested.cdb` to verify exact `dΓ(h)` action on symmetric
    2-particle states $|\psi, \psi\rangle$ and confirm the $O(t^2)$ agreement of
@@ -223,13 +243,13 @@ theorems in `BookProof/Phi4/`, the next Cadabra2 and analytic derivations close 
    - Extend §7 (`phi4_momentum_convolution.json`) to odd-parity continuous Mehler–Hermite
      convolutions $(1,0,0)\!*\!(1,0,0)$ and $(1,0,0)\!*\!(0,1,0)$ and verify positive-definiteness
      of the $3\times 3$ continuous overlap Gram matrix $\int_{\mathbb{R}^3} \Psi_{\alpha\beta}(Q)\Psi_{\gamma\delta}(Q)\,d^3Q$.
-     **Done (2026-12-05), odd-parity bullet only.** §7 admits `He₁`/`He₃` and the odd pairs
+     **Done (2026-12-05).** §7 admits `He₁`/`He₃` and the odd pairs
      `(1,0,0)∗(0,0,0)` and `(1,0,0)∗(0,1,0)`; new §7b forms the `3×3` overlap Gram
      (`64/32/32/48/32 · π^{9/2}`, determinant `65536π^{27/2}`), whose mixed even/odd entries
      vanish exactly by parity. Positivity is certified by the two exact leading minors. The
      module was executed through `scripts/gen-phi4-fixtures` under `sympy 1.13.3`, because
-     this host has no `cadabra2-cli`; see [`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md)
-     §8.9. The $2\times 2$ quartic Gram `W` above is **not** done and stays an extension.
+     that host had no `cadabra2-cli`; the section has since been re-run under the flake's
+     engine — see [`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md) §8.9.
 
 All new checks must print `(0 = ok): 0` and pass `scripts/verify_cdb_modules.sh --strict`.
 [`Replay and checks`](VERIFY_PHI4_MOMENTUM.md) · [`Master work order`](../../timepiece/PHI4_IMPROVEMENT_PLAN.md) · [`Numerical plan`](PHI4_NUMERICAL_PLAN.md)
