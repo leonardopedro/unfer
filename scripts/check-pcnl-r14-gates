@@ -97,6 +97,7 @@ SLOW_ROWS=(
   "shell-softplus|r15_shell_geometry|shell_softplus|logs/pcnl_r15_gates|softplus"
   "shell-flat|r15_shell_geometry|shell_flat_hinge|logs/pcnl_r15_gates|flat"
   "shift-stream|r15_shift_stream|shift_stream|logs/pcnl_r15_gates"
+  "transformer-rl|r15_transformer_rl|transformer_rl|logs/pcnl_r15_gates"
 )
 ALL_ROWS=("${ROWS[@]}" "${SLOW_ROWS[@]}")
 
@@ -150,7 +151,7 @@ command -v python3 >/dev/null 2>&1 || { echo "check-pcnl-r14-gates: python3 not 
 
 # Summary lines: everything that carries a measured number or a verdict,
 # excluding wall-clock and host-noise bookkeeping.
-SUMMARY_RE='^(r14_gate=|r14=|r15_1_ood=|r15_1=|r15_2_cos=|r15_2=|r15_3_cmp=|r15_3=|r15_5=|r15=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|family=|sharp_gibbs|satisficing |distillation |distill_fit |curve |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)'
+SUMMARY_RE='^(r14_gate=|r14=|r15_1_ood=|r15_1=|r15_2_cos=|r15_2=|r15_3_cmp=|r15_3=|r15_4b=|r15_5=|r15=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|family=|sharp_gibbs|satisficing |distillation |distill_fit |curve |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)'
 
 # Keys whose values are wall-clock or free-form and must not be compared.
 # `latency_ms=` is blanked inside `compare` instead (line-level exclusion would
@@ -550,6 +551,30 @@ shape_ok() {
     grep -qE '^r15_5=warm_budget arm=ensemble-lowrank entries=36 ceiling=9 ceiling_fraction=0\.2500 cap_bound=true$' "$file" || return 1
     grep -qx 'runtime_ok' "$file" || return 1
     ;;
+  transformer-rl)
+    # R15.4 Phase 2's scaled campaign (log under logs/pcnl_r15_gates/): the
+    # protocol line freezes the corpus, the two widths, the Adam/rollout
+    # budgets and the fixed return span, and every family must carry all four
+    # arms, both return splits, both pools for both students, and the paired
+    # return-aware/NLL contrast.  A log from Phase 1's `(48, 8, 8)` corpus, a
+    # single family or the unpaired comparison fails on the counts below.
+    grep -qE '^r15_4b=protocol params_d8=704 params_d4=224 rtg_bins=4 train_traj=96 dev_traj=16 test_traj=16 train_transitions=768 test_transitions=128 horizon=8 families=3 members=2 adam_steps=250 adam_lr=0\.002 kappa_r=15000 rollout_starts=24 visit_episodes=16 distill_steps=600 return_span=10\.809000$' "$file" || return 1
+    [ "$(grep -cE '^r15_4b=arm family=[0-9]+ arm=(per-step-nll|per-step-return|fullseq-nll|fullseq-nll-d4) ' "$file")" -eq 12 ] || return 1
+    [ "$(grep -cE '^r15_4b=return family=[0-9]+ arm=[a-z0-9-]+ split=(nominal|shifted) mean=[-0-9.]+ se=[0-9.]+ starts=24$' "$file")" -eq 24 ] || return 1
+    [ "$(grep -cE '^r15_4b=bma_vs_episode family=[0-9]+ split=nominal delta=[-+0-9.]+ clustered_se=[0-9.]+ members=2$' "$file")" -eq 3 ] || return 1
+    [ "$(grep -cE '^r15_4b=diversity family=[0-9]+ arm=[a-z0-9-]+ mean_tv=' "$file")" -eq 12 ] || return 1
+    [ "$(grep -cE '^r15_4b=distill family=[0-9]+ student=(same|compressed) params=(704|224) pool=(visited|mixed) ' "$file")" -eq 12 ] || return 1
+    [ "$(grep -cE '^r15_4b=distill .* kl_le_tau=true tau=[0-9.]+$' "$file")" -eq 12 ] || return 1
+    # The paired comparison: one row per family per split, plus its aggregate
+    # with the declared verdict.  A log carrying only the pooled means (the
+    # pre-pairing example) fails these two counts.
+    [ "$(grep -cE '^r15_4b=paired family=[0-9]+ split=(nominal|shifted) contrast=per-step-return_vs-per-step-nll delta=[-+0-9.]+ se=[0-9.]+ starts=24$' "$file")" -eq 6 ] || return 1
+    [ "$(grep -cE '^r15_4b=paired_contrast contrast=per-step-return_vs-per-step-nll split=(nominal|shifted) delta_mean=[-+0-9.]+ se=[0-9.]+ families=3 starts=24 separates=(true|false)$' "$file")" -eq 2 ] || return 1
+    [ "$(grep -cE '^r15_4b=aggregate arm=[a-z0-9-]+ split=test metric=test_nll ' "$file")" -eq 4 ] || return 1
+    [ "$(grep -cE '^r15_4b=aggregate arm=[a-z0-9-]+ split=(nominal|shifted) metric=return ' "$file")" -eq 8 ] || return 1
+    [ "$(grep -cE '^r15_4b=aggregate bound=' "$file")" -eq 4 ] || return 1
+    grep -qE '^r15_4b=runtime_ok families=3$' "$file" || return 1
+    ;;
   esac
   return 0
 }
@@ -592,7 +617,7 @@ log_path, new_path, band, structure = sys.argv[1], sys.argv[2], float(sys.argv[3
 # delta would otherwise tokenise as `+#` against `#` and fail --structure,
 # which is documented to compare keys only.
 num = re.compile(r'[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?')
-summary = re.compile(r'^(r14_gate=|r14=|r15_1_ood=|r15_1=|r15_2_cos=|r15_2=|r15_3_cmp=|r15_3=|r15_5=|r15=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|family=|sharp_gibbs|satisficing |distillation |distill_fit |curve |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)')
+summary = re.compile(r'^(r14_gate=|r14=|r15_1_ood=|r15_1=|r15_2_cos=|r15_2=|r15_3_cmp=|r15_3=|r15_4b=|r15_5=|r15=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|family=|sharp_gibbs|satisficing |distillation |distill_fit |curve |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)')
 
 def rows(path):
     out = []
