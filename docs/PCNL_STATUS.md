@@ -11336,15 +11336,17 @@ caps, a non-diagonal Gaussian carry inside the kernel, and any Lean obligation (
 
 ## R15.4 Phase 2 — the scaled transformer-RL campaign (executed 2026-12-07)
 
-`examples/r15_transformer_rl.rs` → `logs/pcnl_r15_gates/transformer_rl.log` (98 printed
-lines, exit 0; the first run took `~20 min`, a replay on this host `~3 min`). Declared before the first run: corpus `(96, 16, 16)` trajectories of
-horizon `8` = `768` train / `128` test transitions against `704` (`d = 8`) / `224` (`d = 4`)
-parameters — `1.09` transitions per parameter against Phase 1's `0.28`; three seed families
-(`701/702/703`) × two members; `250` Adam steps at `lr = 2e-3`; `κ_R = 15 000`, `γ = 0.95`,
-`H = 2` on the length-1 tier; `τ` = the two members' mean train NLL + `0.05` (`0.821773` /
-`0.811240` / `0.825159`), `R_floor` = mean `R̂` + `0.03`, both fixed by the NLL tier before
-any return-aware fit; `24` rollout starts per arm per split (common starts and action-noise
-seeds across arms); `16` visitation episodes; `600` distillation steps at `lr = 0.02`.
+`examples/r15_transformer_rl.rs` → `logs/pcnl_r15_gates/transformer_rl.log` (144 printed
+lines, exit 0; the replay on this host is `~3 min`). Declared before the first run and widened
+only in the seed count: corpus `(96, 16, 16)` trajectories of horizon `8` = `768` train / `128`
+test transitions against `704` (`d = 8`) / `224` (`d = 4`) parameters — `1.09` transitions per
+parameter against Phase 1's `0.28`; **five** seed families (`701/702/703/704/705`, widened from
+three so the family-clustered interval does not rest on three values) × two members; `250`
+Adam steps at `lr = 2e-3`; `κ_R = 15 000`, `γ = 0.95`, `H = 2` on the length-1 tier; `τ` = the
+two members' mean train NLL + `0.05` (`0.821773` / `0.811240` / `0.825159` / `0.830525` /
+`0.819470`), `R_floor` = mean `R̂` + `0.03`, both fixed by the NLL tier before any return-aware
+fit; `24` rollout starts per arm per split (common starts and action-noise seeds across arms);
+`16` visitation episodes; `600` distillation steps at `lr = 0.02`.
 
 ### Library promotion (item 1)
 
@@ -11360,10 +11362,12 @@ the moved code: `./scripts/check-pcnl-r14-gates policy-scaling` replays
 ### Corpus scale-up closes Phase 1's overfitting (item 2)
 
 Phase 1's per-step arm was train NLL `0.43805` against held-out `1.93679` (family `701`),
-a `1.499` gap. At four times the corpus the same tier gives train `0.7718` (read back as
-`τ − 0.05`) against test `0.775984`, a gap of `0.0042`; across families the test NLL is
-`0.768949 ± 0.004935`. The overfitting regime Phase 1 identified is left behind at this
-scale, as the packet predicted.
+a `1.499` gap. At four times the corpus the same tier gives train `0.771633` (read back as
+`τ − 0.05`) against test `0.770819 ± 0.003593` averaged over the five families — the held-out
+NLL is `0.0008` *below* train, against Phase 1's `1.499` gap. Per family the test-minus-train
+gap is `+0.0042` (`701`), `−0.0018`, `−0.0037`, `−0.0135` and `+0.0107`: noise around zero in
+both directions, not a consistent optimism. The overfitting regime Phase 1 identified is left
+behind at this scale, as the packet predicted.
 
 ### Return-aware against NLL at scale
 
@@ -11373,90 +11377,96 @@ NLL tier under the same action-noise seeds (`family * 131 + i`), so the contrast
 rule declared before the run: the family-clustered interval excludes zero at two standard
 errors.
 
-Unpaired arm means: nominal `−3.545472 ± 0.674352` (NLL) against `−3.250189 ± 0.582508`
-(return-aware), shifted `−6.524514 ± 1.198975` against `−6.114402 ± 1.024458`, at a test NLL
-cost of `0.823038 ± 0.009369` against `0.768949 ± 0.004935` (`+0.054`). Combining those two
-independent-looking arm SEs gives `0.89` nominal and `1.58` shifted, which is the interval the
-first record used and why it read as "not separable".
+Because both arms use the same starts, pairing changes the interval, not the point estimate:
+the paired delta equals the unpaired difference of arm means. The two records side by side:
 
-Paired, the nominal `+0.295284` **separates** (`± 0.125660`, `2.35 se`); the shifted
-`+0.410112` does not (`± 0.346000`, `1.19 se`). Per family:
-
-| split | `701` | `702` | `703` | aggregate | verdict |
+| split | arm means (unpaired) | delta, naive unpaired SE | delta, paired family-clustered SE | tightening | verdict |
 |---|---|---|---|---|---|
-| nominal | `+0.265135 ± 0.216568` | `+0.094280 ± 0.105708` | `+0.526437 ± 0.481142` | `+0.295284 ± 0.125660` | `separates=true` |
-| shifted | `+0.992235 ± 0.686717` | `+0.443084 ± 0.332163` | `−0.204984 ± 0.113807` | `+0.410112 ± 0.346000` | `separates=false` |
+| nominal | NLL `−3.513624 ± 0.516855`, return-aware `−3.194674 ± 0.459990` | `+0.318950 ± 0.692` | `+0.318950 ± 0.074871` | `9.2×` | `separates=true` (`4.26 se`) |
+| shifted | NLL `−6.295878 ± 0.854515`, return-aware `−6.079583 ± 0.780706` | `+0.216295 ± 1.157` | `+0.216295 ± 0.230726` | `5.0×` | `separates=false` (`0.94 se`) |
 
-Pairing removes the start-to-start variance that dominated the arm SEs: the nominal interval
-tightens from `0.89` to `0.126` (about `7×`), and every family's paired SE is below its
-unpaired arm SE. Two qualifications belong in the record. First, no **individual** family
-clears `2 se` on the nominal split (`1.22` / `0.89` / `1.09`), so the separation rests on the
-sign being positive in `3/3` families plus the family-clustered aggregate — and that
-aggregate's SE is estimated from three values, which is a thin interval. Second, the shifted
-split does not separate, and family `703` is negative there; the shifted ordering is
-`2/3` families, not a measured gain. The honest reading: the nominal return gain (`+0.295` at
-`+0.054` test NLL) is real at this corpus and the shifted one is not established.
+The naive unpaired SE combines the two arm SEs as if independent; it is the interval the first
+record used, and it is why the contrast read as "not separable". Per family:
+
+| split | `701` | `702` | `703` | `704` | `705` | aggregate |
+|---|---|---|---|---|---|---|
+| nominal | `+0.265135 ± 0.216568` | `+0.094280 ± 0.105708` | `+0.526437 ± 0.481142` | `+0.273307 ± 0.161022` | `+0.435594 ± 0.195807` | `+0.318950 ± 0.074871` |
+| shifted | `+0.992235 ± 0.686717` | `+0.443084 ± 0.332163` | `−0.204984 ± 0.113807` | `+0.105372 ± 0.262181` | `−0.254233 ± 0.242691` | `+0.216295 ± 0.230726` |
+
+Pairing removes the start-to-start variance that dominated the arm SEs (`0.692 → 0.075` on the
+nominal split, `1.157 → 0.231` on the shifted one). On the nominal split the sign is positive in
+`5/5` families, family `705` alone clears `2 se` (`2.22`), and the five-family aggregate clears
+it at `4.26 se` — widening the families strengthened rather than weakened the result. The
+shifted split is still not established: `3/5` families are positive, `703` and `705` are
+negative, and the aggregate is `0.94 se` from zero. The NLL cost of the return-aware objective
+is unchanged in kind: `0.827327 ± 0.011429` against `0.770819 ± 0.003593` (`+0.056508`).
 
 ### Full-sequence RTG conditioning and the compact width
 
 The `dt_forward` sequence tier is **worse** than the length-1 tier at this corpus and budget:
-test NLL `1.033324 ± 0.044931` (`d = 8`) and `0.986790 ± 0.034673` (`d = 4`) against
-`0.768949 ± 0.004935`; returns `−4.049815 ± 0.701135` / `−6.402483 ± 0.994391` (`d = 8`) and
-`−4.106852 ± 0.658475` / `−7.057205 ± 1.178842` (`d = 4`) nominal/shifted. Member diversity
-on the test states is where the sequence tiers differ from Phase 1: mean pairwise TV `0.306690`
-(`d = 8`) and `0.200845` (`d = 4`) against `0.086439` (per-step NLL) and `0.107451`
-(per-step return-aware). Conditioning on history and the RTG token buys diversity, not
-accuracy, and the compact width is not worse on NLL but is slightly worse on shifted return.
+test NLL `1.030369 ± 0.025280` (`d = 8`) and `1.013494 ± 0.032913` (`d = 4`) against
+`0.770819 ± 0.003593`; returns `−3.993040 ± 0.523994` / `−6.373676 ± 0.753047` (`d = 8`) and
+`−4.150123 ± 0.519675` / `−7.223082 ± 0.900181` (`d = 4`) nominal/shifted. Member diversity on
+the test states is where the sequence tiers differ from Phase 1: mean pairwise TV `0.296265`
+(`d = 8`) and `0.257092` (`d = 4`) against `0.087423` (per-step NLL) and `0.098843` (per-step
+return-aware). Conditioning on history and the RTG token buys diversity, not accuracy. With
+five families the compact width now edges the full width on NLL (`1.013494` against `1.030369`)
+but is worse on shifted return (`−7.223082` against `−6.373676`), so the width ordering is
+metric-dependent rather than settled.
 
 ### Per-step BMA against once-per-episode member draws
 
-Per-step mixture NLL is below the once-per-episode draw in `3/3` families
-(`−0.054000` / `−0.037556` / `−0.032542`) and the return delta is `+0.121046 ± 0.085975`
-(`1.4 se`, BMA better in `2/3` families: `+0.078532` / `+0.286592` / `−0.001987`) — both
-metrics agree in sign and neither clears `2 se` at `24` starts × `3` families. On the
-length-1 tier the two readouts coincide by construction (one scored step per sequence), which
-the log prints as `bma_minus_episode=+0.000000`.
+Per-step mixture NLL is below the once-per-episode draw in `5/5` families
+(`−0.054000` / `−0.037556` / `−0.032542` / `−0.080012` / `−0.063983`), but the return delta is
+`−0.045047 ± 0.117112` — BMA *worse* on return, better in only `2/5` families
+(`+0.078532` / `+0.286592` / `−0.001987` / `−0.401547` / `−0.186826`), the opposite sign from
+the three-family run's `+0.121046 ± 0.085975`. Neither metric clears `2 se` and the two now
+disagree in sign, so the honest record is that the per-step mixture buys a consistent small NLL
+improvement and no measurable return, and that the earlier "both metrics agree" reading was a
+three-family artifact. On the length-1 tier the two readouts coincide by construction (one
+scored pair per sequence), which the log prints as `bma_minus_episode=+0.000000`.
 
-### Mixed-pool distillation is null, and `S5`'s bound does not bind
+### Mixed-pool distillation does not close the gap, and `S5`'s bound does not bind
 
 Against the filled-in `½·R_span·H(H+1)·√(KL/2)` bound (`R_span = 10.809000`, so the horizon
 factor is `36`):
 
 | student | pool | `kl_vis` | `tv_vis` | `worst_kl` | bound |
 |---|---|---|---|---|---|
-| `same` (`704`) | visited | `0.001008 ± 0.000318` | `0.009337–0.013709` | `0.004083–0.024401` | `17.58–42.98` |
-| `same` (`704`) | mixed | `0.001219 ± 0.000310` | `0.009755–0.016569` | `0.013727–0.015700` | `32.24–34.48` |
-| `compressed` (`224`) | visited | `0.003174 ± 0.000573` | `0.017949–0.024834` | `0.012591–0.052427` | `30.88–63.00` |
-| `compressed` (`224`) | mixed | `0.003192 ± 0.000457` | `0.019598–0.023837` | `0.022030–0.065578` | `40.84–70.46` |
+| `same` (`704`) | visited | `0.000831 ± 0.000208` | `0.009174–0.013709` | `0.002694–0.024401` | `14.28–42.98` |
+| `same` (`704`) | mixed | `0.000957 ± 0.000242` | `0.007189–0.016234` | `0.004987–0.023560` | `19.43–42.23` |
+| `compressed` (`224`) | visited | `0.002650 ± 0.000450` | `0.017478–0.024834` | `0.007609–0.052427` | `24.00–63.00` |
+| `compressed` (`224`) | mixed | `0.003009 ± 0.000310` | `0.019479–0.023837` | `0.013685–0.074497` | `32.19–75.10` |
 
-- **The mixed pool does not close Phase 1's off-visitation gap** — it is a wash: same width
-  `+0.000211` (mixed better in `1/3` families), compressed `+0.000018` (mixed better in `2/3`),
-  both inside their own SEs. Adding perturbed copies and one DAgger round of the initial
-  student's own rollout states (pool sizes `61–70` → `232–257`) does not measurably move the
-  visitation-weighted KL, so the Phase 1 deficit is not a "the pool only contains states the
-  teacher visits" problem at this scale.
-- All `12` student rows satisfy `kl_vis ≤ τ` (`τ = 0.811–0.825`). At `KL ≤ 0.004` that clause
+- **The mixed pool does not close Phase 1's off-visitation gap** — if anything it is nominally
+  worse: mixed minus visited is `+0.000126` at the same width (mixed better in `2/5` families)
+  and `+0.000359` compressed (mixed better in `2/5`), `0.4` and `0.7` naive SEs of the
+  difference. Adding perturbed copies and one DAgger round of the initial student's own rollout
+  states (pool sizes `61–72` → `232–260`) does not measurably move the visitation-weighted KL,
+  so the Phase 1 deficit is not a "the pool only contains states the teacher visits" problem at
+  this scale.
+- All `20` student rows satisfy `kl_vis ≤ τ` (`τ = 0.811–0.831`). At `KL ≤ 0.003` that clause
   is not a discriminating test and is recorded as passed-but-uninformative, not as a win.
 - **The bound is valid and non-identifying at `H = 8`.** With `worst_kl` in
-  `0.004083–0.065578` the exact horizon-scaled bound is `17.58–70.46`, i.e. `2.5–20×` the whole
-  return scale of the campaign (mean returns `−3.25` to `−7.06`). The `½H(H+1)` factor Phase 1
-  omitted is now applied and the honest reading is that at this horizon the inequality needs
-  `KL_max ≲ 10⁻³` before it says anything; the smallest bound measured here is already larger
-  than any return difference it is supposed to bound. That is a negative for the metric, not
-  for the inequality.
+  `0.002694–0.074497` the exact horizon-scaled bound is `14.28–75.10`, i.e. `2–10×` the largest
+  mean-return magnitude (`7.22`) and `~4–19×` the whole spread of arm means (`4.03`). The
+  `½H(H+1)` factor Phase 1 omitted is now applied and the honest reading is that at this
+  horizon the inequality needs `KL_max ≲ 10⁻³` before it says anything; the smallest bound
+  measured here is already larger than any return difference it is supposed to bound. That is a
+  negative for the metric, not for the inequality.
 
 ### Declared reductions (fixed before the run)
 
-Three seed families × two members, not five; no transformer hit-and-run or constrained tier
-(Phase 1's `FeasibleReturn` is unchanged and stays its recorded result, per `S9`); no
-`κ_R × H` curve; the full-sequence tiers are NLL-trained only, so the return-aware objective
-is measured on the length-1 tier where `TransformerReturnTarget` was validated; returns are
-undiscounted sums over `H = 8`; the visited and mixed pools are scored on their own weighted
-distributions, so the two `kl_vis` columns are not a common-set comparison; the paired
-contrast is clustered on three seed families, so its aggregate interval is estimated from
-three values; no Lean obligation was compiled or checked; the packet is a named
-`SLOW_ROWS` gate row (`transformer-rl`), manifest-checked in CI and replayed by name or by
-workflow dispatch, but not in the plain per-push sweep.
+Five seed families × two members (widened from three in the rerun recorded here); no
+transformer hit-and-run or constrained tier (Phase 1's `FeasibleReturn` is unchanged and stays
+its recorded result, per `S9`); no `κ_R × H` curve; the full-sequence tiers are NLL-trained
+only, so the return-aware objective is measured on the length-1 tier where
+`TransformerReturnTarget` was validated; returns are undiscounted sums over `H = 8`; the
+visited and mixed pools are scored on their own weighted distributions, so the two `kl_vis`
+columns are not a common-set comparison; the paired contrast is clustered on five seed
+families; no Lean obligation was compiled or checked; the packet is a named `SLOW_ROWS` gate
+row (`transformer-rl`), manifest-checked in CI and replayed by name or by workflow dispatch,
+but not in the plain per-push sweep.
 
 ### Gate row
 
@@ -11464,15 +11474,16 @@ workflow dispatch, but not in the plain per-push sweep.
 `logs/pcnl_r15_gates`) and a row of `scripts/check-pcnl-r15-gates`, so the transcript is
 replayed by name. Its `shape_ok` asserts the declared campaign rather than "one summary
 line": the exact protocol line (corpus, widths, Adam/rollout/visitation budgets, fixed
-`return_span = 10.809000`), `12` arm rows, `24` return rows, `3` BMA rows, `12` diversity
-rows, `12` distillation rows all with `kl_le_tau=true`, `6` paired rows, `2` paired
-aggregates, `4`/`8`/`4` NLL/return/bound aggregates and `runtime_ok families=3`. The
-`r15_4b=` prefix was added to the shared summary regex in both the shell filter and the
-`--compare-only` Python comparator, so these lines are compared rather than silently
-dropped. Measured: `./scripts/check-pcnl-r15-gates --check-manifest` exit `0`
-(`r14 gate evidence ok: transformer-rl`, all eleven rows) and
-`./scripts/check-pcnl-r15-gates transformer-rl` → `transformer-rl ok (98 summary lines)`,
-exit `0`. The row is not in the plain R14 sweep nor in the default `R15_ROWS` dispatch set —
+`return_span = 10.809000`), `4` arm rows for each of `701`–`705` and `20` in total, `40`
+return rows, `5` BMA rows, `20` diversity rows, `20` distillation rows all with
+`kl_le_tau=true`, `10` paired rows, `2` paired aggregates pinned at `families=5`, `4`/`8`/`4`
+NLL/return/bound aggregates and `runtime_ok families=5`; the per-family loop is what keeps a
+rerun that quietly drops two seeds from passing on aggregate counts alone. The `r15_4b=`
+prefix was added to the shared summary regex in both the shell filter and the `--compare-only`
+Python comparator, so these lines are compared rather than silently dropped. Measured:
+`./scripts/check-pcnl-r15-gates --check-manifest` exit `0` (`r14 gate evidence ok:
+transformer-rl`, all eleven rows) and `./scripts/check-pcnl-r15-gates transformer-rl` →
+`transformer-rl ok (144 summary lines)`, exit `0`. The row is not in the plain R14 sweep nor in the default `R15_ROWS` dispatch set —
 it is replayed only when named, like every other R15 row.
 
 `R15.5` is no longer in this reconciliation: it is executed above, and its two runs are
