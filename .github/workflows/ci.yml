@@ -209,7 +209,18 @@ jobs:
         env:
           NIXPKGS_ALLOW_UNFREE: "1"
       - name: compile the prob_kernel test targets
-        run: cargo build --locked -p prob_kernel --tests
+        run: |
+          set +e
+          cargo build --locked -p prob_kernel --tests > /tmp/prob-build.log 2>&1
+          status=$?
+          tail -40 /tmp/prob-build.log
+          if [ "$status" -ne 0 ]; then
+            # The job log needs repo admin rights; a bare 101 names no cause.
+            tail -20 /tmp/prob-build.log | while IFS= read -r line; do
+              echo "::error::prob_kernel build: $line"
+            done
+          fi
+          exit "$status"
       - name: run scripts/check-ultrafinitist-usmk
         run: |
           nix shell --impure \
@@ -256,11 +267,25 @@ jobs:
       # the same pinned commit rather than chasing the tip.
       - name: attribution ledger (X9)
         run: |
-          if bash scripts/check-attribution; then exit 0; fi
-          echo "X9: re-checking out pinned ../timepiece and retrying once" >&2
-          rm -rf ../timepiece
-          bash scripts/checkout-sibling timepiece ../timepiece
-          bash scripts/check-attribution
+          set +e
+          bash scripts/check-attribution > /tmp/attribution.log 2>&1
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "X9: re-checking out pinned ../timepiece and retrying once" >&2
+            rm -rf ../timepiece
+            bash scripts/checkout-sibling timepiece ../timepiece >> /tmp/attribution.log 2>&1
+            bash scripts/check-attribution >> /tmp/attribution.log 2>&1
+            status=$?
+          fi
+          tail -40 /tmp/attribution.log
+          if [ "$status" -ne 0 ]; then
+            # The unresolved claims are the diagnostic, and the job log is
+            # admin-gated, so they have to ride the annotations.
+            tail -20 /tmp/attribution.log | while IFS= read -r line; do
+              echo "::error::attribution: $line"
+            done
+          fi
+          exit "$status"
       # M9: the truncated-vs-continuum and gauge-fixed-vs-lattice boundaries are
       # prose, so nothing checks them by default and a future edit can upgrade a
       # truncated claim to a continuum one silently. Narrow by design: it caught a
@@ -345,6 +370,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
       - name: build the examples the quick rows run
         run: |
+          set +e
           cargo build --locked --release -p pcnl \
             --example vector_regression \
             --example vector_stream \
@@ -354,7 +380,17 @@ jobs:
             --example r14_rl_multiseed \
             --example r14_serving_bench \
             --example r14_heterogeneous \
-            --example r14_return_aware
+            --example r14_return_aware > /tmp/pcnl-build.log 2>&1
+          status=$?
+          tail -40 /tmp/pcnl-build.log
+          if [ "$status" -ne 0 ]; then
+            # Same reason as the canary rows below: the step log needs repo
+            # admin rights, so the cause has to ride the annotations.
+            tail -20 /tmp/pcnl-build.log | while IFS= read -r line; do
+              echo "::error::example build: $line"
+            done
+          fi
+          exit "$status"
       # `--structure`: the logs are bitwise on the machine that recorded them and
       # this runner is a different CPU/libm. Measured on this job: a 50-step Adam
       # canary moved one RMSE by 0.1% and one `z2` by 4.7%, and a 100-step HMC
@@ -942,7 +978,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
       - name: cargo build
-        run: cargo build --locked --workspace --release --verbose
+        run: |
+          set +e
+          cargo build --locked --workspace --release --verbose > /tmp/cargo-build.log 2>&1
+          status=$?
+          tail -40 /tmp/cargo-build.log
+          if [ "$status" -ne 0 ]; then
+            # An exit 101 with no annotation is undiagnosable without admin
+            # rights on the job log, so the tail rides the annotations.
+            tail -20 /tmp/cargo-build.log | while IFS= read -r line; do
+              echo "::error::cargo build: $line"
+            done
+          fi
+          exit "$status"
       # `coords_inner_product` has two implementations — the NEON kernel on
       # aarch64, the scalar loop everywhere else — and a plain `cargo test` on
       # any one runner executes exactly one of them. Both cross-checks below
@@ -1136,7 +1184,19 @@ jobs:
       # sibling's formatting is that repo's CI's business. Plain `cargo fmt` in a
       # virtual-workspace root formats this workspace's members only.
       - run: cargo fmt --check
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: cargo clippy (default features)
+        run: |
+          set +e
+          cargo clippy --locked --workspace --all-targets -- -D warnings \
+            > /tmp/clippy.log 2>&1
+          status=$?
+          tail -40 /tmp/clippy.log
+          if [ "$status" -ne 0 ]; then
+            tail -20 /tmp/clippy.log | while IFS= read -r line; do
+              echo "::error::clippy: $line"
+            done
+          fi
+          exit "$status"
       # A6: only default features were ever clippy'd. The gated surfaces are
       # *tested* by the gated-features job but were never linted. `pkg/feature`
       # syntax scopes each feature to the crate that defines it (bare names
@@ -1249,7 +1309,19 @@ jobs:
           bash scripts/checkout-sibling australVM ../australVM
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
-      - run: cargo build --locked --release -p unfer_ffi
+      - name: cargo build (unfer_ffi)
+        run: |
+          set +e
+          cargo build --locked --release -p unfer_ffi > /tmp/ffi-build.log 2>&1
+          status=$?
+          tail -40 /tmp/ffi-build.log
+          if [ "$status" -ne 0 ]; then
+            # Exit 101 alone names no cause without admin log access.
+            tail -20 /tmp/ffi-build.log | while IFS= read -r line; do
+              echo "::error::unfer_ffi build: $line"
+            done
+          fi
+          exit "$status"
       - name: assert generated census matches SYMBOL_REGISTRY (H2)
         run: |
           python3 scripts/gen_symbol_artifacts check || { echo "FAIL: run scripts/gen_symbol_artifacts"; exit 1; }
