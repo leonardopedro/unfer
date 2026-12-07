@@ -31,7 +31,7 @@
 //!   worst-case KL, and the exact horizon-scaled `S5` bound
 //!   `½·R_span·H(H+1)·√(KL/2)` — the `½H(H+1)` factor Phase 1 omitted.
 //!
-//! Declared reductions, fixed before the run: three seed families × two
+//! Declared reductions, fixed before the run: five seed families × two
 //! members, `250` Adam steps at `lr = 2e-3`, no hit-and-run or constrained
 //! sampler at this scale (Phase 1's constrained tier is unchanged and remains
 //! its recorded result), no `κ_R × H` curve, and the full-sequence tiers are
@@ -60,7 +60,9 @@ const HORIZON: usize = 8;
 const TRAIN: usize = 96;
 const DEV: usize = 16;
 const TEST: usize = 16;
-const FAMILIES: [u64; 3] = [701, 702, 703];
+// Five seed families (the Phase 2 rerun widened from three so the
+// family-clustered paired interval does not rest on three values).
+const FAMILIES: [u64; 5] = [701, 702, 703, 704, 705];
 const MEMBERS: usize = 2;
 const RTG_BINS: usize = 4;
 const ADAM_STEPS: usize = 250;

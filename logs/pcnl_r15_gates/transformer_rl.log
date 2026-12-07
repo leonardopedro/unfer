@@ -1,4 +1,4 @@
-r15_4b=protocol params_d8=704 params_d4=224 rtg_bins=4 train_traj=96 dev_traj=16 test_traj=16 train_transitions=768 test_transitions=128 horizon=8 families=3 members=2 adam_steps=250 adam_lr=0.002 kappa_r=15000 rollout_starts=24 visit_episodes=16 distill_steps=600 return_span=10.809000
+r15_4b=protocol params_d8=704 params_d4=224 rtg_bins=4 train_traj=96 dev_traj=16 test_traj=16 train_transitions=768 test_transitions=128 horizon=8 families=5 members=2 adam_steps=250 adam_lr=0.002 kappa_r=15000 rollout_starts=24 visit_episodes=16 distill_steps=600 return_span=10.809000
 r15_4b=arm family=701 arm=per-step-nll params=704 test_nll=0.775984 bma_nll=0.765610 episode_nll=0.765610 bma_minus_episode=+0.000000
 r15_4b=return family=701 arm=per-step-nll split=nominal mean=-3.317087 se=1.128941 starts=24
 r15_4b=return family=701 arm=per-step-nll split=shifted mean=-7.013140 se=2.422236 starts=24
@@ -62,37 +62,83 @@ r15_4b=distill family=703 student=same params=704 pool=visited states=66 kl_vis=
 r15_4b=distill family=703 student=same params=704 pool=mixed states=248 kl_vis=0.001466 tv_vis=0.016569 worst_kl=0.014611 bound=33.259728 kl_le_tau=true tau=0.825159
 r15_4b=distill family=703 student=compressed params=224 pool=visited states=66 kl_vis=0.003751 tv_vis=0.023672 worst_kl=0.022898 bound=41.635818 kl_le_tau=true tau=0.825159
 r15_4b=distill family=703 student=compressed params=224 pool=mixed states=248 kl_vis=0.003691 tv_vis=0.022998 worst_kl=0.065578 bound=70.461667 kl_le_tau=true tau=0.825159
+r15_4b=arm family=704 arm=per-step-nll params=704 test_nll=0.767070 bma_nll=0.755793 episode_nll=0.755793 bma_minus_episode=+0.000000
+r15_4b=return family=704 arm=per-step-nll split=nominal mean=-3.211954 se=0.954984 starts=24
+r15_4b=return family=704 arm=per-step-nll split=shifted mean=-6.179659 se=1.787017 starts=24
+r15_4b=arm family=704 arm=per-step-return params=704 test_nll=0.802554 bma_nll=0.796552 episode_nll=0.796552 bma_minus_episode=+0.000000
+r15_4b=return family=704 arm=per-step-return split=nominal mean=-2.938647 se=0.937974 starts=24
+r15_4b=return family=704 arm=per-step-return split=shifted mean=-6.074287 se=1.844665 starts=24
+r15_4b=arm family=704 arm=fullseq-nll params=704 test_nll=1.043308 bma_nll=0.936152 episode_nll=1.016164 bma_minus_episode=-0.080012
+r15_4b=return family=704 arm=fullseq-nll split=nominal mean=-3.847924 se=0.938065 starts=24
+r15_4b=bma_vs_episode family=704 split=nominal delta=-0.401547 clustered_se=0.262409 members=2
+r15_4b=return family=704 arm=fullseq-nll split=shifted mean=-6.673685 se=1.790382 starts=24
+r15_4b=arm family=704 arm=fullseq-nll-d4 params=224 test_nll=1.121016 bma_nll=1.072303 episode_nll=1.084303 bma_minus_episode=-0.012000
+r15_4b=return family=704 arm=fullseq-nll-d4 split=nominal mean=-4.162732 se=0.978438 starts=24
+r15_4b=return family=704 arm=fullseq-nll-d4 split=shifted mean=-8.457441 se=2.295877 starts=24
+r15_4b=diversity family=704 arm=per-step-nll mean_tv=0.079061 worst_tv=0.043783
+r15_4b=diversity family=704 arm=per-step-return mean_tv=0.072469 worst_tv=0.026852
+r15_4b=diversity family=704 arm=fullseq-nll mean_tv=0.269863 worst_tv=0.340888
+r15_4b=diversity family=704 arm=fullseq-nll-d4 mean_tv=0.343953 worst_tv=0.400360
+r15_4b=distill family=704 student=same params=704 pool=visited states=65 kl_vis=0.000454 tv_vis=0.009174 worst_kl=0.002694 bound=14.282202 kl_le_tau=true tau=0.830525
+r15_4b=distill family=704 student=same params=704 pool=mixed states=239 kl_vis=0.000372 tv_vis=0.007189 worst_kl=0.004987 bound=19.431815 kl_le_tau=true tau=0.830525
+r15_4b=distill family=704 student=compressed params=224 pool=visited states=65 kl_vis=0.001756 tv_vis=0.017719 worst_kl=0.007609 bound=24.001518 kl_le_tau=true tau=0.830525
+r15_4b=distill family=704 student=compressed params=224 pool=mixed states=239 kl_vis=0.002276 tv_vis=0.019479 worst_kl=0.013685 bound=32.188635 kl_le_tau=true tau=0.830525
+r15_4b=arm family=705 arm=per-step-nll params=704 test_nll=0.780175 bma_nll=0.762956 episode_nll=0.762956 bma_minus_episode=+0.000000
+r15_4b=return family=705 arm=per-step-nll split=nominal mean=-3.719751 se=1.334718 starts=24
+r15_4b=return family=705 arm=per-step-nll split=shifted mean=-5.726189 se=1.536883 starts=24
+r15_4b=arm family=705 arm=per-step-return params=704 test_nll=0.864966 bma_nll=0.851179 episode_nll=0.851179 bma_minus_episode=+0.000000
+r15_4b=return family=705 arm=per-step-return split=nominal mean=-3.284157 se=1.203334 starts=24
+r15_4b=return family=705 arm=per-step-return split=shifted mean=-5.980422 se=1.626277 starts=24
+r15_4b=arm family=705 arm=fullseq-nll params=704 test_nll=1.008564 bma_nll=0.881457 episode_nll=0.945440 bma_minus_episode=-0.063983
+r15_4b=return family=705 arm=fullseq-nll split=nominal mean=-3.967833 se=1.291948 starts=24
+r15_4b=bma_vs_episode family=705 split=nominal delta=-0.186826 clustered_se=0.192331 members=2
+r15_4b=return family=705 arm=fullseq-nll split=shifted mean=-5.987248 se=1.515537 starts=24
+r15_4b=arm family=705 arm=fullseq-nll-d4 params=224 test_nll=0.986086 bma_nll=0.931416 episode_nll=0.960132 bma_minus_episode=-0.028716
+r15_4b=return family=705 arm=fullseq-nll-d4 split=nominal mean=-4.267325 se=1.418730 starts=24
+r15_4b=return family=705 arm=fullseq-nll-d4 split=shifted mean=-6.486355 se=1.651895 starts=24
+r15_4b=diversity family=705 arm=per-step-nll mean_tv=0.098738 worst_tv=0.069199
+r15_4b=diversity family=705 arm=per-step-return mean_tv=0.099394 worst_tv=0.056741
+r15_4b=diversity family=705 arm=fullseq-nll mean_tv=0.291393 worst_tv=0.355268
+r15_4b=diversity family=705 arm=fullseq-nll-d4 mean_tv=0.338974 worst_tv=0.658546
+r15_4b=distill family=705 student=same params=704 pool=visited states=72 kl_vis=0.000675 tv_vis=0.011279 worst_kl=0.003557 bound=16.409831 kl_le_tau=true tau=0.819470
+r15_4b=distill family=705 student=same params=704 pool=mixed states=260 kl_vis=0.000754 tv_vis=0.011423 worst_kl=0.023560 bound=42.233460 kl_le_tau=true tau=0.819470
+r15_4b=distill family=705 student=compressed params=224 pool=visited states=72 kl_vis=0.001972 tv_vis=0.017478 worst_kl=0.029276 bound=47.079171 kl_le_tau=true tau=0.819470
+r15_4b=distill family=705 student=compressed params=224 pool=mixed states=260 kl_vis=0.003193 tv_vis=0.023202 worst_kl=0.074497 bound=75.100485 kl_le_tau=true tau=0.819470
 r15_4b=paired family=701 split=nominal contrast=per-step-return_vs-per-step-nll delta=+0.265135 se=0.216568 starts=24
 r15_4b=paired family=702 split=nominal contrast=per-step-return_vs-per-step-nll delta=+0.094280 se=0.105708 starts=24
 r15_4b=paired family=703 split=nominal contrast=per-step-return_vs-per-step-nll delta=+0.526437 se=0.481142 starts=24
-r15_4b=paired_contrast contrast=per-step-return_vs-per-step-nll split=nominal delta_mean=+0.295284 se=0.125660 families=3 starts=24 separates=true
+r15_4b=paired family=704 split=nominal contrast=per-step-return_vs-per-step-nll delta=+0.273307 se=0.161022 starts=24
+r15_4b=paired family=705 split=nominal contrast=per-step-return_vs-per-step-nll delta=+0.435594 se=0.195807 starts=24
+r15_4b=paired_contrast contrast=per-step-return_vs-per-step-nll split=nominal delta_mean=+0.318950 se=0.074871 families=5 starts=24 separates=true
 r15_4b=paired family=701 split=shifted contrast=per-step-return_vs-per-step-nll delta=+0.992235 se=0.686717 starts=24
 r15_4b=paired family=702 split=shifted contrast=per-step-return_vs-per-step-nll delta=+0.443084 se=0.332163 starts=24
 r15_4b=paired family=703 split=shifted contrast=per-step-return_vs-per-step-nll delta=-0.204984 se=0.113807 starts=24
-r15_4b=paired_contrast contrast=per-step-return_vs-per-step-nll split=shifted delta_mean=+0.410112 se=0.346000 families=3 starts=24 separates=false
-r15_4b=aggregate arm=fullseq-nll split=test metric=test_nll mean=1.033324 se=0.044931
-r15_4b=aggregate arm=fullseq-nll-d4 split=test metric=test_nll mean=0.986790 se=0.034673
-r15_4b=aggregate arm=per-step-nll split=test metric=test_nll mean=0.768949 se=0.004935
-r15_4b=aggregate arm=per-step-return split=test metric=test_nll mean=0.823038 se=0.009369
-r15_4b=aggregate arm=fullseq-nll split=nominal metric=return mean=-4.049815 se=0.701135
-r15_4b=aggregate arm=fullseq-nll split=shifted metric=return mean=-6.402483 se=0.994391
-r15_4b=aggregate arm=fullseq-nll-d4 split=nominal metric=return mean=-4.106852 se=0.658475
-r15_4b=aggregate arm=fullseq-nll-d4 split=shifted metric=return mean=-7.057205 se=1.178842
-r15_4b=aggregate arm=per-step-nll split=nominal metric=return mean=-3.545472 se=0.674352
-r15_4b=aggregate arm=per-step-nll split=shifted metric=return mean=-6.524514 se=1.198975
-r15_4b=aggregate arm=per-step-return split=nominal metric=return mean=-3.250189 se=0.582508
-r15_4b=aggregate arm=per-step-return split=shifted metric=return mean=-6.114402 se=1.024458
-r15_4b=aggregate contrast=bma_vs_episode split=nominal delta_mean=+0.121046 se=0.085975 families=3
-r15_4b=aggregate student=compressed pool=mixed metric=kl_vis mean=0.003192 se=0.000457
-r15_4b=aggregate student=compressed pool=visited metric=kl_vis mean=0.003174 se=0.000573
-r15_4b=aggregate student=same pool=mixed metric=kl_vis mean=0.001219 se=0.000310
-r15_4b=aggregate student=same pool=visited metric=kl_vis mean=0.001008 se=0.000318
-r15_4b=aggregate arm=fullseq-nll metric=mean_tv mean=0.306690 se=0.025050
-r15_4b=aggregate arm=fullseq-nll-d4 metric=mean_tv mean=0.200845 se=0.013709
-r15_4b=aggregate arm=per-step-nll metric=mean_tv mean=0.086439 se=0.003807
-r15_4b=aggregate arm=per-step-return metric=mean_tv mean=0.107451 se=0.022694
-r15_4b=aggregate bound=compressed-mixed mean=58.335756 se=8.963033
-r15_4b=aggregate bound=compressed-visited mean=45.170837 se=9.441072
-r15_4b=aggregate bound=same-mixed mean=33.324551 se=0.647039
-r15_4b=aggregate bound=same-visited mean=26.367169 se=8.311567
-r15_4b=runtime_ok families=3
+r15_4b=paired family=704 split=shifted contrast=per-step-return_vs-per-step-nll delta=+0.105372 se=0.262181 starts=24
+r15_4b=paired family=705 split=shifted contrast=per-step-return_vs-per-step-nll delta=-0.254233 se=0.242691 starts=24
+r15_4b=paired_contrast contrast=per-step-return_vs-per-step-nll split=shifted delta_mean=+0.216295 se=0.230726 families=5 starts=24 separates=false
+r15_4b=aggregate arm=fullseq-nll split=test metric=test_nll mean=1.030369 se=0.025280
+r15_4b=aggregate arm=fullseq-nll-d4 split=test metric=test_nll mean=1.013494 se=0.032913
+r15_4b=aggregate arm=per-step-nll split=test metric=test_nll mean=0.770819 se=0.003593
+r15_4b=aggregate arm=per-step-return split=test metric=test_nll mean=0.827327 se=0.011429
+r15_4b=aggregate arm=fullseq-nll split=nominal metric=return mean=-3.993040 se=0.523994
+r15_4b=aggregate arm=fullseq-nll split=shifted metric=return mean=-6.373676 se=0.753047
+r15_4b=aggregate arm=fullseq-nll-d4 split=nominal metric=return mean=-4.150123 se=0.519675
+r15_4b=aggregate arm=fullseq-nll-d4 split=shifted metric=return mean=-7.223082 se=0.900181
+r15_4b=aggregate arm=per-step-nll split=nominal metric=return mean=-3.513624 se=0.516855
+r15_4b=aggregate arm=per-step-nll split=shifted metric=return mean=-6.295878 se=0.854515
+r15_4b=aggregate arm=per-step-return split=nominal metric=return mean=-3.194674 se=0.459990
+r15_4b=aggregate arm=per-step-return split=shifted metric=return mean=-6.079583 se=0.780706
+r15_4b=aggregate contrast=bma_vs_episode split=nominal delta_mean=-0.045047 se=0.117112 families=5
+r15_4b=aggregate student=compressed pool=mixed metric=kl_vis mean=0.003009 se=0.000310
+r15_4b=aggregate student=compressed pool=visited metric=kl_vis mean=0.002650 se=0.000450
+r15_4b=aggregate student=same pool=mixed metric=kl_vis mean=0.000957 se=0.000242
+r15_4b=aggregate student=same pool=visited metric=kl_vis mean=0.000831 se=0.000208
+r15_4b=aggregate arm=fullseq-nll metric=mean_tv mean=0.296265 se=0.015511
+r15_4b=aggregate arm=fullseq-nll-d4 metric=mean_tv mean=0.257092 se=0.035262
+r15_4b=aggregate arm=per-step-nll metric=mean_tv mean=0.087423 se=0.003794
+r15_4b=aggregate arm=per-step-return metric=mean_tv mean=0.098843 se=0.014157
+r15_4b=aggregate bound=compressed-mixed mean=56.459277 se=8.453218
+r15_4b=aggregate bound=compressed-visited mean=41.318640 se=6.754213
+r15_4b=aggregate bound=same-mixed mean=32.327786 se=3.673697
+r15_4b=aggregate bound=same-visited mean=21.958708 se=5.303373
+r15_4b=runtime_ok families=5

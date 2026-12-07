@@ -554,26 +554,31 @@ shape_ok() {
   transformer-rl)
     # R15.4 Phase 2's scaled campaign (log under logs/pcnl_r15_gates/): the
     # protocol line freezes the corpus, the two widths, the Adam/rollout
-    # budgets and the fixed return span, and every family must carry all four
-    # arms, both return splits, both pools for both students, and the paired
-    # return-aware/NLL contrast.  A log from Phase 1's `(48, 8, 8)` corpus, a
-    # single family or the unpaired comparison fails on the counts below.
-    grep -qE '^r15_4b=protocol params_d8=704 params_d4=224 rtg_bins=4 train_traj=96 dev_traj=16 test_traj=16 train_transitions=768 test_transitions=128 horizon=8 families=3 members=2 adam_steps=250 adam_lr=0\.002 kappa_r=15000 rollout_starts=24 visit_episodes=16 distill_steps=600 return_span=10\.809000$' "$file" || return 1
-    [ "$(grep -cE '^r15_4b=arm family=[0-9]+ arm=(per-step-nll|per-step-return|fullseq-nll|fullseq-nll-d4) ' "$file")" -eq 12 ] || return 1
-    [ "$(grep -cE '^r15_4b=return family=[0-9]+ arm=[a-z0-9-]+ split=(nominal|shifted) mean=[-0-9.]+ se=[0-9.]+ starts=24$' "$file")" -eq 24 ] || return 1
-    [ "$(grep -cE '^r15_4b=bma_vs_episode family=[0-9]+ split=nominal delta=[-+0-9.]+ clustered_se=[0-9.]+ members=2$' "$file")" -eq 3 ] || return 1
-    [ "$(grep -cE '^r15_4b=diversity family=[0-9]+ arm=[a-z0-9-]+ mean_tv=' "$file")" -eq 12 ] || return 1
-    [ "$(grep -cE '^r15_4b=distill family=[0-9]+ student=(same|compressed) params=(704|224) pool=(visited|mixed) ' "$file")" -eq 12 ] || return 1
-    [ "$(grep -cE '^r15_4b=distill .* kl_le_tau=true tau=[0-9.]+$' "$file")" -eq 12 ] || return 1
+    # budgets and the fixed return span, and every one of the five seed
+    # families must carry all four arms, both return splits, both pools for
+    # both students, and the paired return-aware/NLL contrast.  A log from
+    # Phase 1's `(48, 8, 8)` corpus, the earlier three-family run or the
+    # unpaired comparison fails on the counts below.
+    grep -qE '^r15_4b=protocol params_d8=704 params_d4=224 rtg_bins=4 train_traj=96 dev_traj=16 test_traj=16 train_transitions=768 test_transitions=128 horizon=8 families=5 members=2 adam_steps=250 adam_lr=0\.002 kappa_r=15000 rollout_starts=24 visit_episodes=16 distill_steps=600 return_span=10\.809000$' "$file" || return 1
+    for family in 701 702 703 704 705; do
+      [ "$(grep -cE "^r15_4b=arm family=$family arm=(per-step-nll|per-step-return|fullseq-nll|fullseq-nll-d4) " "$file")" -eq 4 ] || return 1
+    done
+    [ "$(grep -cE '^r15_4b=arm family=[0-9]+ arm=(per-step-nll|per-step-return|fullseq-nll|fullseq-nll-d4) ' "$file")" -eq 20 ] || return 1
+    [ "$(grep -cE '^r15_4b=return family=[0-9]+ arm=[a-z0-9-]+ split=(nominal|shifted) mean=[-0-9.]+ se=[0-9.]+ starts=24$' "$file")" -eq 40 ] || return 1
+    [ "$(grep -cE '^r15_4b=bma_vs_episode family=[0-9]+ split=nominal delta=[-+0-9.]+ clustered_se=[0-9.]+ members=2$' "$file")" -eq 5 ] || return 1
+    [ "$(grep -cE '^r15_4b=diversity family=[0-9]+ arm=[a-z0-9-]+ mean_tv=' "$file")" -eq 20 ] || return 1
+    [ "$(grep -cE '^r15_4b=distill family=[0-9]+ student=(same|compressed) params=(704|224) pool=(visited|mixed) ' "$file")" -eq 20 ] || return 1
+    [ "$(grep -cE '^r15_4b=distill .* kl_le_tau=true tau=[0-9.]+$' "$file")" -eq 20 ] || return 1
     # The paired comparison: one row per family per split, plus its aggregate
     # with the declared verdict.  A log carrying only the pooled means (the
-    # pre-pairing example) fails these two counts.
-    [ "$(grep -cE '^r15_4b=paired family=[0-9]+ split=(nominal|shifted) contrast=per-step-return_vs-per-step-nll delta=[-+0-9.]+ se=[0-9.]+ starts=24$' "$file")" -eq 6 ] || return 1
-    [ "$(grep -cE '^r15_4b=paired_contrast contrast=per-step-return_vs-per-step-nll split=(nominal|shifted) delta_mean=[-+0-9.]+ se=[0-9.]+ families=3 starts=24 separates=(true|false)$' "$file")" -eq 2 ] || return 1
+    # pre-pairing example) fails these two counts, and the aggregate's
+    # `families=5` is what keeps a shrunken rerun from passing.
+    [ "$(grep -cE '^r15_4b=paired family=[0-9]+ split=(nominal|shifted) contrast=per-step-return_vs-per-step-nll delta=[-+0-9.]+ se=[0-9.]+ starts=24$' "$file")" -eq 10 ] || return 1
+    [ "$(grep -cE '^r15_4b=paired_contrast contrast=per-step-return_vs-per-step-nll split=(nominal|shifted) delta_mean=[-+0-9.]+ se=[0-9.]+ families=5 starts=24 separates=(true|false)$' "$file")" -eq 2 ] || return 1
     [ "$(grep -cE '^r15_4b=aggregate arm=[a-z0-9-]+ split=test metric=test_nll ' "$file")" -eq 4 ] || return 1
     [ "$(grep -cE '^r15_4b=aggregate arm=[a-z0-9-]+ split=(nominal|shifted) metric=return ' "$file")" -eq 8 ] || return 1
     [ "$(grep -cE '^r15_4b=aggregate bound=' "$file")" -eq 4 ] || return 1
-    grep -qE '^r15_4b=runtime_ok families=3$' "$file" || return 1
+    grep -qE '^r15_4b=runtime_ok families=5$' "$file" || return 1
     ;;
   esac
   return 0
