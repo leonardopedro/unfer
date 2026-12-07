@@ -31,19 +31,21 @@
 //! cargo run --offline --release -p pcnl --example r15_policy_scaling
 //! ```
 
-use candle_core::{D, Device, Tensor, Var};
+use candle_core::{Device, Tensor, Var};
 use pcnl::constrained::{ConstrainedSamplerConfig, FeasibleReturn, run_feasible_return_sampler};
-use pcnl::distill::ensemble_probs;
 use pcnl::mdp::{BehaviourPolicy, Corpus, MdpEnv};
 use pcnl::model::Variant;
 use pcnl::normalize::NormGrad;
-use pcnl::policy_model::{DtBatch, DtShapes, dt_forward, dt_loss_and_grad, init_flat};
+use pcnl::policy_model::{DtBatch, DtShapes, dt_loss_and_grad, init_flat};
 use pcnl::policy_readout::{Arm, Context, Decode, readout};
+use pcnl::policy_rl::{
+    ConstrainedTransformer, TransformerReturnTarget, ensemble_at, jittered_feasible_start, kl_tv,
+    member_return_states, policy_at, probs_of, state_batch, visitation,
+};
 use pcnl::rl_track::action_distribution_diversity;
-use pcnl::vector_model::{EnergyTarget, HitRunConfig, run_chain_with_covariances, run_hit_and_run};
-use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
-use rand_distr::StandardNormal;
+use pcnl::vector_model::{
+    EnergyTarget, HitRunConfig, run_chain_with_covariances, run_hit_and_run,
+};
 use std::time::Instant;
 
 const ACTIONS: usize = 5;
@@ -55,215 +57,6 @@ fn dev() -> Device {
     Device::Cpu
 }
 
-/// A length-1 DT sequence per state: `(g=bin0, o_t=x, a_t=recorded action)`.
-fn state_batch(states: &[[f32; 2]], acts: &[u32]) -> DtBatch {
-    let n = states.len();
-    let flat: Vec<f32> = states.iter().flat_map(|s| [s[0], s[1]]).collect();
-    DtBatch::new(
-        Tensor::from_vec(vec![0u32; n], (n, 1), &dev()).expect("rtg"),
-        Tensor::from_vec(flat, (n, 1, 2), &dev()).expect("state"),
-        Tensor::from_vec(acts.to_vec(), (n, 1), &dev()).expect("act"),
-        Tensor::from_vec(vec![1.0f32; n], (n, 1), &dev()).expect("mask"),
-    )
-    .expect("state batch")
-}
-
-/// `[n, ACTIONS]` policy probabilities at the state slot.
-fn probs_of(theta: &Tensor, shapes: &DtShapes, batch: &DtBatch) -> candle_core::Result<Tensor> {
-    let logits = dt_forward(theta, shapes, Variant::Standard, batch, NormGrad::Stopped)?;
-    let n = batch.batch_size();
-    candle_nn::ops::softmax(
-        &logits.narrow(1, 1, 1)?.reshape((n, shapes.action_vocab))?,
-        D::Minus1,
-    )
-}
-
-/// Return-aware satisficing objective on transformer parameters.
-///
-/// `phi = ½κ(L−τ)₊² + αL + ½κ_R(R_floor−R̂)₊²`, with `R̂` the exact `H`-step
-/// action tree: each corpus state branches over the policy's own probabilities
-/// and the environment's deterministic transition, and only terminal rewards
-/// accumulate.  `H = 1` is the one-step surrogate; `H = 2` is the R14 `with_multistep`
-/// tree this campaign scales up.
-struct TransformerReturnTarget {
-    shapes: DtShapes,
-    b0: DtBatch,
-    states0: Vec<[f32; 2]>,
-    acts0: Vec<u32>,
-    r0: Vec<f32>,
-    b1: DtBatch,
-    r1: Vec<f32>,
-    horizon: usize,
-    gamma: f64,
-    tau: f64,
-    kappa: f64,
-    alpha: f64,
-    kappa_return: f64,
-    floor: f64,
-}
-
-impl TransformerReturnTarget {
-    #[allow(clippy::too_many_arguments)]
-    fn new(
-        env: &MdpEnv,
-        shapes: DtShapes,
-        states0: Vec<[f32; 2]>,
-        acts0: Vec<u32>,
-        horizon: usize,
-        gamma: f64,
-        tau: f64,
-        kappa: f64,
-        alpha: f64,
-        kappa_return: f64,
-        floor: f64,
-    ) -> Self {
-        let n = states0.len();
-        // Level-0 rewards and the level-1 states/rewards the horizon-2 tree needs.
-        let mut r0 = Vec::with_capacity(n * ACTIONS);
-        let mut s1 = Vec::with_capacity(n * ACTIONS);
-        let mut r1 = Vec::with_capacity(n * ACTIONS * ACTIONS);
-        for &x in &states0 {
-            for a in 0..ACTIONS {
-                r0.push(env.reward(x, a));
-                let child = env.step(x, a, [0.0, 0.0]);
-                s1.push(child);
-                for b in 0..ACTIONS {
-                    r1.push(env.reward(child, b));
-                }
-            }
-        }
-        let b0 = state_batch(&states0, &acts0);
-        let b1 = state_batch(&s1, &vec![0u32; s1.len()]);
-        Self {
-            shapes,
-            b0,
-            states0,
-            acts0,
-            r0,
-            b1,
-            r1,
-            horizon,
-            gamma,
-            tau,
-            kappa,
-            alpha,
-            kappa_return,
-            floor,
-        }
-    }
-
-    /// `(NLL, R̂, φ)` as tensors on the graph rooted at `t`; `None` on any
-    /// non-finite value.
-    fn graph(&self, t: &Tensor) -> candle_core::Result<(Tensor, Tensor, Tensor)> {
-        let n = self.states0.len();
-        let a = self.shapes.action_vocab;
-        let p0 = probs_of(t, &self.shapes, &self.b0)?; // [n, A]
-        let logp0 = p0.log()?;
-        let y = Tensor::from_vec(self.acts0.clone(), n, &dev())?;
-        let picked = logp0.gather(&y.unsqueeze(1)?, 1)?;
-        let nll = picked.mean_all()?.neg()?;
-
-        let r0 = Tensor::from_vec(self.r0.clone(), (n, a), &dev())?;
-        let mut rhat = p0.mul(&r0)?.sum_all()?.affine(1.0 / n as f64, 0.0)?;
-        if self.horizon >= 2 {
-            let p1 = probs_of(t, &self.shapes, &self.b1)?.reshape((n, a, a))?;
-            let r1 = Tensor::from_vec(self.r1.clone(), (n, a, a), &dev())?;
-            let inner = p1.mul(&r1)?.sum(D::Minus1)?; // [n, A]
-            let outer = p0.mul(&inner)?.sum_all()?;
-            rhat = rhat.add(&outer.affine(self.gamma / n as f64, 0.0)?)?;
-        }
-
-        let ex = nll.affine(1.0, -self.tau)?.relu()?;
-        let r_ex = rhat.affine(-1.0, self.floor)?.relu()?;
-        let phi = ex
-            .sqr()?
-            .affine(0.5 * self.kappa, 0.0)?
-            .add(&nll.affine(self.alpha, 0.0)?)?
-            .add(&r_ex.sqr()?.affine(0.5 * self.kappa_return, 0.0)?)?;
-        Ok((nll, rhat, phi))
-    }
-
-    /// `(NLL, ∇NLL)` — the constrained quantity's own gradient.
-    fn nll_and_grad(&self, theta: &[f32]) -> Option<(f64, Vec<f32>)> {
-        if theta.len() != self.dim() || theta.iter().any(|v| !v.is_finite()) {
-            return None;
-        }
-        let var =
-            Var::from_tensor(&Tensor::from_vec(theta.to_vec(), theta.len(), &dev()).ok()?).ok()?;
-        let (nll, _, _) = self.graph(var.as_tensor()).ok()?;
-        let value = nll.to_scalar::<f32>().ok()? as f64;
-        let grads = nll.backward().ok()?;
-        let grad = grads
-            .get(var.as_tensor())?
-            .flatten_all()
-            .ok()?
-            .to_vec1::<f32>()
-            .ok()?;
-        if !value.is_finite() {
-            return None;
-        }
-        Some((value, grad))
-    }
-
-    /// `(R̂, ∇R̂)` — the return surrogate's own gradient.
-    fn rhat_and_grad(&self, theta: &[f32]) -> Option<(f64, Vec<f32>)> {
-        if theta.len() != self.dim() || theta.iter().any(|v| !v.is_finite()) {
-            return None;
-        }
-        let var =
-            Var::from_tensor(&Tensor::from_vec(theta.to_vec(), theta.len(), &dev()).ok()?).ok()?;
-        let (_, rhat, _) = self.graph(var.as_tensor()).ok()?;
-        let value = rhat.to_scalar::<f32>().ok()? as f64;
-        let grads = rhat.backward().ok()?;
-        let grad = grads
-            .get(var.as_tensor())?
-            .flatten_all()
-            .ok()?
-            .to_vec1::<f32>()
-            .ok()?;
-        if !value.is_finite() {
-            return None;
-        }
-        Some((value, grad))
-    }
-
-    fn scalars(&self, theta: &[f32]) -> Option<(f64, f64)> {
-        let var =
-            Var::from_tensor(&Tensor::from_vec(theta.to_vec(), theta.len(), &dev()).ok()?).ok()?;
-        let (nll, rhat, _) = self.graph(var.as_tensor()).ok()?;
-        Some((
-            nll.to_scalar::<f32>().ok()? as f64,
-            rhat.to_scalar::<f32>().ok()? as f64,
-        ))
-    }
-}
-
-impl EnergyTarget for TransformerReturnTarget {
-    fn dim(&self) -> usize {
-        self.shapes.flat_size()
-    }
-
-    fn energy_and_grad(&self, theta: &[f32]) -> Option<(f64, Vec<f32>)> {
-        if theta.len() != self.dim() || theta.iter().any(|v| !v.is_finite()) {
-            return None;
-        }
-        let var =
-            Var::from_tensor(&Tensor::from_vec(theta.to_vec(), theta.len(), &dev()).ok()?).ok()?;
-        let (_, _, phi) = self.graph(var.as_tensor()).ok()?;
-        let value = phi.to_scalar::<f32>().ok()? as f64;
-        let grads = phi.backward().ok()?;
-        let grad = grads
-            .get(var.as_tensor())?
-            .flatten_all()
-            .ok()?
-            .to_vec1::<f32>()
-            .ok()?;
-        if !value.is_finite() || grad.iter().any(|g| !g.is_finite()) {
-            return None;
-        }
-        Some((value, grad))
-    }
-}
 
 /// Plain Adam over a flat parameter vector with a tensor-gradient closure.
 fn adam(
@@ -294,123 +87,8 @@ fn adam(
     Some(last)
 }
 
-/// The `src/constrained.rs` interface on the transformer tier: `L` is the
-/// training NLL and `R` the exact two-step surrogate, with separate gradients
-/// so the sampler can project the return direction onto `∇L`'s tangent.
-///
-/// `L` always comes from the full-corpus target, so `τ` and the final
-/// feasibility check mean the same thing for every member; `R̂` comes from the
-/// member's own fold target (see [`member_return_states`]).
-struct ConstrainedTransformer<'a> {
-    inner: &'a TransformerReturnTarget,
-    ret_target: &'a TransformerReturnTarget,
-}
 
-impl pcnl::constrained::FeasibleReturn for ConstrainedTransformer<'_> {
-    fn dim(&self) -> usize {
-        self.inner.dim()
-    }
 
-    fn loss(&self, theta: &[f32]) -> Option<f64> {
-        self.inner.nll_and_grad(theta).map(|(l, _)| l)
-    }
-
-    fn loss_grad(&self, theta: &[f32]) -> Option<Vec<f32>> {
-        self.inner.nll_and_grad(theta).map(|(_, g)| g)
-    }
-
-    fn ret(&self, theta: &[f32]) -> Option<f64> {
-        self.ret_target.rhat_and_grad(theta).map(|(r, _)| r)
-    }
-
-    fn ret_grad(&self, theta: &[f32]) -> Option<Vec<f32>> {
-        self.ret_target.rhat_and_grad(theta).map(|(_, g)| g)
-    }
-}
-
-/// Radius of the feasible-start displacement, in parameter space (the walk
-/// below moves a total of `START_JITTER` before any shrink).  Fixed before the
-/// run and not tuned after it.
-const START_JITTER: f64 = 0.25;
-const START_JITTER_TRIES: usize = 24;
-
-/// Give each constrained member its own **feasible** start.
-///
-/// Both members of a family used to start from the same warm point, so the two
-/// constrained chains — deterministic given `(start, seed)` — met the same wall
-/// from the same side and reported one boundary optimum (`40/40` accepted,
-/// member TV `0.002` against the knee arm's `0.17`).  Each member now takes a
-/// short random walk (seed `family·7919 + 700 + k`) whose moves commit only
-/// when `L ≤ τ`; the sampler's own guarantee is untouched, since it still
-/// refuses an infeasible start and never accepts an infeasible point.
-fn jittered_feasible_start(
-    problem: &ConstrainedTransformer<'_>,
-    start: Vec<f32>,
-    tau: f64,
-    seed: u64,
-) -> Vec<f32> {
-    let mut rng = StdRng::seed_from_u64(seed);
-    let mut theta = start;
-    let dim = theta.len();
-    let radius = START_JITTER / (dim.max(1) as f64).sqrt();
-    for _ in 0..START_JITTER_TRIES {
-        let dir: Vec<f64> = (0..dim)
-            .map(|_| rng.sample::<f64, _>(StandardNormal))
-            .collect();
-        let n = dir.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-24);
-        let amplitude = radius * (0.5 + rng.random::<f64>());
-        let candidate: Vec<f32> = theta
-            .iter()
-            .zip(&dir)
-            .map(|(t, d)| (f64::from(*t) + amplitude * d / n) as f32)
-            .collect();
-        if problem
-            .loss(&candidate)
-            .is_some_and(|l| l.is_finite() && l <= tau)
-        {
-            theta = candidate;
-        }
-    }
-    theta
-}
-
-/// Number of disjoint folds the training transitions are split into; member
-/// `k` takes fold `k`.  Fixed before the run and not tuned after it.
-const RETURN_FOLDS: usize = 2;
-
-/// A member-specific **disjoint fold** of the training transitions, used as
-/// that member's **return** estimate.
-///
-/// Distinct feasible starts alone did not break the collapse: with one shared
-/// `R̂` the feasible argmax is a single point, and both members still ended at
-/// `L ≈ τ` (member TV `0.0245`, family 702 `0.0045`, `policy_scaling.log`
-/// 2026-11-30).  A boundary layer is non-unique only if the objective is, so
-/// each member now maximizes `R̂` on its own fold of the state set (a seeded
-/// Fisher–Yates permutation, seed `family·7919 + 4000`).  A full-`n` bootstrap
-/// draw was tried first and was too weak: it reweights the same states by
-/// `O(1/√n)`, so the argmax barely moves (measured mean member TV
-/// `0.0245 → 0.0259`, every member still `L ≈ τ`).  `L` stays on the full
-/// corpus, so `τ` and the feasibility guarantee are unchanged and the members
-/// remain comparable through the shared `nll`/`rhat` readout.
-fn member_return_states(
-    states: &[[f32; 2]],
-    acts: &[u32],
-    seed: u64,
-    fold: usize,
-) -> (Vec<[f32; 2]>, Vec<u32>) {
-    let mut rng = StdRng::seed_from_u64(seed);
-    let mut order: Vec<usize> = (0..states.len()).collect();
-    for i in (1..order.len()).rev() {
-        let j = rng.random_range(0..=i);
-        order.swap(i, j);
-    }
-    order
-        .into_iter()
-        .enumerate()
-        .filter(|(pos, _)| pos % RETURN_FOLDS == fold % RETURN_FOLDS)
-        .map(|(_, i)| (states[i], acts[i]))
-        .unzip()
-}
 
 /// Plain gradient descent (`theta -= lr * grad`), used only for the κ_R curve
 /// so the gradient magnitude κ_R scales is not normalised away.
@@ -465,93 +143,7 @@ fn mean_se(xs: &[f64]) -> (f64, f64) {
     (m, (var / xs.len() as f64).sqrt())
 }
 
-/// One state's policy, for the return readout and visitation counts.
-fn policy_at(theta: &[f32], shapes: &DtShapes, x: [f32; 2]) -> Vec<f64> {
-    let batch = state_batch(std::slice::from_ref(&x), &[0]);
-    let t = Tensor::from_vec(theta.to_vec(), theta.len(), &dev()).expect("theta");
-    let probs = probs_of(&t, shapes, &batch).expect("probs");
-    probs
-        .get(0)
-        .and_then(|r| r.to_vec1::<f32>())
-        .expect("row")
-        .into_iter()
-        .map(f64::from)
-        .collect()
-}
 
-fn ensemble_at(members: &[Vec<f32>], shapes: &DtShapes, x: [f32; 2]) -> Vec<f64> {
-    let ps: Vec<Vec<f64>> = members.iter().map(|m| policy_at(m, shapes, x)).collect();
-    ensemble_probs(&ps).expect("ensemble")
-}
-
-/// Roll the ensemble out to collect the state-visitation weighting: one entry
-/// per occupied grid cell (first observed state) plus its frequency.
-fn visitation(
-    env: &MdpEnv,
-    members: &[Vec<f32>],
-    shapes: &DtShapes,
-    episodes: usize,
-    seed: u64,
-) -> (Vec<[f32; 2]>, Vec<f64>) {
-    let mut rng = StdRng::seed_from_u64(seed);
-    let mut counts: std::collections::BTreeMap<(i32, i32), (usize, [f32; 2])> =
-        std::collections::BTreeMap::new();
-    let mut total = 0usize;
-    for _ in 0..episodes {
-        let mut x = [0.0f32; 2];
-        for slot in x.iter_mut() {
-            let z: f32 = rng.sample(StandardNormal);
-            *slot = z.clamp(-0.9 * env.x_max, 0.9 * env.x_max);
-        }
-        for _ in 0..env.horizon {
-            let key = ((x[0] * 2.0).round() as i32, (x[1] * 2.0).round() as i32);
-            let e = counts.entry(key).or_insert((0, x));
-            e.0 += 1;
-            total += 1;
-            let p = ensemble_at(members, shapes, x);
-            let u: f64 = rng.random();
-            let mut acc = 0.0;
-            let mut action = ACTIONS - 1;
-            for (i, pi) in p.iter().enumerate() {
-                acc += pi;
-                if u <= acc {
-                    action = i;
-                    break;
-                }
-            }
-            let z: [f32; 2] = [rng.sample(StandardNormal), rng.sample(StandardNormal)];
-            x = env.step(x, action, [env.noise * z[0], env.noise * z[1]]);
-        }
-    }
-    let states: Vec<[f32; 2]> = counts.values().map(|(_, x)| *x).collect();
-    let weights: Vec<f64> = counts
-        .values()
-        .map(|(c, _)| *c as f64 / total.max(1) as f64)
-        .collect();
-    (states, weights)
-}
-
-fn kl_tv(teacher: &[Vec<f64>], student: &[Vec<f64>], weights: Option<&[f64]>) -> (f64, f64) {
-    let mut kl = 0.0;
-    let mut tv = 0.0;
-    let mut wsum = 0.0;
-    for (i, (t, s)) in teacher.iter().zip(student.iter()).enumerate() {
-        let w = weights.map(|ws| ws[i]).unwrap_or(1.0);
-        wsum += w;
-        kl += w * t
-            .iter()
-            .zip(s.iter())
-            .map(|(ti, si)| ti * (ti.max(1e-12) / si.max(1e-12)).ln())
-            .sum::<f64>();
-        tv += w
-            * 0.5
-            * t.iter()
-                .zip(s.iter())
-                .map(|(a, b)| (a - b).abs())
-                .sum::<f64>();
-    }
-    (kl / wsum.max(1e-12), tv / wsum.max(1e-12))
-}
 
 fn main() {
     let started = Instant::now();
@@ -632,6 +224,7 @@ fn main() {
         0.05,
         0.0,
         0.0,
+        ACTIONS,
     );
     let probe_h1 = TransformerReturnTarget::new(
         &env,
@@ -645,6 +238,7 @@ fn main() {
         0.05,
         0.0,
         0.0,
+        ACTIONS,
     );
     let warm_nll = mean(
         &warm
@@ -767,6 +361,7 @@ fn main() {
             alpha_l,
             15_000.0,
             floor,
+            ACTIONS,
         );
         // R14 ran its hit-and-run tier at κ = 2e6 to force the boundary layer;
         // the same stiffness is used here for the sampler arm.
@@ -782,6 +377,7 @@ fn main() {
             alpha_l,
             15_000.0,
             floor,
+            ACTIONS,
         );
 
         let mut members: Vec<Vec<Vec<f32>>> = Vec::new();
@@ -878,6 +474,7 @@ fn main() {
             0.0,
             0.0,
             0.0,
+            ACTIONS,
         );
         let mut constrained_members = Vec::new();
         let mut c_acc = (0usize, 0usize);
@@ -899,6 +496,7 @@ fn main() {
                 alpha_l,
                 15_000.0,
                 floor,
+                ACTIONS,
             );
             let ct = ConstrainedTransformer {
                 inner: &unconstrained,
@@ -1046,7 +644,7 @@ fn main() {
         }
 
         // ---- distillation of the return-aware hit-and-run ensemble ----------
-        let (vis_states, vis_w) = visitation(&env, &members[1], &shapes, 96, family + 300);
+        let (vis_states, vis_w) = visitation(&env, &members[1], &shapes, ACTIONS, 96, family + 300);
         let teacher: Vec<Vec<f64>> = vis_states
             .iter()
             .map(|x| ensemble_at(&members[1], &shapes, *x))
@@ -1243,6 +841,7 @@ fn main() {
             alpha_l,
             0.0,
             0.0,
+            ACTIONS,
         )
     };
     let probe_curve_h2 = curve_probe(2);
@@ -1305,6 +904,7 @@ fn main() {
                 alpha_l,
                 kappa_r,
                 floor_h,
+                ACTIONS,
             );
             // The curve is a **descending** probe, not a sampler: a hit-and-run
             // chain that lands inside the feasible set on its first move has

@@ -86,6 +86,7 @@ pub mod operator_cert;
 pub mod persist;
 pub mod policy_model;
 pub mod policy_readout;
+pub mod policy_rl;
 pub mod radial;
 pub mod readout;
 pub mod rl_track;
