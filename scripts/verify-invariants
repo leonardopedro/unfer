@@ -302,8 +302,10 @@ check_py "H13: sibling-checkout links are materialized by the linkcheck job" \
 # The default walk now drops gitignored markdown (local paper extractions name
 # figure images that were never extracted). That filter's failure paths are
 # only ever run by a real mistake, so they are driven from fixtures: an ignored
-# document must be skipped, the same document unignored must fail, and a
-# tracked broken link must still fail.
+# document must be skipped, the same document unignored must fail, an untracked
+# document must fail, a tracked broken link must still fail, and with git
+# unavailable the checker must fall back to checking everything rather than
+# passing.
 check_py "H13: check-links keeps gitignored scratch out of the walk (regression)" \
     python3 "$repo_root/scripts/check-links-test"
 

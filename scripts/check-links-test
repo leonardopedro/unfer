@@ -5,17 +5,24 @@ The default walk now drops gitignored markdown, because a local paper
 extraction at the root names figure images that were never extracted and the
 checker reported them as broken repo links. That filter is the kind of
 convenience that silently widens: if it ever swallowed a tracked or
-untracked-but-real document, a typo inside the tree would go green.
+untracked-but-real document, a typo inside the tree would go green. It also
+has two sides — what git reports, and the fallback when git cannot be asked.
 
 Each case builds a throwaway git repo and copies the gate into it, so the
 verdict is exercised against a fixture rather than today's checkout:
 
-  1. an **ignored** document with a missing image is skipped and the run is
-     0 — the behaviour the filter exists for;
+  1. an **ignored** document (untracked, and named in .gitignore) with a
+     missing image is skipped and the run is 0 — the behaviour the filter
+     exists for;
   2. the **same document unignored** must fail, which is what makes case 1 a
      filter and not a blanket pass;
-  3. a **tracked** document with a missing relative link must still fail, so
-     the filter cannot hide an in-tree link.
+  3. an **untracked but not ignored** document with a missing link must fail,
+     so `git ls-files --others` stays part of the keep set;
+  4. a **tracked** document with a missing relative link must still fail, so
+     the filter cannot hide an in-tree typo;
+  5. with **git unavailable** (an empty PATH, the fallback path) the ignored
+     document is checked again and fails: unable to ask git what is ignored,
+     the checker must check everything rather than pass.
 
 Exit status: 0 all cases behaved, 1 a case regressed, 2 setup problem.
 
@@ -25,6 +32,7 @@ Usage:
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -46,14 +54,29 @@ def write_fixture(root: Path) -> None:
     subprocess.run(
         ["git", "init", "-q", str(root)], check=True, capture_output=True
     )
+    subprocess.run(
+        ["git", "-C", str(root), "add", "README.md", "doc.md"],
+        check=True,
+        capture_output=True,
+    )
 
 
-def run_gate(root: Path) -> tuple[int, str]:
+def reset(root: Path) -> None:
+    """Back to the fixture state, so each case starts from the same tree."""
+    (root / ".gitignore").write_text("scratch.md\n", encoding="utf-8")
+    (root / "README.md").write_text("# tree\n\n[doc](doc.md)\n", encoding="utf-8")
+    (root / "doc.md").write_text("tracked and whole\n", encoding="utf-8")
+    (root / "scratch.md").write_text("![fig](img-0.jpeg)\n", encoding="utf-8")
+    (root / "notes.md").unlink(missing_ok=True)
+
+
+def run_gate(root: Path, env: dict[str, str] | None = None) -> tuple[int, str]:
     proc = subprocess.run(
         [sys.executable, str(root / "scripts" / "check-links")],
         cwd=root,
         capture_output=True,
         text=True,
+        env=env,
     )
     return proc.returncode, proc.stdout + proc.stderr
 
@@ -94,21 +117,52 @@ def main() -> int:
             print(f"case 2 FAILED: unignored document's broken image not reported\n{out}")
             failures += 1
 
-        # 3. A tracked document with a missing link still fails, so the filter
+        # 3. Untracked but *not* ignored: the keep set has to come from
+        #    `git ls-files --others --exclude-standard` as well as `--cached`,
+        #    or a file nobody has staged yet would be walked past silently.
+        reset(root)
+        (root / "notes.md").write_text("[gone](nowhere.md)\n", encoding="utf-8")
+        rc, out = run_gate(root)
+        if rc != 1:
+            print(f"case 3 FAILED: untracked document did not fail (exit {rc})\n{out}")
+            failures += 1
+        elif "nowhere.md" not in out:
+            print(f"case 3 FAILED: untracked document's broken link not reported\n{out}")
+            failures += 1
+
+        # 4. A tracked document with a missing link still fails, so the filter
         #    cannot hide an in-tree typo.
-        (root / ".gitignore").write_text("scratch.md\n", encoding="utf-8")
+        reset(root)
         (root / "README.md").write_text(
             "# tree\n\n[doc](doc.md)\n[gone](nope.md)\n", encoding="utf-8"
         )
         rc, out = run_gate(root)
         if rc != 1 or "nope.md" not in out:
-            print(f"case 3 FAILED: tracked broken link was not reported (exit {rc})\n{out}")
+            print(f"case 4 FAILED: tracked broken link was not reported (exit {rc})\n{out}")
+            failures += 1
+
+        # 5. The fallback: with git unavailable there is nothing to ask, so the
+        #    ignored document must be checked again rather than skipped. A
+        #    checker that silently passed here would go quiet on a runner
+        #    without git. (Not `.git`-removal: a temp directory under this
+        #    workspace is inside the outer checkout, so git would find that
+        #    repository instead of failing.)
+        reset(root)
+        rc, out = run_gate(root, env={**os.environ, "PATH": ""})
+        if rc != 1:
+            print(f"case 5 FAILED: no-git fallback did not fail (exit {rc})\n{out}")
+            failures += 1
+        elif "img-0.jpeg" not in out:
+            print(f"case 5 FAILED: no-git fallback skipped the document\n{out}")
+            failures += 1
+        elif "gitignored document(s) skipped" in out:
+            print(f"case 5 FAILED: no-git fallback still reported skips\n{out}")
             failures += 1
 
     if failures:
         print(f"check-links-test: {failures} case(s) regressed")
         return 1
-    print("check-links-test: 3 cases behaved")
+    print("check-links-test: 5 cases behaved")
     return 0
 
 
