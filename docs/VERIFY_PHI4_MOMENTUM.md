@@ -56,7 +56,7 @@ The operator keeps the full nonnegative square including `λv⁴/4`, forms the
 | `docs/fixtures/phi4_localized_wall.json` | `9ede665e2a613d220afdad9495d83082e0a024d0bce27ec1157bf795aeb57d16` |
 | `docs/fixtures/phi4_momentum_mehler.json` | `9b1e9c15ccbb53c876a4818f8d2898d8faec5f26c54d0664406cbcc9912d15bb` |
 | `docs/fixtures/phi4_momentum_convolution.json` | `16628297941667b9411fdf55ac868cd78ad67df20e8380351e06c9615336af4a` |
-| `docs/fixtures/phi4_momentum_sirk_sweep.json` | `92e424264e7eee713583cc173b060d56bfd2f45489c717b001cd446de37c2d3e` |
+| `docs/fixtures/phi4_momentum_sirk_sweep.json` | `7f10e492b31a8e811304f7f53bfa462ff807b6e4e105312791eb8ddc55c86b60` |
 | `docs/fixtures/phi4_localized_quartic_gram.json` | `f91a19e0e859adafeb900a02e7b7e69c4d049d1c38aec5854c3ab03391cf892e` |
 
 The measured cells come from a 2026-12-02 pass assembled one cell per
@@ -136,19 +136,25 @@ scripts/gen-phi4-fixtures
 cargo test -p fock_sirk --test phi4_momentum_sirk   # 19 tests; 32.8 s test time
                                                     # (64 s wall) in release on the host of record
 
+# the timings quoted in this note against the checked-in record — the `cargo
+# test` half of `scripts/check-phi4-doc-timings.py` (that script also hashes
+# the §2 digest rows and reads the §8.5 tables)
+cargo test -p fock_sirk --test phi4_doc_timings
+
 # the counts stated above (and in §1 and §8.9/§8.10) are gated against the
 # `#[test]` counts in the two sources; a drift is a failure, not a typo
 scripts/check-phi4-doc-counts.py
 
-# regenerate the evidence record (150.2 min of cell time in release on the
+# regenerate the evidence record (163.0 min of cell time in release on the
 # x86_64 host of record; one invocation per cell, so a run is resumable and
 # loses at most the cell in flight). The seventeen cutoff cells cost 23 ms,
-# 122 ms, 488 ms, 1.41 s, 3.42 s, 5.97 s, 11.5 s, 19.1 s, 31.1 s, 50.4 s,
-# 84.4 s, 137 s, 214 s, 326 s, 511 s, 751 s and 1119 s at m = 2 and 38 ms,
-# 205 ms, 803 ms, 2.40 s, 5.66 s, 10.4 s, 19.2 s, 29.2 s, 50.3 s, 88.4 s,
-# 145 s, 236 s, 371 s, 579 s, 898 s, 1320 s and 1960 s at m = 4. The record's
+# 124 ms, 436 ms, 1.82 s, 3.44 s, 6.12 s, 12.3 s, 17.7 s, 29.9 s, 53.7 s,
+# 82.5 s, 153.5 s, 253.2 s, 398.0 s, 615.7 s, 923.0 s and 1264.2 s at m = 2
+# and 35 ms, 222 ms, 784 ms, 1.84 s, 6.47 s, 10.7 s, 18.5 s, 33.3 s, 59.4 s,
+# 101.2 s, 146.7 s, 229.5 s, 370.2 s, 790.7 s, 880.3 s, 1322.3 s and
+# 1960.4 s at m = 4. The record's
 # root `runtime_ms` and `peak_rss_kb` describe its last invocation only
-# (30.1 s, 38 MB), never the whole regeneration. These are wall clocks on a
+# (1961 s, 4241 MB), never the whole regeneration. These are wall clocks on a
 # shared host, so they are upper bounds; the debug build is impractical here)
 PHI4_EXTENDED_CUTOFFS=1 scripts/sweep-phi4-cells
 
@@ -302,22 +308,22 @@ order; the bounded-resolvent counts are in the record's
 | `C` | labels | tail | shift-solve steps | cell runtime |
 |---|---|---|---|---|
 | 4 | 15 | `1.7866` | `[6, 6]` | `23 ms` |
-| 8 | 70 | `1.4001` | `[17, 19]` | `122 ms` |
-| 12 | 210 | `0.8946` | `[38, 43]` | `488 ms` |
-| 16 | 495 | `0.5067` | `[70, 82]` | `1.41 s` |
-| 20 | 1001 | `0.3189` | `[112, 138]` | `3.42 s` |
-| 22 | 1365 | `0.2615` | `[138, 173]` | `5.97 s` |
-| 24 | 1820 | `0.2129` | `[163, 212]` | `11.5 s` |
-| 26 | 2380 | `0.1703` | `[190, 241]` | `19.1 s` |
-| 28 | 3060 | `0.1337` | `[213, 281]` | `31.1 s` |
-| 30 | 3876 | `0.1037` | `[240, 312]` | `50.4 s` |
-| 32 | 4845 | `0.0802` | `[266, 350]` | `84.4 s` |
-| 34 | 5985 | `0.0625` | `[289, 385]` | `137 s` |
-| 36 | 7315 | `0.0495` | `[315, 419]` | `214 s` |
-| 38 | 8855 | `0.0397` | `[340, 458]` | `326 s` |
-| 40 | 10626 | `0.0321` | `[367, 497]` | `511 s` |
-| 42 | 12650 | `0.0259` | `[393, 535]` | `751 s` |
-| 44 | 14950 | `0.0208` | `[419, 575]` | `1119 s` |
+| 8 | 70 | `1.4001` | `[17, 19]` | `124 ms` |
+| 12 | 210 | `0.8946` | `[38, 43]` | `436 ms` |
+| 16 | 495 | `0.5067` | `[70, 82]` | `1.82 s` |
+| 20 | 1001 | `0.3189` | `[112, 138]` | `3.44 s` |
+| 22 | 1365 | `0.2615` | `[138, 173]` | `6.12 s` |
+| 24 | 1820 | `0.2129` | `[163, 212]` | `12.3 s` |
+| 26 | 2380 | `0.1703` | `[190, 241]` | `17.7 s` |
+| 28 | 3060 | `0.1337` | `[213, 281]` | `29.9 s` |
+| 30 | 3876 | `0.1037` | `[240, 312]` | `53.7 s` |
+| 32 | 4845 | `0.0802` | `[266, 350]` | `82.5 s` |
+| 34 | 5985 | `0.0625` | `[289, 385]` | `153.5 s` |
+| 36 | 7315 | `0.0495` | `[315, 419]` | `253.2 s` |
+| 38 | 8855 | `0.0397` | `[340, 458]` | `398.0 s` |
+| 40 | 10626 | `0.0321` | `[367, 497]` | `615.7 s` |
+| 42 | 12650 | `0.0259` | `[393, 535]` | `923.0 s` |
+| 44 | 14950 | `0.0208` | `[419, 575]` | `1264.2 s` |
 
 The `C ≥ 16` cells solve to a `1e-10` relative residual with a 1024-step cap.
 This paragraph used to say that at `C = 20` the `1e-13` target stalls at
@@ -348,7 +354,7 @@ really does touch `n²` entries.
 Note the tail is a norm of the *action* outside `P_C`; it need not reach zero as
 the window grows, and it is still `0.021` at `C = 44` because `H` moves the seed
 to labels the window does not contain. The tail falls by only `0.32 → 0.021`
-from `C = 20` to `C = 44` while the cell cost grows `3.42 s → 1119 s`. That
+from `C = 20` to `C = 44` while the cell cost grows `3.44 s → 1264 s`. That
 cost is now the Arnoldi steps themselves, not the window and no longer the
 least squares: of the `C = 28` cell the exact reference is `4.7 s` and the Krylov
 solve `24.9 s` (§5.11), and the per-step least-squares stage is below the
@@ -837,7 +843,7 @@ cells came down with it (`aarch64`) — the `m = 2` cells are `21 ms, 0.12 s,
 0.49 s, 2.5 s, 14.0 s, 29.9 s, 58.8 s, 104.8 s` (the `C = 26` cell was `406.4 s`)
 and the `m = 4` cells `34 ms … 187.5 s` (was `46 ms … 534.3 s`), peak RSS
 `0.69 GB` (was `2.1 GB`), and the full run `18.5 min` (was `30.4 min`). The
-checked-in `x86_64` record's cells are §5.2's rows (`23 ms` … `1119 s` at
+checked-in `x86_64` record's cells are §5.2's rows (`23 ms` … `1264.2 s` at
 `m = 2`). §5.9 then halves those
 cells again and adds `C = 28` to the sweep itself, so the `C = 28` figures in the
 tables above are the *probe* measurement of a cell the record now contains as a
@@ -1649,19 +1655,21 @@ map-walk era of §5.6 and §5.9, the dense reference of §5.8, the before/after
 columns of §5.10 and §5.11, the NEON and A/B microbenchmarks of §5.12, and the
 `C = 34 … 44` campaign — are labelled as such in place.
 
-**The checked-in record is a 2026-12-02 resumable pass over all forty-four
-cells.** `scripts/sweep-phi4-cells` runs one cell per invocation in a quiet
-window and merges it into the record, so the clock it can quote is the sum of
-the cell clocks: `9014025 ms` (`150.2 min`) across the forty-four cells, the
-largest being `1960 s` (`C = 44`, `m = 4`). Its root `runtime_ms` and
-`peak_rss_kb` describe only the last invocation (`30142 ms`, `37896 kB`), never
-the whole regeneration. Against the record it replaced, exactly `53` leaves
-differ — the `49` `runtime_ms` values, the root `peak_rss_kb`,
-`source_revision.git_head`, and the two `selection` fields naming the last
-cell —
+**The checked-in record is a 2026-12-06 resumable pass over all forty-four
+cells**, run with `PHI4_EXTENDED_CUTOFFS=1` so the `C > 24` extension cells were
+re-measured rather than carried over. `scripts/sweep-phi4-cells` runs one cell
+per invocation in a quiet window and merges it into the record, so the clock it
+can quote is the sum of the cell clocks: `9777464 ms` (`163.0 min`) across the
+forty-four cells, the largest being `1960 s` (`C = 44`, `m = 4`). Its root
+`runtime_ms` and `peak_rss_kb` describe only the last invocation
+(`1960828 ms`, `4240908 kB`), never the whole regeneration. Against the record it
+replaced, exactly `55` leaves differ — the `48` `runtime_ms` values, the root
+`peak_rss_kb`, `source_revision.git_head`, `selection.merged_from`, and the
+`selection.cells` list (the last invocation's one cell, where the old record
+named four) —
 and no physics leaf moves: every `return_probability_*`, error, charge and
-`momentum_support` entry is byte-identical. `C = 44` reads `1960 s` at `m = 4`
-and `1119 s` at `m = 2`.
+`momentum_support` entry is byte-identical. `C = 44` reads `1961 s` at `m = 4`
+and `1264 s` at `m = 2`.
 
 **The `aarch64` and `x86_64` tails differ by summation order, not by
 architecture or revision.** Comparing the clean `aarch64` record (`0e85e65`)
@@ -1923,13 +1931,13 @@ the suite's ten tests pass unchanged.
   recovers the rank-4 error: it is rank-limited, and more window buys tail only,
   at `1309 s` and `1951 s` per `m = 4` cell on the `x86_64` record of that
   campaign (re-timed since: the checked-in record's two widest `m = 4` cells
-  read `1320 s` and `1960 s`)
+  read `1322 s` and `1960 s`)
   (`686 s` and `1004 s` on the `aarch64` host that measured the campaign, from
   the quiet run of §5.12; the loaded runs it replaced read `717 s` and
   `1183 s`). That campaign's cell times were upper bounds — by at most `12 %`,
   measured across two reruns rather than assumed against its previous quiet run
   — until that sixth attempt replaced them.
-  The checked-in record holds all `44` cells, whose clocks sum to `150.2 min`;
+  The checked-in record holds all `44` cells, whose clocks sum to `163.0 min`;
   `scripts/sweep-phi4-cells` writes one cell per invocation, so its root
   `runtime_ms` and `peak_rss_kb` are the last invocation's, not the sweep's.
 * Measured and adopted: §3.4's change-of-basis control. The diagonal phase

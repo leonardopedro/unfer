@@ -10480,10 +10480,27 @@ else in §R15.3d's caveat stands — three chains of `200` draws per cell, `_se`
 on seed spread only, `2` degrees of freedom at `95 %`, `τ` still anchored on a
 `400`-step-capped entry, and no thickness exponent (all nine `flatlaw` slopes are
 still `< 0.5` in magnitude; the largest is still `w4 κ = 20` `0.3995 ± 0.0927` at
-`r² = 0.99`).  Not tried: making the factor a function of `δ` as well (`ψ′(u)`
-is `(u/δ)²`, so a fixed *pull* at the band edge would ask for `κ` *and* `δ`), and
-a `log`-rather-than-`√` interpolation between the three `κ` — both are the next
-experiment, not a result.
+`r² = 0.99`).  Not tried: a `log`-rather-than-`√` interpolation between the three
+`κ` — the next experiment, not a result.
+
+**The `δ` form does not buy anything.**  `ψ′(u)` is `(u/δ)²` at the foot, so a
+fixed *pull* at the band edge asks for `u/δ = √(p/κ)`, i.e.
+`sd_factor(κ, δ) = 0.5·√(κ_ref/κ)·(δ/20)` — the §R15.3d placement held at a
+constant fraction of the ramp width instead of at a constant loss offset.  That
+form was run once on scratch only (the flat arm, unchanged fixture and seeds) and
+*not* recorded: the `δ = 20` column reproduces the κ-only numbers exactly by
+construction, and of the remaining `18` cells `14` move by less than their own
+`layer_se`; the four that do not are all `w4` — `κ = 20 δ = 2` rises
+`0.6500 → 0.7917` (`1.8 se`), `κ = 20 δ = 8` falls `1.0000 → 0.9583`,
+`κ = 200 δ = 8` rises `0.6917 → 0.8250`, `κ = 2000 δ = 2` falls
+`0.3333 → 0.2167` — and each `κ` group holds both signs.  Inside their
+intervals, `w16 κ = 20 δ = 8` (`0.5500 → 0.4667`) and `w8 κ = 200 δ = 8`
+(`0.4417 → 0.3167`) are what costs the threshold count: total
+`layer ≥ 0.5` falls `12 → 11`, the per-`κ` means move by `0.010`, `0.003` and
+`0.004`, and `u_mean` above `start_u` falls at `κ = 20` (`8 → 7`) and `κ = 200`
+(`6 → 4`), so the narrower ramps do not sit better on their own ramp.  The
+committed records therefore stay on the κ-only rule; separating a `δ` response
+from seed spread needs more than three chains per cell.
 
 ### R15.3 gate wiring
 
@@ -10536,3 +10553,422 @@ checks.
 `gauss-kl`/mixup students under these samplers, and `R15.4` Phase 2 / `R15.5`.
 The `57k`-dim student is still fitted by point Adam at a `400`-step cap, so `τ`
 is defined at a capped loss rather than at a converged one.
+
+## R15.7 — the shared-state (`ξ`) covariance head and the disagreement-guided correction rounds (2026-12-06)
+
+**Executed, not CI-gated.** Both arms run on §R15.1's ID splits (240 fit / 120 test
+rows, `ultrabert_20ng4`, the same `M = 3` satisficing-hit-run teacher and the same
+`400`-step Gaussian-KL student). New library code: `distill::SharedStateHead`
+(`Σ_row = D_s (B Bᵀ + floor·I) D_s`; the `q × rank` factor is fit by pooling each
+row's member covariance normalised to unit mean eigenvalue, `rank = 2`,
+`floor = 0.01`, so one random state `ξ` generates a whole coherent output),
+`distill::gaussian_kl_dense` (teacher-first `q×q` KL, the generalisation of
+`gaussian_kl`) and `distill::member_covariance`; five unit tests cover the scalar
+reduction, pooled-correlation recovery, shared-vs-diagonal on a correlated target,
+draw/covariance agreement and the degenerate refusals. Campaign
+`r15_distill_gap coherent`, log `logs/pcnl_r15_gates/coherent_draws.log`. The
+`distill-gap` / `distill-ood` campaigns are untouched and still validate
+byte-exactly.
+
+**Finding 1 — the shared shape does not transfer on this fixture.** The pooled
+train-row correlation is negative in every family (`−0.114576`, `−0.092158`,
+`−0.042592`), while the mean per-test-row member correlation is positive
+(`+0.176811 ± 0.061534`, `n = 3` families). Holding the row scales fixed and
+changing only the correlation, the shared shape *costs* KL rather than saving it:
+
+| scale source | `KL(target ‖ diag)` | `KL(target ‖ shared)` | `KL(target ‖ oracle scale)` |
+|---|---|---|---|
+| `SpreadHead` (R14, mean-affine) | `21.744236 ± 3.210652` | `22.611232 ± 3.152012` | `0.731680 ± 0.058010` |
+| `gauss-kl` student (`x`-conditioned) | `1.536305 ± 0.083042` | `1.571397 ± 0.074968` | — |
+
+Every family is individually worse in both rows, so this is not an averaging
+artefact. The per-row spread of that correlation is large relative to its mean —
+`+0.177` with a sample standard deviation of `0.697` across the `120` test rows (and
+`0.705` across the fit rows) — so the sign is not a property of a row. `R15.7`
+item 3's premise — that a marginal spread cannot represent coherence and a shared
+state must therefore win — is **not supported** at `M = 3`: the pooled fit-row
+shape has the opposite sign to the test rows and costs KL.
+
+The `kl_oracle_scale` column is the control, not a model: it substitutes the target
+row's own diagonal for the predicted scales (the `kl_shared_rmscale` summary key
+names the same quantity) and shows how much of the misfit is scale.
+
+**Finding 2 — the row scale, not the correlation, is the remaining error.** With
+the `x`-conditioned head the joint KL is `1.536` nats/row, and replacing the
+predicted scales by the target's own diagonal drops it to `0.732`: half the misfit
+is scale, not shape. The legacy mean-affine `SpreadHead` is much worse — its mean
+scale is `0.024004` / `0.025472` / `0.024574` against a target RMS spread of
+`0.089485` / `0.118692` / `0.101576`, about `4×` too small, which is what the
+`21`-nat row measures. A shared state imported on top of that head cannot help,
+and the ξ arm is worth testing again only as a *joint* (scale + shape) head, or
+after the scale model is fixed.
+
+**Finding 1b — five members make the shared shape worse, not better.** `M = 5`
+(the same seeds plus two more, so the `M = 3` ensemble is contained exactly; log
+`logs/pcnl_r15_gates/coherent_m5.log`, correction rounds not run) *sharpens* the
+negative:
+
+| `M` | fit-row shape corr | test-row corr (mean ± sd) | `KL(diag)` | `KL(shared)` | `KL(oracle scale)` |
+|---|---|---|---|---|---|
+| `3` | `−0.115` / `−0.092` / `−0.043` | `+0.177 ± 0.062` (`sd 0.697`) | `21.744236 ± 3.210652` | `22.611232 ± 3.152012` | `0.731680 ± 0.058010` |
+| `5` | `−0.127` / `−0.067` / `−0.048` | `+0.287 ± 0.073` (`sd 0.458`) | `12.626660 ± 0.817592` | `13.282428 ± 1.006256` | `0.281460 ± 0.030340` |
+
+With four degrees of freedom instead of two the test-row correlation is *larger* and
+better resolved (`+0.287`, `sd 0.458`), while the fit-row pooled shape stays
+negative — so the coherence is real on the held-out rows and the fit rows simply do
+not carry it. The `x`-conditioned comparison says the same: `0.761931 ± 0.038002`
+diagonal against `0.802577 ± 0.055028` shared, worse in all three families. The
+oracle-scale column also stays non-zero (`0.281`), so even at `M = 5` about a third
+of the residual is the scale model, not the correlation.
+
+**Finding 3 — four correction rounds buy nothing, and the selection never
+moves.** Base mixup pool `480` rows; each round appends `2 × 120` augmented rows
+(the least-confident half of the fit set, re-augmented), `720` rows total. Paired
+against round 0 across the three families:
+
+| round | `rmse_delta` | `nll_delta` | `cov90` |
+|---|---|---|---|
+| 1 | `+0.006358 ± 0.007046` | `−0.090576 ± 0.177395` | `0.745833` |
+| 2 | `−0.022285 ± 0.037447` | `−0.352673 ± 0.543679` | `0.780556` |
+| 3 | `−0.005530 ± 0.023561` | `−0.282814 ± 0.444536` | `0.781944` |
+| 4 | `−0.001510 ± 0.044915` | `+0.053652 ± 0.683276` | `0.751389` |
+
+Every round is inside one standard error of round 0 (`0.736111 ± 0.047771`
+coverage), and with `3` families the intervals are `2`-df. The re-selection is
+identical every round — `jaccard_vs_prev = 1.000000` in all `9` transitions — so
+the student's disagreement ranking is the teacher's row structure, not its own:
+"round `k`" is round 0 plus the same `120` rows augmented again, never a
+shrinking correction set. The paper's arm re-masks positions inside a *generated
+sequence* where the first-phase model's own uncertainty is the signal; here the
+signal does not change between rounds, which is the concrete reason this port
+does not transfer.
+
+**Not executed by this entry:** the class-holdout (`ood`) version of either arm,
+a ξ head with a jointly trained scale, a shape estimated where it is used (run
+separately as §R15.7b below), `R15.3`–`R15.5`, and `R15.4` Phase 2.
+
+### R15.7b — the shape estimated where it is used (2026-12-06)
+
+**Executed, not CI-gated.** Same ID split, teacher and campaign as §R15.7
+(`r15_distill_gap coherent`; logs `coherent_xfit.log`, `coherent_m5_xfit.log`).
+Finding 1b left the shape question open in one specific way: the pooled factor is
+fit on the fit rows and scored on the test rows, so a negative result cannot
+distinguish "the coherence is absent" from "the pooled estimate does not
+travel". Three arms separate them, all scored with `gaussian_kl_dense` against
+the member covariance with the **target's own diagonal** as the scale source, so
+only the shape varies:
+
+- `diag` — the zero-correlation control (no shape);
+- `xfit` — split-half: `halves[0]` is the even rows, so an even row is scored by
+the head fit on `halves[1]` and vice versa, and no row contributes to the shape
+it is scored by;
+- `insample` — a head fit on all `120` test rows and scored on the same rows (a
+bound, not a deployable model).
+
+| `M` | `KL(diag)` | `KL(xfit)` | paired `xfit − diag` | `KL(insample)` |
+|---|---|---|---|---|
+| `3` | `0.709135 ± 0.066708` | `0.699443 ± 0.073461` | `−0.009692 ± 0.008260` (`−1.4%`) | `0.695562 ± 0.076284` |
+| `5` | `0.250992 ± 0.015171` | `0.231546 ± 0.023775` | `−0.019447 ± 0.032489` (`−7.8%`) | `0.229026 ± 0.024295` |
+
+The paired standard errors are recomputed across the three families (they are not
+printed by the campaign); with `3` families they are `2`-df.
+
+**Finding — the shape is estimable, cheap, and not the binding term.** `xfit`
+lands within `0.003–0.004` nats/row of `insample` at both `M`, so the split-half
+estimate is nearly as good as fitting on the rows it scores: a rank-≤2 shape *is*
+learnable from `~60` rows. What it buys is `1.4%` (`1.2 se`) of the diagonal KL at
+`M = 3` and `7.8%` (`0.6 se`) at `M = 5` — below the gate's `≥ 2 se`, and an order
+of magnitude under the scale term (`0.022` vs `0.521` nats/row at `M = 5`;
+`0.036` vs `0.805` at `M = 3`, the latter under the `gauss_kl` convention). No `ξ`
+head is promoted on covariance accuracy.
+
+The family structure explains the rest. Family `303` is *worse* with the shape in
+both runs (`0.794813 → 0.801225`; `0.250295 → 0.276280`) and its half-to-half
+correlations are `0.064921`/`0.058614` at `M = 3` — there is no shape there to
+estimate. At `M = 5` the halves agree (`0.346405`/`0.392258`,
+`0.121601`/`0.200096`, `0.221342`/`0.247668`) where `M = 3`'s first family did not
+(`0.291637`/`0.152572`), so the shape is stationary **within** a family once the
+member covariance is well enough determined; the variation that remains is
+between teachers, which a per-family head can follow and a single pooled head
+cannot. This supersedes §R15.7's "a *transfer* failure, not an absence of
+coherence" framing in its second half only: the transfer failure was of the
+pooled fit-split estimate, and the coherence that survives is family-specific and
+worth a few percent of KL.
+
+**What the arm now bounds.** Even with oracle scales and the best available shape,
+the dense KL at `M = 5` is `0.229` nats/row (`0.696` at `M = 3`). A jointly
+trained scale head therefore has to close the gap to `~0.25`/`~0.70`, and cannot
+reach zero or beat those numbers by carrying a richer correlation model.
+
+**Reproduction.** The new block is inert to the rest of the campaign: every
+`r15_1`, `r15_1c`, `r15_4` and `r15_6` line reproduces the committed
+`coherent_draws.log` and `coherent_m5.log` byte-identically at both `M`.
+
+**Not executed by this entry:** the class-holdout (`ood`) version; a joint
+scale+shape head (run separately as §R15.7c below); a per-family (rather than
+split-half) shape.
+
+### R15.7c — the joint (scale + shape) head (2026-12-06)
+
+**Executed, not CI-gated.** Finding 2's arm, run as its own block in the same
+campaign (`r15_distill_gap coherent` / `coherent 5`; new lines `r15_7=joint`,
+logs `logs/pcnl_r15_gates/coherent_joint.log` and `coherent_m5_joint.log`). New
+library code `distill::JointScaleShapeHead`: `Σ_row = c²·D_s (B Bᵀ + floor·I) D_s`,
+where `D_s` is the **deployed** `x`-conditioned variance (the `gauss-kl` student's,
+not an oracle), `B` is the shared rank-2 factor, and `c` is one global
+calibration whose closed form is the KL minimiser
+`c² = Σ_r tr(Σ_row⁻¹ Σ_target) / (n·q)` (since with the covariance fixed up to `c`,
+`KL = ½(c⁻² a_row + q ln c² + const)` row by row). Two unit tests: the calibration
+recovery on a target whose variance is the predicted one times `f` (the exact
+answer is `c² = 1/f` at `f ∈ {1, 4, 0.25}`, and the calibration never increases
+any row's KL), and the degenerate refusals. Every previously recorded line of
+the campaign reproduces byte-identically at both `M` (`coherent_draws.log`,
+`coherent_m5.log`, `coherent_xfit.log`, `coherent_m5_xfit.log`), so the new block
+is inert to the R15.7a/R15.7b records.
+
+Three arms against the same member covariance: the diagonal control at the
+student's scales, the joint head fitted **where it is used** (shape and `c` on
+the other half of the test rows, so no row contributes to the model that scores
+it), and the joint head fitted on the `240` fit rows (the deployable version —
+no test information at all). The scale source is the student's predicted
+variance in all three, so this is the one arm that measures scale and shape
+together.
+
+| `M` | `KL(diag, student scale)` | joint, where used | paired `joint − diag` | joint, fit split | oracle-scale ceiling (§R15.7b) |
+|---|---|---|---|---|---|
+| `3` | `1.536305 ± 0.083042` | `1.485631 ± 0.083900` | `−0.050674 ± 0.009522` (`−3.30%`, `5.3 se`) | `6.727331 ± 0.765565` | `0.699443` |
+| `5` | `0.761931 ± 0.038002` | `0.724210 ± 0.016570` | `−0.037721 ± 0.028194` (`−4.95%`, `1.3 se`) | `6.381397 ± 0.219429` | `0.231546` |
+
+The `kl_diag_student_scale` column is the campaign's existing `gauss_kl_marginal`
+computed a second time (the summaries agree to every printed digit), which is
+the check that the new arm's scale source is the deployed one. Paired standard
+errors are recomputed across the three families (the campaign prints unpaired
+means only); with `3` families they are `2`-df.
+
+**Finding 1 — the joint head is the first `ξ` arm to clear `≥ 2 se`, and it still
+closes almost none of the gap.** At `M = 3` the paired delta is `−0.050674`
+with `0.009522` of standard error, negative in all three families
+(`−0.053564`, `−0.065530`, `−0.032928`): `5.3 se` is far above the gate, where
+§R15.7b's shape-only arm reached `1.2 se`. At `M = 5` the same arm is
+`−0.037721 ± 0.028194` (`1.3 se`) and family `202` is *worse* with the head
+(`+0.010826`), so the significance does not replicate across `M`. In absolute
+terms the arm buys `0.05` / `0.04` nats per row out of a `0.84` / `0.53`-nat gap
+to the oracle-scale ceiling — `6.1%` at `M = 3` and `7.1%` at `M = 5`. The joint
+head therefore does not contradict §R15.7b; it confirms that the shape is real
+but small, and that it must be measured where it is used to be seen at all.
+
+**Finding 2 — most of what is left is the *per-row relative* scale, which one
+global `c` cannot fix.** The calibration on the test halves is `0.993849 /
+0.976749`, `1.109781 / 1.220781`, `1.095704 / 1.123230` at `M = 3`
+(`0.976210–1.148292` at `M = 5`): near one, i.e. the student's scale is already
+close to the member spread **in aggregate**, and its remaining error is per-row.
+A single multiplier removes the common part and leaves the per-row part, which
+is why closing the gap to `0.70`/`0.23` would need a per-row scale estimator
+(the deployed head *is* one, and its `1.54`/`0.76` is where the error lives) —
+not a richer correlation model. This is §R15.7b's Finding stated from the other
+side and is now bounded from below by a measured arm rather than by an oracle.
+
+**Finding 3 — the fit-split head is unusable, and the reason is the
+calibration.** Fitted on the `240` fit rows, `c` is `0.378943` / `0.376147` /
+`0.410696` (`0.369021` / `0.361284` / `0.375869` at `M = 5`), i.e. the calibration
+wants to shrink the covariance by `~2.7×` — the opposite of what the test
+halves ask for. Applied to the test rows that is a level error of `2.7` in
+standard deviation, and a global multiplicative error is the most punishing
+kind for a dense KL: the fit-split arm lands at `6.727331` / `6.381397`, which
+is `4.4×` / `8.4×` the diagonal control it was supposed to improve on. So the
+joint head is only usable when both its shape and its level are estimated where
+it is scored, which is a deployment constraint, not a measured property of the
+teacher: the calibration is a property of the *split*, not of the ensemble.
+
+**Verdict.** The joint head is a real but single-digit-percent improvement that
+requires test-split information to fit (`6–7%` of the gap), and its deployable
+form is dramatically worse than the head it replaces. R15.7 item 3's promotion
+gate is still open in the strict sense — `≥ 2 se` holds at `M = 3` only, and
+`cov90` is not part of this arm — but the measured ceiling (`0.23` nats at
+`M = 5`) says closing it is a scale-estimation problem, not a `ξ`-head problem.
+
+**Not executed by this entry:** a per-row (rather than global) calibration, a
+per-family shape, the class-holdout version of the joint arm, and the `M > 5`
+enlargement.
+
+## R15.8 — Wilks-weighted claim-and-vote combination of the member outputs (2026-12-06)
+
+**Executed, not CI-gated.** New library code in `src/distill.rs`: `gamma_q` (regularised
+upper incomplete gamma, so `χ²_k` survival is `Q(k/2, x/2)`), `wilks_weights` (`p_m ∝
+Q(k/2, Φ_m − Φ_min)` from `2ΔΦ ~ χ²_k`, normalised) and `claim_vote` (two-round
+claim-and-vote, vote mass weighted by `p_m`, combined output = mass-weighted mean of the
+claims). Six unit tests: the χ² closed forms (`Q(1,x)=e^{−x}`, `Q(2,x)=e^{−x}(1+x)`,
+`Q(½,x)=erfc√x`, the `χ²₂` median at `ln 2`), monotone/normalised weights including the
+`k = 57,378` uniform limit, agreement reproducing the uniform mean exactly, a disagreeing
+member being kept out, claim sets only shrinking across rounds, and the degenerate
+refusals. Campaigns `r15_distill_gap vote` / `vote 5`, logs
+`logs/pcnl_r15_gates/vote_m3.log` / `vote_m5.log`. Declared grid, fixed before the run:
+radius `z ∈ {0.25, 0.5, 1.0} × σ_row`, `k ∈ {1, 2, 8}`, `rounds ∈ {1, 2}`; the reference
+is the uniform mixture on the same teacher and the same test rows, and only the mean
+changes, so the variance — and `cov90` with it — is held fixed.
+
+**The rule does not beat the uniform mean, and it is never close.** Paired deltas against
+the uniform mixture, three seed families:
+
+| `M` | uniform RMSE | best vote delta | worst vote delta | `cov90` range |
+|---|---|---|---|---|
+| `3` | `0.090030 ± 0.005660` | `−0.000243 ± 0.000397` (`k=2, z=0.5`) | `+0.001034 ± 0.001018` (`k=1, z=1.0`) | `0.900–0.904` |
+| `5` | `0.079833 ± 0.002041` | `−0.000004 ± 0.000096` (`k=2, z=0.25`) | `+0.001897 ± 0.001310` (`k=1, z=1.0`) | `0.960–0.967` |
+
+No cell clears `≥ 2 se` in either direction, and the sign is not even consistent at the
+smallest radius. `NLL` stays within `0.025` of the uniform value in every cell (`M = 3`:
+`−0.0677` … `−0.0267` against `−0.0423`; `M = 5`: `−1.9168` … `−1.8954` against
+`−1.9164`), and `cov90` is unchanged at the printed precision because the variance is
+not part of this rule. `k` is irrelevant in this regime —
+`k = 1` and `k = 8` produce the same sign and the same magnitude to two digits, because a
+Wilks weight from a penalty whose members sit within `~0.2` of each other is essentially
+uniform at every `k` on the grid. **The mechanism never engaged**: `claims_mean` is
+`2.59–2.98` of `3` at `M = 3` and `3.51–4.82` of `5` at `M = 5`, i.e. the members are
+further apart than one row-spread, so almost every member creates its own claim and the
+combined output is a reweighted mean of *all* members — which is why the rule tracks the
+uniform mean to within `0.002` and why widening the radius monotonically *hurts* (at
+`M = 5`: `+0.000009` at `z = 0.25`, `+0.000249` at `z = 0.5`, `+0.001895` at `z = 1.0`).
+Merging two distinct members into one claim discards the law of total variance's between-
+member term, so the direction is the one the deltas show.
+
+**The two rounds are nearly a no-op here.** At `M = 3` `rounds = 1` and `rounds = 2` agree
+to every printed digit; at `M = 5` they differ in the fourth decimal from `z = 0.5` on
+(`+0.000249` vs `+0.000212`, `+0.001895` vs `+0.001897`). The guarantee — every member
+sees all proposals — is satisfied structurally, but with `claims ≈ M` the proposal set is
+already complete after one pass, so the second round has nothing to revise.
+
+**What would have to change for the rule to be interesting:** the members must sometimes
+*agree*, i.e. the ensemble must be tighter than one row-spread (`z ≥ 2`), or the outputs
+must be discrete so two members can propose the same token. Neither holds on this fixture,
+which is the same order-of-spread reason `R15.7`'s shared `ξ` shape does not transfer.
+
+**Not executed by this entry:** the `z ≥ 2` end of the radius grid, the class-holdout
+(`ood`) version, discrete/token outputs, and any weighting that combines a Wilks vote with
+the between-member variance term.
+
+### R15.8a — the class-holdout OOD repeat (2026-12-06)
+
+**Executed, not CI-gated.** `r15_distill_gap vote ood [M]` (new campaign mode, prefix
+`r15_8_ood`; logs `logs/pcnl_r15_gates/vote_ood_m3.log` / `vote_ood_m5.log`). The teacher is
+refit on the `180` classes-0..2 train rows exactly as the `ood` campaign does, each family's
+vote rule is scored on **both** splits (the `90` classes-0..2 test rows and the `90`
+class-3 rows no arm ever saw), and every cell is paired against the uniform mixture on the
+same teacher and split. The ID campaign's `r15_8` lines are unchanged by the generalization —
+the same `vote` campaign replayed today is byte-identical to the committed `vote_m3.log`.
+
+| `M` | split | uniform RMSE | best vote delta | worst vote delta | cells clearing `≥ 2 se` |
+|---|---|---|---|---|---|
+| `3` | `id` (classes 0..2) | `0.102986 ± 0.006951` | `−0.001439 ± 0.000889` (`k=1, z=0.25`) | `+0.000655 ± 0.000997` (`k=8, z=1.0`) | none (`1.6 se`) |
+| `3` | `ood` (class 3) | `0.117228 ± 0.006510` | `−0.000694 ± 0.002424` (`k=1, z=0.5`) | `+0.000113 ± 0.001150` (`k=8, z=1.0`) | `k=8` at `z=0.25` (`−0.000103 ± 0.000040`, `2.6 se`) and `z=0.5` (`−0.000173 ± 0.000043`, `4.0 se`) |
+| `5` | `id` (classes 0..2) | `0.086752 ± 0.002451` | `−0.000088 ± 0.000063` (`k=2, z=0.25`) | `+0.002593 ± 0.000910` (`k=1, z=1.0`) | none (`1.4 se`) |
+| `5` | `ood` (class 3) | `0.101055 ± 0.005552` | `−0.000040 ± 0.000112` (`k=8, z=0.25`) | `+0.002015 ± 0.001089` (`k=1, z=1.0`) | none (`0.36 se`) |
+
+**The OOD split produces the first nominally significant cells, and they do not replicate.**
+At `M = 3` two `k = 8` cells on the held-out class clear `2 se` with the helpful sign
+(`−0.000103 ± 0.000040`, `−0.000173 ± 0.000043`), the only cells in either R15.8 campaign to
+do so. At `M = 5` the same two cells are `−0.000040 ± 0.000112` and `+0.000121 ± 0.000153`:
+the second flips sign, and the best cell in the whole `M = 5` grid is `0.36 se`. Their
+magnitude gives the same verdict without the significance test: `1.5 × 10⁻⁴` on an RMSE of
+`0.117` is `0.15%`, two orders below the effect sizes this programme treats as reportable,
+and the acceptance clause asks for `≥ 2 se` at **both** `M`. So the packet is a negative on
+OOD as well, in the stronger form now — the rule's best cells are an artefact of one member
+count rather than a property of the held-out class.
+
+**Everything else replicates the ID diagnosis.** The claim count is `2.63–2.96` of `3` and
+`3.61–4.84` of `5`, so the mechanism again barely engages (almost every member creates its
+own claim and the output is a reweighted mean of all of them). Widening the radius hurts in
+the same direction and for the same reason: on OOD at `M = 5`, `k = 1` runs
+`+0.000773 → +0.000946 → +0.002015` across `z = 0.25, 0.5, 1.0`, and at `M = 3` the only
+helpful cells are all at the smallest radius. `k` remains inert (`k = 1` and `k = 8` differ
+by `~10⁻⁴`), and the two rounds are identical to every printed digit in all four split/M
+combinations. `NLL` stays within `0.02` of the uniform value everywhere, and `cov90` is
+unchanged by the rule at the printed precision, since only the mean moves — the OOD split's
+lower coverage (`0.861` at `M = 3`, `0.915` at `M = 5`, against `0.90`/`0.96` on the ID
+split) is the shared student's, not this rule's.
+
+**What OOD does add:** the held-out class is where the uniform mean is farthest from any
+member and where a soft medoid had its best chance; it still cannot beat averaging there,
+which retires the "the rule needs off-support rows" explanation along with the `z ≥ 2` and
+discrete-output ones. **Not executed by this entry:** `M > 5`, `z ≥ 2`, and a vote that
+retains the between-member variance.
+
+### R15.8b — the all-see-all two-round probability vote (planned, not executed)
+
+**Not executed.** The rule below changes the *unit* of the vote: round 1 still
+puts one answer per model on the table, but round 2 asks every model for a
+probability over **all** of those answers, so the combination is a weighted
+average of distributions rather than a weighted average of claim positions.
+It also drops the teacher/sampler machinery entirely — the members are `K =
+10` independently trained models, not an ensemble drawn from one pcnl run.
+
+**Protocol.**
+
+1. **Members.** Train `K = 10` standard transformers, one per random seed: the
+   parameter initialisation and the minibatch order are independent, and no
+   member is warm-started from another. Each model carries the penalty
+   `Φ_m` its own training minimised. No pcnl sampler, no shared teacher, no
+   `WarmEntry`/`satisficing` pool.
+2. **Round 1 — proposals.** Visit the models in a uniformly random order.
+   Model `m` emits one answer `a_m` (its own decoded output). Proposals
+   accumulate as the order is walked, so a late model sees the earlier
+   proposals but not the later ones, and the order is the only randomness the
+   structure adds.
+3. **Round 2 — scores.** Every model `m` returns `q_m ∈ Δ^{K}`, a probability
+   for each answer `a_1 … a_K`. This round starts only after all `K`
+   proposals exist, so **every model sees every proposed answer at least
+   once** — that is the guarantee the two rounds buy, and the reason round 1
+   is ordered while round 2 is not.
+4. **Member weight.** `p_m ∝ Q(k/2, Φ_m − Φ_min)`, the same `χ²_k` survival
+   (Wilks) weight as `wilks_weights`, normalised over the `K` members. It is
+   the only place the models' own penalties enter; the answers' content never
+   changes a weight.
+5. **Combination.** `q = Σ_m p_m q_m`, then report `argmax q` together with
+   the distribution (entropy and top probability are the natural agreement
+   statistics). A plain answer vote is the special case where each `q_m` is
+   one-hot on that model's preferred proposal; scoring all `K` answers is the
+   point of round 2, so the full `q_m` is the declared arm.
+
+**Why this is a different packet from §R15.8/§R15.8a.** In `claim_vote` a member
+chooses between *joining one claim* or *creating one*, membership is binary and
+the vote mass of a claim is a sum of member weights; here a member scores every
+proposal, so two models that rank the proposals differently still contribute a
+full comparison rather than one bucket each. There is no radius/`z` grid and no
+claim count to interpret: the diagnostics are the entropy of `q` and the
+per-model agreement matrix `q_m`, and a claim-like "how many distinct answers"
+is just the support of the round-1 proposal set. It also has no pcnl
+dependency at all, so it can be run on any `K`-model harness without the
+`gauss-kl` student, the `ultrabert_20ng4` fixture, or a CUDA build.
+
+**What the code would need.** `distill` currently exposes `claim_vote` /
+`claim_vote_with_between_variance` only, and both take member *positions* and
+build claims internally; this rule instead needs a function over a precomputed
+`K × K` score matrix plus the `p` vector (the `wilks_weights` half already
+exists and is reusable unchanged). That function does not exist yet, and no
+campaign/log records it, so the packet is declared here and not measured.
+
+**Acceptance, to be fixed before the run.** The comparison is the equal-weight
+mixture of the same `K` answers (the `q_m = one-hot` control) on the same rows;
+the packet is a positive only if the paired delta clears `≥ 2 se` across the
+seed families and the direction reproduces at a second `K` — the same two-
+member-count rule §R15.8a was held to after its single-`M` cells failed to
+replicate.
+
+## R15.4 Phase 2 and R15.5 — status reconciled against this ledger (2026-12-06)
+
+**Not executed.** Recorded as an entry of its own because the plan's status table listed both
+packets together with the executed ones; the reconciliation is that nothing below this line
+exists, and the plan now says so at each packet.
+
+- **`R15.4` Phase 2** — no campaign, no log, no `examples/r15_transformer_rl.rs`, and no
+  earlier entry: §R15.4 above is Phase 1 only. Two things Phase 2 was to add *do* already
+  exist and should not be re-counted as its results: `tests/r15_parity.rs` pins `S5`'s
+  `½·R_span·H(H+1)` horizon factor, and `src/constrained.rs`'s persistent trust radius is
+  Phase 1's. What is missing is the corpus scale-up, the mixed-pool/DAgger distillation, and
+  the per-step worst-case KL fed into that bound.
+- **`R15.5`** — no campaign, no log, no `examples/r15_shift_stream.rs`, and no PR of the
+  prerequisite: `run_hit_and_run` still takes only `prior_c`, i.e. a zero-mean prior, so the
+  non-zero prior mean the packet asks for does not exist. `src/continual.rs` already carries
+  and unit-tests `DiagonalPosterior` / `LowRankPosterior`; no stream uses them.
+
+Neither packet is a CI row, and no gate script names one. Nothing in either packet is
+claimed as measured, and no partial result is promoted.

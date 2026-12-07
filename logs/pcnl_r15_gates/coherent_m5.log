@@ -1,0 +1,26 @@
+r15_7=protocol fixture=ultrabert_20ng4 fit_rows=240 test_rows=120 members=5 seeds=3 shared_rank=2 shared_floor=0.01 correction_rounds=0 top_fraction=0.5 adam_steps=400 jitter_sigma=0.01
+r15_7=head fit family=101 rank=2 shape_diag0=0.948066 shape_diag1=1.051934 shape_corr=-0.126756 corr_fit_mean=-0.138167 corr_fit_sd=0.495753
+r15_7=coherence family=101 kl_marginal=11.832218 kl_shared=12.778965 kl_oracle_scale=0.340140 corr_mean=0.421094 corr_sd=0.400525 corr_rows=120 scale_mean=0.030074
+r15_1c=round family=101 round=0 pool_rows=480 selected=0 rmse=0.146854 cov90=0.854167 nll=-1.338158
+r15_7=coherence_scale family=101 source=gauss_kl kl_marginal=0.837535 kl_shared=0.910664 kl_oracle_scale=0.340140 target_scale=0.101201
+r15_7=head fit family=202 rank=2 shape_diag0=1.027412 shape_diag1=0.972588 shape_corr=-0.066771 corr_fit_mean=-0.074661 corr_fit_sd=0.511135
+r15_7=coherence family=202 kl_marginal=11.786134 kl_shared=11.846692 kl_oracle_scale=0.238740 corr_mean=0.168772 corr_sd=0.505176 corr_rows=120 scale_mean=0.031540
+r15_1c=round family=202 round=0 pool_rows=480 selected=0 rmse=0.192123 cov90=0.800000 nll=-1.051641
+r15_7=coherence_scale family=202 source=gauss_kl kl_marginal=0.717387 kl_shared=0.730585 kl_oracle_scale=0.238740 target_scale=0.112763
+r15_7=head fit family=303 rank=2 shape_diag0=0.904024 shape_diag1=1.095976 shape_corr=-0.037425 corr_fit_mean=-0.037365 corr_fit_sd=0.494134
+r15_7=coherence family=303 kl_marginal=14.261628 kl_shared=15.221626 kl_oracle_scale=0.265500 corr_mean=0.270544 corr_sd=0.468578 corr_rows=120 scale_mean=0.031128
+r15_1c=round family=303 round=0 pool_rows=480 selected=0 rmse=0.265831 cov90=0.691667 nll=-0.171222
+r15_7=coherence_scale family=303 source=gauss_kl kl_marginal=0.730870 kl_shared=0.766482 kl_oracle_scale=0.265500 target_scale=0.113515
+r15_7=summary metric=corr_fit_sd mean=0.500341 se=0.005418 families=3
+r15_7=summary metric=corr_mean mean=0.286804 se=0.073291 families=3
+r15_7=summary metric=corr_sd mean=0.458093 se=0.030662 families=3
+r15_7=summary metric=gauss_kl_marginal mean=0.761931 se=0.038002 families=3
+r15_7=summary metric=gauss_kl_oracle_scale mean=0.281460 se=0.030340 families=3
+r15_7=summary metric=gauss_kl_shared mean=0.802577 se=0.055028 families=3
+r15_7=summary metric=kl_marginal mean=12.626660 se=0.817592 families=3
+r15_7=summary metric=kl_shared mean=13.282428 se=1.006256 families=3
+r15_7=summary metric=kl_shared_rmscale mean=0.281460 se=0.030340 families=3
+r15_1c=summary round=0 metric=cov90 mean=0.781944 se=0.047771 families=3
+r15_1c=summary round=0 metric=nll_delta mean=0.000000 se=0.000000 families=3
+r15_1c=summary round=0 metric=rmse_delta mean=0.000000 se=0.000000 families=3
+runtime_ok
