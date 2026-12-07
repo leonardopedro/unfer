@@ -1,0 +1,159 @@
+r15_8b=protocol fixture=ultrabert_20ng4 fit_rows=240 test_rows=120 families=[101, 202, 303] members=[5, 10] shape=w8l2ff16t4 params=25618 seeds=family+11*i init_sigma=0.05 adam_steps=400 adam_lr=0.002 batch=full objective=label-sse noise=0.05 penalty=0.5*sse_fit/noise^2 temperatures=[0.25, 1.0, 4.0] wilks_ks=[1, 2, 8] order_seed=20261207 rounds=2 baseline=equal_weight_mean paired=per_family
+r15_8b=family family=101 round1_order=[4, 6, 0, 8, 1, 3, 9, 2, 5, 7] member_fit_rmse=[0.04311438549173501, 0.04340680166397207, 0.05279815435400909, 0.044371293136233385, 0.03860779808140503, 0.05508877405627612, 0.038877066415795955, 0.04351433227232696, 0.04106710345927595, 0.047873157438419287] member_penalties=[178.4496226876733, 180.87844134675916, 267.61392990621783, 189.00591883982895, 143.093958978676, 291.33821059425026, 145.0969241374281, 181.77572285822163, 161.90467070734795, 220.01656349987323]
+r15_8b=baseline family=101 K=5 rmse=0.170459 member_mean_rmse=0.260073 best_member_rmse=0.222475
+r15_8b=weights family=101 K=5 k=1 top_share=1.0000 p=[4.135113855347914e-17, 3.52864442907514e-18, 4.2047733574757915e-56, 9.47423218994966e-22, 1.0]
+r15_8b=weights family=101 K=5 k=2 top_share=1.0000 p=[4.4180471575838873e-16, 3.894106330492382e-17, 8.34956287447935e-55, 1.149977065034425e-20, 0.9999999999999996]
+r15_8b=weights family=101 K=5 k=8 top_share=1.0000 p=[3.546483835204551e-12, 3.7941167703738306e-13, 2.7525429567154165e-49, 1.9814753819514445e-16, 0.9999999999960738]
+r15_8b=arm family=101 K=5 weighting=wilks k=1 rule=answer tau=0 rmse=0.266073 argmax_rmse=0.266073 delta=+0.095614 entropy=0.000000 top=1.000000 support=1.000
+r15_8b=arm family=101 K=5 weighting=wilks k=1 rule=soft tau=0.25 rmse=0.259578 argmax_rmse=0.266073 delta=+0.089119 entropy=0.903229 top=0.557406 support=3.208
+r15_8b=arm family=101 K=5 weighting=wilks k=1 rule=soft tau=1 rmse=0.218018 argmax_rmse=0.266073 delta=+0.047559 entropy=1.350403 top=0.368114 support=4.808
+r15_8b=arm family=101 K=5 weighting=wilks k=1 rule=soft tau=4 rmse=0.173486 argmax_rmse=0.266073 delta=+0.003027 entropy=1.579485 top=0.248057 support=5.000
+r15_8b=arm family=101 K=5 weighting=wilks k=2 rule=answer tau=0 rmse=0.266073 argmax_rmse=0.266073 delta=+0.095614 entropy=0.000000 top=1.000000 support=1.000
+r15_8b=arm family=101 K=5 weighting=wilks k=2 rule=soft tau=0.25 rmse=0.259578 argmax_rmse=0.266073 delta=+0.089119 entropy=0.903229 top=0.557406 support=3.208
+r15_8b=arm family=101 K=5 weighting=wilks k=2 rule=soft tau=1 rmse=0.218018 argmax_rmse=0.266073 delta=+0.047559 entropy=1.350403 top=0.368114 support=4.808
+r15_8b=arm family=101 K=5 weighting=wilks k=2 rule=soft tau=4 rmse=0.173486 argmax_rmse=0.266073 delta=+0.003027 entropy=1.579485 top=0.248057 support=5.000
+r15_8b=arm family=101 K=5 weighting=wilks k=8 rule=answer tau=0 rmse=0.266073 argmax_rmse=0.266073 delta=+0.095614 entropy=0.000000 top=1.000000 support=1.000
+r15_8b=arm family=101 K=5 weighting=wilks k=8 rule=soft tau=0.25 rmse=0.259578 argmax_rmse=0.266073 delta=+0.089119 entropy=0.903229 top=0.557406 support=3.208
+r15_8b=arm family=101 K=5 weighting=wilks k=8 rule=soft tau=1 rmse=0.218018 argmax_rmse=0.266073 delta=+0.047559 entropy=1.350403 top=0.368114 support=4.808
+r15_8b=arm family=101 K=5 weighting=wilks k=8 rule=soft tau=4 rmse=0.173486 argmax_rmse=0.266073 delta=+0.003027 entropy=1.579485 top=0.248057 support=5.000
+r15_8b=arm family=101 K=5 weighting=equal k=1 rule=answer tau=0 rmse=0.170459 argmax_rmse=0.266073 delta=-0.000000 entropy=1.609438 top=0.200000 support=5.000
+r15_8b=arm family=101 K=5 weighting=equal k=1 rule=soft tau=0.25 rmse=0.170099 argmax_rmse=0.184828 delta=-0.000360 entropy=1.607255 top=0.216174 support=5.000
+r15_8b=arm family=101 K=5 weighting=equal k=1 rule=soft tau=1 rmse=0.168886 argmax_rmse=0.172162 delta=-0.001573 entropy=1.602670 top=0.222901 support=5.000
+r15_8b=arm family=101 K=5 weighting=equal k=1 rule=soft tau=4 rmse=0.168769 argmax_rmse=0.177592 delta=-0.001690 entropy=1.605239 top=0.216858 support=5.000
+r15_8b=baseline family=101 K=10 rmse=0.150767 member_mean_rmse=0.255051 best_member_rmse=0.207731
+r15_8b=weights family=101 K=10 k=1 top_share=0.9566 p=[3.955757934330473e-17, 3.3755934385440493e-18, 4.022396033759703e-56, 9.063298005353057e-22, 0.9566261226917654, 1.8347009041578765e-66, 0.04337387648653209, 1.360487866003651e-18, 8.217024207358962e-10, 2.3949649791086976e-35]
+r15_8b=weights family=101 K=10 k=2 top_share=0.8811 p=[3.892776889395581e-16, 3.431128412056101e-17, 7.356867012733194e-55, 1.0132540424374068e-20, 0.8811080440174468, 3.6590531304105682e-65, 0.11889195001713508, 1.3987901420084653e-17, 5.965417744116864e-9, 3.451171083598153e-34]
+r15_8b=weights family=101 K=10 k=8 top_share=0.5386 p=[1.910206747389003e-12, 2.0435867726806784e-13, 1.4825743955752735e-49, 1.0672620601894105e-16, 0.5386198939974381, 1.2394307824761765e-59, 0.46137534321454643, 8.922117630134158e-14, 4.762785811460648e-6, 1.664467040332939e-29]
+r15_8b=arm family=101 K=10 weighting=wilks k=1 rule=answer tau=0 rmse=0.257590 argmax_rmse=0.266073 delta=+0.106823 entropy=0.178522 top=0.956626 support=2.000
+r15_8b=arm family=101 K=10 weighting=wilks k=1 rule=soft tau=0.25 rmse=0.242806 argmax_rmse=0.266073 delta=+0.092039 entropy=1.634366 top=0.337853 support=7.117
+r15_8b=arm family=101 K=10 weighting=wilks k=1 rule=soft tau=1 rmse=0.199624 argmax_rmse=0.265975 delta=+0.048857 entropy=2.071841 top=0.195571 support=9.408
+r15_8b=arm family=101 K=10 weighting=wilks k=1 rule=soft tau=4 rmse=0.153496 argmax_rmse=0.266548 delta=+0.002729 entropy=2.273092 top=0.125219 support=10.000
+r15_8b=arm family=101 K=10 weighting=wilks k=2 rule=answer tau=0 rmse=0.244178 argmax_rmse=0.266073 delta=+0.093411 entropy=0.364712 top=0.881108 support=2.000
+r15_8b=arm family=101 K=10 weighting=wilks k=2 rule=soft tau=0.25 rmse=0.231499 argmax_rmse=0.266104 delta=+0.080732 entropy=1.736853 top=0.315894 support=8.000
+r15_8b=arm family=101 K=10 weighting=wilks k=2 rule=soft tau=1 rmse=0.193090 argmax_rmse=0.265667 delta=+0.042324 entropy=2.108751 top=0.186455 support=9.625
+r15_8b=arm family=101 K=10 weighting=wilks k=2 rule=soft tau=4 rmse=0.152705 argmax_rmse=0.266112 delta=+0.001938 entropy=2.277088 top=0.122802 support=10.000
+r15_8b=arm family=101 K=10 weighting=wilks k=8 rule=answer tau=0 rmse=0.212438 argmax_rmse=0.266073 delta=+0.061671 entropy=0.690221 top=0.538620 support=2.000
+r15_8b=arm family=101 K=10 weighting=wilks k=8 rule=soft tau=0.25 rmse=0.205256 argmax_rmse=0.331548 delta=+0.054490 entropy=1.928763 top=0.254708 support=8.333
+r15_8b=arm family=101 K=10 weighting=wilks k=8 rule=soft tau=1 rmse=0.177941 argmax_rmse=0.314666 delta=+0.027174 entropy=2.184124 top=0.161153 support=9.717
+r15_8b=arm family=101 K=10 weighting=wilks k=8 rule=soft tau=4 rmse=0.151557 argmax_rmse=0.265804 delta=+0.000790 entropy=2.285573 top=0.115594 support=10.000
+r15_8b=arm family=101 K=10 weighting=equal k=1 rule=answer tau=0 rmse=0.150767 argmax_rmse=0.223093 delta=-0.000000 entropy=2.302585 top=0.100000 support=10.000
+r15_8b=arm family=101 K=10 weighting=equal k=1 rule=soft tau=0.25 rmse=0.150053 argmax_rmse=0.159407 delta=-0.000714 entropy=2.297263 top=0.112139 support=10.000
+r15_8b=arm family=101 K=10 weighting=equal k=1 rule=soft tau=1 rmse=0.147687 argmax_rmse=0.149223 delta=-0.003080 entropy=2.291643 top=0.113816 support=10.000
+r15_8b=arm family=101 K=10 weighting=equal k=1 rule=soft tau=4 rmse=0.146729 argmax_rmse=0.157952 delta=-0.004037 entropy=2.296813 top=0.108877 support=10.000
+r15_8b=family family=202 round1_order=[1, 4, 9, 3, 6, 2, 7, 8, 5, 0] member_fit_rmse=[0.04329165445833416, 0.0383274428035646, 0.04295813706802373, 0.040073253630734426, 0.04788176219703891, 0.04236550649190272, 0.04846081413904399, 0.040449710341950676, 0.04047258423504744, 0.04235333430156972] member_penalties=[179.92006519102117, 141.02331569860948, 177.15854787409097, 154.1631030291043, 220.09566250500322, 172.30426947028332, 225.45124867382066, 157.0731904077803, 157.25088716764898, 172.20527294021008]
+r15_8b=baseline family=202 K=5 rmse=0.148365 member_mean_rmse=0.250060 best_member_rmse=0.195972
+r15_8b=weights family=202 K=5 k=1 top_share=1.0000 p=[1.1439602151213937e-18, 0.9999997046037545, 1.8763472471965494e-17, 2.953962454056316e-7, 2.8775618282803067e-36]
+r15_8b=weights family=202 K=5 k=2 top_share=1.0000 p=[1.2804289295839257e-17, 0.9999980345499305, 2.0261295489009626e-16, 1.9654500693428354e-6, 4.5636807636829247e-35]
+r15_8b=weights family=202 K=5 k=8 top_share=0.9991 p=[1.3565653344511484e-13, 0.9990602708185646, 1.7315204157406918e-12, 0.0009397291795681784, 3.9030945552577414e-30]
+r15_8b=arm family=202 K=5 weighting=wilks k=1 rule=answer tau=0 rmse=0.363759 argmax_rmse=0.363759 delta=+0.215394 entropy=0.000005 top=1.000000 support=1.000
+r15_8b=arm family=202 K=5 weighting=wilks k=1 rule=soft tau=0.25 rmse=0.353185 argmax_rmse=0.363759 delta=+0.204820 entropy=0.703517 top=0.657821 support=2.792
+r15_8b=arm family=202 K=5 weighting=wilks k=1 rule=soft tau=1 rmse=0.282671 argmax_rmse=0.363759 delta=+0.134306 entropy=1.241027 top=0.444005 support=4.742
+r15_8b=arm family=202 K=5 weighting=wilks k=1 rule=soft tau=4 rmse=0.174401 argmax_rmse=0.363759 delta=+0.026036 entropy=1.570179 top=0.266047 support=5.000
+r15_8b=arm family=202 K=5 weighting=wilks k=2 rule=answer tau=0 rmse=0.363758 argmax_rmse=0.363759 delta=+0.215393 entropy=0.000028 top=0.999998 support=1.000
+r15_8b=arm family=202 K=5 weighting=wilks k=2 rule=soft tau=0.25 rmse=0.353185 argmax_rmse=0.363759 delta=+0.204819 entropy=0.703528 top=0.657820 support=2.792
+r15_8b=arm family=202 K=5 weighting=wilks k=2 rule=soft tau=1 rmse=0.282671 argmax_rmse=0.363759 delta=+0.134306 entropy=1.241029 top=0.444005 support=4.742
+r15_8b=arm family=202 K=5 weighting=wilks k=2 rule=soft tau=4 rmse=0.174401 argmax_rmse=0.363759 delta=+0.026036 entropy=1.570179 top=0.266046 support=5.000
+r15_8b=arm family=202 K=5 weighting=wilks k=8 rule=answer tau=0 rmse=0.363411 argmax_rmse=0.363759 delta=+0.215046 entropy=0.007489 top=0.999060 support=1.000
+r15_8b=arm family=202 K=5 weighting=wilks k=8 rule=soft tau=0.25 rmse=0.352859 argmax_rmse=0.363759 delta=+0.204494 entropy=0.708073 top=0.657294 support=2.800
+r15_8b=arm family=202 K=5 weighting=wilks k=8 rule=soft tau=1 rmse=0.282452 argmax_rmse=0.363759 delta=+0.134087 entropy=1.242191 top=0.443703 support=4.758
+r15_8b=arm family=202 K=5 weighting=wilks k=8 rule=soft tau=4 rmse=0.174351 argmax_rmse=0.363759 delta=+0.025986 entropy=1.570281 top=0.265951 support=5.000
+r15_8b=arm family=202 K=5 weighting=equal k=1 rule=answer tau=0 rmse=0.148365 argmax_rmse=0.238015 delta=-0.000000 entropy=1.609438 top=0.200000 support=5.000
+r15_8b=arm family=202 K=5 weighting=equal k=1 rule=soft tau=0.25 rmse=0.148391 argmax_rmse=0.160774 delta=+0.000026 entropy=1.607113 top=0.216841 support=5.000
+r15_8b=arm family=202 K=5 weighting=equal k=1 rule=soft tau=1 rmse=0.145546 argmax_rmse=0.142172 delta=-0.002819 entropy=1.603183 top=0.221415 support=5.000
+r15_8b=arm family=202 K=5 weighting=equal k=1 rule=soft tau=4 rmse=0.144361 argmax_rmse=0.151000 delta=-0.004004 entropy=1.605092 top=0.216593 support=5.000
+r15_8b=baseline family=202 K=10 rmse=0.137869 member_mean_rmse=0.246309 best_member_rmse=0.195972
+r15_8b=weights family=202 K=10 k=1 top_share=1.0000 p=[1.1439601844138524e-18, 0.9999996777605725, 1.876347196829404e-17, 2.953962374762541e-7, 2.877561751037368e-36, 2.5819937973143716e-15, 1.3154109842615646e-38, 1.4645615626990907e-8, 1.2197568713286892e-8, 2.8550695487510247e-15]
+r15_8b=weights family=202 K=10 k=2 top_share=1.0000 p=[1.2804286777361094e-17, 0.9999978378601216, 2.0261291503811455e-16, 1.9654496827580774e-6, 4.563679866051663e-35, 2.5992822990650864e-14, 2.154833166079342e-37, 1.0705995082394375e-7, 8.963019005124309e-8, 2.869770031528581e-14]
+r15_8b=weights family=202 K=10 k=8 top_share=0.9989 p=[1.3563396235976642e-13, 0.9988940431104832, 1.7312323183369497e-12, 0.0009395728236081833, 3.902445142523298e-30, 1.459942934915859e-10, 2.237496381610984e-32, 8.928779363289718e-5, 7.709596470324835e-5, 1.59711332828136e-10]
+r15_8b=arm family=202 K=10 weighting=wilks k=1 rule=answer tau=0 rmse=0.363759 argmax_rmse=0.363759 delta=+0.225890 entropy=0.000005 top=1.000000 support=1.000
+r15_8b=arm family=202 K=10 weighting=wilks k=1 rule=soft tau=0.25 rmse=0.347080 argmax_rmse=0.363759 delta=+0.209210 entropy=1.283502 top=0.463256 support=5.392
+r15_8b=arm family=202 K=10 weighting=wilks k=1 rule=soft tau=1 rmse=0.268840 argmax_rmse=0.363759 delta=+0.130970 entropy=1.914051 top=0.262261 support=8.692
+r15_8b=arm family=202 K=10 weighting=wilks k=1 rule=soft tau=4 rmse=0.158489 argmax_rmse=0.363759 delta=+0.020620 entropy=2.255051 top=0.139628 support=10.000
+r15_8b=arm family=202 K=10 weighting=wilks k=2 rule=answer tau=0 rmse=0.363758 argmax_rmse=0.363759 delta=+0.225889 entropy=0.000031 top=0.999998 support=1.000
+r15_8b=arm family=202 K=10 weighting=wilks k=2 rule=soft tau=0.25 rmse=0.347079 argmax_rmse=0.363759 delta=+0.209210 entropy=1.283513 top=0.463255 support=5.392
+r15_8b=arm family=202 K=10 weighting=wilks k=2 rule=soft tau=1 rmse=0.268839 argmax_rmse=0.363759 delta=+0.130970 entropy=1.914053 top=0.262261 support=8.692
+r15_8b=arm family=202 K=10 weighting=wilks k=2 rule=soft tau=4 rmse=0.158489 argmax_rmse=0.363759 delta=+0.020620 entropy=2.255052 top=0.139628 support=10.000
+r15_8b=arm family=202 K=10 weighting=wilks k=8 rule=answer tau=0 rmse=0.363362 argmax_rmse=0.363759 delta=+0.225493 entropy=0.009217 top=0.998894 support=1.000
+r15_8b=arm family=202 K=10 weighting=wilks k=8 rule=soft tau=0.25 rmse=0.346716 argmax_rmse=0.363759 delta=+0.208847 entropy=1.288174 top=0.462817 support=5.392
+r15_8b=arm family=202 K=10 weighting=wilks k=8 rule=soft tau=1 rmse=0.268597 argmax_rmse=0.363759 delta=+0.130728 entropy=1.915364 top=0.262050 support=8.700
+r15_8b=arm family=202 K=10 weighting=wilks k=8 rule=soft tau=4 rmse=0.158439 argmax_rmse=0.363759 delta=+0.020569 entropy=2.255173 top=0.139567 support=10.000
+r15_8b=arm family=202 K=10 weighting=equal k=1 rule=answer tau=0 rmse=0.137869 argmax_rmse=0.221303 delta=-0.000000 entropy=2.302585 top=0.100000 support=10.000
+r15_8b=arm family=202 K=10 weighting=equal k=1 rule=soft tau=0.25 rmse=0.137528 argmax_rmse=0.156190 delta=-0.000342 entropy=2.297263 top=0.112296 support=10.000
+r15_8b=arm family=202 K=10 weighting=equal k=1 rule=soft tau=1 rmse=0.135016 argmax_rmse=0.132029 delta=-0.002854 entropy=2.291899 top=0.113312 support=10.000
+r15_8b=arm family=202 K=10 weighting=equal k=1 rule=soft tau=4 rmse=0.133996 argmax_rmse=0.140399 delta=-0.003874 entropy=2.296195 top=0.108788 support=10.000
+r15_8b=family family=303 round1_order=[5, 4, 7, 3, 9, 6, 1, 0, 2, 8] member_fit_rmse=[0.055793118228816496, 0.0468647574791074, 0.04502529163269032, 0.03989535487884135, 0.04335027781400673, 0.05123162118269004, 0.04735996511064493, 0.04602094957851341, 0.04280339153183617, 0.03730474987948782] member_penalties=[298.83571600269073, 210.84532738325305, 194.61858111444596, 152.79737672723425, 180.4076723089501, 251.9691848646388, 215.32476434702443, 203.321068810375, 175.88451135625573, 133.59785890283004]
+r15_8b=baseline family=303 K=5 rmse=0.138065 member_mean_rmse=0.224981 best_member_rmse=0.199902
+r15_8b=weights family=303 K=5 k=1 top_share=1.0000 p=[1.7541726080411276e-65, 4.528594804341581e-27, 5.928747760002587e-20, 0.9999999999998923, 1.0773420122651324e-13]
+r15_8b=weights family=303 K=5 k=2 top_share=1.0000 p=[3.770119415515904e-64, 6.167303829771517e-26, 6.875142562313427e-19, 0.999999999998979, 1.0209417995836241e-12]
+r15_8b=weights family=303 K=5 k=8 top_share=1.0000 p=[1.9978190599703637e-58, 2.118050504508021e-21, 9.01214337408744e-15, 0.999999996000152, 3.999838977935815e-9]
+r15_8b=arm family=303 K=5 weighting=wilks k=1 rule=answer tau=0 rmse=0.278277 argmax_rmse=0.278277 delta=+0.140213 entropy=0.000000 top=1.000000 support=1.000
+r15_8b=arm family=303 K=5 weighting=wilks k=1 rule=soft tau=0.25 rmse=0.271393 argmax_rmse=0.278277 delta=+0.133329 entropy=0.717460 top=0.658299 support=2.883
+r15_8b=arm family=303 K=5 weighting=wilks k=1 rule=soft tau=1 rmse=0.216182 argmax_rmse=0.278277 delta=+0.078118 entropy=1.271832 top=0.430444 support=4.742
+r15_8b=arm family=303 K=5 weighting=wilks k=1 rule=soft tau=4 rmse=0.150054 argmax_rmse=0.278277 delta=+0.011990 entropy=1.572548 top=0.262339 support=5.000
+r15_8b=arm family=303 K=5 weighting=wilks k=2 rule=answer tau=0 rmse=0.278277 argmax_rmse=0.278277 delta=+0.140213 entropy=0.000000 top=1.000000 support=1.000
+r15_8b=arm family=303 K=5 weighting=wilks k=2 rule=soft tau=0.25 rmse=0.271393 argmax_rmse=0.278277 delta=+0.133329 entropy=0.717460 top=0.658299 support=2.883
+r15_8b=arm family=303 K=5 weighting=wilks k=2 rule=soft tau=1 rmse=0.216182 argmax_rmse=0.278277 delta=+0.078118 entropy=1.271832 top=0.430444 support=4.742
+r15_8b=arm family=303 K=5 weighting=wilks k=2 rule=soft tau=4 rmse=0.150054 argmax_rmse=0.278277 delta=+0.011990 entropy=1.572548 top=0.262339 support=5.000
+r15_8b=arm family=303 K=5 weighting=wilks k=8 rule=answer tau=0 rmse=0.278277 argmax_rmse=0.278277 delta=+0.140213 entropy=0.000000 top=1.000000 support=1.000
+r15_8b=arm family=303 K=5 weighting=wilks k=8 rule=soft tau=0.25 rmse=0.271393 argmax_rmse=0.278277 delta=+0.133329 entropy=0.717460 top=0.658299 support=2.883
+r15_8b=arm family=303 K=5 weighting=wilks k=8 rule=soft tau=1 rmse=0.216182 argmax_rmse=0.278277 delta=+0.078118 entropy=1.271832 top=0.430444 support=4.742
+r15_8b=arm family=303 K=5 weighting=wilks k=8 rule=soft tau=4 rmse=0.150054 argmax_rmse=0.278277 delta=+0.011990 entropy=1.572548 top=0.262339 support=5.000
+r15_8b=arm family=303 K=5 weighting=equal k=1 rule=answer tau=0 rmse=0.138065 argmax_rmse=0.199902 delta=-0.000000 entropy=1.609438 top=0.200000 support=5.000
+r15_8b=arm family=303 K=5 weighting=equal k=1 rule=soft tau=0.25 rmse=0.138261 argmax_rmse=0.118200 delta=+0.000196 entropy=1.607101 top=0.217744 support=5.000
+r15_8b=arm family=303 K=5 weighting=equal k=1 rule=soft tau=1 rmse=0.133764 argmax_rmse=0.124903 delta=-0.004300 entropy=1.602828 top=0.223200 support=5.000
+r15_8b=arm family=303 K=5 weighting=equal k=1 rule=soft tau=4 rmse=0.132790 argmax_rmse=0.123724 delta=-0.005274 entropy=1.605122 top=0.216804 support=5.000
+r15_8b=baseline family=303 K=10 rmse=0.135753 member_mean_rmse=0.241873 best_member_rmse=0.199902
+r15_8b=weights family=303 K=10 k=1 top_share=1.0000 p=[7.571403525222985e-74, 1.8053718757483717e-35, 2.26065860757188e-28, 5.766088235593932e-10, 3.8237705646833704e-22, 2.0182392511695586e-53, 1.9910444468612793e-37, 3.517795511327673e-32, 3.7023040653409046e-20, 0.9999999994233912]
+r15_8b=weights family=303 K=10 k=2 top_share=1.0000 p=[1.730256374912612e-72, 2.8304187722990046e-34, 3.1552738615967936e-27, 4.589394086006905e-9, 4.6855042571711e-21, 3.908285822468154e-52, 3.20963716807771e-36, 5.243178878957715e-31, 4.316583828013813e-19, 0.9999999954106058]
+r15_8b=weights family=303 K=10 k=8 top_share=1.0000 p=[1.3249319695748188e-66, 2.2611123036721289e-29, 1.255554963373343e-22, 6.351999543968485e-6, 8.545373220814488e-17, 1.108215700244022e-46, 3.029940765921623e-31, 3.0930676513526556e-26, 5.844584638651208e-15, 0.9999936480004501]
+r15_8b=arm family=303 K=10 weighting=wilks k=1 rule=answer tau=0 rmse=0.286418 argmax_rmse=0.286418 delta=+0.150665 entropy=0.000000 top=1.000000 support=1.000
+r15_8b=arm family=303 K=10 weighting=wilks k=1 rule=soft tau=0.25 rmse=0.269181 argmax_rmse=0.286418 delta=+0.133428 entropy=1.427932 top=0.412393 support=6.033
+r15_8b=arm family=303 K=10 weighting=wilks k=1 rule=soft tau=1 rmse=0.207072 argmax_rmse=0.286418 delta=+0.071319 entropy=1.973543 top=0.232489 support=8.692
+r15_8b=arm family=303 K=10 weighting=wilks k=1 rule=soft tau=4 rmse=0.142722 argmax_rmse=0.286418 delta=+0.006968 entropy=2.260060 top=0.133449 support=10.000
+r15_8b=arm family=303 K=10 weighting=wilks k=2 rule=answer tau=0 rmse=0.286418 argmax_rmse=0.286418 delta=+0.150665 entropy=0.000000 top=1.000000 support=1.000
+r15_8b=arm family=303 K=10 weighting=wilks k=2 rule=soft tau=0.25 rmse=0.269181 argmax_rmse=0.286418 delta=+0.133428 entropy=1.427932 top=0.412393 support=6.033
+r15_8b=arm family=303 K=10 weighting=wilks k=2 rule=soft tau=1 rmse=0.207072 argmax_rmse=0.286418 delta=+0.071319 entropy=1.973543 top=0.232489 support=8.692
+r15_8b=arm family=303 K=10 weighting=wilks k=2 rule=soft tau=4 rmse=0.142722 argmax_rmse=0.286418 delta=+0.006968 entropy=2.260060 top=0.133449 support=10.000
+r15_8b=arm family=303 K=10 weighting=wilks k=8 rule=answer tau=0 rmse=0.286417 argmax_rmse=0.286418 delta=+0.150663 entropy=0.000082 top=0.999994 support=1.000
+r15_8b=arm family=303 K=10 weighting=wilks k=8 rule=soft tau=0.25 rmse=0.269180 argmax_rmse=0.286418 delta=+0.133427 entropy=1.427961 top=0.412391 support=6.033
+r15_8b=arm family=303 K=10 weighting=wilks k=8 rule=soft tau=1 rmse=0.207072 argmax_rmse=0.286418 delta=+0.071318 entropy=1.973549 top=0.232488 support=8.692
+r15_8b=arm family=303 K=10 weighting=wilks k=8 rule=soft tau=4 rmse=0.142721 argmax_rmse=0.286418 delta=+0.006968 entropy=2.260060 top=0.133449 support=10.000
+r15_8b=arm family=303 K=10 weighting=equal k=1 rule=answer tau=0 rmse=0.135753 argmax_rmse=0.286418 delta=-0.000000 entropy=2.302585 top=0.100000 support=10.000
+r15_8b=arm family=303 K=10 weighting=equal k=1 rule=soft tau=0.25 rmse=0.135178 argmax_rmse=0.127922 delta=-0.000576 entropy=2.296768 top=0.112859 support=10.000
+r15_8b=arm family=303 K=10 weighting=equal k=1 rule=soft tau=1 rmse=0.131376 argmax_rmse=0.129070 delta=-0.004378 entropy=2.291991 top=0.113449 support=10.000
+r15_8b=arm family=303 K=10 weighting=equal k=1 rule=soft tau=4 rmse=0.129744 argmax_rmse=0.141235 delta=-0.006010 entropy=2.296231 top=0.108732 support=10.000
+r15_8b=baseline_summary K=5 rmse_mean=0.152296 se=0.009556 families=[0.17045900119683696, 0.148365202872301, 0.13806452616611606] vs=equal_weight_mean
+r15_8b=baseline_summary K=10 rmse_mean=0.141463 se=0.004692 families=[0.15076679433510293, 0.13786933886963812, 0.13575329285792642] vs=equal_weight_mean
+r15_8b=summary K=5 weighting=equal k=1 rule=answer tau=0 rmse_mean=0.152296 se=0.000000 delta_mean=-0.000000 delta_se=0.000000 se_units=4.00 families_better=3/3 vs=equal_weight_mean
+r15_8b=summary K=5 weighting=equal k=1 rule=soft tau=0.25 rmse_mean=0.152250 se=0.000165 delta_mean=-0.000046 delta_se=0.000165 se_units=0.28 families_better=1/3 vs=equal_weight_mean
+r15_8b=summary K=5 weighting=equal k=1 rule=soft tau=1 rmse_mean=0.149399 se=0.000788 delta_mean=-0.002897 delta_se=0.000788 se_units=3.68 families_better=3/3 vs=equal_weight_mean
+r15_8b=summary K=5 weighting=equal k=1 rule=soft tau=4 rmse_mean=0.148640 se=0.001049 delta_mean=-0.003656 delta_se=0.001049 se_units=3.48 families_better=3/3 vs=equal_weight_mean
+r15_8b=summary K=5 weighting=wilks k=1 rule=answer tau=0 rmse_mean=0.302703 se=0.034951 delta_mean=+0.150407 delta_se=0.034951 se_units=4.30 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=5 weighting=wilks k=1 rule=soft tau=0.25 rmse_mean=0.294719 se=0.033708 delta_mean=+0.142423 delta_se=0.033708 se_units=4.23 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=5 weighting=wilks k=1 rule=soft tau=1 rmse_mean=0.238957 se=0.025403 delta_mean=+0.086661 delta_se=0.025403 se_units=3.41 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=5 weighting=wilks k=1 rule=soft tau=4 rmse_mean=0.165980 se=0.006696 delta_mean=+0.013684 delta_se=0.006696 se_units=2.04 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=5 weighting=wilks k=2 rule=answer tau=0 rmse_mean=0.302703 se=0.034951 delta_mean=+0.150407 delta_se=0.034951 se_units=4.30 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=5 weighting=wilks k=2 rule=soft tau=0.25 rmse_mean=0.294719 se=0.033708 delta_mean=+0.142422 delta_se=0.033708 se_units=4.23 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=5 weighting=wilks k=2 rule=soft tau=1 rmse_mean=0.238957 se=0.025403 delta_mean=+0.086661 delta_se=0.025403 se_units=3.41 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=5 weighting=wilks k=2 rule=soft tau=4 rmse_mean=0.165980 se=0.006696 delta_mean=+0.013684 delta_se=0.006696 se_units=2.04 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=5 weighting=wilks k=8 rule=answer tau=0 rmse_mean=0.302587 se=0.034843 delta_mean=+0.150291 delta_se=0.034843 se_units=4.31 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=5 weighting=wilks k=8 rule=soft tau=0.25 rmse_mean=0.294610 se=0.033608 delta_mean=+0.142314 delta_se=0.033608 se_units=4.23 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=5 weighting=wilks k=8 rule=soft tau=1 rmse_mean=0.238884 se=0.025335 delta_mean=+0.086588 delta_se=0.025335 se_units=3.42 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=5 weighting=wilks k=8 rule=soft tau=4 rmse_mean=0.165964 se=0.006680 delta_mean=+0.013667 delta_se=0.006680 se_units=2.05 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=10 weighting=equal k=1 rule=answer tau=0 rmse_mean=0.141463 se=0.000000 delta_mean=-0.000000 delta_se=0.000000 se_units=6.93 families_better=3/3 vs=equal_weight_mean
+r15_8b=summary K=10 weighting=equal k=1 rule=soft tau=0.25 rmse_mean=0.140919 se=0.000109 delta_mean=-0.000544 delta_se=0.000109 se_units=5.00 families_better=3/3 vs=equal_weight_mean
+r15_8b=summary K=10 weighting=equal k=1 rule=soft tau=1 rmse_mean=0.138026 se=0.000475 delta_mean=-0.003437 delta_se=0.000475 se_units=7.24 families_better=3/3 vs=equal_weight_mean
+r15_8b=summary K=10 weighting=equal k=1 rule=soft tau=4 rmse_mean=0.136823 se=0.000686 delta_mean=-0.004640 delta_se=0.000686 se_units=6.76 families_better=3/3 vs=equal_weight_mean
+r15_8b=summary K=10 weighting=wilks k=1 rule=answer tau=0 rmse_mean=0.302589 se=0.034767 delta_mean=+0.161126 delta_se=0.034767 se_units=4.63 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=10 weighting=wilks k=1 rule=soft tau=0.25 rmse_mean=0.286356 se=0.034307 delta_mean=+0.144893 delta_se=0.034307 se_units=4.22 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=10 weighting=wilks k=1 rule=soft tau=1 rmse_mean=0.225179 se=0.024501 delta_mean=+0.083716 delta_se=0.024501 se_units=3.42 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=10 weighting=wilks k=1 rule=soft tau=4 rmse_mean=0.151569 se=0.005398 delta_mean=+0.010106 delta_se=0.005398 se_units=1.87 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=10 weighting=wilks k=2 rule=answer tau=0 rmse_mean=0.298118 se=0.038360 delta_mean=+0.156655 delta_se=0.038360 se_units=4.08 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=10 weighting=wilks k=2 rule=soft tau=0.25 rmse_mean=0.282587 se=0.037287 delta_mean=+0.141123 delta_se=0.037287 se_units=3.78 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=10 weighting=wilks k=2 rule=soft tau=1 rmse_mean=0.223001 se=0.026095 delta_mean=+0.081537 delta_se=0.026095 se_units=3.12 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=10 weighting=wilks k=2 rule=soft tau=4 rmse_mean=0.151305 se=0.005581 delta_mean=+0.009842 delta_se=0.005581 se_units=1.76 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=10 weighting=wilks k=8 rule=answer tau=0 rmse_mean=0.287406 se=0.047350 delta_mean=+0.145942 delta_se=0.047350 se_units=3.08 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=10 weighting=wilks k=8 rule=soft tau=0.25 rmse_mean=0.273718 se=0.044563 delta_mean=+0.132254 delta_se=0.044563 se_units=2.97 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=10 weighting=wilks k=8 rule=soft tau=1 rmse_mean=0.217870 se=0.030001 delta_mean=+0.076407 delta_se=0.030001 se_units=2.55 families_better=0/3 vs=equal_weight_mean
+r15_8b=summary K=10 weighting=wilks k=8 rule=soft tau=4 rmse_mean=0.150906 se=0.005842 delta_mean=+0.009442 delta_se=0.005842 se_units=1.62 families_better=0/3 vs=equal_weight_mean
+r15_8b=runtime_ok families=3 params=25618

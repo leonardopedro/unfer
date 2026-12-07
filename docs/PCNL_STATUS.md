@@ -10977,14 +10977,26 @@ which retires the "the rule needs off-support rows" explanation along with the `
 discrete-output ones. **Not executed by this entry:** `M > 5` and `z ≥ 2`; the vote that
 retains the between-member variance is §R15.8c.
 
-### R15.8b — the all-see-all two-round probability vote (planned, not executed)
+### R15.8b — the all-see-all two-round probability vote (executed 2026-12-07)
 
-**Not executed.** The rule below changes the *unit* of the vote: round 1 still
-puts one answer per model on the table, but round 2 asks every model for a
-probability over **all** of those answers, so the combination is a weighted
-average of distributions rather than a weighted average of claim positions.
-It also drops the teacher/sampler machinery entirely — the members are `K =
-10` independently trained models, not an ensemble drawn from one pcnl run.
+**Executed, not CI-gated.** The rule changes the *unit* of the vote: round 1
+still puts one answer per model on the table, but round 2 asks every model for
+a probability over **all** of those answers, so the combination is a weighted
+average of distributions rather than a weighted average of claim positions. It
+also drops the teacher/sampler machinery entirely — the members are `K`
+independently trained models, not an ensemble drawn from one pcnl run.
+
+Library: `distill::soft_vote` (a distribution over a precomputed `K × K` score
+matrix, `q_m(c) ∝ exp(−s_mc/(2σ²))` with the scale-free `σ² = temperature ·
+spread²`) and `distill::answer_vote` (the `T → 0` one-hot control), both taking
+the member `p` vector from the existing `wilks_weights` unchanged. Three unit
+tests pin the mixture against a hand-computed two-row case, the `T → 0` limit
+against `answer_vote`, and every degenerate refusal; the `distill` suite is
+`27` passing. Campaign: `pcnl/examples/r15_soft_vote.rs`, log
+`logs/pcnl_r15_gates/soft_vote.log` — `K ∈ {5, 10}` (nested by the seed
+formula), three seed families, `τ ∈ {0.25, 1, 4}`, `k ∈ {1, 2, 8}`, `25,618`-
+parameter label-trained students (not pcnl members), `120` test rows, declared
+temperature/`k`/`K` grids fixed before the run.
 
 **Protocol.**
 
@@ -11024,19 +11036,89 @@ is just the support of the round-1 proposal set. It also has no pcnl
 dependency at all, so it can be run on any `K`-model harness without the
 `gauss-kl` student, the `ultrabert_20ng4` fixture, or a CUDA build.
 
-**What the code would need.** `distill` currently exposes `claim_vote` /
-`claim_vote_with_between_variance` only, and both take member *positions* and
-build claims internally; this rule instead needs a function over a precomputed
-`K × K` score matrix plus the `p` vector (the `wilks_weights` half already
-exists and is reusable unchanged). That function does not exist yet, and no
-campaign/log records it, so the packet is declared here and not measured.
+The members are ordinary students: Adam on the true labels, `400` steps,
+`lr = 2e-3`, one seed each, no warm entry / hinge / hit-and-run / teacher, and
+`Φ_m = ½ Σ_r ‖f_m(x_r) − y_r‖² / σ²` over the `240` fit rows — the quantity its
+own run minimised, up to a member-independent constant. Declared deviation from
+the protocol above: this crate's `adam_fit` is full-batch, so a member has no
+minibatch order to vary and the seeds differ through the initialisation only;
+the log prints `batch=full`.
 
-**Acceptance, to be fixed before the run.** The comparison is the equal-weight
-mixture of the same `K` answers (the `q_m = one-hot` control) on the same rows;
-the packet is a positive only if the paired delta clears `≥ 2 se` across the
-seed families and the direction reproduces at a second `K` — the same two-
-member-count rule §R15.8a was held to after its single-`M` cells failed to
-replicate.
+**Acceptance, fixed before the run.** The comparison is the equal-weight mean
+of the same `K` answers on the same rows; the packet is a positive only if the
+paired delta clears `≥ 2 se` across the three seed families and the direction
+reproduces at a second `K`.
+
+| `K` | equal-weight mean | soft, equal weights `τ = 0.25` / `1` / `4` | soft, Wilks `k=1`, `τ = 4` | one-hot, Wilks `k=1` |
+|---|---|---|---|---|
+| `5` | `0.152296 ± 0.009556` | `−0.000046 ± 0.000165` / `−0.002897 ± 0.000788` / `−0.003656 ± 0.001049` | `+0.013684 ± 0.006696` | `+0.150407 ± 0.034951` |
+| `10` | `0.141463 ± 0.004692` | `−0.000544 ± 0.000109` / `−0.003437 ± 0.000475` / `−0.004640 ± 0.000686` | `+0.010106 ± 0.005398` | `+0.161126 ± 0.034767` |
+
+Deltas are RMSE against the equal-weight mean, paired over the three families
+(`2` df); a negative delta is better. Baseline family values are `0.170459 /
+0.148365 / 0.138065` (`K = 5`) and `0.150767 / 0.137869 / 0.135753` (`K = 10`)
+against single-member test RMSEs of `0.224–0.260` (mean) and `0.196–0.222` (best
+member), so averaging is the dominant effect and every arm here is a refinement
+of it.
+
+**Finding 1 — the declared Wilks weighting is a selector, not a weight, at this
+member count, and the packet's declared arm is negative.** The fit-row penalties
+spread over `133.6–298.8` (`½sse/σ²` units, a range of `165`), so
+`Q(k/2, Φ_m − Φ_min)` collapses: the largest normalised weight is `1.0000` in
+`13` of the `18` family/`K`/`k` cells and `0.5386–0.9991` in the other five
+(`0.9566`, `0.8811`, `0.5386` at family `101`, `K = 10`, `k = 1/2/8`; `0.9991`
+and `0.9989` at family `202`, `K = 5` and `10`, `k = 8`).
+The declared arm therefore reduces to picking the best-fit member per row, and
+it loses by `+0.0101 ± 0.0054` (`1.9 se`) at the widest temperature up to
+`+0.1611 ± 0.0348` (`4.6 se`) at `T = 0`, `0/3` families better in every one of
+the `24` Wilks arms (all `72` family cells). This is a **penalty-scale** property, not a vote property:
+§R15.8's members shared one teacher and had near-equal `Φ`, which is why its
+weights were near-uniform and its vote nearly the mean; independent trainings
+separate `Φ` by two orders of magnitude and the same formula becomes an
+argmax. The campaign's `r15_8b=weights` rows record the collapse directly.
+
+**Finding 2 — scoring every answer with equal member weights does beat the
+mean, by `2.3–3.3%`, at both `K` and in all three families.** `τ = 1` and
+`τ = 4` clear the declared `≥ 2 se` / second-`K` clause: `−0.003437 ± 0.000475`
+(`7.2 se`) and `−0.004640 ± 0.000686` (`6.8 se`) at `K = 10`,
+`−0.002897 ± 0.000788` (`3.7 se`) and `−0.003656 ± 0.001049` (`3.5 se`) at
+`K = 5`. `τ = 0.25` fails the clause (`0.28 se`, `1/3` families at `K = 5`), so
+the effect needs the soft end of the grid. The mechanism is visible in the
+statistics: the combined `q` stays near uniform (entropy `2.2916–2.2968` of
+`ln 10 = 2.3026`, top `0.109–0.114` against `0.1`), and every one of the `10`
+answers keeps `≥ 1%` of the mass — what moves is a small systematic pull toward
+the proposals several members endorse, i.e. a soft medoid at the margin of the
+mean rather than a replacement for it.
+
+**Finding 3 — the gain is monotone in the declared temperature grid and the
+`τ → ∞` limit is the baseline by construction, so the grid brackets the optimum
+from below.** Every `q_m` flattens toward `1/K` as `τ` grows, and at `τ = ∞`
+`q` is exactly uniform, i.e. the equal-weight mean; measured, the gain rises
+`0.0005 → 0.0034 → 0.0046` over `τ = 0.25 → 1 → 4` at `K = 10`. The declared
+grid therefore contains no interior maximum, and a wider `τ` grid is the next
+test rather than another head.
+
+**Finding 4 — `answer_vote` reproduces the mean exactly at equal weights,** which
+is the implementation invariant the two-round structure predicts: the one-hot
+combined `q` has entropy `ln K`, top `1/K`, support `K`, and `delta = 0.000000`
+in all six family/`K` cells. The vote is a genuine partition of the proposals,
+and `soft_vote`'s cold limit meets it (`soft_vote_recovers_the_answer_vote_as_
+the_temperature_vanishes`).
+
+**Verdict.** The packet is **negative on its declared arm** (Wilks weighting:
+worse in every cell, up to `+0.16`) and **positive on the comparison it was
+designed to make** (soft scoring of all `K` answers at equal weights: `3.5–7.2
+se` at both `K`). The positive reading is small and bounded — it is a `3%`
+refinement of the equal-weight mean, and the mean is what the packet set out to
+beat, not a single model. The record therefore does not promote the rule as a
+combination method for this harness; it fixes the mechanism: the Wilks weight is
+scale-sensitive across independent trainings, and the soft vote's gain comes
+from down-weighting proposals few members endorse, not from the `χ²` penalty.
+
+**Not executed by this entry:** `K > 10`, `τ > 4`, other member shapes and
+objectives (all members here are `25,618`-parameter label-trained students on
+one fixture), per-row penalties `Φ_m(r)` instead of a fit-row aggregate, and
+discrete/token answers, which is where the rule's original motivation lived.
 
 ### R15.8c — the between-member variance term in the vote (2026-12-06)
 
@@ -11097,7 +11179,8 @@ inferred from the radius sweep.
 
 **Verdict.** The between-member variance term is a **negative** result and closes
 the last mechanism the `R15.8` packet left open on its declared grid: the rule's
-remaining untested readings are the soft `q_m` of §R15.8b, `z ≥ 2`, discrete
+remaining readings were the soft `q_m` (now §R15.8b, where the declared Wilks
+weight loses and the equal-weight soft comparison gains `3%`), `z ≥ 2`, discrete
 outputs, and `K = 10` members — none of which this term advances, and the
 `z ≥ 2` / discrete-output regimes are now the only places where claim merging
 could still pay.

@@ -1579,6 +1579,195 @@ fn claim_vote_core(
     })
 }
 
+/// What one call to [`soft_vote`] or [`answer_vote`] produced.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SoftVoteOutcome {
+    /// The combined distribution over the proposals, `q = Σ_m p_m q_m`.
+    pub q: Vec<f64>,
+    /// Normalised member weights `p_m`, from [`wilks_weights`].
+    pub weights: Vec<f64>,
+    /// The proposal `q` puts the most mass on.
+    pub argmax: usize,
+    /// The `q`-weighted mean of the proposal positions, `Σ_c q_c x_c`.
+    pub mean: Vec<f64>,
+    /// Shannon entropy of `q`, in nats.
+    pub entropy: f64,
+    /// `max_c q_c`.
+    pub top: f64,
+}
+
+fn soft_vote_outcome(
+    q: Vec<f64>,
+    weights: Vec<f64>,
+    positions: &[Vec<f64>],
+) -> Result<SoftVoteOutcome, String> {
+    let dim = positions[0].len();
+    let mut mean = vec![0.0; dim];
+    for (c, x) in positions.iter().enumerate() {
+        for (a, b) in mean.iter_mut().zip(x) {
+            *a += q[c] * b;
+        }
+    }
+    let argmax = (0..q.len())
+        .max_by(|&a, &b| {
+            q[a].partial_cmp(&q[b])
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .unwrap_or(0);
+    let entropy = -q
+        .iter()
+        .filter(|v| **v > 0.0)
+        .map(|v| v * v.ln())
+        .sum::<f64>();
+    let top = q.iter().cloned().fold(0.0, f64::max);
+    Ok(SoftVoteOutcome {
+        q,
+        weights,
+        argmax,
+        mean,
+        entropy,
+        top,
+    })
+}
+
+fn check_soft_vote_inputs(
+    scores: &[Vec<f64>],
+    positions: &[Vec<f64>],
+    penalties: &[f64],
+) -> Result<usize, String> {
+    let k = scores.len();
+    if k == 0 {
+        return Err("distill: soft_vote needs proposals".into());
+    }
+    if scores.iter().any(|row| row.len() != k) {
+        return Err("distill: soft_vote needs a square K x K score matrix".into());
+    }
+    if positions.len() != k {
+        return Err("distill: one position per proposal is required".into());
+    }
+    let dim = positions[0].len();
+    if dim == 0 || positions.iter().any(|p| p.len() != dim) {
+        return Err("distill: proposal positions differ in dimension".into());
+    }
+    if positions.iter().flatten().any(|v| !v.is_finite())
+        || scores.iter().flatten().any(|v| !v.is_finite())
+    {
+        return Err("distill: score-matrix entries must be finite".into());
+    }
+    if penalties.len() != k {
+        return Err("distill: one penalty per member is required".into());
+    }
+    Ok(dim)
+}
+
+/// The plain answer vote: every member puts all of its weight on the single
+/// proposal it scores best, and the proposals collect `q_c = Σ_{m: argmin = c} p_m`.
+///
+/// This is the `T → 0` limit of [`soft_vote`] with `scores[m][c]` the member's
+/// penalty at proposal `c`, and it is the control the soft arm is measured
+/// against: the difference between the two is exactly what scoring every answer
+/// — instead of only choosing one — buys.
+pub fn answer_vote(
+    scores: &[Vec<f64>],
+    positions: &[Vec<f64>],
+    penalties: &[f64],
+    k: usize,
+) -> Result<SoftVoteOutcome, String> {
+    check_soft_vote_inputs(scores, positions, penalties)?;
+    let weights = wilks_weights(penalties, k)?;
+    let mut q = vec![0.0f64; scores.len()];
+    for (m, row) in scores.iter().enumerate() {
+        let mut best = 0usize;
+        for (c, v) in row.iter().enumerate() {
+            if *v < row[best] {
+                best = c;
+            }
+        }
+        q[best] += weights[m];
+    }
+    let total: f64 = q.iter().sum();
+    for v in q.iter_mut() {
+        *v /= total;
+    }
+    soft_vote_outcome(q, weights, positions)
+}
+
+/// The all-see-all two-round probability vote (§R15.8b): every member returns a
+/// distribution over **all** proposals, and the combination is the weighted
+/// mixture of those distributions.
+///
+/// `scores[m][c]` is member `m`'s penalty at proposal `c` (zero at its own
+/// answer in the usual case), and each row becomes
+///
+/// ```text
+/// q_m(c) ∝ exp(−scores[m][c] / (2 σ²)),   σ² = temperature · spread²,
+/// ```
+///
+/// with `spread²` the proposals' mean squared distance from their centroid per
+/// coordinate, so `temperature` is scale-free: one proposal spread is one unit.
+/// The member weights are the Wilks survival weights of `penalties` at `k`
+/// degrees of freedom, the same [`wilks_weights`] the claim rule uses, and the
+/// returned `q = Σ_m p_m q_m` is the combined distribution.  An all-identical
+/// proposal set (zero spread) combines uniformly, which is the same answer the
+/// zero-distance scores give; `temperature` must be finite and positive, and
+/// [`answer_vote`] is the declared `T → 0` control.
+pub fn soft_vote(
+    scores: &[Vec<f64>],
+    positions: &[Vec<f64>],
+    penalties: &[f64],
+    k: usize,
+    temperature: f64,
+) -> Result<SoftVoteOutcome, String> {
+    let dim = check_soft_vote_inputs(scores, positions, penalties)?;
+    if !(temperature.is_finite() && temperature > 0.0) {
+        return Err("distill: the soft-vote temperature must be finite and positive".into());
+    }
+    let weights = wilks_weights(penalties, k)?;
+    let m = scores.len();
+    let mut centre = vec![0.0; dim];
+    for p in positions {
+        for (a, b) in centre.iter_mut().zip(p) {
+            *a += b / m as f64;
+        }
+    }
+    let spread_sq = positions
+        .iter()
+        .map(|p| {
+            p.iter()
+                .zip(&centre)
+                .map(|(v, c)| (v - c) * (v - c))
+                .sum::<f64>()
+        })
+        .sum::<f64>()
+        / (m * dim) as f64;
+    let sigma_sq = temperature * spread_sq;
+    let mut q = vec![0.0f64; m];
+    if !(sigma_sq > 0.0) {
+        for v in q.iter_mut() {
+            *v = 1.0 / m as f64;
+        }
+        return soft_vote_outcome(q, weights, positions);
+    }
+    for (row, &p) in scores.iter().zip(&weights) {
+        let min = row.iter().cloned().fold(f64::INFINITY, f64::min);
+        let mut z = 0.0f64;
+        let mut soft = Vec::with_capacity(m);
+        for &s in row {
+            let v = (-(s - min) / (2.0 * sigma_sq)).exp();
+            z += v;
+            soft.push(v);
+        }
+        for (c, v) in soft.into_iter().enumerate() {
+            q[c] += p * v / z;
+        }
+    }
+    let total: f64 = q.iter().sum();
+    for v in q.iter_mut() {
+        *v /= total;
+    }
+    soft_vote_outcome(q, weights, positions)
+}
+
 #[cfg(test)]
 mod r15_tests {
     use super::*;
@@ -1698,6 +1887,104 @@ mod r15_tests {
         let head = PerRowScaleHead::fit(&rows, &var, 1, 0.01).unwrap();
         assert!(head.scale_sq(&[1.0]).is_err());
         assert!(head.scale_sq(&[1.0, -1.0]).is_err());
+    }
+
+    #[test]
+    fn soft_vote_is_the_weighted_mixture_of_the_scored_rows() {
+        // Two proposals on a line, two members with different penalties: each
+        // row's softmax is hand-checkable and the combination is their average.
+        let positions = vec![vec![0.0], vec![1.0]];
+        let scores = vec![vec![0.0, 1.0], vec![1.0, 0.0]];
+        // spread² = 0.25, so σ² = 0.25 at temperature one.
+        let out = soft_vote(&scores, &positions, &[0.0, 0.1], 8, 1.0).unwrap();
+        // k = 8 makes the Wilks weights near-uniform but not exactly so.
+        assert!((out.weights.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+        assert!(out.weights[0] > out.weights[1]);
+        let e = (-1.0f64 / 0.5).exp();
+        let row0 = [1.0 / (1.0 + e), e / (1.0 + e)];
+        let row1 = [e / (1.0 + e), 1.0 / (1.0 + e)];
+        for c in 0..2 {
+            let want = out.weights[0] * row0[c] + out.weights[1] * row1[c];
+            assert!((out.q[c] - want).abs() < 1e-12, "{:?}", out.q);
+        }
+        assert!((out.q.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+        assert_eq!(out.argmax, 0);
+        assert!((out.mean[0] - out.q[1]).abs() < 1e-12);
+        let want_entropy = -out.q.iter().map(|v| v * v.ln()).sum::<f64>();
+        assert!((out.entropy - want_entropy).abs() < 1e-12);
+        assert!((out.top - out.q[0]).abs() < 1e-12);
+        // Equal penalties are equal weights at any k.
+        let flat = soft_vote(&scores, &positions, &[0.2, 0.2], 2, 1.0).unwrap();
+        assert!((flat.weights[0] - 0.5).abs() < 1e-12);
+        // The zero-spread case is uniform, which is also the zero-score limit.
+        let same = soft_vote(&scores, &vec![vec![0.5], vec![0.5]], &[0.0, 0.0], 1, 1.0).unwrap();
+        assert!((same.q[0] - 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn soft_vote_recovers_the_answer_vote_as_the_temperature_vanishes() {
+        // Three proposals, three members that each prefer their own answer: the
+        // cold limit is the plain answer vote, and with equal penalties that is
+        // one third of the mass per proposal.
+        let positions = vec![vec![0.0], vec![1.0], vec![3.0]];
+        let mut scores = vec![vec![0.0f64; 3]; 3];
+        for (m, row) in scores.iter_mut().enumerate() {
+            for (c, s) in row.iter_mut().enumerate() {
+                if c != m {
+                    let d = positions[m][0] - positions[c][0];
+                    *s = 0.5 * d * d;
+                }
+            }
+        }
+        let hot = answer_vote(&scores, &positions, &[0.0, 0.0, 0.0], 2).unwrap();
+        let cold = soft_vote(&scores, &positions, &[0.0, 0.0, 0.0], 2, 1e-9).unwrap();
+        for c in 0..3 {
+            assert!((hot.q[c] - 1.0 / 3.0).abs() < 1e-12);
+            assert!((cold.q[c] - hot.q[c]).abs() < 1e-8, "{:?}", cold.q);
+        }
+        // Cold: one vote per member, three proposals with equal weight — the
+        // uniform distribution, which is the most spread a three-point vote can
+        // be.  Warm: every row is nearly flat, so the mixture stays near uniform
+        // but leans toward each member's own answer, so its entropy is lower.
+        assert!(
+            (cold.entropy - 3f64.ln()).abs() < 1e-8,
+            "{}",
+            cold.entropy
+        );
+        let warm = soft_vote(&scores, &positions, &[0.0, 0.0, 0.0], 2, 4.0).unwrap();
+        assert!(
+            warm.entropy < cold.entropy - 1e-6 && warm.top > 1.0 / 3.0,
+            "{} {} {}",
+            warm.entropy,
+            cold.entropy,
+            warm.top
+        );
+        // A member that is visibly worse loses weight, and its preferred answer
+        // loses mass with it.
+        let weighted = answer_vote(&scores, &positions, &[0.0, 0.0, 5.0], 8).unwrap();
+        assert!(weighted.q[2] < weighted.q[0], "{:?}", weighted.q);
+    }
+
+    #[test]
+    fn soft_vote_refuses_degenerate_requests() {
+        let positions = vec![vec![0.0, 0.0], vec![1.0, 1.0]];
+        let scores = vec![vec![0.0, 1.0], vec![1.0, 0.0]];
+        let p = [0.0, 0.1];
+        assert!(soft_vote(&scores, &positions, &p, 1, 1.0).is_ok());
+        assert!(soft_vote(&[], &[], &[], 1, 1.0).is_err());
+        assert!(soft_vote(&scores, &positions, &[0.0], 1, 1.0).is_err());
+        assert!(soft_vote(&scores, &positions[..1], &p, 1, 1.0).is_err());
+        assert!(soft_vote(&scores, &positions, &p, 1, 0.0).is_err());
+        assert!(soft_vote(&scores, &positions, &p, 1, -1.0).is_err());
+        assert!(soft_vote(&scores, &positions, &p, 1, f64::NAN).is_err());
+        assert!(soft_vote(&scores, &positions, &p, 0, 1.0).is_err());
+        let ragged = vec![vec![0.0, 1.0], vec![1.0]];
+        assert!(answer_vote(&ragged, &positions, &p, 1).is_err());
+        let not_square = vec![vec![0.0, 1.0, 2.0], vec![1.0, 0.0, 1.0]];
+        assert!(answer_vote(&not_square, &positions, &p, 1).is_err());
+        let bad_positions = vec![vec![0.0, f64::NAN], vec![1.0, 1.0]];
+        assert!(answer_vote(&scores, &bad_positions, &p, 1).is_err());
+        assert!(answer_vote(&scores, &positions, &[f64::INFINITY, 0.0], 1).is_err());
     }
 
     #[test]
