@@ -11090,13 +11090,18 @@ answers keeps `≥ 1%` of the mass — what moves is a small systematic pull tow
 the proposals several members endorse, i.e. a soft medoid at the margin of the
 mean rather than a replacement for it.
 
-**Finding 3 — the gain is monotone in the declared temperature grid and the
-`τ → ∞` limit is the baseline by construction, so the grid brackets the optimum
-from below.** Every `q_m` flattens toward `1/K` as `τ` grows, and at `τ = ∞`
-`q` is exactly uniform, i.e. the equal-weight mean; measured, the gain rises
-`0.0005 → 0.0034 → 0.0046` over `τ = 0.25 → 1 → 4` at `K = 10`. The declared
-grid therefore contains no interior maximum, and a wider `τ` grid is the next
-test rather than another head.
+**Finding 3 — the gain rises to `τ = 4` and the `τ → ∞` limit is the baseline
+by construction; the widened grid (`wide_tau`, below) puts the maximum at
+`τ = 4`, so the declared grid brackets the optimum exactly rather than from
+below.** Every `q_m` flattens toward `1/K` as `τ` grows, and at `τ = ∞` `q` is
+exactly uniform, i.e. the equal-weight mean; measured, the gain rises
+`0.0005 → 0.0034 → 0.0046` over `τ = 0.25 → 1 → 4` at `K = 10`. The extension
+in `logs/pcnl_r15_gates/soft_vote_wide_tau.log` adds `τ ∈ {8, 16, 64}` and
+finds `−0.003209 / −0.001903 / −0.000543` at `K = 10`
+(`−0.002381 / −0.001358 / −0.000375` at `K = 5`), i.e. a monotone decay back to
+the baseline after `4`. The earlier reading — "no interior maximum, so widen
+`τ`" — is **refuted** by that run: `τ = 4` is the maximum of the measured grid,
+and no head is needed.
 
 **Finding 4 — `answer_vote` reproduces the mean exactly at equal weights,** which
 is the implementation invariant the two-round structure predicts: the one-hot
@@ -11115,8 +11120,27 @@ combination method for this harness; it fixes the mechanism: the Wilks weight is
 scale-sensitive across independent trainings, and the soft vote's gain comes
 from down-weighting proposals few members endorse, not from the `χ²` penalty.
 
-**Not executed by this entry:** `K > 10`, `τ > 4`, other member shapes and
-objectives (all members here are `25,618`-parameter label-trained students on
+**Extension — the widened temperature grid (2026-12-07).** Declared after
+finding 3, run on the same members and rows with `τ ∈ {0.25, 1, 4, 8, 16, 64}`
+as the only change (`r15_soft_vote wide`; log
+`logs/pcnl_r15_gates/soft_vote_wide_tau.log`). Equal-weight soft deltas against
+the equal-weight mean, paired over the three families:
+
+| `K` | `0.25` | `1` | `4` | `8` | `16` | `64` |
+|---|---|---|---|---|---|---|
+| `5` | `−0.000046 ± 0.000165` | `−0.002897 ± 0.000788` | `−0.003656 ± 0.001049` | `−0.002381 ± 0.000657` | `−0.001358 ± 0.000364` | `−0.000375 ± 0.000098` |
+| `10` | `−0.000544 ± 0.000109` | `−0.003437 ± 0.000475` | `−0.004640 ± 0.000686` | `−0.003209 ± 0.000450` | `−0.001903 ± 0.000254` | `−0.000543 ± 0.000069` |
+
+The optimum is `τ = 4` at both `K`, and the curve returns to the baseline as
+`τ → ∞`: at `τ = 64` the gain is `0.25 %` / `0.38 %` of the baseline and the
+paired `se` is small only because all three families converge on that same
+near-zero value, so `se_units` keeps rising (`3.8` / `7.9`) at an effect size
+that is no longer material. The Wilks arms stay negative at every `τ`. This is
+the whole of the declared extension: no new head, no new members, and the
+`τ = 4` row reproduces §R15.8b to the printed digits.
+
+**Still not executed:** `K > 10`, other member shapes
+and objectives (all members here are `25,618`-parameter label-trained students on
 one fixture), per-row penalties `Φ_m(r)` instead of a fit-row aggregate, and
 discrete/token answers, which is where the rule's original motivation lived.
 
@@ -11310,15 +11334,106 @@ fixtures provide labels only), `M > 3`, streams longer than four rounds, per-mem
 caps, a non-diagonal Gaussian carry inside the kernel, and any Lean obligation (`S3`'s
 `gaussKLDiag` is used as a Rust formula here, not re-proved).
 
-## R15.4 Phase 2 — status reconciled against this ledger (2026-12-07)
+## R15.4 Phase 2 — the scaled transformer-RL campaign (executed 2026-12-07)
 
-**Not executed.** `R15.4` Phase 2 has no campaign, no log, no `examples/r15_transformer_rl.rs`,
-and no earlier entry: §R15.4 above is Phase 1 only. Two things Phase 2 was to add *do*
-already exist and should not be re-counted as its results: `tests/r15_parity.rs` pins `S5`'s
-`½·R_span·H(H+1)` horizon factor, and `src/constrained.rs`'s persistent trust radius is
-Phase 1's. What is missing is the corpus scale-up, the mixed-pool/DAgger distillation, and
-the per-step worst-case KL fed into that bound. The packet is not a CI row and no gate
-script names it; nothing in it is claimed as measured, and no partial result is promoted.
+`examples/r15_transformer_rl.rs` → `logs/pcnl_r15_gates/transformer_rl.log` (90 printed
+lines, exit 0, ~20 min). Declared before the first run: corpus `(96, 16, 16)` trajectories of
+horizon `8` = `768` train / `128` test transitions against `704` (`d = 8`) / `224` (`d = 4`)
+parameters — `1.09` transitions per parameter against Phase 1's `0.28`; three seed families
+(`701/702/703`) × two members; `250` Adam steps at `lr = 2e-3`; `κ_R = 15 000`, `γ = 0.95`,
+`H = 2` on the length-1 tier; `τ` = the two members' mean train NLL + `0.05` (`0.821773` /
+`0.811240` / `0.825159`), `R_floor` = mean `R̂` + `0.03`, both fixed by the NLL tier before
+any return-aware fit; `24` rollout starts per arm per split (common starts and action-noise
+seeds across arms); `16` visitation episodes; `600` distillation steps at `lr = 0.02`.
+
+### Library promotion (item 1)
+
+`src/policy_rl.rs` (new, `pub mod policy_rl`) takes `state_batch`, `probs_of`, `policy_at`,
+`ensemble_at`, `TransformerReturnTarget` (now `new(..., actions)` instead of reading
+action count from `DTShapes`), `ConstrainedTransformer`, `START_JITTER`/`START_JITTER_TRIES`,
+`jittered_feasible_start`, `RETURN_FOLDS`, `member_return_states`, `visitation(..., actions, ...)`
+and `kl_tv` out of the example, with `6` unit tests (all pass; the `pcnl` lib suite is
+`291 passed / 0 failed`). The promotion is arithmetically inert on the one log that grades
+the moved code: `./scripts/check-pcnl-r14-gates policy-scaling` replays
+**`policy-scaling ok (50 summary lines)`, exit 0**.
+
+### Corpus scale-up closes Phase 1's overfitting (item 2)
+
+Phase 1's per-step arm was train NLL `0.43805` against held-out `1.93679` (family `701`),
+a `1.499` gap. At four times the corpus the same tier gives train `0.7718` (read back as
+`τ − 0.05`) against test `0.775984`, a gap of `0.0042`; across families the test NLL is
+`0.768949 ± 0.004935`. The overfitting regime Phase 1 identified is left behind at this
+scale, as the packet predicted.
+
+### Return-aware against NLL at scale
+
+The per-step return-aware tier (`κ_R = 15 000`) is not separable from the NLL tier on return:
+nominal `−3.250189 ± 0.582508` against `−3.545472 ± 0.674352` (`+0.295`, better in `3/3`
+families: `+0.265` / `+0.094` / `+0.526`), shifted `−6.114402 ± 1.024458` against
+`−6.524514 ± 1.198975` (`+0.410`, `2/3` families: `+0.992` / `+0.443` / `−0.205`), at a test
+NLL cost of `0.823038 ± 0.009369` against `0.768949 ± 0.004935` (`+0.054`). Every printed SE
+is a rollout SE of order `1`, so the point ordering is consistent (return improves, NLL pays)
+and the arms are not separated at `2 se`; the paired-by-start estimate exists in the design
+but is not logged, and that is a limitation of this record, not a result.
+
+### Full-sequence RTG conditioning and the compact width
+
+The `dt_forward` sequence tier is **worse** than the length-1 tier at this corpus and budget:
+test NLL `1.033324 ± 0.044931` (`d = 8`) and `0.986790 ± 0.034673` (`d = 4`) against
+`0.768949 ± 0.004935`; returns `−4.049815 ± 0.701135` / `−6.402483 ± 0.994391` (`d = 8`) and
+`−4.106852 ± 0.658475` / `−7.057205 ± 1.178842` (`d = 4`) nominal/shifted. Member diversity
+on the test states is where the sequence tiers differ from Phase 1: mean pairwise TV `0.306690`
+(`d = 8`) and `0.200845` (`d = 4`) against `0.086439` (per-step NLL) and `0.107451`
+(per-step return-aware). Conditioning on history and the RTG token buys diversity, not
+accuracy, and the compact width is not worse on NLL but is slightly worse on shifted return.
+
+### Per-step BMA against once-per-episode member draws
+
+Per-step mixture NLL is below the once-per-episode draw in `3/3` families
+(`−0.054000` / `−0.037556` / `−0.032542`) and the return delta is `+0.121046 ± 0.085975`
+(`1.4 se`, BMA better in `2/3` families: `+0.078532` / `+0.286592` / `−0.001987`) — both
+metrics agree in sign and neither clears `2 se` at `24` starts × `3` families. On the
+length-1 tier the two readouts coincide by construction (one scored step per sequence), which
+the log prints as `bma_minus_episode=+0.000000`.
+
+### Mixed-pool distillation is null, and `S5`'s bound does not bind
+
+Against the filled-in `½·R_span·H(H+1)·√(KL/2)` bound (`R_span = 10.809000`, so the horizon
+factor is `36`):
+
+| student | pool | `kl_vis` | `tv_vis` | `worst_kl` | bound |
+|---|---|---|---|---|---|
+| `same` (`704`) | visited | `0.001008 ± 0.000318` | `0.009337–0.013709` | `0.004083–0.024401` | `17.58–42.98` |
+| `same` (`704`) | mixed | `0.001219 ± 0.000310` | `0.009755–0.016569` | `0.013727–0.015700` | `32.24–34.48` |
+| `compressed` (`224`) | visited | `0.003174 ± 0.000573` | `0.017949–0.024834` | `0.012591–0.052427` | `30.88–63.00` |
+| `compressed` (`224`) | mixed | `0.003192 ± 0.000457` | `0.019598–0.023837` | `0.022030–0.065578` | `40.84–70.46` |
+
+- **The mixed pool does not close Phase 1's off-visitation gap** — it is a wash: same width
+  `+0.000211` (mixed better in `1/3` families), compressed `+0.000018` (mixed better in `2/3`),
+  both inside their own SEs. Adding perturbed copies and one DAgger round of the initial
+  student's own rollout states (pool sizes `61–70` → `232–257`) does not measurably move the
+  visitation-weighted KL, so the Phase 1 deficit is not a "the pool only contains states the
+  teacher visits" problem at this scale.
+- All `12` student rows satisfy `kl_vis ≤ τ` (`τ = 0.811–0.825`). At `KL ≤ 0.004` that clause
+  is not a discriminating test and is recorded as passed-but-uninformative, not as a win.
+- **The bound is valid and non-identifying at `H = 8`.** With `worst_kl` in
+  `0.004083–0.065578` the exact horizon-scaled bound is `17.58–70.46`, i.e. `2.5–20×` the whole
+  return scale of the campaign (mean returns `−3.25` to `−7.06`). The `½H(H+1)` factor Phase 1
+  omitted is now applied and the honest reading is that at this horizon the inequality needs
+  `KL_max ≲ 10⁻³` before it says anything; the smallest bound measured here is already larger
+  than any return difference it is supposed to bound. That is a negative for the metric, not
+  for the inequality.
+
+### Declared reductions (fixed before the run)
+
+Three seed families × two members, not five; no transformer hit-and-run or constrained tier
+(Phase 1's `FeasibleReturn` is unchanged and stays its recorded result, per `S9`); no
+`κ_R × H` curve; the full-sequence tiers are NLL-trained only, so the return-aware objective
+is measured on the length-1 tier where `TransformerReturnTarget` was validated; returns are
+undiscounted sums over `H = 8`; the visited and mixed pools are scored on their own weighted
+distributions, so the two `kl_vis` columns are not a common-set comparison; the printed
+rollout SEs are unpaired across arms; no Lean obligation was compiled or checked; the packet
+is **not** a CI row and no gate script names it.
 
 `R15.5` is no longer in this reconciliation: it is executed above, and its two runs are
 `logs/pcnl_r15_gates/shift_stream.log` and `shift_stream_loose_tau.log`.
