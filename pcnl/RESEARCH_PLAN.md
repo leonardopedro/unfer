@@ -783,7 +783,7 @@ task is nearly free. Everything here is **proposed**.
    target's own diagonal drops the `x`-conditioned KL to `0.732`, and the legacy head's scales
    are `0.024` against a target RMS spread of `0.089–0.119`, ~`4×` too small. The arm is
    therefore re-specified as (a) a **joint** scale+shape head whose scales are predicted
-   directly from `x` (as the `gauss-kl` head already does) rather than borrowed from a
+   directly from `x` (as the `gauss-kl` head already does) rather than taken from the
    mean-affine map, and (b) scored with `gaussian_kl_dense` against the member covariance,
    which the marginal `cov90` cannot substitute for.
 
