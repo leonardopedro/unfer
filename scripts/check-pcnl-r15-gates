@@ -5,7 +5,8 @@
 # `distill-ood` (R15.1 class-holdout), `categorical-kl` (R15.2 real labels) and
 # `categorical-kl-cos` (R15.2 nGPT-lite), `shell-geometry` (R15.3 boundary-layer
 # sweep), `shell-compare` (R15.3 sampler audit), `shell-softplus` (R15.3
-# smooth-hinge layer) and `shell-flat` (R15.3d flat-inside hinge) rows carry
+# smooth-hinge layer), `shell-flat` (R15.3d flat-inside hinge) and
+# `shift-stream` (R15.5 binding shift stream) rows carry
 # `logs/pcnl_r15_gates` as their directory, so no comparison logic is
 # duplicated.
 #
@@ -22,14 +23,16 @@
 #   ./scripts/check-pcnl-r15-gates shell-compare      # the R15.3 sampler audit
 #   ./scripts/check-pcnl-r15-gates shell-softplus     # the R15.3 soft-hinge layer
 #   ./scripts/check-pcnl-r15-gates shell-flat         # the R15.3d flat-inside layer
+#   ./scripts/check-pcnl-r15-gates shift-stream       # the R15.5 binding shift stream
 #   ./scripts/check-pcnl-r15-gates --compare-only LOG
 #                                                   # compare a captured replay
 #
-# All nine rows are `SLOW_ROWS` entries upstream: `policy-scaling` is ~3.5 min
+# All ten rows are `SLOW_ROWS` entries upstream: `policy-scaling` is ~3.5 min
 # on 12 cores, the two R15.1 campaigns are 17 min (ID) and 13 min
 # (class-holdout) each, the R15.2 campaigns are ~5 min (real labels) and ~1 min
-# (cosine), and the R15.3 rows are ~3 min (κ sweep), ~10 min (sampler audit),
-# ~11 min (soft-hinge layer) and ~11 min (flat-inside layer), so the plain R14
+# (cosine), the R15.3 rows are ~3 min (κ sweep), ~10 min (sampler audit),
+# ~11 min (soft-hinge layer) and ~11 min (flat-inside layer), and the R15.5
+# shift stream is ~10 min, so the plain R14
 # sweep skips them and they are replayed only when named, which is what this
 # wrapper does.
 #
@@ -77,7 +80,7 @@ done
 if [ -n "$row" ]; then
   rows=("$row")
 elif [ "$check_manifest" = 1 ] || [ "$list_mode" = 1 ]; then
-  rows=(policy-scaling distill-gap distill-ood categorical-kl categorical-kl-cos shell-geometry shell-compare shell-softplus shell-flat)
+  rows=(policy-scaling distill-gap distill-ood categorical-kl categorical-kl-cos shell-geometry shell-compare shell-softplus shell-flat shift-stream)
 else
   rows=(policy-scaling)
 fi

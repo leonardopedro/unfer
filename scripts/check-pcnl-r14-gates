@@ -96,6 +96,7 @@ SLOW_ROWS=(
   "shell-compare|r15_shell_geometry|shell_geometry_compare|logs/pcnl_r15_gates|compare"
   "shell-softplus|r15_shell_geometry|shell_softplus|logs/pcnl_r15_gates|softplus"
   "shell-flat|r15_shell_geometry|shell_flat_hinge|logs/pcnl_r15_gates|flat"
+  "shift-stream|r15_shift_stream|shift_stream|logs/pcnl_r15_gates"
 )
 ALL_ROWS=("${ROWS[@]}" "${SLOW_ROWS[@]}")
 
@@ -149,7 +150,7 @@ command -v python3 >/dev/null 2>&1 || { echo "check-pcnl-r14-gates: python3 not 
 
 # Summary lines: everything that carries a measured number or a verdict,
 # excluding wall-clock and host-noise bookkeeping.
-SUMMARY_RE='^(r14_gate=|r14=|r15_1_ood=|r15_1=|r15_2_cos=|r15_2=|r15_3_cmp=|r15_3=|r15=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|family=|sharp_gibbs|satisficing |distillation |distill_fit |curve |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)'
+SUMMARY_RE='^(r14_gate=|r14=|r15_1_ood=|r15_1=|r15_2_cos=|r15_2=|r15_3_cmp=|r15_3=|r15_5=|r15=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|family=|sharp_gibbs|satisficing |distillation |distill_fit |curve |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)'
 
 # Keys whose values are wall-clock or free-form and must not be compared.
 # `latency_ms=` is blanked inside `compare` instead (line-level exclusion would
@@ -520,6 +521,35 @@ shape_ok() {
     done
     grep -qx 'runtime_ok' "$file" || return 1
     ;;
+  shift-stream)
+    # R15.5's binding-budget shift stream (log under logs/pcnl_r15_gates/):
+    # four rounds over two corpora, five arms, three seed families, and the
+    # `tau = 0.1` ceiling at which the declared warm cap binds.  A log from the
+    # loose `tau = 0.75` run fails the protocol line, and one from a campaign
+    # whose cap does not bind fails the three `warm_budget` rows, which is the
+    # packet's acceptance clause.
+    grep -qE '^r15_5=stream shapes=57378 members=3 families=3 rounds=4 plan=\[\(0, 0\), \(0, 1\), \(1, 0\), \(1, 1\)\] domains=.* noise=0\.05 tau=0\.1 kappa_strict=2000000 warm_steps_cap=120 warm_lr=0\.02 ' "$file" || return 1
+    grep -qE ' hitrun_moves=30 hitrun_draws=6 adam_steps=300 carry_shrink=0\.5 carry_inflate=2 lowrank_rank=8$' "$file" || return 1
+    [ "$(grep -cE '^r15_5=round seed=[0-9]+ round=[0-3] arm=(ensemble-carried|ensemble-lowrank|ensemble-joint|point-prefix|batch-only) ' "$file")" -eq 60 ] || return 1
+    [ "$(grep -cE '^r15_5=movement seed=[0-9]+ round=[0-3] carried_accept=' "$file")" -eq 12 ] || return 1
+    [ "$(grep -cE '^r15_5=prior_shift seed=[0-9]+ round=[1-3] ' "$file")" -eq 9 ] || return 1
+    [ "$(grep -cE '^r15_5=aggregate arm=[a-z-]+ round=[0-3] test_slice=[0-3] kind=(current|retained) ' "$file")" -eq 50 ] || return 1
+    [ "$(grep -cE '^r15_5=aggregate arm=[a-z-]+ round=[0-3] in_region_mean=' "$file")" -eq 20 ] || return 1
+    [ "$(grep -cE '^r15_5=forgetting arm=' "$file")" -eq 20 ] || return 1
+    [ "$(grep -cE '^r15_5=paired ' "$file")" -eq 50 ] || return 1
+    [ "$(grep -cE '^r15_5=pooled ' "$file")" -eq 5 ] || return 1
+    [ "$(grep -cE '^r15_5=warm_steps arm=' "$file")" -eq 12 ] || return 1
+    [ "$(grep -cE '^r15_5=wall arm=' "$file")" -eq 20 ] || return 1
+    [ "$(grep -cE '^r15_5=family_wall family=' "$file")" -eq 3 ] || return 1
+    grep -qE '^r15_5=family_wall_mean seconds=(#|[0-9.]+)$' "$file" || return 1
+    grep -qE '^r15_5=kl_summary kl_carry_mean=[0-9.]+ kl_carry_se=[0-9.]+ kl_fitted_mean=[0-9.]+ kl_fitted_se=[0-9.]+ pairs=9$' "$file" || return 1
+    # The acceptance clause, pinned as measured: no ensemble arm reaches the
+    # ceiling on all 36 entries, so the warm cap genuinely binds.
+    grep -qE '^r15_5=warm_budget arm=ensemble-carried entries=36 ceiling=26 ceiling_fraction=0\.7222 cap_bound=true$' "$file" || return 1
+    grep -qE '^r15_5=warm_budget arm=ensemble-joint entries=36 ceiling=21 ceiling_fraction=0\.5833 cap_bound=true$' "$file" || return 1
+    grep -qE '^r15_5=warm_budget arm=ensemble-lowrank entries=36 ceiling=9 ceiling_fraction=0\.2500 cap_bound=true$' "$file" || return 1
+    grep -qx 'runtime_ok' "$file" || return 1
+    ;;
   esac
   return 0
 }
@@ -562,7 +592,7 @@ log_path, new_path, band, structure = sys.argv[1], sys.argv[2], float(sys.argv[3
 # delta would otherwise tokenise as `+#` against `#` and fail --structure,
 # which is documented to compare keys only.
 num = re.compile(r'[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?')
-summary = re.compile(r'^(r14_gate=|r14=|r15_1_ood=|r15_1=|r15_2_cos=|r15_2=|r15_3_cmp=|r15_3=|r15=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|family=|sharp_gibbs|satisficing |distillation |distill_fit |curve |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)')
+summary = re.compile(r'^(r14_gate=|r14=|r15_1_ood=|r15_1=|r15_2_cos=|r15_2=|r15_3_cmp=|r15_3=|r15_5=|r15=|target |target_identity=|ref |T=|control |swa |midpoint|gate=|warm_norm|warm_entry|mobility|aggregate |arm=|family=|sharp_gibbs|satisficing |distillation |distill_fit |curve |contrast |paired |fidelity |movement |return_floor|forgetting |ensemble_draw |runtime_ok)')
 
 def rows(path):
     out = []
@@ -581,6 +611,9 @@ def rows(path):
             # pretending a loaded replay reproduces a wall clock.
             for key in ("energy_ms", "energy_and_grad_ms", "speedup"):
                 line = re.sub(rf"\b{key}=\S+", f"{key}=#", line)
+            # R15.5's per-arm and per-family wall clocks are host-timed; only the
+            # measured counts and losses around them are compared.
+            line = re.sub(r"\bseconds(_mean)?=\S+", "seconds=#", line)
             if summary.match(line):
                 out.append(line)
     return out
