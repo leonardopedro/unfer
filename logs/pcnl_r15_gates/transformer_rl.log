@@ -62,6 +62,14 @@ r15_4b=distill family=703 student=same params=704 pool=visited states=66 kl_vis=
 r15_4b=distill family=703 student=same params=704 pool=mixed states=248 kl_vis=0.001466 tv_vis=0.016569 worst_kl=0.014611 bound=33.259728 kl_le_tau=true tau=0.825159
 r15_4b=distill family=703 student=compressed params=224 pool=visited states=66 kl_vis=0.003751 tv_vis=0.023672 worst_kl=0.022898 bound=41.635818 kl_le_tau=true tau=0.825159
 r15_4b=distill family=703 student=compressed params=224 pool=mixed states=248 kl_vis=0.003691 tv_vis=0.022998 worst_kl=0.065578 bound=70.461667 kl_le_tau=true tau=0.825159
+r15_4b=paired family=701 split=nominal contrast=per-step-return_vs-per-step-nll delta=+0.265135 se=0.216568 starts=24
+r15_4b=paired family=702 split=nominal contrast=per-step-return_vs-per-step-nll delta=+0.094280 se=0.105708 starts=24
+r15_4b=paired family=703 split=nominal contrast=per-step-return_vs-per-step-nll delta=+0.526437 se=0.481142 starts=24
+r15_4b=paired_contrast contrast=per-step-return_vs-per-step-nll split=nominal delta_mean=+0.295284 se=0.125660 families=3 starts=24 separates=true
+r15_4b=paired family=701 split=shifted contrast=per-step-return_vs-per-step-nll delta=+0.992235 se=0.686717 starts=24
+r15_4b=paired family=702 split=shifted contrast=per-step-return_vs-per-step-nll delta=+0.443084 se=0.332163 starts=24
+r15_4b=paired family=703 split=shifted contrast=per-step-return_vs-per-step-nll delta=-0.204984 se=0.113807 starts=24
+r15_4b=paired_contrast contrast=per-step-return_vs-per-step-nll split=shifted delta_mean=+0.410112 se=0.346000 families=3 starts=24 separates=false
 r15_4b=aggregate arm=fullseq-nll split=test metric=test_nll mean=1.033324 se=0.044931
 r15_4b=aggregate arm=fullseq-nll-d4 split=test metric=test_nll mean=0.986790 se=0.034673
 r15_4b=aggregate arm=per-step-nll split=test metric=test_nll mean=0.768949 se=0.004935

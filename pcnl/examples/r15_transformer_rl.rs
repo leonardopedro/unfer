@@ -17,7 +17,10 @@
 //!   token.  Both are `dt_forward` policies; the difference is the conditional.
 //! * **Return-aware against plain NLL at scale.** The Phase 1 objective
 //!   (`policy_rl::TransformerReturnTarget`, `H = 2`, `κ_R = 15 000`) fitted by
-//!   gradient on the length-1 tier, against the same tier fitted on NLL.
+//!   gradient on the length-1 tier, against the same tier fitted on NLL.  The
+//!   two are rolled out from identical starts under identical action-noise
+//!   seeds, so the contrast is reported paired by start and clustered by seed
+//!   family, with a declared `separates` verdict.
 //! * **BMA vs once-per-episode member draws.** With two independently
 //!   initialised members per family, the readout is compared as a per-step
 //!   Bayesian model average (every member votes at every step) against drawing
@@ -540,6 +543,9 @@ fn main() {
 
     let mut nll_rows: BTreeMap<(String, &'static str), Vec<f64>> = BTreeMap::new();
     let mut return_rows: BTreeMap<(String, &'static str), Vec<f64>> = BTreeMap::new();
+    // The same returns keyed by family as well, so the return-aware/NLL
+    // contrast can be paired on the shared rollout starts.
+    let mut start_returns: BTreeMap<(String, &'static str, u64), Vec<f64>> = BTreeMap::new();
     let mut paired_rows: BTreeMap<(String, String), Vec<(f64, usize)>> = BTreeMap::new();
     let mut distill_rows: BTreeMap<(String, String), Vec<f64>> = BTreeMap::new();
     let mut diversity: BTreeMap<String, Vec<f64>> = BTreeMap::new();
@@ -690,6 +696,10 @@ fn main() {
                     .entry(((*name).to_string(), kind))
                     .or_default()
                     .extend(values.iter().copied());
+                start_returns
+                    .entry(((*name).to_string(), kind, family))
+                    .or_default()
+                    .extend(values.iter().copied());
                 println!(
                     "r15_4b=return family={family} arm={name} split={kind} mean={m:.6} se={se:.6} starts={ROLLOUTS}"
                 );
@@ -805,6 +815,39 @@ fn main() {
                     .push(bound);
             }
         }
+    }
+
+    // --- Return-aware against the NLL baseline, paired by rollout start.
+    // Both arms roll out from the identical start under the identical
+    // action-noise seed (`family * 131 + i`), so the estimand is the mean of
+    // the per-start differences rather than a difference of pooled means:
+    // pairing removes the start-to-start variance that dominates the unpaired
+    // SEs.  The aggregate is the mean of the three family deltas with the
+    // family as the cluster; `separates` is the declared rule that this
+    // interval excludes zero at two standard errors.
+    for split in ["nominal", "shifted"] {
+        let mut family_deltas = Vec::new();
+        for &family in &FAMILIES {
+            let treat = start_returns.get(&("per-step-return".to_string(), split, family));
+            let base = start_returns.get(&("per-step-nll".to_string(), split, family));
+            let (treat, base) = match (treat, base) {
+                (Some(t), Some(b)) => (t, b),
+                _ => continue,
+            };
+            let diffs: Vec<f64> = treat.iter().zip(base).map(|(a, b)| a - b).collect();
+            let (m, se) = mean_se(&diffs);
+            println!(
+                "r15_4b=paired family={family} split={split} contrast=per-step-return_vs-per-step-nll delta={m:+.6} se={se:.6} starts={}",
+                diffs.len()
+            );
+            family_deltas.push(m);
+        }
+        let (m, se) = mean_se(&family_deltas);
+        let separates = m.abs() > 2.0 * se;
+        println!(
+            "r15_4b=paired_contrast contrast=per-step-return_vs-per-step-nll split={split} delta_mean={m:+.6} se={se:.6} families={} starts={ROLLOUTS} separates={separates}",
+            family_deltas.len()
+        );
     }
 
     // --- Aggregates over the three families.
