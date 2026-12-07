@@ -11336,8 +11336,8 @@ caps, a non-diagonal Gaussian carry inside the kernel, and any Lean obligation (
 
 ## R15.4 Phase 2 — the scaled transformer-RL campaign (executed 2026-12-07)
 
-`examples/r15_transformer_rl.rs` → `logs/pcnl_r15_gates/transformer_rl.log` (90 printed
-lines, exit 0, ~20 min). Declared before the first run: corpus `(96, 16, 16)` trajectories of
+`examples/r15_transformer_rl.rs` → `logs/pcnl_r15_gates/transformer_rl.log` (98 printed
+lines, exit 0; the first run took `~20 min`, a replay on this host `~3 min`). Declared before the first run: corpus `(96, 16, 16)` trajectories of
 horizon `8` = `768` train / `128` test transitions against `704` (`d = 8`) / `224` (`d = 4`)
 parameters — `1.09` transitions per parameter against Phase 1's `0.28`; three seed families
 (`701/702/703`) × two members; `250` Adam steps at `lr = 2e-3`; `κ_R = 15 000`, `γ = 0.95`,
@@ -11367,14 +11367,35 @@ scale, as the packet predicted.
 
 ### Return-aware against NLL at scale
 
-The per-step return-aware tier (`κ_R = 15 000`) is not separable from the NLL tier on return:
-nominal `−3.250189 ± 0.582508` against `−3.545472 ± 0.674352` (`+0.295`, better in `3/3`
-families: `+0.265` / `+0.094` / `+0.526`), shifted `−6.114402 ± 1.024458` against
-`−6.524514 ± 1.198975` (`+0.410`, `2/3` families: `+0.992` / `+0.443` / `−0.205`), at a test
-NLL cost of `0.823038 ± 0.009369` against `0.768949 ± 0.004935` (`+0.054`). Every printed SE
-is a rollout SE of order `1`, so the point ordering is consistent (return improves, NLL pays)
-and the arms are not separated at `2 se`; the paired-by-start estimate exists in the design
-but is not logged, and that is a limitation of this record, not a result.
+The per-step return-aware tier (`κ_R = 15 000`) is rolled out from the same `24` starts as the
+NLL tier under the same action-noise seeds (`family * 131 + i`), so the contrast is reported
+**paired by start**, per family, and then clustered on the seed family. `separates` is the
+rule declared before the run: the family-clustered interval excludes zero at two standard
+errors.
+
+Unpaired arm means: nominal `−3.545472 ± 0.674352` (NLL) against `−3.250189 ± 0.582508`
+(return-aware), shifted `−6.524514 ± 1.198975` against `−6.114402 ± 1.024458`, at a test NLL
+cost of `0.823038 ± 0.009369` against `0.768949 ± 0.004935` (`+0.054`). Combining those two
+independent-looking arm SEs gives `0.89` nominal and `1.58` shifted, which is the interval the
+first record used and why it read as "not separable".
+
+Paired, the nominal `+0.295284` **separates** (`± 0.125660`, `2.35 se`); the shifted
+`+0.410112` does not (`± 0.346000`, `1.19 se`). Per family:
+
+| split | `701` | `702` | `703` | aggregate | verdict |
+|---|---|---|---|---|---|
+| nominal | `+0.265135 ± 0.216568` | `+0.094280 ± 0.105708` | `+0.526437 ± 0.481142` | `+0.295284 ± 0.125660` | `separates=true` |
+| shifted | `+0.992235 ± 0.686717` | `+0.443084 ± 0.332163` | `−0.204984 ± 0.113807` | `+0.410112 ± 0.346000` | `separates=false` |
+
+Pairing removes the start-to-start variance that dominated the arm SEs: the nominal interval
+tightens from `0.89` to `0.126` (about `7×`), and every family's paired SE is below its
+unpaired arm SE. Two qualifications belong in the record. First, no **individual** family
+clears `2 se` on the nominal split (`1.22` / `0.89` / `1.09`), so the separation rests on the
+sign being positive in `3/3` families plus the family-clustered aggregate — and that
+aggregate's SE is estimated from three values, which is a thin interval. Second, the shifted
+split does not separate, and family `703` is negative there; the shifted ordering is
+`2/3` families, not a measured gain. The honest reading: the nominal return gain (`+0.295` at
+`+0.054` test NLL) is real at this corpus and the shifted one is not established.
 
 ### Full-sequence RTG conditioning and the compact width
 
@@ -11431,9 +11452,28 @@ Three seed families × two members, not five; no transformer hit-and-run or cons
 `κ_R × H` curve; the full-sequence tiers are NLL-trained only, so the return-aware objective
 is measured on the length-1 tier where `TransformerReturnTarget` was validated; returns are
 undiscounted sums over `H = 8`; the visited and mixed pools are scored on their own weighted
-distributions, so the two `kl_vis` columns are not a common-set comparison; the printed
-rollout SEs are unpaired across arms; no Lean obligation was compiled or checked; the packet
-is **not** a CI row and no gate script names it.
+distributions, so the two `kl_vis` columns are not a common-set comparison; the paired
+contrast is clustered on three seed families, so its aggregate interval is estimated from
+three values; no Lean obligation was compiled or checked; the packet is a named
+`SLOW_ROWS` gate row (`transformer-rl`), manifest-checked in CI and replayed by name or by
+workflow dispatch, but not in the plain per-push sweep.
+
+### Gate row
+
+`transformer-rl` is now a `SLOW_ROWS` entry in `scripts/check-pcnl-r14-gates` (directory
+`logs/pcnl_r15_gates`) and a row of `scripts/check-pcnl-r15-gates`, so the transcript is
+replayed by name. Its `shape_ok` asserts the declared campaign rather than "one summary
+line": the exact protocol line (corpus, widths, Adam/rollout/visitation budgets, fixed
+`return_span = 10.809000`), `12` arm rows, `24` return rows, `3` BMA rows, `12` diversity
+rows, `12` distillation rows all with `kl_le_tau=true`, `6` paired rows, `2` paired
+aggregates, `4`/`8`/`4` NLL/return/bound aggregates and `runtime_ok families=3`. The
+`r15_4b=` prefix was added to the shared summary regex in both the shell filter and the
+`--compare-only` Python comparator, so these lines are compared rather than silently
+dropped. Measured: `./scripts/check-pcnl-r15-gates --check-manifest` exit `0`
+(`r14 gate evidence ok: transformer-rl`, all eleven rows) and
+`./scripts/check-pcnl-r15-gates transformer-rl` → `transformer-rl ok (98 summary lines)`,
+exit `0`. The row is not in the plain R14 sweep nor in the default `R15_ROWS` dispatch set —
+it is replayed only when named, like every other R15 row.
 
 `R15.5` is no longer in this reconciliation: it is executed above, and its two runs are
 `logs/pcnl_r15_gates/shift_stream.log` and `shift_stream_loose_tau.log`.
