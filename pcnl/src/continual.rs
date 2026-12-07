@@ -53,6 +53,40 @@ impl From<SubspaceError> for ContinualError {
     }
 }
 
+/// `KL(N(mu_a, diag var_a) || N(mu_b, diag var_b))`, the `S3` `gaussKLDiag`
+/// for two diagonal Gaussians in the same ambient coordinates:
+///
+/// ```text
+/// 1/2 Σ [ ln(v_b,i / v_a,i) + (v_a,i + (mu_a,i − mu_b,i)²) / v_b,i − 1 ]
+/// ```
+///
+/// The streams in `R15.5` report this between successive posterior summaries;
+/// it is `0` only when both mean and variance agree, and it is asymmetric, so
+/// the argument order is the KL direction `Q_t || Q_{t-1}`.
+pub fn gauss_kl_diag(mean_a: &[f64], var_a: &[f64], mean_b: &[f64], var_b: &[f64]) -> Option<f64> {
+    let d = mean_a.len();
+    if d == 0 || mean_b.len() != d || var_a.len() != d || var_b.len() != d {
+        return None;
+    }
+    let mut total = 0.0f64;
+    for i in 0..d {
+        let (ma, mb) = (mean_a[i], mean_b[i]);
+        let (va, vb) = (var_a[i], var_b[i]);
+        if !ma.is_finite()
+            || !mb.is_finite()
+            || !va.is_finite()
+            || !vb.is_finite()
+            || va <= 0.0
+            || vb <= 0.0
+        {
+            return None;
+        }
+        let dmu = ma - mb;
+        total += 0.5 * ((vb / va).ln() + (va + dmu * dmu) / vb - 1.0);
+    }
+    total.is_finite().then_some(total)
+}
+
 /// A diagonal Gaussian fitted to posterior particles.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DiagonalPosterior {
@@ -167,6 +201,18 @@ impl DiagonalPosterior {
     /// Number of particles behind the summary; `0` for a fixed prior.
     pub fn particles(&self) -> usize {
         self.n
+    }
+
+    /// `gaussKLDiag(self || other)`: how far this summary moved from `other`.
+    pub fn kl_to(&self, other: &Self) -> Option<f64> {
+        if self.len() != other.len() {
+            return None;
+        }
+        let mean_a: Vec<f64> = self.mean.iter().map(|v| f64::from(*v)).collect();
+        let mean_b: Vec<f64> = other.mean.iter().map(|v| f64::from(*v)).collect();
+        let var_a: Vec<f64> = self.std.iter().map(|v| f64::from(*v).powi(2)).collect();
+        let var_b: Vec<f64> = other.std.iter().map(|v| f64::from(*v).powi(2)).collect();
+        gauss_kl_diag(&mean_a, &var_a, &mean_b, &var_b)
     }
 }
 
@@ -380,6 +426,30 @@ mod tests {
         assert!(LowRankPosterior::from_particles(&[], 1, 7, 1e-4).is_err());
         assert!(LowRankPosterior::from_particles(&[vec![0.0]], 2, 7, 1e-4).is_err());
         assert!(LowRankPosterior::from_particles(&[vec![0.0], vec![1.0]], 1, 7, 0.0).is_err());
+    }
+
+    #[test]
+    fn diagonal_kl_matches_the_closed_form_and_is_asymmetric() {
+        // 1-D: N(1, 2) || N(0, 1) = 1/2 [−ln 2 + (2+1)/1 − 1] = 1 − 1/2 ln 2.
+        let kl = gauss_kl_diag(&[1.0], &[2.0], &[0.0], &[1.0]).unwrap();
+        assert!((kl - (1.0 - 0.5 * 2.0f64.ln())).abs() < 1e-12, "kl = {kl}");
+        let back = gauss_kl_diag(&[0.0], &[1.0], &[1.0], &[2.0]).unwrap();
+        assert!(back < kl, "{back} vs {kl}");
+        assert_eq!(gauss_kl_diag(&[1.0], &[2.0], &[1.0], &[2.0]), Some(0.0));
+        assert!(gauss_kl_diag(&[], &[], &[], &[]).is_none());
+        assert!(gauss_kl_diag(&[0.0], &[1.0], &[0.0], &[0.0]).is_none());
+        assert!(gauss_kl_diag(&[0.0], &[1.0], &[0.0], &[f64::NAN]).is_none());
+        assert!(gauss_kl_diag(&[0.0], &[1.0], &[0.0, 1.0], &[1.0, 1.0]).is_none());
+
+        // The summary method agrees with the free function on a 2-D case.
+        let a = DiagonalPosterior::from_particles(&[vec![0.0f32, 1.0], vec![2.0, 3.0]], 0.25)
+            .unwrap();
+        let b = DiagonalPosterior::from_particles(&[vec![0.0f32, 1.0], vec![1.0, 1.0]], 0.25)
+            .unwrap();
+        let direct = gauss_kl_diag(&[1.0, 2.0], &[2.0, 2.0], &[0.5, 1.0], &[0.5, 0.0625]).unwrap();
+        let method = a.kl_to(&b).unwrap();
+        // `f32` summaries lose a few digits against the exact `f64` inputs.
+        assert!((method - direct).abs() < 1e-4, "{method} vs {direct}");
     }
 
     #[test]

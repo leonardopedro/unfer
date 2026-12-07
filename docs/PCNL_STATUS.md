@@ -11189,22 +11189,136 @@ could still pay.
 term (variance of the claims' positions, rather than of each claim's voters),
 and any damping that adapts per row instead of being a declared constant.
 
-## R15.4 Phase 2 and R15.5 — status reconciled against this ledger (2026-12-06)
+## R15.5 — the binding shift stream and prior carry (executed 2026-12-07)
 
-**Not executed.** Recorded as an entry of its own because the plan's status table listed both
-packets together with the executed ones; the reconciliation is that nothing below this line
-exists, and the plan now says so at each packet.
+**Executed, not CI-gated.** The packet's premise was that R14's stream never tested its
+budget: `r14_continual_stream` reached `L ≤ τ` on every warm entry (`36/36` `Ceiling`),
+so the declared step cap could not bind and `run_hit_and_run` could only see a zero-mean
+prior. This entry supplies the missing prerequisite, builds the declared multi-domain
+stream, and records what prior carry is actually worth under a cap that binds.
 
-- **`R15.4` Phase 2** — no campaign, no log, no `examples/r15_transformer_rl.rs`, and no
-  earlier entry: §R15.4 above is Phase 1 only. Two things Phase 2 was to add *do* already
-  exist and should not be re-counted as its results: `tests/r15_parity.rs` pins `S5`'s
-  `½·R_span·H(H+1)` horizon factor, and `src/constrained.rs`'s persistent trust radius is
-  Phase 1's. What is missing is the corpus scale-up, the mixed-pool/DAgger distillation, and
-  the per-step worst-case KL fed into that bound.
-- **`R15.5`** — no campaign, no log, no `examples/r15_shift_stream.rs`, and no PR of the
-  prerequisite: `run_hit_and_run` still takes only `prior_c`, i.e. a zero-mean prior, so the
-  non-zero prior mean the packet asks for does not exist. `src/continual.rs` already carries
-  and unit-tests `DiagonalPosterior` / `LowRankPosterior`; no stream uses them.
+**Library.** `vector_model::run_hit_and_run_at` is the same exact slice kernel with the
+quadratic penalty centred on a supplied prior mean; `run_hit_and_run` now routes through it
+with a zero mean, so the R14/replay path is unchanged. Three unit tests pin it: the
+shifted-Gaussian posterior mean and variance, `prior_mu = 0` reproducing `run_hit_and_run`
+value-for-value (draws, accepted count and energy evaluations), and refusal of a
+wrong-sized or non-finite mean. `continual::gauss_kl_diag` (plus `DiagonalPosterior::kl_to`)
+is the `S3` `gaussKLDiag` for two diagonal Gaussians, tested against the closed form and
+against its own asymmetry. The `pcnl` library suite is `285` passing.
 
-Neither packet is a CI row, and no gate script names one. Nothing in either packet is
-claimed as measured, and no partial result is promoted.
+**Protocol (declared before the runs).** Rounds `0–1` are classes `0,1` of
+`ultrabert_20ng4_embeddings.safetensors`; rounds `2–3` are classes `0,1` of
+`ultrabert_agnews_embeddings.safetensors`. Both fixtures are 768-dim, `240` train / `120`
+test, 4 classes, so each round's block is `60` rows and its slice `30` rows; the prefix
+keeps every earlier block, so `RMSE_r(T_j)` for `j < r` measures retention across the
+domain switch at round 2. Targets are synthetic and domain-specific: teacher seed
+`9000 + 100000·d + i` on train and `19000 + 100000·d + i` on test, `σ = 0.05`, so the
+shift changes both the corpus and the scoring map (the fixtures carry class labels but no
+real-valued targets — this is declared, not inferred). Architecture `VectorShapes::new
+(768, 2)` = `57,378` parameters, `M = 3` members, three seed families (`101/202/303`,
+members `family + 11k`), warm entry `≤ 120` steps at `lr = 0.02`, hit-and-run `30` moves /
+`10` burn / `2` thin / `6` draws at the strict `κ = 2·10⁶`, `300` Adam steps at `lr = 2e-3`
+for the two point arms. **Carry:** `Q_t = DiagonalPosterior` over the round's hit-and-run
+draws (`18` particles, std floor `1e-9`); the next round's prior is
+`N(mu_t, 4·(0.5·sigma² + 0.5·prior_c0))` — `CARRIED_INFLATE = 2`, `CARRIED_SHRINK = 0.5`
+against the baseline prior covariance, both fixed before the run because a `3 × 6`-draw
+cloud in `57,378` dimensions has a near-singular diagonal summary. **Low-rank arm:**
+`LowRankPosterior::from_particles(rank = 8, min_std = 1e-4)` reparameterises the previous
+cloud as `θ = mu + B diag(s) z`, and warm entry + hit-and-run run in the chart
+(`prior_c = 1`, zero mean, lifted afterwards).
+
+**Two runs, declared in order.** The first kept R14's `τ = 0.75` and measured `36/36`
+`Ceiling` stops for both ensemble arms — the cap still did not bind — so it is recorded as
+the loose-`τ` diagnostic (`logs/pcnl_r15_gates/shift_stream_loose_tau.log`). The second run
+at `τ = 0.10` (`shift_stream.log`, `R15_5_TAU` overrides) is the binding one and is what the
+acceptance clause is scored against.
+
+**Acceptance.** `Ceiling` stop fraction `< 1.0`: met. The binding run's warm entries stop at
+the ceiling `26/36` (carried, `0.7222`), `21/36` (joint, `0.5833`) and `9/36` (low-rank,
+`0.2500`), with the rest at `Cap` (`10`, `15`, `27` of `36`); no arm reaches `τ` on every
+entry. Paired intervals over three seed families and every (round, slice) cell are reported
+below.
+
+| round (domain, class) | carried | joint | low-rank | point-prefix | batch-only |
+|---|---|---|---|---|---|
+| 0 (`20ng`, 0) | `0.145880 ± 0.009858` | `0.146291 ± 0.009142` | `0.144679 ± 0.010914` | `0.626781 ± 0.075611` | `0.626781 ± 0.075611` |
+| 1 (`20ng`, 1) | `0.087618 ± 0.004428` | `0.091130 ± 0.007988` | `0.307926 ± 0.042341` | `0.350987 ± 0.026927` | `0.359469 ± 0.036130` |
+| 2 (`agnews`, 0) | `0.102101 ± 0.013759` | `0.104825 ± 0.006667` | `0.238221 ± 0.025480` | `0.295319 ± 0.013610` | `0.279643 ± 0.046729` |
+| 3 (`agnews`, 1) | `0.094223 ± 0.006842` | `0.089254 ± 0.008073` | `0.151578 ± 0.009824` | `0.219179 ± 0.021772` | `0.181974 ± 0.006678` |
+
+RMSE on the round's own test slice, mean ± se over the three families. The point arms at
+round 0 are identical because both start from the same prior draw and fit the same block.
+
+**Finding 1 — the cap binds, and prior carry still does not help.** Under binding budgets
+the carried arm is not measurably better than the fresh joint refit: pooled over the `30`
+(round, slice) cells, `−0.001507 ± 0.001991` (`0.76 se`), with `7/10` slices better and the
+largest cell in its favour at `round3_slice2` `−0.009044 ± 0.005278` (`1.71 se`); no cell
+clears `≥ 2 se`, and the NLL deltas are the same order (`−0.331 … +0.175`, largest
+`1.70 se`, also none at `2 se`).
+The point arm is the comparator that carry does beat: `−0.220468 ± 0.021180` against
+`point-prefix`, and `batch-only` is `+0.224650 ± 0.025237` worse than carried. The packet's
+acceptance asks whether carry *outperforms* a fresh joint refit — measured, it ties.
+
+**Finding 2 — carry saves `2.6%` of warm-entry steps and no wall clock.** Warm entry used
+`1266.6` step-units over the four rounds against the joint arm's `1300.0` (each unit is one
+member × one family: `300.0 / 313.3 / 313.3 / 340.0` against
+`300.0 / 306.7 / 340.0 / 353.3`), and round-3 wall clock is `19.97` against `20.00 s`.
+Carry is not a compute saving here — the binding cap means both arms spend most of the
+budget descending, and hit-and-run dominates the cost.
+
+**Finding 3 — the rank-8 chart carry is clearly worse, not a refinement.**
+`+0.082949 ± 0.014070` pooled against carried (`+0.081442 ± 0.013903` against joint), with
+`in_region = 0.000` from round 1 on and all `27` post-round-0 warm entries stopping at the
+cap. The chart is fitted from the previous round's `18` draws, so `8` directions built from
+`3` members are a poor summary of a `57,378`-dimensional posterior; the RMSE column shows
+the chart arm at `0.308 / 0.238 / 0.152` where the full-space arms are at `0.09 / 0.10 /
+0.09`. `S1`'s product-subspace structure is real, but this particle count does not estimate
+it.
+
+**Finding 4 — the domain shift produces no forgetting in any arm.**
+`RMSE_last(T_j) − RMSE_j(T_j)` is *negative* everywhere because the prefix keeps the earlier
+blocks: carried `−0.0270 ± 0.0101`, joint `−0.0277 ± 0.0106`, low-rank `−0.0900 ± 0.0334`,
+point-prefix `−0.1912 ± 0.0519`, batch-only `−0.2004 ± 0.0506` (mean over the three retained
+slices). The shift is therefore not a forgetting test in this design — later rounds add
+rows, and every arm improves on the earlier slices. `in_region` does degrade once the cap
+binds: carried `1.000 / 1.000 / 0.778 / 0.333` and joint `1.000 / 1.000 / 0.778 / 0.111`
+across the four rounds, i.e. carried retains one more usable member out of three at the
+last round while joint is slightly better on RMSE at rounds 1 and 3.
+
+**Finding 5 — the diagonal summary is near-singular, which is what the shrink is for.**
+`gauss_kl_diag(Q_t ‖ Q_{t-1})` is `308.88 ± 7.33` between the carry distributions actually
+used and `13768 ± 1137` between the raw diagonal summaries (std floor `1e-9`, mean fitted
+coordinate std `0.96`, `√mean(prior_c) = 2.38` for the carry). Unshrunk, a coordinate that moved in one round and was
+frozen in the next contributes `≈ 1e9` to that sum; `CARRIED_SHRINK = 0.5` keeps the number
+interpretable and is part of the declared protocol, not a post-hoc fix. The loose-`τ` run
+reaches the same numbers (`kl_carry 307.21 ± 7.56`), so the summary geometry, not the cap,
+drives it.
+
+**Verdict.** The packet is **executed and its budget clause is met**, but the answer is
+**negative**: under a cap that genuinely binds, carrying `DiagonalPosterior`'s mean and
+(covariance shrunk toward the base prior) buys `0.76 se` of RMSE, `2.6%` of warm-entry steps
+and no wall clock against a fresh joint refit, and the low-rank chart carry is materially
+worse. What the packet does establish is that R14's `36/36` `Ceiling` stops were a
+*placement* artefact — at `τ = 0.75` every start is already inside the set, so no stream
+campaign at that `τ` tests its cap — and that a two-domain shift with prefix replay produces
+no forgetting for any arm, which removes the mechanism carry was meant to address in this
+harness.
+
+**Not executed by this entry:** `LowRankPosterior` with enough particles to support a rank
+(the chart here has `18` draws for `8` directions), real-valued document targets (the
+fixtures provide labels only), `M > 3`, streams longer than four rounds, per-member warm
+caps, a non-diagonal Gaussian carry inside the kernel, and any Lean obligation (`S3`'s
+`gaussKLDiag` is used as a Rust formula here, not re-proved).
+
+## R15.4 Phase 2 — status reconciled against this ledger (2026-12-07)
+
+**Not executed.** `R15.4` Phase 2 has no campaign, no log, no `examples/r15_transformer_rl.rs`,
+and no earlier entry: §R15.4 above is Phase 1 only. Two things Phase 2 was to add *do*
+already exist and should not be re-counted as its results: `tests/r15_parity.rs` pins `S5`'s
+`½·R_span·H(H+1)` horizon factor, and `src/constrained.rs`'s persistent trust radius is
+Phase 1's. What is missing is the corpus scale-up, the mixed-pool/DAgger distillation, and
+the per-step worst-case KL fed into that bound. The packet is not a CI row and no gate
+script names it; nothing in it is claimed as measured, and no partial result is promoted.
+
+`R15.5` is no longer in this reconciliation: it is executed above, and its two runs are
+`logs/pcnl_r15_gates/shift_stream.log` and `shift_stream_loose_tau.log`.

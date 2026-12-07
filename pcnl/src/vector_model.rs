@@ -2509,8 +2509,13 @@ impl HitRunConfig {
 /// needs.  A hit-and-run move never reads the gradient, so asking
 /// `energy_and_grad` for it pays for a backward pass that is thrown away.  This
 /// is the forward-only value; `EnergyTarget::energy` is what makes it cheap.
-fn total_energy_value<T: EnergyTarget>(target: &T, prior_c: &[f64], theta: &[f32]) -> Option<f64> {
-    if theta.len() != prior_c.len() {
+fn total_energy_value<T: EnergyTarget>(
+    target: &T,
+    prior_mu: &[f64],
+    prior_c: &[f64],
+    theta: &[f32],
+) -> Option<f64> {
+    if theta.len() != prior_c.len() || prior_mu.len() != prior_c.len() {
         return None;
     }
     let u = target.energy(theta)?;
@@ -2518,12 +2523,12 @@ fn total_energy_value<T: EnergyTarget>(target: &T, prior_c: &[f64], theta: &[f32
         return None;
     }
     let mut pu = 0.0f64;
-    for (&t, &c) in theta.iter().zip(prior_c) {
-        if !c.is_finite() || c <= 0.0 {
+    for ((&t, &m), &c) in theta.iter().zip(prior_mu).zip(prior_c) {
+        if !c.is_finite() || c <= 0.0 || !m.is_finite() {
             return None;
         }
-        let t = f64::from(t);
-        pu += 0.5 * t * t / c;
+        let d = f64::from(t) - m;
+        pu += 0.5 * d * d / c;
     }
     let total = u + pu;
     total.is_finite().then_some(total)
@@ -2710,6 +2715,7 @@ impl RayFamily {
 #[allow(clippy::too_many_arguments)]
 fn slice_move<T: EnergyTarget>(
     target: &T,
+    prior_mu: &[f64],
     prior_c: &[f64],
     dir: &[f64],
     theta: &mut [f32],
@@ -2727,7 +2733,7 @@ fn slice_move<T: EnergyTarget>(
     while expansions < config.max_expand {
         point_on_ray(theta, dir, left, point);
         *evals += 1;
-        match total_energy_value(target, prior_c, point) {
+        match total_energy_value(target, prior_mu, prior_c, point) {
             Some(u) if -u > log_slice => left -= width,
             _ => break,
         }
@@ -2736,7 +2742,7 @@ fn slice_move<T: EnergyTarget>(
     while expansions < config.max_expand {
         point_on_ray(theta, dir, right, point);
         *evals += 1;
-        match total_energy_value(target, prior_c, point) {
+        match total_energy_value(target, prior_mu, prior_c, point) {
             Some(u) if -u > log_slice => right += width,
             _ => break,
         }
@@ -2747,13 +2753,13 @@ fn slice_move<T: EnergyTarget>(
     loop {
         point_on_ray(theta, dir, t, point);
         *evals += 1;
-        match total_energy_value(target, prior_c, point) {
+        match total_energy_value(target, prior_mu, prior_c, point) {
             Some(u) if -u >= log_slice => {
                 theta.copy_from_slice(point);
                 // One re-evaluation of the accepted point, which is the
                 // historical accounting (it used to cost a backward pass).
                 *evals += 1;
-                *current_u = total_energy_value(target, prior_c, theta).unwrap_or(u);
+                *current_u = total_energy_value(target, prior_mu, prior_c, theta).unwrap_or(u);
                 return Some(t / width);
             }
             _ => {
@@ -2776,6 +2782,7 @@ fn slice_move<T: EnergyTarget>(
 /// kernels; only the ray family differs.
 fn run_slice_chain<T: EnergyTarget>(
     target: &T,
+    prior_mu: &[f64],
     prior_c: &[f64],
     rays: &RayFamily,
     config: HitRunConfig,
@@ -2787,6 +2794,11 @@ fn run_slice_chain<T: EnergyTarget>(
     if prior_c.len() != dim || prior_c.iter().any(|c| !c.is_finite() || *c <= 0.0) {
         return Err(candle_core::Error::Msg(
             "prior covariance must be finite, positive and target-sized".into(),
+        ));
+    }
+    if prior_mu.len() != dim || prior_mu.iter().any(|m| !m.is_finite()) {
+        return Err(candle_core::Error::Msg(
+            "prior mean must be finite and target-sized".into(),
         ));
     }
     if theta0.len() != dim {
@@ -2801,7 +2813,7 @@ fn run_slice_chain<T: EnergyTarget>(
     }
     let mut rng = StdRng::seed_from_u64(seed);
     let mut theta = theta0;
-    let mut current_u = total_energy_value(target, prior_c, &theta)
+    let mut current_u = total_energy_value(target, prior_mu, prior_c, &theta)
         .ok_or_else(|| candle_core::Error::Msg("initial vector has no finite objective".into()))?;
     let mut evals = 1usize;
     let mut draws = Vec::with_capacity(config.draws);
@@ -2815,6 +2827,7 @@ fn run_slice_chain<T: EnergyTarget>(
         }
         if let Some(step) = slice_move(
             target,
+            prior_mu,
             prior_c,
             &dir,
             &mut theta,
@@ -2870,8 +2883,32 @@ pub fn run_hit_and_run<T: EnergyTarget>(
     theta0: Vec<f32>,
     seed: u64,
 ) -> candle_core::Result<HmcChain> {
+    run_hit_and_run_at(target, &vec![0.0; prior_c.len()], prior_c, config, theta0, seed)
+}
+
+/// Hit-and-run with a **non-zero prior mean** `N(prior_mu, diag prior_c)`.
+///
+/// R14's kernel fixed the prior at `N(0, diag prior_c)`, so a continued stream
+/// could only warm-start its optimiser; the earlier posterior summary could not
+/// enter the target.  This is the same exact slice kernel with the quadratic
+/// penalty centred on `prior_mu`, which is what `R15.5`'s prior carry needs:
+/// a previous posterior `Q_{t-1} = N(mu, diag c)` becomes the next round's
+/// prior by passing its mean and covariance here.  Rays are still drawn in the
+/// `sqrt(prior_c)`-whitened frame, so a step of `t = 1` stays one prior sd.
+///
+/// The prior enters only through the potential; nothing about the slice move
+/// depends on the mean, so the kernel is still `pi`-invariant for the stated
+/// target, and `prior_mu = 0` reproduces [`run_hit_and_run`] exactly.
+pub fn run_hit_and_run_at<T: EnergyTarget>(
+    target: &T,
+    prior_mu: &[f64],
+    prior_c: &[f64],
+    config: HitRunConfig,
+    theta0: Vec<f32>,
+    seed: u64,
+) -> candle_core::Result<HmcChain> {
     let rays = RayFamily::isotropic(prior_c);
-    run_slice_chain(target, prior_c, &rays, config, theta0, seed)
+    run_slice_chain(target, prior_mu, prior_c, &rays, config, theta0, seed)
 }
 
 /// **Subspace-preconditioned hit-and-run**: the same exact slice moves, with
@@ -2899,7 +2936,7 @@ pub fn run_subspace_hit_and_run<T: EnergyTarget>(
     seed: u64,
 ) -> candle_core::Result<HmcChain> {
     let rays = RayFamily::with_basis(prior_c, basis, tangent_prob)?;
-    run_slice_chain(target, prior_c, &rays, config, theta0, seed)
+    run_slice_chain(target, &vec![0.0; prior_c.len()], prior_c, &rays, config, theta0, seed)
 }
 
 #[cfg(test)]
@@ -3033,6 +3070,85 @@ mod tests {
             out.mean_accept
         );
         quadratic_draws_agree(&out.draws, &[0.0; 3], &cov, 0.12);
+    }
+
+    #[test]
+    fn hit_and_run_at_centers_the_prior_on_the_given_mean() {
+        // Gaussian likelihood around `mu_data` times the prior `N(prior_mu, c)`.
+        let p = vec![2.0, 0.5];
+        let mu_data = vec![3.0, -1.0];
+        let prior_mu = vec![-1.0, 1.5];
+        let prior_c = vec![0.5, 2.0];
+        let target = ShiftedQuadratic {
+            p: p.clone(),
+            mu: mu_data.clone(),
+        };
+        let mut mean = vec![0.0f64; 2];
+        let mut cov = vec![0.0f64; 4];
+        for i in 0..2 {
+            let a = p[i] + 1.0 / prior_c[i];
+            mean[i] = (p[i] * mu_data[i] + prior_mu[i] / prior_c[i]) / a;
+            cov[i * 2 + i] = 1.0 / a;
+        }
+        let cfg = HitRunConfig {
+            moves: 4_000,
+            burn: 1_000,
+            thin: 2,
+            draws: 1_200,
+            width: 1.0,
+            max_expand: 32,
+            max_shrink: 32,
+        };
+        let out = run_hit_and_run_at(
+            &target,
+            &prior_mu,
+            &prior_c,
+            cfg,
+            vec![0.0, 0.0],
+            31,
+        )
+        .unwrap();
+        quadratic_draws_agree(&out.draws, &mean, &cov, 0.1);
+    }
+
+    #[test]
+    fn hit_and_run_at_zero_mean_reproduces_the_prior_reference_kernel() {
+        let target = ShiftedQuadratic {
+            p: vec![1.5, 0.75],
+            mu: vec![0.5, -0.25],
+        };
+        let prior_c = vec![1.0, 0.5];
+        let cfg = HitRunConfig {
+            moves: 200,
+            burn: 20,
+            thin: 2,
+            draws: 40,
+            width: 1.0,
+            max_expand: 16,
+            max_shrink: 16,
+        };
+        let a = run_hit_and_run(&target, &prior_c, cfg.clone(), vec![0.25, 0.0], 5).unwrap();
+        let b = run_hit_and_run_at(
+            &target,
+            &[0.0, 0.0],
+            &prior_c,
+            cfg.clone(),
+            vec![0.25, 0.0],
+            5,
+        )
+        .unwrap();
+        assert_eq!(a.draws, b.draws);
+        assert_eq!(a.accepted, b.accepted);
+        assert_eq!(a.grad_evals, b.grad_evals);
+        // A wrong-sized or non-finite mean is refused, not silently ignored.
+        assert!(
+            run_hit_and_run_at(&target, &[0.0], &prior_c, cfg.clone(), vec![0.0, 0.0], 5)
+                .is_err()
+        );
+        assert!(
+            run_hit_and_run_at(&target, &[f64::NAN, 0.0], &prior_c, cfg, vec![0.0, 0.0], 5)
+                .is_err()
+        );
     }
 
     /// R14's slice kernel, transcribed verbatim: `energy_and_grad` on every
