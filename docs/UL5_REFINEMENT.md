@@ -468,6 +468,23 @@ proves is unchanged and deliberately thin: the range is non-empty, and a
 non-negative range holds a non-negative value — nothing about `au_f64_*`.
 `../australVM/mm0/rows/Enclosure.{mm0,mm1}` is the instance.
 
+**The pass-emission edge is written down.** §8 says the ledger's production is a
+trusted edge; `../australVM/mm0/trusted_edges.json` is where it is named, and
+`scripts/check-trusted-edges` holds the file to the tree. Each edge records what
+is trusted (`statement`), the producers that make the figures, the artifact, the
+consumer and the checker, and — the half that keeps a declaration from becoming a
+licence — what the gate does **not** check. The file must carry exactly one
+`pass_emission` edge, its artifact must be `mm0/rows` (the directory the UL5
+checks read), and every path it names must exist, so an edge that points at code
+that has moved fails instead of trusting nothing. The same script resolves every
+committed P5 row's `origin`: `proved`, or `trusted:<edge>` naming an edge of kind
+`native_bridge` in that file — a row inheriting an enclosure from an edge nobody
+declared is refused rather than trusted, which is how §6.5's condition stops
+being prose. `verify-invariants` runs the checker and its selftest. What stays
+open is row *completeness*: a producer that silently emitted fewer rows is not
+something MM0 — or this file — can see, which is why the falsification table in
+§9 stays mandatory in CI.
+
 What it is worth, said plainly: MM0's `Idx` is uninterpreted, so the *comparisons*
 are decided by the script — that is the trusted edge §8 names, and the instance
 ties the build's figures to the clauses and re-derives each span's containment
