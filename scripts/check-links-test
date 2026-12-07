@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""check-links-test — the gate's own regression: ignored scratch stays out.
+
+The default walk now drops gitignored markdown, because a local paper
+extraction at the root names figure images that were never extracted and the
+checker reported them as broken repo links. That filter is the kind of
+convenience that silently widens: if it ever swallowed a tracked or
+untracked-but-real document, a typo inside the tree would go green.
+
+Each case builds a throwaway git repo and copies the gate into it, so the
+verdict is exercised against a fixture rather than today's checkout:
+
+  1. an **ignored** document with a missing image is skipped and the run is
+     0 — the behaviour the filter exists for;
+  2. the **same document unignored** must fail, which is what makes case 1 a
+     filter and not a blanket pass;
+  3. a **tracked** document with a missing relative link must still fail, so
+     the filter cannot hide an in-tree link.
+
+Exit status: 0 all cases behaved, 1 a case regressed, 2 setup problem.
+
+Usage:
+    python3 scripts/check-links-test
+"""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+GATE = Path(__file__).resolve().parent / "check-links"
+
+
+def write_fixture(root: Path) -> None:
+    (root / "scripts").mkdir(parents=True)
+    shutil.copy(GATE, root / "scripts" / "check-links")
+    (root / "README.md").write_text("# tree\n\n[doc](doc.md)\n", encoding="utf-8")
+    (root / "doc.md").write_text("tracked and whole\n", encoding="utf-8")
+    # A local paper extraction: ignored, and naming an image that does not
+    # exist because the extraction never produced it.
+    (root / "scratch.md").write_text("![fig](img-0.jpeg)\n", encoding="utf-8")
+    (root / ".gitignore").write_text("scratch.md\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "init", "-q", str(root)], check=True, capture_output=True
+    )
+
+
+def run_gate(root: Path) -> tuple[int, str]:
+    proc = subprocess.run(
+        [sys.executable, str(root / "scripts" / "check-links")],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    return proc.returncode, proc.stdout + proc.stderr
+
+
+def main() -> int:
+    if shutil.which("git") is None:
+        print("check-links-test: skipped (git not installed; the filter needs a checkout)")
+        return 0
+
+    failures = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        write_fixture(root)
+
+        # 1. The ignored extraction is skipped, and its missing image is not
+        #    reported. Both halves matter: a silent filter would also pass the
+        #    first, so the skip is asserted by name.
+        rc, out = run_gate(root)
+        if rc != 0:
+            print(f"case 1 FAILED: ignored document broke the run (exit {rc})\n{out}")
+            failures += 1
+        elif "scratch.md" not in out:
+            print("case 1 FAILED: ignored document was not reported as skipped")
+            failures += 1
+        elif "img-0.jpeg" in out:
+            print(f"case 1 FAILED: ignored document's image was still checked\n{out}")
+            failures += 1
+
+        # 2. Unignore the same document: it must re-enter the walk and fail on
+        #    exactly the link case 1 skipped. This is the control that fails if
+        #    the filter ever becomes a blanket pass.
+        (root / ".gitignore").write_text("", encoding="utf-8")
+        rc, out = run_gate(root)
+        if rc != 1:
+            print(f"case 2 FAILED: unignored document did not fail (exit {rc})\n{out}")
+            failures += 1
+        elif "img-0.jpeg" not in out:
+            print(f"case 2 FAILED: unignored document's broken image not reported\n{out}")
+            failures += 1
+
+        # 3. A tracked document with a missing link still fails, so the filter
+        #    cannot hide an in-tree typo.
+        (root / ".gitignore").write_text("scratch.md\n", encoding="utf-8")
+        (root / "README.md").write_text(
+            "# tree\n\n[doc](doc.md)\n[gone](nope.md)\n", encoding="utf-8"
+        )
+        rc, out = run_gate(root)
+        if rc != 1 or "nope.md" not in out:
+            print(f"case 3 FAILED: tracked broken link was not reported (exit {rc})\n{out}")
+            failures += 1
+
+    if failures:
+        print(f"check-links-test: {failures} case(s) regressed")
+        return 1
+    print("check-links-test: 3 cases behaved")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
