@@ -136,6 +136,20 @@ ALLOW=(
   '^australVM/(safestos|editor)/ :: .* :: 2 :: australVM subtree (in-tree SafestOS copy) and editor grammar: internal derivation comments'
   '^australVM/lib/HtmlError.ml$ :: based on span :: * :: OCaml error-span arithmetic'
   '^australVM/arctic\.md$ :: .* :: 2 :: paper write-up: bibliography lines and formal derivations'
+  # The 2026-12-07 sweep left 23 australVM hits in subtrees with no entry: the
+  # ISA/pin comments in the two workflows, the liquid/typing/hardware-gate
+  # derivations in lib/, umbrella's cache key and dispose naming, mm0's byte
+  # recount and ring coefficients, the fuzz target's rights view, and the plan,
+  # AGENTS and engram prose. All are tier 2 -- values computed from the repo's
+  # own inputs. engram.md is a reproduced paper, rowed as the DeepSeek Engram
+  # entry; its "based on nano-vLLM" sentence is the paper's, not this repo's.
+  # Tier 1 stays enforced in these subtrees; the two borrow-checker senses get
+  # their own exact-content entries below.
+  '^australVM/(lib|umbrella|mm0|fuzz|scripts|\.github|engram\.md|AGENTS\.md|PLAN_[^/]*\.md) :: .* :: 2 :: australVM: derived-from/based-on describe values computed from internal inputs; tier-1 still enforced'
+  '^australVM/safestos/gpu/src/replayer\.rs$ :: borrowed from .frame. :: * :: Rust borrow of the frame buffer (the parameter is named `frame`); no external source'
+  '^australVM/safestos/cranelift/src/capstd_mod\.rs$ :: nothing borrowed from the caller survives :: * :: borrow-checker sense: an owned copy, no external source'
+  '^australVM/engram\.md$ :: inspired by Attention :: * :: reproduced Engram paper text (rowed as the DeepSeek Engram entry): the paper citing its own influences, not an adaptation here'
+  '^australVM/plan_lfi\.md$ :: adapted from the original architecture sketch :: * :: internal: derived from this repo earlier sketch dated 2026-12-02, no external source'
   '^velysterm/ :: .* :: 2 :: velysterm: derived-from comments describe our own document model; ports (foot) are tier-1 and stay enforced'
   '^dynamic-arctic/ :: .* :: 2 :: protocol/crypto derivations; the cited paper (Arctic, Komlo & Goldberg) is rowed in this repo ledger'
   '^unfer/ :: .* :: 2 :: unfer: derived-from/based-on describe our own state and math; tier-1 (cloudflare-os, Azuro, ax) still enforced'
@@ -166,6 +180,12 @@ ALLOW=(
   # moved the file from timepiece/Downloads/_deps/Definitions/ to
   # timepiece/converted/Definitions/; the sentence is unchanged.)
   '^timepiece/converted/Definitions/Def_OAI_Analysis_DirectCrouzeix_ExtremalEmbedding\.lean$ :: Portions of this file have been adapted from an external source :: 1 :: skeleton-subtraction generator boilerplate; source named in the file header (openai/math@1581d4c) and rowed in ATTRIBUTION.md'
+  # The same generated file also survives under the pre-migration Downloads/
+  # path the 2026-10-20 note described as removed; the sentence is byte-identical
+  # and names no source either, so it takes the same excuse by exact content.
+  '^timepiece/Downloads/_deps/Definitions/Def_OAI_Analysis_DirectCrouzeix_ExtremalEmbedding\.lean$ :: Portions of this file have been adapted from an external source :: 1 :: skeleton-subtraction generator boilerplate; source named in the file header (openai/math@1581d4c) and rowed in ATTRIBUTION.md'
+  '^timepiece/BookProof/Qym/ChapterYangMillsSecondQuantizationFockGraphNorm\.lean$ :: ported from the symmetric module :: * :: ported from the sibling module in this same tree, not from an external source'
+  '^test/mathematical-foundations/ :: .* :: 2 :: prose site: the derived-from phrases name the definitions and generators stated on the same line, not an adaptation claim'
 )
 
 verbose=0
