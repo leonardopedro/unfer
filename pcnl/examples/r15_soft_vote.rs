@@ -69,6 +69,10 @@ const FAMILIES: [u64; 3] = [101, 202, 303];
 const KS: [usize; 2] = [5, 10];
 const WILKS_KS: [usize; 3] = [1, 2, 8];
 const TEMPERATURES: [f64; 3] = [0.25, 1.0, 4.0];
+/// Declared extension for the `wide` replay: §R15.8b finding 3 measured the
+/// gain rising monotonically over `{0.25, 1, 4}` with the `τ → ∞` limit equal
+/// to the baseline, so the grid is widened to bracket the interior maximum.
+const TEMPERATURES_WIDE: [f64; 6] = [0.25, 1.0, 4.0, 8.0, 16.0, 64.0];
 const ORDER_SEED: u64 = 20_261_207;
 
 fn flat(t: candle_core::Tensor) -> Vec<f32> {
@@ -180,6 +184,12 @@ fn score_arm(
 }
 
 fn main() {
+    let wide = std::env::args().any(|a| a == "wide");
+    let temps: &[f64] = if wide {
+        &TEMPERATURES_WIDE
+    } else {
+        &TEMPERATURES
+    };
     let fixture = std::path::Path::new("docs/fixtures/ultrabert_20ng4_embeddings.safetensors");
     let table = EmbeddingTable::load(fixture).expect("20ng fixture");
     let input = table.dim();
@@ -233,7 +243,7 @@ fn main() {
          families={FAMILIES:?} members={KS:?} shape=w8l2ff16t4 params={params} seeds=family+11*i \
          init_sigma={PRIOR_SIGMA} adam_steps={ADAM_STEPS} adam_lr={ADAM_LR} batch=full \
          objective=label-sse noise={NOISE} penalty=0.5*sse_fit/noise^2 \
-         temperatures={TEMPERATURES:?} wilks_ks={WILKS_KS:?} order_seed={ORDER_SEED} rounds=2 \
+         temperatures={temps:?} wilks_ks={WILKS_KS:?} order_seed={ORDER_SEED} rounds=2 \
          baseline=equal_weight_mean paired=per_family"
     );
 
@@ -370,7 +380,7 @@ fn main() {
                         ))
                         .or_default()
                         .push(arm.rmse - uniform_rmse);
-                    for &tau in &TEMPERATURES {
+                    for &tau in temps {
                         let mut soft = Vec::with_capacity(test_rows);
                         for r in 0..test_rows {
                             soft.push(
