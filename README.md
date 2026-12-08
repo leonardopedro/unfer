@@ -105,7 +105,7 @@ printf '{"id":"1","op":"version","params":{}}\n' \
   | cargo run -p kernel_client --bin unfer_agent
 ```
 
-<!-- status: verified | tests: 2774 cargo (workspace excluding fock_sirk) | last_verified: 2026-12-08 -->
+<!-- status: verified | tests: 2775 cargo (workspace excluding fock_sirk) | last_verified: 2026-12-08 -->
 
 Scope note: this figure is the `unfer` workspace proper and **excludes**
 `fock_sirk` (an external physics dependency, 401 tests as of 2026-10-06,
@@ -178,7 +178,7 @@ stale count here is a red build, not a silent claim.
 
 ```sh
 nix-shell -p zlib-ng cmake --run "cargo test --workspace --exclude fock_sirk"
-#   2774 passed (2026-12-08, rev 48; was 2746 at rev 47, 2763 at rev 46 — that figure counted the 19 `edge0_rlcd` tests e60f767 retired), 2745 at rev 45, 2734 at rev 44, 2043 at rev 43, 2039 at rev 42, 2038 at rev 41, 2034 at rev 40, 2031 at rev 39,
+#   2775 passed (2026-12-08, rev 49; was 2774 at rev 48, 2746 at rev 47, 2763 at rev 46 — that figure counted the 19 `edge0_rlcd` tests e60f767 retired), 2745 at rev 45, 2734 at rev 44, 2043 at rev 43, 2039 at rev 42, 2038 at rev 41, 2034 at rev 40, 2031 at rev 39,
 #   2030 at rev 38,
 #   2016 at rev 37, 2015 at rev 36, 1961 at rev 35 — see the counts table below)
 
@@ -263,15 +263,15 @@ int64_t h = uk_evolve(model, opts_json, opts_len);
 int64_t n = uk_get_result(model, buf, cap);
 ```
 
-## Test & benchmark counts (rev 48, 2026-12-08)
+## Test & benchmark counts (rev 49, 2026-12-08)
 
-- Workspace tests: **2774 green** on CPU (default features,
+- Workspace tests: **2775 green** on CPU (default features,
   `cargo test --workspace --exclude fock_sirk`, test binaries +
   doc-tests attributed by cargo's own package id from a single log).
   The per-crate split below is the **rev 43** attribution and sums to 2043,
   the count then; the rev-44..47 recounts are whole-workspace and have not been
   re-attributed per crate, so treat the split as the last per-crate breakdown
-  rather than as a partition of 2774:
+  rather than as a partition of 2775:
   logos 429, `unfer_protocol` 405, `unfer_ffi` 231,
   `prob_kernel` 149, `decide_core` 116, `unfer_consensus` 111,
   `nested_fock_algebra` 98, `qfm` 91, `pcnl` 84, `qfm_text` 64,
@@ -279,9 +279,9 @@ int64_t n = uk_get_result(model, buf, cap);
   `ode_sirk` 36, `unfer_taler` 31, `unfer_identity` 7,
   `sirk_core_model` 5, `unfer_measure` 4 (their sum is the rev-43 header of
   2043; today's `check-status --recount` holds the whole-workspace total to
-  2774 against the test job's own log).
+  2775 against the test job's own log).
 -   `fock_sirk` is measured separately (401 across 56 binaries,
-  2026-10-06, `--release`) and is **not** in the 2774 above.
+  2026-10-06, `--release`) and is **not** in the 2775 above.
 - 6 end-to-end Austral module demos, each with a positive + UK-4001
   negative test.
 - 4 criterion benchmark groups in `qfm/benches/pipeline.rs`
@@ -290,7 +290,13 @@ int64_t n = uk_get_result(model, buf, cap);
 - GPU smoke: 14 CUDA tests green locally; the cuda feature is
   CPU-default-disabled in CI.
 
-> Revision history of this table: **rev 48** (2026-12-08) claims **2774** from the
+> Revision history of this table: **rev 49** (2026-12-08) claims **2775** from the
+> same whole-workspace release recount (`cargo test --workspace --exclude
+> fock_sirk --release`, 107 suite summaries, exit `0`, no failed suite). The +1
+> is one test: `mm0web`'s `checker::tests::a_transiently_busy_executable_is_retried_not_reported_missing`,
+> added with the `ETXTBSY` retry that stopped `rejects_on_warning_even_with_exit_zero`
+> from flaking under the parallel run.
+> **rev 48** (2026-12-08) claims **2774** from the
 > same whole-workspace release recount (`cargo test --workspace --exclude
 > fock_sirk --release`, 107 suite summaries, no failed suite). The +28 is the
 > R15.4 work's own tests: `pcnl`'s `policy_rl` helpers and their unit tests, the
