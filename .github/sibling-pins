@@ -50,8 +50,28 @@
 # at c4afe7c3, against this file's dynamic-arctic row). c4afe7c3 is the
 # published merge on origin/master that contains 7e480cc2 -- a commit, not a
 # branch tip, so this is still a pin.
+#
+# Bumped australVM to b7a2179b2 on 2026-12-08, because c4afe7c3 predates the
+# descriptor handoff fix and `cross-repo` cannot run the isolated-module suite
+# against it. `isolation::call_exec` copies the CPS memfd, the arena memfd and
+# the result pipe onto fds 3/4/5 in `pre_exec` with a direct `dup2` loop, and
+# `dup2(n, n)` is a no-op: a descriptor that already sat on 3/4/5 kept its
+# O_CLOEXEC and was closed by `execve`, so the worker read a number the loader
+# had since reused and died -- whose abort ("IO Safety violation: owned file
+# descriptor already closed") reached the host as `LFI-7003: the isolated worker
+# exited with status -1`, since `ExitStatus::code()` is `None` for a signal.
+# That is the `australvm-rs` red on runs 48050910326 and 48059753880, and it
+# moved between `an_exec_worker_runs_in_a_fresh_image` and
+# `an_isolated_module_runs_in_its_own_address_space`, which is what a race on
+# descriptor *numbers* looks like in a suite that runs its tests in parallel.
+# `5127e7042` fixes it by staging the three copies aside with `F_DUPFD`; it
+# landed on master eight hours after c4afe7c3 was cut. b7a2179b2 is its first
+# child, so the bump buys the fix and nothing else: no `*Cargo*` file differs
+# between c4afe7c3 and b7a2179b2, so this row moves without the lock resolution
+# the note above had to redo -- and the only file under `safestos/cranelift/src`
+# that differs is `isolation.rs` itself.
 dynamic-arctic https://github.com/leonardopedro/dynamic-arctic.git main   ced862d689940f7abca9bb2bf38f3f32cb398793
-australVM      https://github.com/leonardopedro/australVM.git      master c4afe7c3617d05a0df6bbbeb5adf420b2e20abe8
+australVM      https://github.com/leonardopedro/australVM.git      master b7a2179b2a21a3e7b6dd7f237df96d24849085cb
 velysterm      https://github.com/leonardopedro/velysterm.git      main   d21e008a52bb61bc4d471898f7fd198ce89db5ed
 timepiece      https://github.com/leonardopedro/timepiece.git      main   586b659acc54c0af03de5892560ad4d3245e5c67
 emthin         https://github.com/leonardopedro/emthin.git         main   79a517cf7c1ab887e4934c297bcbd229c2106244
