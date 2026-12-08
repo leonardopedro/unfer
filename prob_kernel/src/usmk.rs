@@ -1244,26 +1244,36 @@ pub fn tent_op_bound_holds(diag: &[Rat], c: Rat, v: &[Rat]) -> Result<bool, Usmk
     Ok(lhs <= rhs)
 }
 
+/// The two sides of **`tentCommMat_opBound_one`** as exact rationals: the
+/// operator bound of `tentCommMat M` and the theorem's `1`.
+///
+/// [`tent_comm_op_bound_one`] is `lhs = rhs` plus the structural `|±1|` check;
+/// this pair is the same statement the Why3 leg ([`crate::whyml`]) re-checks as
+/// an integer goal, so the two legs cannot disagree about the figures.
+pub fn tent_comm_bound_pair(m: u32) -> Result<(Rat, Rat), UsmkError> {
+    let diag = tent_comm_diag(m)?;
+    Ok((tent_op_bound(&diag)?, Rat::ONE))
+}
+
 /// **`tentCommMat_opBound_one`:** the `±1` commutator's operator bound is
 /// exactly `1` — there is no `−(M+1)` boundary spike.
 pub fn tent_comm_op_bound_one(m: u32) -> Result<bool, UsmkError> {
     let diag = tent_comm_diag(m)?;
+    let (bound, one) = tent_comm_bound_pair(m)?;
     // Every entry is ±1, so the bound is 1; assert it structurally instead of
     // restating the construction.
-    Ok(diag.iter().all(|d| d.abs() == Rat::ONE) && tent_op_bound(&diag)? == Rat::ONE)
+    Ok(diag.iter().all(|d| d.abs() == Rat::ONE) && bound == one)
 }
 
-/// **`tentShiftInvert_mirror_bound`:** on a vector supported only on mirror
-/// modes (`M ≤ k < 2M`), the monotone resolvent contracts by `1 / (M + γ)`:
-/// `‖(N̂ + γ I)⁻¹ v‖² ≤ (1/(M+γ))² ‖v‖²`.
+/// The two sides of **`tentShiftInvert_mirror_bound`** as exact rationals:
+/// `‖(N̂ + γ I)⁻¹ v‖²` and `(1/(M+γ))² ‖v‖²`.
 ///
-/// A vector with weight below `M` is not a mirror vector, so it is refused
-/// rather than silently weakened to the general `1/γ` bound.
-pub fn tent_shift_invert_mirror_bound_holds(
-    m: u32,
-    gamma: Rat,
-    v: &[Rat],
-) -> Result<bool, UsmkError> {
+/// The hypotheses — a `2M`-long vector, `0 < γ`, and support only on mirror
+/// modes (`M ≤ k < 2M`) — are refused here, so both
+/// [`tent_shift_invert_mirror_bound_holds`] and the Why3 leg
+/// ([`crate::whyml`]) refuse a non-mirror vector instead of silently weakening
+/// the statement to the general `1/γ` bound.
+pub fn tent_mirror_contract_pair(m: u32, gamma: Rat, v: &[Rat]) -> Result<(Rat, Rat), UsmkError> {
     let dim = tent_dimension(m)?;
     if v.len() != dim {
         return Err(UsmkError::LengthMismatch {
@@ -1286,6 +1296,21 @@ pub fn tent_shift_invert_mirror_bound_holds(
     let applied = tent_apply(&diag, v)?;
     let lhs = vec_sq_norm(&applied)?;
     let rhs = contraction.mul(contraction)?.mul(vec_sq_norm(v)?)?;
+    Ok((lhs, rhs))
+}
+
+/// **`tentShiftInvert_mirror_bound`:** on a vector supported only on mirror
+/// modes (`M ≤ k < 2M`), the monotone resolvent contracts by `1 / (M + γ)`:
+/// `‖(N̂ + γ I)⁻¹ v‖² ≤ (1/(M+γ))² ‖v‖²`.
+///
+/// A vector with weight below `M` is not a mirror vector, so it is refused
+/// rather than silently weakened to the general `1/γ` bound.
+pub fn tent_shift_invert_mirror_bound_holds(
+    m: u32,
+    gamma: Rat,
+    v: &[Rat],
+) -> Result<bool, UsmkError> {
+    let (lhs, rhs) = tent_mirror_contract_pair(m, gamma, v)?;
     Ok(lhs <= rhs)
 }
 
@@ -1309,10 +1334,12 @@ pub fn log_krylov_order(m: u32) -> Result<u32, UsmkError> {
     Ok(31 - m.leading_zeros() + 3)
 }
 
-/// **`tent_uSirk_order_mehler_feasible`:** for `M ≥ 8` the order
-/// `m = ⌊log₂ M⌋ + 3` stays inside the physical `+1` sector (`m ≤ M`) and the
-/// Mehler/Bernoulli floor `1 − m/M ≤ (1 − 1/M)^m` is positive.
-pub fn tent_order_mehler_feasible(m: u32) -> Result<bool, UsmkError> {
+/// The two sides of **`tent_uSirk_order_mehler_feasible`** as exact
+/// rationals: the Mehler/Bernoulli floor `1 − m/M` and `(1 − 1/M)^m`.
+///
+/// The hypothesis `M ≥ 8` is refused here, so the Rust checker and the Why3
+/// leg ([`crate::whyml`]) share it.
+pub fn tent_mehler_pair(m: u32) -> Result<(Rat, Rat), UsmkError> {
     if m < 8 {
         return Err(UsmkError::SirkDomain {
             reason: format!("the tent U-SIRK order theorem requires M ≥ 8, got {m}"),
@@ -1323,7 +1350,15 @@ pub fn tent_order_mehler_feasible(m: u32) -> Result<bool, UsmkError> {
     let order_q = Rat::from_i64(order as i64)?;
     let rho = Rat::ONE.sub(Rat::ONE.div(dim)?)?;
     let floor = Rat::ONE.sub(order_q.div(dim)?)?;
-    let effect = rho.pow(order)?;
+    Ok((floor, rho.pow(order)?))
+}
+
+/// **`tent_uSirk_order_mehler_feasible`:** for `M ≥ 8` the order
+/// `m = ⌊log₂ M⌋ + 3` stays inside the physical `+1` sector (`m ≤ M`) and the
+/// Mehler/Bernoulli floor `1 − m/M ≤ (1 − 1/M)^m` is positive.
+pub fn tent_order_mehler_feasible(m: u32) -> Result<bool, UsmkError> {
+    let order = log_krylov_order(m)?;
+    let (floor, effect) = tent_mehler_pair(m)?;
     Ok(order <= m && floor <= effect)
 }
 
@@ -1355,15 +1390,18 @@ pub fn u_sirk_budget(
     chor.div(dim)?.add(geometric)?.add(tail)
 }
 
-/// **`tent_uSirk_U4_stopping`:** on the `±1`-commutator space the interior CCR
-/// defect is zero, so the stopping budget at order `⌊log₂ M⌋ + 3` is below
-/// `Δ_cert` whenever `1 < (Δ_cert − tail)·M` holds.
-pub fn tent_u4_stopping_holds(
+/// The two sides of **`tent_uSirk_U4_stopping`** as exact rationals: the
+/// order-`⌊log₂ M⌋ + 3` budget and `Δ_cert`.
+///
+/// The hypotheses (`M ≥ 8`, `q ∈ [0, ½]`) are refused here; the conclusion is
+/// the strict comparison `lhs < rhs`, which the Why3 leg ([`crate::whyml`])
+/// emits as `<` rather than `<=`.
+pub fn tent_u4_stopping_pair(
     m: u32,
     q_sirk: Rat,
     tail: Rat,
     delta_cert: Rat,
-) -> Result<bool, UsmkError> {
+) -> Result<(Rat, Rat), UsmkError> {
     if m < 8 {
         return Err(UsmkError::SirkDomain {
             reason: format!("the tent U4 stopping theorem requires M ≥ 8, got {m}"),
@@ -1375,8 +1413,23 @@ pub fn tent_u4_stopping_holds(
         });
     }
     let order = log_krylov_order(m)?;
-    let budget = u_sirk_budget(m as u64, order, q_sirk, Rat::ZERO, tail)?;
-    Ok(budget < delta_cert)
+    Ok((
+        u_sirk_budget(m as u64, order, q_sirk, Rat::ZERO, tail)?,
+        delta_cert,
+    ))
+}
+
+/// **`tent_uSirk_U4_stopping`:** on the `±1`-commutator space the interior CCR
+/// defect is zero, so the stopping budget at order `⌊log₂ M⌋ + 3` is below
+/// `Δ_cert` whenever `1 < (Δ_cert − tail)·M` holds.
+pub fn tent_u4_stopping_holds(
+    m: u32,
+    q_sirk: Rat,
+    tail: Rat,
+    delta_cert: Rat,
+) -> Result<bool, UsmkError> {
+    let (budget, delta) = tent_u4_stopping_pair(m, q_sirk, tail, delta_cert)?;
+    Ok(budget < delta)
 }
 
 /// **`tent_uSirk_c6_bound`:** the dyadic `C6` Cauchy-increment solver remainder
@@ -1416,17 +1469,38 @@ pub fn tent_c6_bound_holds(
             return Ok(false);
         }
     }
-    let mut physical = Rat::ZERO;
     for q in 0..n {
         let increment = s_hat[q + 1].sub(s_hat[q])?.abs();
         let solver = eps[q + 1].add(eps[q])?;
         if s[q + 1].sub(s[q])?.abs() > increment.add(solver)? {
             return Ok(false);
         }
-        physical = physical.add(increment)?;
+    }
+    let (lhs, rhs) = tent_c6_pair(n, s, s_hat)?;
+    Ok(lhs <= rhs)
+}
+
+/// The two sides of **`tent_uSirk_c6_bound`**'s telescoped conclusion:
+/// `|s_n − s_0|` against `Σ_{q<n} |Ŝ(q+1) − Ŝ q| + 1/6`.
+///
+/// The theorem's two premises — each solver remainder inside its dyadic
+/// `uSIRKBudget`, and each physical increment inside `|ΔŜ| + ε_{q+1} + ε_q` —
+/// are re-checked by [`tent_c6_bound_holds`], which reports a violated premise
+/// as a `false` verdict; this pair is the conclusion the Why3 leg
+/// ([`crate::whyml`]) re-checks as an integer goal.
+pub fn tent_c6_pair(n: usize, s: &[Rat], s_hat: &[Rat]) -> Result<(Rat, Rat), UsmkError> {
+    if s.len() <= n || s_hat.len() <= n {
+        return Err(UsmkError::LengthMismatch {
+            left: n + 1,
+            right: s.len().min(s_hat.len()),
+        });
+    }
+    let mut physical = Rat::ZERO;
+    for q in 0..n {
+        physical = physical.add(s_hat[q + 1].sub(s_hat[q])?.abs())?;
     }
     let sixth = Rat::new(1, 6)?;
-    Ok(s[n].sub(s[0])?.abs() <= physical.add(sixth)?)
+    Ok((s[n].sub(s[0])?.abs(), physical.add(sixth)?))
 }
 
 /// `4^(q+2)` as a budget horizon, refusing a value outside the `u64` range

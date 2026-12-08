@@ -36,7 +36,7 @@ use unfer_protocol::{WhymlOp, WhymlReport, WhymlSpec};
 
 use crate::error::KernelError;
 use crate::hwprofile::{Footprint, MemSpace};
-use crate::usmk::{Enclosure, GramWitness, ProbVec, Rat};
+use crate::usmk::{Enclosure, GramWitness, ProbVec, Rat, UsmkError};
 
 /// Env var overriding the Why3 binary location.
 pub const WHY3_CLI_ENV: &str = "WHY3_CLI";
@@ -484,6 +484,16 @@ pub struct TrlUDeclaration {
     pub kind: TrlUKind,
 }
 
+/// The comparison a [`TrlUKind::TentBound`] states: `lhs <= rhs`, `lhs < rhs`,
+/// or `lhs = rhs` (emitted as both inequalities, so a bound *below* the
+/// theorem's figure is not silently accepted).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TentRelation {
+    Le,
+    Lt,
+    Eq,
+}
+
 /// The `TRL-U` sorts this leg emits obligations for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrlUKind {
@@ -498,6 +508,15 @@ pub enum TrlUKind {
         pivots: Vec<(i64, i64)>,
         rank: usize,
         rank_bound: usize,
+    },
+    /// One of §8's `2M` tent U-SIRK bounds, as the exact rational pair the Rust
+    /// parity layer compares (`crate::usmk`'s `tent_*_pair` functions) and the
+    /// comparison it would use. Why3 re-checks the pair cross-multiplied, so a
+    /// Rust `bool` a caller never saw is a named `Valid` goal instead.
+    TentBound {
+        lhs: (i64, i64),
+        rhs: (i64, i64),
+        relation: TentRelation,
     },
 }
 
@@ -555,11 +574,109 @@ impl TrlUDeclaration {
         }
     }
 
+    /// A §8 tent U-SIRK bound from its two exact rational sides.
+    fn tent_bound(
+        name: impl Into<String>,
+        lhs: Rat,
+        rhs: Rat,
+        relation: TentRelation,
+    ) -> TrlUDeclaration {
+        TrlUDeclaration {
+            name: name.into(),
+            kind: TrlUKind::TentBound {
+                lhs: (lhs.num(), lhs.den()),
+                rhs: (rhs.num(), rhs.den()),
+                relation,
+            },
+        }
+    }
+
+    /// §8's **`tentCommMat_opBound_one`**: the `2M` tent commutator's operator
+    /// bound is exactly the theorem's `1`.
+    pub fn tent_comm_bound(m: u32) -> Result<TrlUDeclaration, UsmkError> {
+        let (lhs, rhs) = crate::usmk::tent_comm_bound_pair(m)?;
+        Ok(Self::tent_bound(
+            format!("tentCommMat_opBound_one (M = {m})"),
+            lhs,
+            rhs,
+            TentRelation::Eq,
+        ))
+    }
+
+    /// §8's **`tentShiftInvert_mirror_bound`**: `‖(N̂ + γ I)⁻¹ v‖² ≤
+    /// (1/(M+γ))² ‖v‖²` for a mirror-sector `v`. A vector with weight below `M`
+    /// is refused by [`crate::usmk::tent_mirror_contract_pair`], so the goal can
+    /// never be the weaker `1/γ` statement.
+    pub fn tent_mirror_contract(
+        m: u32,
+        gamma: Rat,
+        v: &[Rat],
+    ) -> Result<TrlUDeclaration, UsmkError> {
+        let (lhs, rhs) = crate::usmk::tent_mirror_contract_pair(m, gamma, v)?;
+        Ok(Self::tent_bound(
+            format!("tentShiftInvert_mirror_bound (M = {m}, gamma = {gamma})"),
+            lhs,
+            rhs,
+            TentRelation::Le,
+        ))
+    }
+
+    /// §8's **`tent_uSirk_order_mehler_feasible`**: the Mehler/Bernoulli floor
+    /// `1 − m/M` stays under `(1 − 1/M)^m` at `m = ⌊log₂ M⌋ + 3`.
+    pub fn tent_mehler_order(m: u32) -> Result<TrlUDeclaration, UsmkError> {
+        let (lhs, rhs) = crate::usmk::tent_mehler_pair(m)?;
+        Ok(Self::tent_bound(
+            format!("tent_uSirk_order_mehler_feasible (M = {m})"),
+            lhs,
+            rhs,
+            TentRelation::Le,
+        ))
+    }
+
+    /// §8's **`tent_uSirk_U4_stopping`**: the order-`⌊log₂ M⌋ + 3` budget is
+    /// *strictly* below `Δ_cert`.
+    pub fn tent_u4_stopping(
+        m: u32,
+        q_sirk: Rat,
+        tail: Rat,
+        delta_cert: Rat,
+    ) -> Result<TrlUDeclaration, UsmkError> {
+        let (lhs, rhs) = crate::usmk::tent_u4_stopping_pair(m, q_sirk, tail, delta_cert)?;
+        Ok(Self::tent_bound(
+            format!("tent_uSirk_U4_stopping (M = {m}, q = {q_sirk})"),
+            lhs,
+            rhs,
+            TentRelation::Lt,
+        ))
+    }
+
+    /// §8's **`tent_uSirk_c6_bound`**: the telescoped Cauchy increment
+    /// `|s_n − s_0|` is at most `Σ|ΔŜ| + 1/6`. The theorem's two premises are
+    /// re-checked by [`crate::usmk::tent_c6_bound_holds`], which reports a
+    /// violated premise as a `false` verdict rather than a goal.
+    pub fn tent_c6_telescoping(
+        n: usize,
+        s: &[Rat],
+        s_hat: &[Rat],
+    ) -> Result<TrlUDeclaration, UsmkError> {
+        let (lhs, rhs) = crate::usmk::tent_c6_pair(n, s, s_hat)?;
+        Ok(Self::tent_bound(
+            format!("tent_uSirk_c6_bound (n = {n})"),
+            lhs,
+            rhs,
+            TentRelation::Le,
+        ))
+    }
+
     /// How many `goal`s this declaration contributes.
     fn goal_count(&self) -> usize {
         match &self.kind {
             TrlUKind::ProbVec { nums, .. } if nums.is_empty() => 0,
             TrlUKind::Gram { .. } => 2,
+            TrlUKind::TentBound { relation, .. } => match relation {
+                TentRelation::Eq => 2,
+                TentRelation::Le | TentRelation::Lt => 1,
+            },
             _ => 1,
         }
     }
@@ -704,6 +821,40 @@ fn build_trl_u_mlw(module_name: &str, decls: &[TrlUDeclaration]) -> String {
                 ))
             }
             TrlUKind::ProbVec { .. } => {}
+            TrlUKind::TentBound {
+                lhs,
+                rhs,
+                relation,
+            } => {
+                let (ln, ld) = *lhs;
+                let (rn, rd) = *rhs;
+                let guards = format!("0 < {} /\\ 0 < {}", lit(ld), lit(rd));
+                let upper_op = match relation {
+                    TentRelation::Lt => "<",
+                    TentRelation::Le | TentRelation::Eq => "<=",
+                };
+                let upper = format!(
+                    "{} * {} {upper_op} {} * {}",
+                    lit(ln),
+                    lit(rd),
+                    lit(rn),
+                    lit(ld)
+                );
+                goals.push_str(&format!(
+                    "  (* {name}: a section 8 tent U-SIRK bound, exact rationals\n     cross-multiplied; both denominators positive. *)\n  goal {id}_upper: {upper} /\\ {guards}\n\n",
+                    name = decl.name,
+                ));
+                if *relation == TentRelation::Eq {
+                    goals.push_str(&format!(
+                        "  (* {name}: the reverse inequality, so the bound is an equality. *)\n  goal {id}_lower: {} * {} <= {} * {} /\\ {guards}\n\n",
+                        lit(rn),
+                        lit(ld),
+                        lit(ln),
+                        lit(rd),
+                        name = decl.name,
+                    ));
+                }
+            }
             TrlUKind::Gram {
                 pivots,
                 rank,
@@ -1618,6 +1769,157 @@ mod tests {
             Some(false),
             "an inverted enclosure must fail"
         );
+        assert!(report.error.is_some());
+    }
+
+    // ── UL3: the §8 tent U-SIRK bounds ──────────────────────────────────────
+
+    /// A mirror-sector vector: zero on `k < M`, and weights on the two lowest
+    /// mirror modes so the contraction test is not the trivial zero one and the
+    /// exact rationals stay inside the A1 carrier.
+    fn mirror_vector(m: u32) -> Vec<Rat> {
+        (0..2 * m as usize)
+            .map(|k| {
+                let k = k as u32;
+                match k {
+                    _ if k < m => Rat::ZERO,
+                    _ if k == m => Rat::ONE,
+                    _ if k == m + 1 => Rat::new(1, 2).unwrap(),
+                    _ => Rat::ZERO,
+                }
+            })
+            .collect()
+    }
+
+    fn tent_bounds(m: u32) -> Vec<TrlUDeclaration> {
+        let half = Rat::HALF;
+        let s: Vec<Rat> = (0..=3).map(|k| Rat::new(k as i64, 2).unwrap()).collect();
+        let s_hat: Vec<Rat> = (0..=3).map(|k| Rat::from_i64(k as i64).unwrap()).collect();
+        vec![
+            TrlUDeclaration::tent_comm_bound(m).unwrap(),
+            TrlUDeclaration::tent_mirror_contract(m, half, &mirror_vector(m)).unwrap(),
+            TrlUDeclaration::tent_mehler_order(m).unwrap(),
+            TrlUDeclaration::tent_u4_stopping(m, half, Rat::ZERO, Rat::new(1, 10).unwrap())
+                .unwrap(),
+            TrlUDeclaration::tent_c6_telescoping(3, &s, &s_hat).unwrap(),
+        ]
+    }
+
+    #[test]
+    fn tent_bounds_emit_as_named_goals() {
+        let report = trl_u_emit("TentSirk", &tent_bounds(8), WhymlOp::Emit, 30_000).unwrap();
+        // The commutator bound is an equality (two goals), the other four are
+        // one-sided, so the five §8 bounds declare six goals.
+        assert_eq!(report.goals, TRL_U_THEORY_GOALS + 6);
+        assert!(
+            report
+                .whyml
+                .contains("goal d0_tentcommmat_opbound_one_m_8_upper: 1 * 1 <= 1 * 1"),
+            "{}",
+            report.whyml
+        );
+        assert!(
+            report
+                .whyml
+                .contains("goal d0_tentcommmat_opbound_one_m_8_lower: 1 * 1 <= 1 * 1"),
+            "the reverse inequality must make the bound an equality: {}",
+            report.whyml
+        );
+        assert!(
+            report
+                .whyml
+                .contains("goal d1_tentshiftinvert_mirror_bound_m_8_gamma_1_2_upper:"),
+            "{}",
+            report.whyml
+        );
+        assert!(
+            report
+                .whyml
+                .contains("goal d2_tent_usirk_order_mehler_feasible_m_8_upper:"),
+            "{}",
+            report.whyml
+        );
+        // `U4`'s budget is *strictly* below `Δ_cert`, so its goal is `<`.
+        assert!(
+            report
+                .whyml
+                .contains("goal d3_tent_usirk_u4_stopping_m_8_q_1_2_upper: 1 * 10 < 1 * 16"),
+            "the stopping budget 1/16 must be strictly below 1/10: {}",
+            report.whyml
+        );
+        assert!(
+            report
+                .whyml
+                .contains("goal d4_tent_usirk_c6_bound_n_3_upper:"),
+            "{}",
+            report.whyml
+        );
+        // Each bound is stated once (documented as cross-multiplied), and both
+        // denominators' positivity rides along in the goal itself.
+        assert_eq!(
+            report.whyml.matches("cross-multiplied").count(),
+            5,
+            "one goal per §8 theorem"
+        );
+        assert_eq!(
+            report.whyml.matches("_upper:").count(),
+            5,
+            "one upper inequality per §8 theorem"
+        );
+        assert_eq!(
+            report.whyml.matches("_lower:").count(),
+            1,
+            "only the commutator bound is an equality"
+        );
+    }
+
+    #[test]
+    fn tent_bounds_prove_under_why3() {
+        if !why3_available() {
+            eprintln!("SKIP: why3 not on PATH (the UL2 leg needs it; the gate requires it)");
+            return;
+        }
+        let report = trl_u_emit("TentSirk", &tent_bounds(8), WhymlOp::Prove, 120_000).unwrap();
+        assert_eq!(
+            report.verified,
+            Some(true),
+            "every §8 bound must be Valid: {:?}",
+            report.error
+        );
+    }
+
+    #[test]
+    fn tent_bounds_refuse_the_section_8_hypotheses() {
+        // The order/stopping theorems need M ≥ 8; a smaller horizon is a domain
+        // error, not an unprovable goal.
+        let err = TrlUDeclaration::tent_mehler_order(4).unwrap_err();
+        assert!(matches!(err, UsmkError::SirkDomain { .. }), "{err:?}");
+        // A vector with weight below M is not a mirror vector, so the mirror
+        // bound cannot be stated for it.
+        let mut v = mirror_vector(8);
+        v[0] = Rat::ONE;
+        let err = TrlUDeclaration::tent_mirror_contract(8, Rat::HALF, &v).unwrap_err();
+        assert!(matches!(err, UsmkError::SirkDomain { .. }), "{err:?}");
+    }
+
+    #[test]
+    fn tent_bound_tampering_is_unprovable() {
+        if !why3_available() {
+            eprintln!("SKIP: why3 not on PATH (the UL2 leg needs it; the gate requires it)");
+            return;
+        }
+        // A bound whose two sides are swapped is exactly what a wrong figure in
+        // the Rust parity layer would state; why3 must not discharge it.
+        let bad = TrlUDeclaration {
+            name: "swapped mirror bound".into(),
+            kind: TrlUKind::TentBound {
+                lhs: (1, 2),
+                rhs: (1, 4),
+                relation: TentRelation::Le,
+            },
+        };
+        let report = trl_u_emit("TentSirkBad", &[bad], WhymlOp::Prove, 60_000).unwrap();
+        assert_eq!(report.verified, Some(false), "1/2 <= 1/4 must fail");
         assert!(report.error.is_some());
     }
 
