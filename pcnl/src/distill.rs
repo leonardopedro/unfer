@@ -1559,7 +1559,11 @@ fn claim_vote_core(
             .map(|(m, b)| m / (damping + b / floor))
             .collect();
         let raw_total: f64 = raw.iter().sum();
-        if !(raw_total > 0.0) {
+        // Not `!(raw_total > 0.0)`: clippy's neg_cmp_op_on_partial_ord reads a
+        // negated comparison on f64 as a likely NaN oversight. This one is
+        // intended — a NaN or non-positive total leaves nothing to share — so
+        // the two cases are both spelled out.
+        if raw_total.is_nan() || raw_total <= 0.0 {
             return Err("distill: the between-variance weights are all zero".into());
         }
         share = raw.iter().map(|v| v / raw_total).collect();
