@@ -17,7 +17,7 @@
 //! and emits two goals, so five bounds are six lines.
 
 use prob_kernel::usmk::Rat;
-use prob_kernel::whyml::{trl_u_emit, TrlUDeclaration};
+use prob_kernel::whyml::{TrlUDeclaration, trl_u_emit};
 use unfer_protocol::WhymlOp;
 
 /// Mirror-sector weights: zero below `M`, then `1` at `k = M` and `1/2` at
