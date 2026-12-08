@@ -95,11 +95,19 @@ fi
 [ -n "$DENY_SYM" ] || { echo "ERROR: could not pick a deny symbol (no grants?)" >&2; exit 1; }
 
 # ── Feature flags ────────────────────────────────────────────────
+# `hardware-gate` is not optional here: australVM's lib/rust_bridge.c declares
+# and calls `hardware_bounds_gate` unconditionally (australVM c9f20686, "refuse
+# an Austral build that has no hardware certificate"), and that symbol only
+# exists when the bridge crate's `hardware-gate` feature is on. Building with
+# `--no-default-features --features unfer-kernel` therefore left the OCaml link
+# with an undefined reference and every e2e job died inside `dune build` before
+# a module was ever compiled. Keep this list in step with the pinned sibling's
+# stubs, not with what this builder happens to need on its own.
 FFI_FEATURES=""
-CL_FEATURES="unfer-kernel"
+CL_FEATURES="unfer-kernel,hardware-gate"
 if [ "$IS_ZENODO" -eq 1 ]; then
     FFI_FEATURES="--features zenodo"
-    CL_FEATURES="unfer-kernel,zenodo-store"
+    CL_FEATURES="unfer-kernel,zenodo-store,hardware-gate"
 fi
 
 # ── Common build steps ───────────────────────────────────────────
