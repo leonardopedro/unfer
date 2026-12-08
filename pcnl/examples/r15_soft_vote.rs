@@ -288,8 +288,8 @@ fn main() {
             // Proposals on every test row: `proposals[r][m]` is member `m`'s answer.
             let mut proposals: Vec<Vec<Vec<f64>>> = vec![Vec::with_capacity(k_members); test_rows];
             for r in 0..test_rows {
-                for m in 0..k_members {
-                    proposals[r].push(preds[m][r * q..(r + 1) * q].to_vec());
+                for pred in preds.iter().take(k_members) {
+                    proposals[r].push(pred[r * q..(r + 1) * q].to_vec());
                 }
             }
             // The equal-weight mean of the same answers is the baseline the
@@ -328,8 +328,8 @@ fn main() {
             // there: `½‖a_c − f_m‖²`.  Zero at its own proposal.
             let mut scores: Vec<Vec<Vec<f64>>> = vec![Vec::with_capacity(k_members); test_rows];
             for (r, row) in proposals.iter().enumerate() {
-                for m in 0..k_members {
-                    let own = &preds[m][r * q..(r + 1) * q];
+                for pred in preds.iter().take(k_members) {
+                    let own = &pred[r * q..(r + 1) * q];
                     let line: Vec<f64> = row
                         .iter()
                         .map(|a| {

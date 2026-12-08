@@ -950,10 +950,10 @@ fn run_coherent(
         let (corr_mean_measured, corr_se) = mean_se(&test_corrs);
         let corr_sd = corr_se * (test_corrs.len() as f64).sqrt();
         let zero = vec![0.0f64; q];
-        for r in 0..eval.rows {
-            let target = member_covariance(&eval_cube[r]).expect("member covariance");
+        for row in eval_cube.iter().take(eval.rows) {
+            let target = member_covariance(row).expect("member covariance");
             let row_mean: Vec<f64> = (0..q)
-                .map(|c| eval_cube[r].iter().map(|m| m[c]).sum::<f64>() / members as f64)
+                .map(|c| row.iter().map(|m| m[c]).sum::<f64>() / members as f64)
                 .collect();
             let scales: Vec<f64> = marginal
                 .variance(&row_mean)

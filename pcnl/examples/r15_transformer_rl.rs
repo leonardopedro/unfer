@@ -839,7 +839,7 @@ fn main() {
                     kl <= tau
                 );
                 distill_rows
-                    .entry((sname.to_string(), format!("{pool}")))
+                    .entry((sname.to_string(), pool.to_string()))
                     .or_default()
                     .push(kl);
                 bounds

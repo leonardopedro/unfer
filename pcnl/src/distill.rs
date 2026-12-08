@@ -1214,8 +1214,8 @@ impl PerRowScaleHead {
             return Err("distill: per-row head variance must be positive and match q".into());
         }
         let mut e = self.weights[0];
-        for c in 0..self.q {
-            e += self.weights[c + 1] * variance[c].ln();
+        for (c, v) in variance.iter().enumerate() {
+            e += self.weights[c + 1] * v.ln();
         }
         let e = e.clamp(-9.210_340_319_177_246, 9.210_340_319_177_246);
         Ok(e.exp())
@@ -1258,7 +1258,7 @@ pub fn gamma_q(a: f64, x: f64) -> Result<f64, String> {
     // ln Γ(a) by Lanczos (g = 7, n = 9), enough for the weights below.
     let ln_gamma = |a: f64| -> f64 {
         const C: [f64; 9] = [
-            0.999_999_999_999_809_93,
+            0.999_999_999_999_809_9,
             676.520_368_121_885_1,
             -1_259.139_216_722_402_8,
             771.323_428_777_653_1,
@@ -1456,7 +1456,7 @@ fn claim_vote_core(
         state = state
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
-        (state >> 33) as u64
+        state >> 33
     };
     let mut assign: Vec<usize> = vec![usize::MAX; m];
     let mut votes = 0usize;
@@ -1920,7 +1920,7 @@ mod r15_tests {
         let flat = soft_vote(&scores, &positions, &[0.2, 0.2], 2, 1.0).unwrap();
         assert!((flat.weights[0] - 0.5).abs() < 1e-12);
         // The zero-spread case is uniform, which is also the zero-score limit.
-        let same = soft_vote(&scores, &vec![vec![0.5], vec![0.5]], &[0.0, 0.0], 1, 1.0).unwrap();
+        let same = soft_vote(&scores, &[vec![0.5], vec![0.5]], &[0.0, 0.0], 1, 1.0).unwrap();
         assert!((same.q[0] - 0.5).abs() < 1e-12);
     }
 

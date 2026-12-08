@@ -522,7 +522,7 @@ fn main() {
                 let chart_sat = Satisficing::new(&chart_row, strict, "vector-regression", "mean")
                     .expect("config");
                 let z0 = vec![0.0f32; rank];
-                for i in 0..MEMBERS {
+                for &seed in seeds.iter().take(MEMBERS) {
                     let warm = warm_entry(&chart_row, &z0, warm_cfg).expect("chart warm entry");
                     *warm_stops
                         .entry(("ensemble-lowrank".into(), warm.stop.label()))
@@ -533,7 +533,7 @@ fn main() {
                         &vec![1.0; rank],
                         hitrun_cfg.clone(),
                         warm.theta.clone(),
-                        seeds[i] + 1000 * (round as u64 + 1) + 3,
+                        seed + 1000 * (round as u64 + 1) + 3,
                     )
                     .expect("chart hit-and-run");
                     lowrank_accept.0 += chain.accepted;
