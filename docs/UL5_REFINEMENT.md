@@ -360,9 +360,9 @@ the source consumed once, this says the lowering emitted once for it.
 first beginning at zero and the last ending at the extent, cover it
 (`p3_halves_cover_the_extent`), and each half is within it. This is the exact instance
 `liquid_split.mm0`'s law is applied to once the halves are the target's own spans.
-* **P4** — a row naming an erased value reports the bytes its build emits and the
-bytes the same build emits stripped (`ghost_bytes`). The row's claim is that the two
-are one figure — the statement `LiquidErasureTest` measures — and
+* **P4** — a row naming an erased function reports the bytes its build emits for it
+and the bytes the same build emits for it stripped (`ghost_bytes`). The row's claim
+is that the two are one figure — the statement `LiquidErasureTest` measures — and
 `p4_two_erased_passes_compose` is why it can be checked per pass: the per-row
 equalities telescope across a pass sequence instead of forcing a whole-program
 re-measurement.
@@ -435,21 +435,32 @@ settled row, refusing a value released twice — and the pairing of the two coun
 stays the labelling §8 describes. A value the lowering does not release produces
 **no row**, for the same reason a runtime-bound loop does not.
 
-**P4's row is the erasure measurement, taken per pass instead of per program.**
+**P4's rows are the erasure measurement, taken per pass and per function.**
 §6.4's statement is byte-indifference, `bytes(compile s) = bytes(compile ⌊s⌋)`, so
-the row needs two *serializations* and nothing else. `RefinementRows.erasure_rows`
+the rows need two *serializations* and nothing else. `RefinementRows.erasure_rows`
 (`../australVM/lib/RefinementRows.ml`) takes the lowered functions of a build and
-of the same build with the TRL-U annotations stripped, and reports
-`CpsGen.serialize_functions`' length for each — the artifact the JIT decodes, so
-the figure is what would run rather than source text. `LiquidErasureTest` measures
-the same claim on whole builds; the row is that measurement per pass, which is
-exactly what lets `p4_two_erased_passes_compose` telescope across a pass sequence.
-The script refuses a row whose two figures differ, because the difference *is* an
-annotation reaching codegen, and refuses an empty artifact as a vacuous
-comparison. `../australVM/mm0/rows/Erasure.{mm0,mm1}` is the instance, produced by
-a real frontend run of `LiquidErasureTest`'s two-variant fixture. What it does not
-claim: byte-indifference for the AST-only stages, which have no serialization to
-compare, and which therefore produce no row.
+of the same build with the TRL-U annotations stripped, and reports one row per
+function: `CpsGen.serialize_functions`' length for that function alone — the
+artifact the JIT decodes, so the figure is what would run rather than source text
+— in each build, with the header both builds share counted once in the totals
+rather than into every row. `LiquidErasureTest` measures the same claim on whole
+builds; the rows are that measurement per pass, which is exactly what lets
+`p4_two_erased_passes_compose` telescope across a pass sequence.
+
+Per function rather than per pass, because a pass's totals hide a dropped
+subject: a function missing from the stripped build only makes `ghost_bytes`
+smaller, which the script reports as an annotation reaching codegen — not what
+happened. `RefinementRows.population` reads the two builds' function lists, so
+the two populations must be the same names in the same order, a dropped function
+is a short denominator of rows, and the rows' figures must add back up to the
+builds' serialized lengths once the shared header is added. The script refuses a
+row whose two figures differ, because the difference *is* an annotation reaching
+codegen, and refuses an empty artifact as a vacuous comparison;
+`check_coverage` refuses an erasures denominator that counts more functions than
+the rows emit. `../australVM/mm0/rows/Erasure.{mm0,mm1}` is the instance,
+produced by a real frontend run of `LiquidErasureTest`'s two-variant fixture.
+What it does not claim: byte-indifference for the AST-only stages, which have no
+serialization to compare, and which therefore produce no row.
 
 **P5's row is the Why3 leg's declaration, read back as data.** §8.1 said the rows
 are "the Why3 leg's integer goals, plus the trusted-edge declaration per row", so
@@ -488,9 +499,10 @@ document as `coverage`:
 `scripts/refinement-ledger-rows` re-derives that arithmetic (`check_coverage`):
 each clause's `rows` must equal the rows actually emitted, loops must satisfy
 `visited = rows + uncountable`, releases must name no more values than the
-release sites the lowering emitted, and a non-empty row group with no `coverage`
-entry is refused — a build that emits fewer rows than it accounted for is caught
-here even when the producer did not run on this tree. The `uncountable` figure is
+release sites the lowering emitted, erasures must account for the pass's
+`functions` (so a dropped function is a short row set), and a non-empty row group
+with no `coverage` entry is refused — a build that emits fewer rows than it
+accounted for is caught here even when the producer did not run on this tree. The `uncountable` figure is
 the honest half of P1's runtime-bound case: the loop is counted, and the absence
 of a row is a stated number rather than a silent one. Three suite tests pin the
 producer side (`../australVM/test/CpsLoopLoweringTest.ml`: the fixture's two loops
