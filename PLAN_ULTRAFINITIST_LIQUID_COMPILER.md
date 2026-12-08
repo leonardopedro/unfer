@@ -1,6 +1,6 @@
 # PLAN_ULTRAFINITIST_LIQUID_COMPILER — Why3/SMT + MM0-Verified AustralVM Compiler with Ultrafinitist Liquid Types (SIRK, PCNL Ensembles & Hardware Bounds)
 
-**Status: active implementation plan (updated 2026-12-06; originally drafted 2026-11-30; renamed from `PLAN_FINITIST_LIQUID_COMPILER.md`).**
+**Status: active implementation plan (updated 2026-12-08; originally drafted 2026-11-30; renamed from `PLAN_FINITIST_LIQUID_COMPILER.md`).**
 
 > **Present status (2026-12-06) & foundational update:** Substantial portions of `UL0–UL5` have
 > landed across `unfer`, `../australVM`, and `../timepiece`, tracked against live verification
@@ -11,7 +11,10 @@
 >   half (`pragma Liquid_Profile(<lane>)` + `HardwareBoundsGate.ml`); `UL2` Rust + Why3 legs
 >   (`prob_kernel/src/usmk.rs`, `whyml.rs`); `UL3` Rust gap-promotion typing
 >   (`ConditionalGap::certify` → `CertifiedGap`) + Lean `2M`-dimensional `±1`-commutator U-SIRK
->   (`ChapterUltrafinitistSirk` §8); `UL4` Rust witness layer (`ProbVec`, `ln_enclosure`,
+>   (`ChapterUltrafinitistSirk` §8) with, as of 2026-12-08, the Rust parity checks for five of
+>   that section's theorems (`tent_comm_op_bound_one`, `tent_shift_invert_mirror_bound_holds`,
+>   `tent_order_mehler_feasible`, `tent_u4_stopping_holds`, `tent_c6_bound_holds`) and the
+>   retirement of the non-`±1` ladder variants (N11); `UL4` Rust witness layer (`ProbVec`, `ln_enclosure`,
 >   `pinsker_holds`, `swa_mean`, `TransferPool`, `VectorDistillTarget::certify_uncertainty`); `UL4b`
 >   hardware-bounds pipeline end-to-end (`hwprofile.rs`, `fleet_profiles/`, `bvcert.rs`, `lrat.rs`,
 >   `buildgate.rs`, `logos/src/austral_codegen/hardware.rs`,
@@ -19,8 +22,9 @@
 >   refinement relation + checked P2/P3 ledger arithmetic cores
 >   (`../australVM/mm0/refinement_ledger.{mm0,mm1}`) + executable counterexamples.
 > - **Remaining / proposed:** `UL1` `UltrafinitistGate.ml`; `UL2` OCaml `decideGram` plugin &
->   `LiquidConstraints.ml`; `UL3` retirement of legacy non-`±1` ladder variants (`Krawtchouk`,
->   `SharpCeiling`) from `usmk.rs`/tests + `.aui` wrappers + `Tent2M` U-SIRK parity; `UL4` `.aui`
+>   `LiquidConstraints.ml`; `UL3` `.aui` wrappers for `fock_sirk`/`ode_sirk`/`sirk_core_model` (the
+>   retirement of `LadderKind::{Krawtchouk, SharpCeiling}` and the `Tent2M` U-SIRK parity checks
+>   landed 2026-12-08); `UL4` `.aui`
 >   PCNL wrappers & R15 parity; `UL4b` `Memory.allocateBuffer` register-claim gap & `Tent2M` tile
 >   fixtures; `UL5` P1/P4/P5/P6 clauses + pass-to-ledger emission; `UL6`–`UL8`.
 > - **Strict `±1`-commutator foundation (2026-12-06):** This compiler plan and `TRL-U` rest
@@ -188,9 +192,11 @@ base is bounded by the six axioms/modules **A1–A6**:
    > Krawtchouk deformed CCR (`[a_M, a_M†] = I - (2/M) N̂`, `ChapterDeformedCCR`) nor the
    > `(M + 1)`-dimensional `-M`-spike sharp-ceiling Gegenbauer theory (`[a_M, a_M†] = I - (M + 1) Π_M`,
    > `ChapterGegenbauerCCR` §§3–5) is admitted in the active compiler axiom base; both are quarantined
-   > in [UltrafinitistAlternativeCCR.lean](../timepiece/Book/UltrafinitistAlternativeCCR.lean). Any
-   > remaining `Krawtchouk` / `SharpCeiling` enum variants in `prob_kernel/src/usmk.rs` and
-   > tests are legacy artifacts slated for retirement under `UL3`/`UL4b`.
+   > in [UltrafinitistAlternativeCCR.lean](../timepiece/Book/UltrafinitistAlternativeCCR.lean). The
+   > old `Krawtchouk` / `SharpCeiling` enum variants were retired from `prob_kernel/src/usmk.rs`
+   > on 2026-12-08: `LadderKind` now has the single `Tent2M` variant, admission by name
+   > (`LadderKind::admit`) refuses the retired theories, and `serde` decoding them fails, so a
+   > stale profile is a build error rather than a non-`±1` ladder.
 
 3. **A3 — Computable $O(m^3)$ rational Gram realizability (`decideGram`):**
    Every finite-channel PSD and bounded-rank matrix query `G ⪰ 0 ∧ rank(G) ≤ R` over `ℚ` reduces
@@ -335,7 +341,7 @@ ultrafinitist sorts, measures, and type-state tags tailored to rational linear a
 | :--- | :--- | :--- |
 | `Rat` (`num / den`, `den > 0`) | Canonical `ℚ` pair inside horizon bound `B` (`[-2^62, 2^62)`) | Exact rational arithmetic (`+`, `-`, `*`, safe division with `den != 0`); overflow guarded (`ultrafinitist_usmk.mm0`, `usmk.rs` `Rat`, `whyml.rs` `trl_u_emit` **landed**). |
 | `Enclosure[lo, hi]` | Ordered rational pair `lo <= hi` enclosing an `f64` value | Sound outward interval arithmetic; `f64` enters `TRL-U` solely with explicit roundoff (`u = 2⁻⁵³`) + backward-error margin (`usmk.rs` `Enclosure` **landed**; `.aui` surface proposed). |
-| `Horizon[D, M, R, B]` / `TentLadder[M]` | Positive naturals parameterizing `U-SMK_{D,M,ρ,B}` on `Fin (2 * M) → ℚ` | Fixes the **`2M`-dimensional `±1`-commutator mirrored-tent algebra** (no non-`±1` ladder selector); enforces static interior clearance `L_occ + deg <= M` and N6 mirror guard (`usmk.rs` `Horizon` **landed**; retiring legacy `Krawtchouk`/`SharpCeiling` enum variants queued in `UL3`). |
+| `Horizon[D, M, R, B]` / `TentLadder[M]` | Positive naturals parameterizing `U-SMK_{D,M,ρ,B}` on `Fin (2 * M) → ℚ` | Fixes the **`2M`-dimensional `±1`-commutator mirrored-tent algebra** (no non-`±1` ladder selector); enforces static interior clearance `L_occ + deg <= M` and N6 mirror guard (`usmk.rs` `Horizon` **landed**; legacy `Krawtchouk`/`SharpCeiling` enum variants retired 2026-12-08, N11 admission enforced). |
 | `GramCert[m, R]` | Symmetric rational `m × m` matrix `G` + witness `(k ≤ R, d > 0, L)` | Discharged in $O(m^3)$ by `decide_gram` / `GramWitness::recheck` (`decideGram_sound` / `decideGram_complete`; Rust + Why3 **landed**, OCaml plugin proposed in `UL2`). |
 | `ProbVec[K]` | Length-`K` vector of nonnegative `Rat` (or `Enclosure`) summing to `1` | Simplex invariants `0 <= p[i]`, `sum(p) == 1` in `ℚ` (`usmk.rs` `ProbVec` **landed**; `.aui` surface proposed). |
 | `SupportTag[s]`, `TransferPool[kind]` | Finite provenance tags (`Train`, `UnlabeledPool`, `OOD`, `TestSplit`) | Nominal subtyping guard blocking `TestSplit` leakage and unverified OOD/adaptation promotion (`usmk.rs` **landed**; `.aui` surface proposed). |
@@ -367,11 +373,11 @@ Instead:
      (`MirrorHamiltonian`, control **N6** — already enforced for `Tent2M` in `usmk.rs`
      `LadderContract::hamiltonian_operator`).
    - Suppression across the mirror boundary `k >= M` uses `tent_mirror_mehler_suppressed` (`(1 - β)^M <= 1 / (1 + M * β)`).
-   - **Cleanup item (`UL3`):** Retire `LadderKind::{Krawtchouk, SharpCeiling}` from
-     [usmk.rs](prob_kernel/src/usmk.rs) (`LadderContract`), [usmk_validation.rs](prob_kernel/tests/usmk_validation.rs),
-     and [ULTRAFINITIST_LIQUID_COMPILER.md](docs/ULTRAFINITIST_LIQUID_COMPILER.md) (or reject
-     non-`±1` ladder variants at construction/decode), leaving `Tent2M` as the single supported
-     ladder algebra.
+   - **Cleanup item (`UL3`, done 2026-12-08):** `LadderKind` in
+     [usmk.rs](prob_kernel/src/usmk.rs) has the single `Tent2M` variant;
+     `LadderKind::admit`/`LadderContract::admit` refuse `"Krawtchouk"`, `"SharpCeiling"` and any
+     other name with [`UsmkError::NonPm1Commutator`], and [usmk_validation.rs](prob_kernel/tests/usmk_validation.rs)
+     asserts both the admission refusal and the `serde` decode failure (N11).
 
 2. **Gram Whitening & Isometry Certification (`fock_sirk/src/linalg.rs`):**
    - Krylov basis orthonormalization / whitening outputs `V` carry `GramCert[m, R]` verifying
@@ -467,7 +473,7 @@ recognizer have **landed** (`UL4b`).
 
 | Hardware Bound Class (`../Vx/` inspiration) | `TRL-U` Obligation, Diagnostic & Landed Check | SIRK (`2M` `±1` Tent) / PCNL / Runtime Concretion |
 | :--- | :--- | :--- |
-| **Capacity admission (`E6009`/`E6010`, `NpuDmaGate`)** | Single-allocation `aligned_size(buf) <= cap(space)` and peak live working-set sum `<= cap(space)` in `hwprofile.rs`, `whyml::hw_emit` (`bv.BV64`), `bvcert`/`lrat`, and `HardwareBoundsGate.ml` (**landed**). | Pins `Horizon[D, M, R, B]` to real SRAM/HBM bytes: `StateDictionary`, `m × m` Gram/whitened matrices, and **`2M` tent tiles** `(2 * M) * sizeof(f64)` ([GPU_PLAN.md](../australVM/docs/proof/GPU_PLAN.md), [NPU_PROFILE.md](../australVM/docs/proof/NPU_PROFILE.md)); `M` PCNL checkpoints, SWA accumulator, and `TransferPool` batches. (*Cleanup pending:* replace the legacy `sharp_ceiling_tile` fixture in [hardware_bounds_validation.rs](prob_kernel/tests/hardware_bounds_validation.rs) with a `2M` tent tile fixture.) |
+| **Capacity admission (`E6009`/`E6010`, `NpuDmaGate`)** | Single-allocation `aligned_size(buf) <= cap(space)` and peak live working-set sum `<= cap(space)` in `hwprofile.rs`, `whyml::hw_emit` (`bv.BV64`), `bvcert`/`lrat`, and `HardwareBoundsGate.ml` (**landed**). | Pins `Horizon[D, M, R, B]` to real SRAM/HBM bytes: `StateDictionary`, `m × m` Gram/whitened matrices, and **`2M` tent tiles** `(2 * M) * sizeof(f64)` ([GPU_PLAN.md](../australVM/docs/proof/GPU_PLAN.md), [NPU_PROFILE.md](../australVM/docs/proof/NPU_PROFILE.md)); `M` PCNL checkpoints, SWA accumulator, and `TransferPool` batches. (The `2M` tent tile fixture `tent_2m_tile`, with `tent_2m_tile_beyond_smem_fails` as its oversize control, replaced `sharp_ceiling_tile` in [hardware_bounds_validation.rs](prob_kernel/tests/hardware_bounds_validation.rs).) |
 | **Address-space visibility & pointer domains (`E6003`, `E6029`)** | Every `Span`/`Buffer`/`Tensor` carries its `MemSpace`; dereferencing outside `visible_from` or mismatching space fails. Bit-mask checks proved in `bvcert`/`lrat` (**landed**; Alt-Ergo `bw_and` bypassed cleanly). | Prevents host SafestOS cells from dereferencing `HBM`/`NPU_SRAM` device addresses directly across [SOURCE_IR.md](../australVM/docs/proof/SOURCE_IR.md). |
 | **Linear transfers & reachability (`E6002`)** | Moving data between spaces requires explicit linear `transfer(src, dst_space)` along a declared hardware edge (`HardwareBoundsGate` + `bvcert`/`lrat`, **landed**; `safestos/cranelift/src/hardware_gate.rs` appends `prob_kernel::buildgate::lane_seams`). | Enforces single-consumer linearity ([linearity_certificate.mm0](../australVM/mm0/linearity_certificate.mm0)) across host → HBM → L2 → SMEM (SIRK) and host ↔ NPU SRAM (PCNL). |
 | **Per-hop seam & scoped sync (`../Vx/src/hir/seam.rs`, `vx.cat`)** | Bit-packed abstract footprint state (`Bot`/`Const`/`Top`) + transfer sync tag (`Relaxed` only within one scope; host arrival requires DMA wait; chain strength = weakest hop), discharged in `whyml::hw_emit` + `bvcert`/`lrat` (**landed**). | Rejects reading async DMA outputs before await/fence and blocks subgroup/block/device scope mismatches ([PARSED_WGSL.md](../australVM/docs/proof/PARSED_WGSL.md)). |
@@ -500,7 +506,7 @@ recognizer have **landed** (`UL4b`).
 | **`UL0`** | **Implemented (in `unfer`)** | [ultrafinitist_usmk.mm0](logos/mm0/ultrafinitist_usmk.mm0), [ultrafinitist_usmk.mm1](logos/mm0/ultrafinitist_usmk.mm1), [check-ultrafinitist-usmk](scripts/check-ultrafinitist-usmk) (steps 1–2: axiom audit + `mm0-rs`/`mm0-c` + tampered proof rejection). | Mirror/bundle into `../australVM/mm0/` if cross-repo standalone checks require it. |
 | **`UL1`** | **Partial (declaration landed)** | `pragma Liquid_Profile(<lane>)` parsed (`CstUtil.ml`, `Cst.ml`, `Compiler.ml`) and resolved by [HardwareBoundsGate.ml](../australVM/lib/HardwareBoundsGate.ml); `E6001` unknown lane & duplicate conflicting lane refusal tested in [HwLanePragmaTest.ml](../australVM/test/hw_lane_pragma/HwLanePragmaTest.ml) (9 cases). | Implement `UltrafinitistGate.ml` enforcing fixed-carrier / bounded-fold rejection of unbounded `List[T]` and `Int * Int`. |
 | **`UL2`** | **Partial (Rust + Why3 landed)** | [usmk.rs](prob_kernel/src/usmk.rs) (`Rat`, `Enclosure`, `decide_gram`, `GramWitness::recheck`, `isometry_defect`), [usmk_validation.rs](prob_kernel/tests/usmk_validation.rs), [whyml.rs](prob_kernel/src/whyml.rs) (`trl_u_emit` + `WhymlOp::Prove` Alt-Ergo). | Extract `decideGram` OCaml plugin via `unfer_ocaml.drv` into [Compiler_plugin.ml](../australVM/lib/Compiler_plugin.ml) and emit TRL-U VCs in [LiquidConstraints.ml](../australVM/lib/liquid/LiquidConstraints.ml). |
-| **`UL3`** | **Partial (`2M` Lean + Rust gap typing landed; cleanup open)** | `usmk.rs` `ConditionalGap::certify` → `CertifiedGap` (private constructor, three N4 checks); `../timepiece/BookProof/Ultrafinitism/ChapterUltrafinitistSirk.lean` §8 (`2M` `±1`-commutator U-SIRK: `tentNumMat`, `tentCommMat`, `tentShiftInvert_mirror_bound`, `tent_uSirk_*`). | **Retire `LadderKind::{Krawtchouk, SharpCeiling}`** from `usmk.rs` / `usmk_validation.rs` / docs so only `Tent2M` remains; add `Tent2M` U-SIRK `1/(M+γ)` / U4 / C6 Rust parity tests + `.aui` wrappers (`fock_sirk`, `ode_sirk`, `sirk_core_model`). |
+| **`UL3`** | **Rust + Lean landed; `.aui` wrappers open** | `usmk.rs` `ConditionalGap::certify` → `CertifiedGap` (private constructor, three N4 checks); single-variant `LadderKind::Tent2M` with N11 admission; `usmk.rs` parity checkers `tent_comm_op_bound_one`, `tent_shift_invert_mirror_bound_holds`, `tent_shifted_prop_inverse_holds`, `tent_order_mehler_feasible`, `tent_u4_stopping_holds` + `u_sirk_budget`, `tent_c6_bound_holds` (all exact `ℚ`); `../timepiece/BookProof/Ultrafinitism/ChapterUltrafinitistSirk.lean` §8 (`2M` `±1`-commutator U-SIRK: `tentNumMat`, `tentCommMat`, `tentShiftInvert_mirror_bound`, `tent_uSirk_*`). | `.aui` wrappers (`fock_sirk`, `ode_sirk`, `sirk_core_model`) that carry `f64` only through `Enclosure[lo, hi]`; `Tent2M` U-SIRK parity in the Why3 leg. |
 | **`UL4`** | **Partial (Rust witnesses + R15 replay landed)** | `usmk.rs` (`ProbVec`, `tv_distance`, `kl`, `entropy`, `mixture`, `pinsker_holds`, `ln_enclosure`/`ln2_enclosure`, `SupportTag`, `TransferPool`, `swa_mean`, `VectorDistillTarget::certify_uncertainty`); R15.2/R15.3/byte-exact replay in `pcnl/`. | Add `.aui` `TRL-U` wrappers for `pcnl/src/` and coupled Rust + `TRL-U` `r15_parity` test. |
 | **`UL4b`** | **Implemented** | [hwprofile.rs](prob_kernel/src/hwprofile.rs), `prob_kernel/fleet_profiles/*.json`, `whyml::hw_emit`, [bvcert.rs](prob_kernel/src/bvcert.rs), [lrat.rs](prob_kernel/src/lrat.rs), [buildgate.rs](prob_kernel/src/buildgate.rs), [hardware.rs](logos/src/austral_codegen/hardware.rs), [HardwareBoundsGate.ml](../australVM/lib/HardwareBoundsGate.ml), [LratBvCheck.ml](../australVM/lib/LratBvCheck.ml), [hardware_gate.rs](../australVM/safestos/cranelift/src/hardware_gate.rs), `RegTile`/`E6033` ([CpsLoopLoweringTest.ml](../australVM/test/CpsLoopLoweringTest.ml)). | The fixture is `tent_2m_tile` and its oversize control is `tent_2m_tile_beyond_smem_fails`; the `Memory.allocateBuffer` register-claim gap is documented and pinned by `test_a_source_allocator_buffer_makes_no_register_claim`. `CompilerArena` is tied into `UL5` P6 by the ledger's arena row, so the packet's three items are closed. |
 | **`UL5`** | **Proposed (relation stated; all six clause cores checked; P1/P2-target/P3/P4/P5/P6 produced)** | [UL5_REFINEMENT.md](docs/UL5_REFINEMENT.md); [refinement_ledger.mm0](../australVM/mm0/refinement_ledger.mm0) + [refinement_ledger.mm1](../australVM/mm0/refinement_ledger.mm1) (P1–P6 arithmetic cores, 14 theorems, 0 `sorry`); [RefinementCounterexamplesTest.ml](../australVM/test/RefinementCounterexamplesTest.ml); [LiquidErasureTest.ml](../australVM/test/LiquidErasureTest.ml). | P3/P6 rows are produced from the placement plan ([refinement_rows_json](../australVM/lib/HardwareBoundsGate.ml)), P1's and P2's target edge counts from the CPS lowering ([RefinementRows.loop_rows](../australVM/lib/RefinementRows.ml), [RefinementRows.release_rows](../australVM/lib/RefinementRows.ml)), P4's erasure figures from the annotated and stripped CPS ([RefinementRows.erasure_rows](../australVM/lib/RefinementRows.ml)), and P5's enclosures from the Why3 leg's own `§6` range declarations ([LiquidConstraints.declared_ranges](../australVM/lib/liquid/LiquidConstraints.ml), [RefinementRows.enclosure_rows](../australVM/lib/RefinementRows.ml)) → [mm0/rows](../australVM/mm0/rows/README.md) → `mm0-rs`/`mm0-c`, gated by `scripts/verify-invariants`; the emission edge all of that leans on is recorded in [mm0/trusted_edges.json](../australVM/mm0/trusted_edges.json) and re-checked by [scripts/check-trusted-edges](../australVM/scripts/check-trusted-edges); P1's rows cover literal endpoints only, P2's row is the target half (`uses` stays the certificate's), P4's is taken at the pass a serialization exists for, and P5's `origin` names whether the bounds were proved or inherited from a trusted edge. |
@@ -523,14 +529,15 @@ recognizer have **landed** (`UL4b`).
   [LiquidConstraints.ml](../australVM/lib/liquid/LiquidConstraints.ml), reusing the theory fixed in
   `whyml::trl_u_emit`.
 - **`UL3` (`2M` `±1`-Commutator Migration & `.aui` SIRK Contracts):**
-  1. **Remove non-`±1` ladders:** Retire `LadderKind::{Krawtchouk, SharpCeiling}` from
-     [usmk.rs](prob_kernel/src/usmk.rs), update [usmk_validation.rs](prob_kernel/tests/usmk_validation.rs)
-     to assert rejection of any non-`±1` ladder contract (**N11**), and update
-     [ULTRAFINITIST_LIQUID_COMPILER.md](docs/ULTRAFINITIST_LIQUID_COMPILER.md) once that change lands.
-  2. **Align Rust parity with `ChapterUltrafinitistSirk` §8:** Add Rust certificate checks mirroring
-     `tentCommMat_opBound_one`, `tentShiftInvert_mirror_bound` (`1 / (M + γ)`),
-     `tent_uSirk_order_mehler_feasible`, `tent_uSirk_U4_stopping`, and `tent_uSirk_c6_bound`, keeping
-     `ConditionalGap::certify` and `TentNumOp` vs. mirror `a†a` refusal intact.
+  1. **Remove non-`±1` ladders (done 2026-12-08):** `LadderKind` in
+     [usmk.rs](prob_kernel/src/usmk.rs) is the single `Tent2M` variant, `LadderKind::admit`
+     refuses every retired name (N11), and [usmk_validation.rs](prob_kernel/tests/usmk_validation.rs)
+     asserts the refusal and the decode failure.
+  2. **Align Rust parity with `ChapterUltrafinitistSirk` §8 (done 2026-12-08):**
+     `tent_comm_op_bound_one`, `tent_shift_invert_mirror_bound_holds` (`1 / (M + γ)`),
+     `tent_shifted_prop_inverse_holds`, `tent_order_mehler_feasible`, `tent_u4_stopping_holds`
+     (via `u_sirk_budget`), and `tent_c6_bound_holds` re-check the §8 statements in exact `ℚ`
+     on a concrete input, with `ConditionalGap::certify` and the mirror `a†a` refusal intact.
   3. **Wrap `fock_sirk`, `ode_sirk`, and `sirk_core_model`:** Add Austral `.aui` contracts wrapping
      `f64` outputs strictly via `Enclosure[lo, hi]`.
 - **`UL4` (PCNL `.aui` Contracts & R15 Parity):** Bind [usmk.rs](prob_kernel/src/usmk.rs) `S0–S6`
@@ -622,5 +629,5 @@ any of controls **N1–N11**:
 | :--- | :--- | :--- |
 | **Why3/Alt-Ergo non-closure on 64-bit bitwise goals (`E6002`/`E6003`)** | Measured in `UL4b`: Alt-Ergo closes arithmetic capacity/seam word obligations (`hw_emit`), while bitwise `bw_and`/`bw_not` axioms fail to close at 64 bits. | Keep the verified solver split cleanly bounded: arithmetic goals run through both Why3 and `bvcert`/`lrat`; bitwise masks run strictly through `bvcert`/`lrat` + `LratBvCheck.ml` (never silently dropped). |
 | **Double state width (`2M` vs. `M+1`) and mirror fold-back (`k >= M`)** | Tent representation requires `Fin (2 * M) → ℚ` vectors (`(2*M)*sizeof(f64)` bytes) and raw `a_M† a_M` folds mirror states back to `2M - k`. | Track `(2*M)` byte footprints directly in `hwprofile.rs`/`buildgate.rs` SMEM checks (**UL4b**); statically forbid `a†a` on `k >= M` via `TentEnergyOp` / `MirrorHamiltonian` (**N6**) and contract mirror errors via `tentShiftInvert_mirror_bound`. |
-| **Temporary legacy ladder drift in `usmk.rs` & tests** | `prob_kernel/src/usmk.rs` still declares `LadderKind::{Krawtchouk, SharpCeiling}` and `hardware_bounds_validation.rs` still names a `sharp_ceiling_tile` byte size. | Execute the explicit `UL3` / `UL4b` cleanup packets to retire non-`±1` ladder variants, enforce **N11**, and migrate the tile fixture to `tent_2m_tile`. |
+| **Temporary legacy ladder drift in `usmk.rs` & tests** | *Closed 2026-12-08:* `LadderKind` is the single `Tent2M` variant, N11 admission and decode refusals are tested, and the tile fixture is `tent_2m_tile` with `tent_2m_tile_beyond_smem_fails` as its oversize control. | Any re-introduction of a second ladder variant must come with an N11 refusal path and a new `admit` case; `usmk_validation.rs` fails otherwise. |
 | **Pass-to-ledger trust gap (`UL5`)** | `refinement_ledger.mm0` proves the P2/P3 arithmetic cores and P1/P2/P3/P4/P5/P6 rows now come from the build, and the pass-emission edge they depend on is recorded in [`mm0/trusted_edges.json`](../australVM/mm0/trusted_edges.json), gated by [`scripts/check-trusted-edges`](../australVM/scripts/check-trusted-edges) (paths must exist, exactly one `pass_emission` edge over `mm0/rows`, every P5 `origin` resolved against a declared bridge edge). What the file cannot check is row *completeness* — a producer that emitted fewer rows is invisible to both MM0 and the edge record — so `UL5` remains proposed. | Keep negative controls in `RefinementCounterexamplesTest.ml` mandatory in CI until row completeness has a producer-side check. |

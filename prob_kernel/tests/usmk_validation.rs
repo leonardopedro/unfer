@@ -24,7 +24,10 @@ use prob_kernel::usmk::{
     BasinId, ConditionalGap, DEFAULT_LN_TERMS, Enclosure, GapPreconditions, GramWitness, Horizon,
     LadderContract, LadderKind, ProbVec, Rat, SectorGroundWitness, SupportTag, SwaCheckpoint,
     TransferPool, UsmkError, VectorDistillTarget, decide_gram, isometry_defect, ln_enclosure,
-    swa_mean,
+    log_krylov_order, swa_mean, tent_c6_bound_holds, tent_comm_diag, tent_comm_op_bound_one,
+    tent_num_diag, tent_op_bound, tent_op_bound_holds, tent_order_mehler_feasible,
+    tent_shift_invert_diag, tent_shift_invert_mirror_bound_holds, tent_shifted_prop_diag,
+    tent_shifted_prop_inverse_holds, tent_u4_stopping_holds, u_sirk_budget,
 };
 
 fn r(n: i64, d: i64) -> Rat {
@@ -261,9 +264,25 @@ fn mirror_hamiltonian_is_refused() {
         Err(UsmkError::ClearanceViolated { sum: 9, m: 8 })
     ));
 
-    let sharp = LadderContract::new(LadderKind::SharpCeiling, horizon);
-    assert!(sharp.hamiltonian_operator(8).is_err()); // out of the ceiling entirely
-    assert!(sharp.hamiltonian_operator(7).is_ok());
+    // N11: the only ladder that can be *named* is the ±1-commutator tent.
+    assert_eq!(LadderKind::admit("Tent2M").unwrap(), LadderKind::Tent2M);
+    assert_eq!(LadderKind::admit("tent").unwrap(), LadderKind::Tent2M);
+    for retired in ["Krawtchouk", "SharpCeiling", "deformed", ""] {
+        assert_eq!(
+            LadderKind::admit(retired),
+            Err(UsmkError::NonPm1Commutator {
+                ladder: retired.to_string()
+            })
+        );
+        assert!(LadderContract::admit(retired, horizon).is_err());
+    }
+    // A retired name cannot be deserialized into a `LadderKind` either, so a
+    // stale profile fails to decode instead of acquiring a ladder.
+    assert!(serde_json::from_str::<LadderKind>("\"Krawtchouk\"").is_err());
+    assert_eq!(
+        serde_json::from_str::<LadderKind>("\"Tent2M\"").unwrap(),
+        LadderKind::Tent2M
+    );
 
     // The Mehler ceiling (1-β)^M ≤ 1/(1+Mβ) is algebraic and holds for β ∈ (0,1).
     assert!(
@@ -274,6 +293,147 @@ fn mirror_hamiltonian_is_refused() {
         tent.mehler_ceiling_holds(Rat::ONE, DEFAULT_LN_TERMS)
             .is_err()
     );
+}
+
+// ── UL3: 2M ±1-commutator U-SIRK parity with ChapterUltrafinitistSirk §8 ────
+
+/// `tentCommMat_opBound_one`: the commutator is `diag(+1 …, −1 …)`, so its
+/// operator bound is exactly 1 — no `−(M+1)` boundary spike anywhere.
+#[test]
+fn tent_commutator_bound_is_one() {
+    let m = 8u32;
+    let comm = tent_comm_diag(m).unwrap();
+    assert_eq!(comm.len(), 2 * m as usize);
+    assert_eq!(tent_op_bound(&comm).unwrap(), Rat::ONE);
+    assert!(tent_comm_op_bound_one(m).unwrap());
+
+    // `‖C v‖² ≤ ‖v‖²` holds on a concrete vector, with equality on a pure mode.
+    let mut pure = vec![Rat::ZERO; 2 * m as usize];
+    pure[3] = Rat::ONE;
+    assert!(tent_op_bound_holds(&comm, Rat::ONE, &pure).unwrap());
+    pure[11] = r(5, 2);
+    assert!(tent_op_bound_holds(&comm, Rat::ONE, &pure).unwrap());
+
+    // The monotone energy is `diag(0 … 2M−1)`, so its bound is `2M − 1` and
+    // differs from the commutator's on mirror modes (N6).
+    assert_eq!(tent_op_bound(&tent_num_diag(m).unwrap()).unwrap(), r(15, 1));
+}
+
+/// `tentShiftInvert_mirror_bound`: on mirror modes the monotone resolvent
+/// contracts by `1 / (M + γ)`; a vector with interior weight is refused.
+#[test]
+fn tent_mirror_resolvent_contracts_by_one_over_m_plus_gamma() {
+    let m = 8u32;
+    let gamma = Rat::TWO;
+    let mut mirror = vec![Rat::ZERO; 2 * m as usize];
+    mirror[8] = Rat::ONE; // the first mirror mode attains the bound exactly
+    assert!(tent_shift_invert_mirror_bound_holds(m, gamma, &mirror).unwrap());
+    mirror[8] = Rat::ZERO;
+    mirror[11] = r(3, 2);
+    mirror[15] = r(-1, 3);
+    assert!(tent_shift_invert_mirror_bound_holds(m, gamma, &mirror).unwrap());
+
+    // Not a mirror vector: refused rather than weakened to the general bound.
+    let mut interior = vec![Rat::ZERO; 2 * m as usize];
+    interior[2] = Rat::ONE;
+    assert!(matches!(
+        tent_shift_invert_mirror_bound_holds(m, gamma, &interior),
+        Err(UsmkError::SirkDomain { .. })
+    ));
+    assert!(matches!(
+        tent_shift_invert_mirror_bound_holds(m, Rat::ZERO, &mirror),
+        Err(UsmkError::SirkDomain { .. })
+    ));
+    assert_eq!(tent_shift_invert_diag(m, gamma).unwrap()[8], r(1, 10));
+}
+
+/// `tentShiftedProp_inv`: `(1 − τ (N̂+γI)⁻¹) · P = 1` in exact rationals.
+#[test]
+fn tent_shifted_prop_inverts_the_shift() {
+    let m = 4u32;
+    assert!(tent_shifted_prop_inverse_holds(m, Rat::TWO, Rat::ONE).unwrap());
+    assert_eq!(
+        tent_shifted_prop_diag(m, Rat::TWO, Rat::ONE).unwrap()[0],
+        Rat::TWO
+    );
+    assert_eq!(
+        tent_shifted_prop_diag(m, Rat::TWO, Rat::ONE).unwrap()[1],
+        r(3, 2)
+    );
+    // τ ≥ γ leaves the geometric series outside its domain.
+    assert!(matches!(
+        tent_shifted_prop_inverse_holds(m, Rat::TWO, Rat::TWO),
+        Err(UsmkError::SirkDomain { .. })
+    ));
+}
+
+/// `tent_uSirk_order_mehler_feasible`: `⌊log₂ M⌋ + 3 ≤ M` and
+/// `1 − m/M ≤ (1 − 1/M)^m` for `M ≥ 8`.
+#[test]
+fn tent_u_sirk_order_is_mehler_feasible() {
+    assert_eq!(log_krylov_order(8).unwrap(), 6);
+    assert_eq!(log_krylov_order(1024).unwrap(), 13);
+    for m in 8u32..=64 {
+        assert!(tent_order_mehler_feasible(m).unwrap(), "M = {m}");
+        assert!(log_krylov_order(m).unwrap() <= m);
+    }
+    // The theorem is stated for `8 ≤ M`; below that it is refused, not weakened.
+    assert!(matches!(
+        tent_order_mehler_feasible(4),
+        Err(UsmkError::SirkDomain { .. })
+    ));
+}
+
+/// `tent_uSirk_U4_stopping`: `1 < (Δ_cert − tail)·M` gives
+/// `uSirkBudget M (⌊log₂ M⌋+3) q 0 tail < Δ_cert`.
+#[test]
+fn tent_u4_stopping_budget_is_below_the_gap() {
+    let m = 8u32;
+    let q = Rat::HALF;
+    let tail = r(1, 10);
+    assert_eq!(
+        u_sirk_budget(m as u64, 6, q, Rat::ZERO, tail).unwrap(),
+        r(13, 80)
+    );
+    assert!(tent_u4_stopping_holds(m, q, tail, Rat::HALF).unwrap());
+    // Same inputs with a config that fails the headroom inequality `Δ_cert − tail > 1/M`.
+    assert!(!tent_u4_stopping_holds(m, q, tail, r(1, 10)).unwrap());
+    assert!(matches!(
+        tent_u4_stopping_holds(8, r(3, 5), tail, Rat::HALF),
+        Err(UsmkError::SirkDomain { .. })
+    ));
+}
+
+/// `tent_uSirk_c6_bound`: the dyadic solver remainders telescope to at most
+/// `1/6`, and a violated Cauchy increment is a `false` verdict.
+#[test]
+fn tent_c6_telescoping_bound_is_one_sixth() {
+    let n = 3usize;
+    let q = Rat::HALF;
+    let budget = |k: usize| {
+        u_sirk_budget(
+            4u64.pow(k as u32 + 2),
+            2 * k as u32 + 7,
+            q,
+            Rat::ZERO,
+            Rat::ZERO,
+        )
+        .unwrap()
+    };
+    let eps: Vec<Rat> = (0..=n).map(budget).collect();
+    let s_hat: Vec<Rat> = (0..=n).map(|k| r(k as i64, 1)).collect();
+
+    // A solution field whose increments sit inside the physical + solver budget.
+    let s: Vec<Rat> = (0..=n).map(|k| r(k as i64, 2)).collect();
+    assert!(tent_c6_bound_holds(n, &s, &s_hat, &eps, q).unwrap());
+
+    // Too large a solver remainder is refused as a verdict, not an error.
+    let inflated: Vec<Rat> = eps.iter().map(|e| e.add(r(1, 4)).unwrap()).collect();
+    assert!(!tent_c6_bound_holds(n, &s, &s_hat, &inflated, q).unwrap());
+
+    // An increment the Cauchy hypothesis cannot pay for is likewise `false`.
+    let jump: Vec<Rat> = (0..=n).map(|k| r(3 * k as i64, 1)).collect();
+    assert!(!tent_c6_bound_holds(n, &jump, &s_hat, &eps, q).unwrap());
 }
 
 /// N4: a conditional gap becomes a certified gap only through all three

@@ -18,8 +18,14 @@
 //! * [`decide_gram`] — exact `O(m³)` LDLᵀ decidability of `G ⪰ 0 ∧ rank ≤ R`
 //!   over `ℚ` (the `decideGram` procedure of `ChapterGramPolyDecision`), with a
 //!   [`GramWitness`] that a second party can re-check.
-//! * [`LadderContract`] — the `Krawtchouk` / `SharpCeiling` / `Tent2M` ladder
-//!   obligations, including the N6 guard that forbids `a†a` on mirror modes.
+//! * [`LadderContract`] — the `Tent2M` ladder obligations, including N11's
+//!   refusal of any non-`±1`-commutator ladder and the N6 guard that forbids
+//!   `a†a` on mirror modes.
+//! * [`tent_shift_invert_mirror_bound_holds`], [`tent_u4_stopping_holds`], … —
+//!   the Rust parity checks for the `2M`-dimensional `±1`-commutator U-SIRK of
+//!   `ChapterUltrafinitistSirk` §8 (`tentCommMat_opBound_one`,
+//!   `tentShiftInvert_mirror_bound`, `tent_uSirk_order_mehler_feasible`,
+//!   `tent_uSirk_U4_stopping`, `tent_uSirk_c6_bound`).
 //! * [`ConditionalGap::certify`] — the non-forgeable promotion from a
 //!   conditional gap estimate to [`CertifiedGap`] (N4), and the provenance
 //!   guards ([`TransferPool`], [`swa_mean`], [`VectorDistillTarget`]) of N6.
@@ -102,6 +108,12 @@ pub enum UsmkError {
     MirrorHamiltonian { mode: u32, m: u32 },
     #[error("gap is not certifiable: {reason}")]
     GapNotCertified { reason: String },
+    #[error(
+        "N11: ladder `{ladder}` is not the 2M-dimensional ±1-commutator tent algebra and is excluded from TRL-U"
+    )]
+    NonPm1Commutator { ladder: String },
+    #[error("U-SIRK budget domain violated: {reason}")]
+    SirkDomain { reason: String },
     #[error("N6: transfer pool admits a TestSplit tag (evidence must stay disjoint)")]
     TestSplitLeak,
     #[error("N6: adaptation is not frozen, so the pool is not transferable")]
@@ -998,15 +1010,43 @@ impl Horizon {
     }
 }
 
-/// The three compatible zero-trace finite-horizon ladders of A2.
+/// The ladder algebras admitted by A2.
+///
+/// **N11:** the `2M`-dimensional mirrored-tent algebra with the exact `±1`
+/// commutator `[a_M, a_M†] = diag(+1, …, +1, -1, …, -1)` is the *only* ladder
+/// `TRL-U` accepts. The deformed Krawtchouk CCR (`I - (2/M) N̂`) and the
+/// `(M+1)`-dimensional `-M`-spike sharp ceiling (`I - (M+1) Π_M`) are archived in
+/// `../timepiece/Book/UltrafinitistAlternativeCCR.lean`; [`LadderKind::admit`]
+/// refuses them by name so a profile, `Horizon`, or Why3/MM0 witness cannot be
+/// built for them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LadderKind {
-    /// `(M+1)`-dim Krawtchouk / `BitCube M`.
-    Krawtchouk,
-    /// `(M+1)`-dim sharp-ceiling Gegenbauer→Hermite.
-    SharpCeiling,
-    /// `2M`-dim mirrored-tent Gegenbauer→Hermite.
+    /// `2M`-dim mirrored-tent Gegenbauer→Hermite (`±1` commutator).
     Tent2M,
+}
+
+impl LadderKind {
+    /// Resolve a ladder name, refusing every non-`±1`-commutator theory (N11).
+    ///
+    /// `"Tent2M"` (also `"tent2m"`, `"tent"`, `"±1"`) is admitted; the retired
+    /// names are refused with [`UsmkError::NonPm1Commutator`] rather than a
+    /// silent fallback, so a stale profile fails to build.
+    pub fn admit(name: &str) -> Result<LadderKind, UsmkError> {
+        let normalized = name.trim().to_ascii_lowercase();
+        match normalized.as_str() {
+            "tent2m" | "tent" | "±1" | "+-1" | "pm1" => Ok(LadderKind::Tent2M),
+            _ => Err(UsmkError::NonPm1Commutator {
+                ladder: name.to_string(),
+            }),
+        }
+    }
+
+    /// The serialized name, as accepted by [`LadderKind::admit`].
+    pub fn name(self) -> &'static str {
+        match self {
+            LadderKind::Tent2M => "Tent2M",
+        }
+    }
 }
 
 /// A ladder together with the horizon it is declared at.
@@ -1019,6 +1059,12 @@ pub struct LadderContract {
 impl LadderContract {
     pub fn new(kind: LadderKind, horizon: Horizon) -> LadderContract {
         LadderContract { kind, horizon }
+    }
+
+    /// Build a contract from a ladder *name*, so a profile naming a retired
+    /// non-`±1` ladder is refused at construction (N11).
+    pub fn admit(name: &str, horizon: Horizon) -> Result<LadderContract, UsmkError> {
+        Ok(LadderContract::new(LadderKind::admit(name)?, horizon))
     }
 
     /// `L_occ + deg(H) ≤ M` — static support clearance. On `Tent2M` this is
@@ -1071,6 +1117,327 @@ impl LadderContract {
             .mul(Rat::ONE.add(Rat::from_i64(self.horizon.m as i64)?.mul(beta)?)?)?;
         Ok(lhs <= Rat::ONE)
     }
+}
+
+// ── 2M ±1-commutator U-SIRK parity (A4) ─────────────────────────────────────
+//
+// Each function below is the executable half of one `ChapterUltrafinitistSirk`
+// §8 theorem. The Lean side states the theorem over `Fin (2 * M) → ℚ`; here the
+// carrier is a `Vec<Rat>` of the same `2M` diagonal entries, every operation is
+// checked against the `2⁶²` carrier, and a violated hypothesis is an error
+// rather than a silently-false verdict.
+
+/// `tentNumMat M` — the monotone grade number operator `diag(0, …, 2M−1)`.
+///
+/// This is *not* `a†a`: on mirror modes `M ≤ k < 2M` the monotone energy stays
+/// `≥ M` where `a†a` folds back to `2M − k` (N6).
+pub fn tent_num_diag(m: u32) -> Result<Vec<Rat>, UsmkError> {
+    let dim = tent_dimension(m)?;
+    (0..dim)
+        .map(|k| Rat::from_i64(k as i64))
+        .collect::<Result<Vec<_>, _>>()
+}
+
+/// `tentCommMat M` — the exact commutator `[a_M, a_M†] = diag(+1, …, +1, −1, …, −1)`.
+pub fn tent_comm_diag(m: u32) -> Result<Vec<Rat>, UsmkError> {
+    let dim = tent_dimension(m)?;
+    let negative = Rat::ONE.neg()?;
+    (0..dim)
+        .map(|k| Ok(if k < m as usize { Rat::ONE } else { negative }))
+        .collect::<Result<Vec<_>, _>>()
+}
+
+/// `tentShiftInvert M γ` — the exact rational shift-invert `(N̂ + γ I)⁻¹`.
+pub fn tent_shift_invert_diag(m: u32, gamma: Rat) -> Result<Vec<Rat>, UsmkError> {
+    let dim = tent_dimension(m)?;
+    if !gamma.is_positive() {
+        return Err(UsmkError::SirkDomain {
+            reason: format!("γ = {gamma} must be positive"),
+        });
+    }
+    (0..dim)
+        .map(|k| Rat::ONE.div(Rat::from_i64(k as i64)?.add(gamma)?))
+        .collect::<Result<Vec<_>, _>>()
+}
+
+/// `tentShiftedProp M γ τ` — the rational shifted propagator
+/// `(I − τ (N̂ + γ I)⁻¹)⁻¹`, defined only for `0 < γ` and `τ < γ`.
+pub fn tent_shifted_prop_diag(m: u32, gamma: Rat, tau: Rat) -> Result<Vec<Rat>, UsmkError> {
+    let dim = tent_dimension(m)?;
+    tent_shift_domain(gamma, tau)?;
+    (0..dim)
+        .map(|k| {
+            let shifted = Rat::from_i64(k as i64)?.add(gamma)?;
+            shifted.div(shifted.sub(tau)?)
+        })
+        .collect::<Result<Vec<_>, _>>()
+}
+
+fn tent_dimension(m: u32) -> Result<usize, UsmkError> {
+    if m == 0 {
+        return Err(UsmkError::HorizonInvalid {
+            reason: "M must be positive".into(),
+        });
+    }
+    Ok(2 * m as usize)
+}
+
+fn tent_shift_domain(gamma: Rat, tau: Rat) -> Result<(), UsmkError> {
+    if !gamma.is_positive() {
+        return Err(UsmkError::SirkDomain {
+            reason: format!("γ = {gamma} must be positive"),
+        });
+    }
+    if tau >= gamma {
+        return Err(UsmkError::SirkDomain {
+            reason: format!("τ = {tau} must be below γ = {gamma}"),
+        });
+    }
+    Ok(())
+}
+
+/// `D v` for a diagonal operator stored as its entries.
+pub fn tent_apply(diag: &[Rat], v: &[Rat]) -> Result<Vec<Rat>, UsmkError> {
+    if diag.len() != v.len() {
+        return Err(UsmkError::LengthMismatch {
+            left: diag.len(),
+            right: v.len(),
+        });
+    }
+    diag.iter()
+        .zip(v.iter())
+        .map(|(d, x)| d.mul(*x))
+        .collect::<Result<Vec<_>, _>>()
+}
+
+/// `vecSqNorm v = Σ v_i²` on `ℚ`.
+pub fn vec_sq_norm(v: &[Rat]) -> Result<Rat, UsmkError> {
+    v.iter()
+        .try_fold(Rat::ZERO, |acc, x| -> Result<Rat, UsmkError> {
+            acc.add(x.mul(*x)?)
+        })
+}
+
+/// The operator bound `c` of a diagonal operator: `max_i |d_i|`.
+///
+/// [`tent_op_bound_holds`] then re-checks the theorem's inequality
+/// `‖A v‖² ≤ c² ‖v‖²` for a concrete vector, so a caller can never take the
+/// bound on faith.
+pub fn tent_op_bound(diag: &[Rat]) -> Result<Rat, UsmkError> {
+    if diag.is_empty() {
+        return Err(UsmkError::EmptyMatrix);
+    }
+    diag.iter()
+        .try_fold(Rat::ZERO, |acc, d| -> Result<Rat, UsmkError> {
+            Ok(acc.max(d.abs()))
+        })
+}
+
+/// `opBound A c`, re-checked on `v`: `‖A v‖² ≤ c² ‖v‖²`.
+pub fn tent_op_bound_holds(diag: &[Rat], c: Rat, v: &[Rat]) -> Result<bool, UsmkError> {
+    if c.is_negative() {
+        return Ok(false);
+    }
+    let applied = tent_apply(diag, v)?;
+    let lhs = vec_sq_norm(&applied)?;
+    let rhs = c.mul(c)?.mul(vec_sq_norm(v)?)?;
+    Ok(lhs <= rhs)
+}
+
+/// **`tentCommMat_opBound_one`:** the `±1` commutator's operator bound is
+/// exactly `1` — there is no `−(M+1)` boundary spike.
+pub fn tent_comm_op_bound_one(m: u32) -> Result<bool, UsmkError> {
+    let diag = tent_comm_diag(m)?;
+    // Every entry is ±1, so the bound is 1; assert it structurally instead of
+    // restating the construction.
+    Ok(diag.iter().all(|d| d.abs() == Rat::ONE) && tent_op_bound(&diag)? == Rat::ONE)
+}
+
+/// **`tentShiftInvert_mirror_bound`:** on a vector supported only on mirror
+/// modes (`M ≤ k < 2M`), the monotone resolvent contracts by `1 / (M + γ)`:
+/// `‖(N̂ + γ I)⁻¹ v‖² ≤ (1/(M+γ))² ‖v‖²`.
+///
+/// A vector with weight below `M` is not a mirror vector, so it is refused
+/// rather than silently weakened to the general `1/γ` bound.
+pub fn tent_shift_invert_mirror_bound_holds(
+    m: u32,
+    gamma: Rat,
+    v: &[Rat],
+) -> Result<bool, UsmkError> {
+    let dim = tent_dimension(m)?;
+    if v.len() != dim {
+        return Err(UsmkError::LengthMismatch {
+            left: dim,
+            right: v.len(),
+        });
+    }
+    if !gamma.is_positive() {
+        return Err(UsmkError::SirkDomain {
+            reason: format!("γ = {gamma} must be positive"),
+        });
+    }
+    if v[..m as usize].iter().any(|x| !x.is_zero()) {
+        return Err(UsmkError::SirkDomain {
+            reason: "vector is not supported on the mirror sector (k ≥ M)".into(),
+        });
+    }
+    let contraction = Rat::ONE.div(Rat::from_i64(m as i64)?.add(gamma)?)?;
+    let diag = tent_shift_invert_diag(m, gamma)?;
+    let applied = tent_apply(&diag, v)?;
+    let lhs = vec_sq_norm(&applied)?;
+    let rhs = contraction.mul(contraction)?.mul(vec_sq_norm(v)?)?;
+    Ok(lhs <= rhs)
+}
+
+/// **`tentShiftedProp_inv`:** `(1 − τ (N̂+γI)⁻¹) · P = 1` entry by entry.
+pub fn tent_shifted_prop_inverse_holds(m: u32, gamma: Rat, tau: Rat) -> Result<bool, UsmkError> {
+    let shift = tent_shift_invert_diag(m, gamma)?;
+    let prop = tent_shifted_prop_diag(m, gamma, tau)?;
+    shift.iter().zip(prop.iter()).try_fold(true, |ok, (s, p)| {
+        let factor = Rat::ONE.sub(tau.mul(*s)?)?;
+        Ok(ok && factor.mul(*p)? == Rat::ONE)
+    })
+}
+
+/// `⌊log₂ M⌋ + 3` — the logarithmic U-SIRK order, with `M ≥ 1` required.
+pub fn log_krylov_order(m: u32) -> Result<u32, UsmkError> {
+    if m == 0 {
+        return Err(UsmkError::HorizonInvalid {
+            reason: "⌊log₂ M⌋ needs M ≥ 1".into(),
+        });
+    }
+    Ok(31 - m.leading_zeros() + 3)
+}
+
+/// **`tent_uSirk_order_mehler_feasible`:** for `M ≥ 8` the order
+/// `m = ⌊log₂ M⌋ + 3` stays inside the physical `+1` sector (`m ≤ M`) and the
+/// Mehler/Bernoulli floor `1 − m/M ≤ (1 − 1/M)^m` is positive.
+pub fn tent_order_mehler_feasible(m: u32) -> Result<bool, UsmkError> {
+    if m < 8 {
+        return Err(UsmkError::SirkDomain {
+            reason: format!("the tent U-SIRK order theorem requires M ≥ 8, got {m}"),
+        });
+    }
+    let order = log_krylov_order(m)?;
+    let dim = Rat::from_i64(m as i64)?;
+    let order_q = Rat::from_i64(order as i64)?;
+    let rho = Rat::ONE.sub(Rat::ONE.div(dim)?)?;
+    let floor = Rat::ONE.sub(order_q.div(dim)?)?;
+    let effect = rho.pow(order)?;
+    Ok(order <= m && floor <= effect)
+}
+
+/// `uSirkBudget M m q Chor tail = Chor/M + 2 q^m / (1 − q) + tail`.
+///
+/// This is the pure rational U2 error budget: horizon defect, geometric U-SIRK
+/// tail, and the certified omitted-space/Gauss/rounding floor.
+pub fn u_sirk_budget(
+    m_dim: u64,
+    order: u32,
+    q_sirk: Rat,
+    chor: Rat,
+    tail: Rat,
+) -> Result<Rat, UsmkError> {
+    if m_dim == 0 {
+        return Err(UsmkError::SirkDomain {
+            reason: "budget horizon M must be positive".into(),
+        });
+    }
+    if q_sirk.is_negative() || q_sirk >= Rat::ONE {
+        return Err(UsmkError::SirkDomain {
+            reason: format!("contraction factor q = {q_sirk} must lie in [0, 1)"),
+        });
+    }
+    let dim = Rat::from_i64(m_dim as i64)?;
+    let geometric = Rat::TWO
+        .mul(q_sirk.pow(order)?)?
+        .div(Rat::ONE.sub(q_sirk)?)?;
+    chor.div(dim)?.add(geometric)?.add(tail)
+}
+
+/// **`tent_uSirk_U4_stopping`:** on the `±1`-commutator space the interior CCR
+/// defect is zero, so the stopping budget at order `⌊log₂ M⌋ + 3` is below
+/// `Δ_cert` whenever `1 < (Δ_cert − tail)·M` holds.
+pub fn tent_u4_stopping_holds(
+    m: u32,
+    q_sirk: Rat,
+    tail: Rat,
+    delta_cert: Rat,
+) -> Result<bool, UsmkError> {
+    if m < 8 {
+        return Err(UsmkError::SirkDomain {
+            reason: format!("the tent U4 stopping theorem requires M ≥ 8, got {m}"),
+        });
+    }
+    if q_sirk.is_negative() || q_sirk > Rat::HALF {
+        return Err(UsmkError::SirkDomain {
+            reason: format!("q = {q_sirk} must lie in [0, 1/2]"),
+        });
+    }
+    let order = log_krylov_order(m)?;
+    let budget = u_sirk_budget(m as u64, order, q_sirk, Rat::ZERO, tail)?;
+    Ok(budget < delta_cert)
+}
+
+/// **`tent_uSirk_c6_bound`:** the dyadic `C6` Cauchy-increment solver remainder
+/// along `M_q = 4^(q+2)` and `m_q = 2q + 7` is at most `1/6`.
+///
+/// The checker re-derives the bound on a concrete window: it verifies each
+/// solver remainder `ε q` against `uSirkBudget (4^(q+2)) (2q+7) q 0 0`, verifies
+/// the Cauchy increment hypothesis, and then compares the telescoped left side
+/// with `Σ_{q<n} |Ŝ(q+1) − Ŝ q| + 1/6`.
+pub fn tent_c6_bound_holds(
+    n: usize,
+    s: &[Rat],
+    s_hat: &[Rat],
+    eps: &[Rat],
+    q_sirk: Rat,
+) -> Result<bool, UsmkError> {
+    if s.len() <= n || s_hat.len() <= n || eps.len() <= n {
+        return Err(UsmkError::LengthMismatch {
+            left: n + 1,
+            right: s.len().min(s_hat.len()).min(eps.len()),
+        });
+    }
+    if q_sirk.is_negative() || q_sirk > Rat::HALF {
+        return Err(UsmkError::SirkDomain {
+            reason: format!("q = {q_sirk} must lie in [0, 1/2]"),
+        });
+    }
+    for (q, eps_q) in eps.iter().enumerate().take(n + 1) {
+        let dyadic = u_sirk_budget(
+            dyadic_horizon(q)?,
+            2 * q as u32 + 7,
+            q_sirk,
+            Rat::ZERO,
+            Rat::ZERO,
+        )?;
+        if dyadic < *eps_q {
+            return Ok(false);
+        }
+    }
+    let mut physical = Rat::ZERO;
+    for q in 0..n {
+        let increment = s_hat[q + 1].sub(s_hat[q])?.abs();
+        let solver = eps[q + 1].add(eps[q])?;
+        if s[q + 1].sub(s[q])?.abs() > increment.add(solver)? {
+            return Ok(false);
+        }
+        physical = physical.add(increment)?;
+    }
+    let sixth = Rat::new(1, 6)?;
+    Ok(s[n].sub(s[0])?.abs() <= physical.add(sixth)?)
+}
+
+/// `4^(q+2)` as a budget horizon, refusing a value outside the `u64` range
+/// before any rational is formed.
+fn dyadic_horizon(q: usize) -> Result<u64, UsmkError> {
+    let horizon = 4u64
+        .checked_pow(q as u32 + 2)
+        .ok_or_else(|| UsmkError::CarrierOverflow {
+            value: format!("4^{}", q + 2),
+        })?;
+    Ok(horizon)
 }
 
 // ── gap promotion (N4) ──────────────────────────────────────────────────────
