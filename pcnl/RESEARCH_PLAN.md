@@ -445,6 +445,126 @@ by `τ = 64` (`−0.0004` / `−0.0005`), so this ledger **corrects** the earlie
 optimum from below" reading: the declared grid already contained it and no further head or
 grid is indicated.
 
+### R15.9 — members from an elite-buffer diversity penalty, not from pcnl
+
+§R15.8's negatives all have one cause: the members are too far apart for the rule to have
+anything to combine. Claim counts are `2.59–2.98` of `3` and `3.51–4.84` of `5` (§R15.8),
+they replicate on the class-holdout split (§R15.8a), and merging two *distinct* claims is
+what discards the between-member variance the uniform mean keeps — which is why widening the
+radius monotonically hurt (§R15.8c). The rule needs members that sometimes **agree**. This
+packet changes where the members come from, not the rule: `K` ordinary trainings of the
+deployment's own student, differing only in initialisation **and in one additive diversity
+term in the loss**. It is emphatically *not* a pcnl campaign — no warm entry, no satisficing
+hinge, no hit-and-run chain, no shared teacher, no tempered target. What is added is a term
+to the objective `adam_fit` already minimises, which is why `K = 10` is affordable.
+
+**1. The penalty (declared form).** Let `θ` be a member's flattened parameters, `P` its
+parameter count, and `d(θ, θ_b) = ‖θ − θ_b‖₂ / √P` the per-parameter RMS distance — so `d` is
+in parameter units, not a `P`-inflated norm. With `B` the elite buffer (item 2),
+
+```text
+R(θ) = (1/|B|) Σ_{θ_b ∈ B} exp(−d(θ, θ_b)² / (2h²))     ∈ [0, 1]
+Φ_λ(θ) = Φ(θ) + λ·R(θ)
+```
+
+A duplicate of a buffer member scores `R → 1` and is penalised; a distant member scores
+`R → 0`. `h` is never absolute: it is `η·s_d`, with `s_d` the median pairwise `d` among the
+`λ = 0` members' final parameters (measured in the same run, printed), so the width is
+declared in units of the ensemble's own spread. `λ = 0` is the control arm and stays in the
+same log, because every claim below is paired against **the same `K` models trained with the
+penalty off**, never against an arm from another run.
+
+The obvious degeneracy is that `R → 0` is reachable by wandering rather than by fitting. Three
+declared guards, all reported: the buffer is *elite* (item 2), so the repulsion is away from
+models that fit well rather than away from arbitrary points; `λ` is capped at `0.1 × Φ̄₀`, so
+the data term stays dominant; and any member whose final `Φ` falls outside the `λ = 0`
+endpoint spread is reported separately — a "diverse" member that stopped fitting is not a
+member, and the acceptance clause below fails if the ensemble's mean `Φ` degrades.
+
+**2. The buffer.** `B` holds the **ten best finished members by `Φ`** — the data penalty, not
+`Φ_λ`, because ranking by `Φ_λ` would let distance buy elite standing and the buffer would fill
+with members that escaped rather than members that fit — updated whenever a member finishes
+better than `B`'s worst (ties keep the incumbent). It is a buffer of *models*,
+not of checkpoints: periodic checkpoints of one run are a different ensemble (not `K`
+independent fits, and temporally correlated), so the checkpoint form is a declared
+alternative arm that must not be mixed into the primary one. `|B| < 10` early in a sweep is
+fine; `R` is the mean over what is there.
+
+**3. The combination rule (unchanged from §R15.8, now stated exactly).** Members are walked in
+a uniformly random order (Fisher–Yates from a declared seed):
+
+1. **Round 1 — proposals.** The first member's output is the first proposal. Each following
+   member sees the current proposal list and either puts **all** of its probability on an
+   existing proposal (the nearest, if one is within `z` row-spreads), or **creates its own**
+   proposal and gives that proposal a declared share `β_m` of its mass, the remaining
+   `1 − β_m` being distributed over the existing proposals by the same scoring rule. `β = 1`
+   is the pure claim of §R15.8 (`distill::answer_vote`); `β < 1` is a member that joins
+   *and* proposes.
+2. **Round 2 — full visibility.** A second random order, with the complete proposal set
+   visible, has every member score **every** proposal (its own included). This is the
+   guarantee the rule is named for: after two rounds no member has voted without having seen
+   every output on the table, which one round cannot promise for the members drawn early.
+3. **Weight.** `p_m ∝ Q(k/2, Φ_m − Φ_min)` (`distill::wilks_weights`, unchanged) applied to the
+   objective the member actually optimised, `Φ_λ` — the same functional for every member, so an
+   arm fixes one `λ` for all of its members and never mixes `λ` values inside an arm.
+4. **Output.** `q = Σ_m p_m q_m` over the proposal set; the reported answer is the `q`-weighted
+   mean (`distill::soft_vote`), with `argmax q` beside it.
+
+The measured warning from §R15.8b is carried into the declaration rather than re-discovered:
+with independently trained members the χ² weight is a **selector** (top normalised weight
+`0.54–1.00`), so the **equal-weight arm is mandatory in every cell** and the packet's primary
+claim is made under equal weights. The Wilks arm is reported beside it and cannot by itself
+carry a positive.
+
+**4. Declared grid.** `K = 10` primary with the `K = 5` seed-nested subset, three seed
+families, the `120` test rows of the 20ng fixture (`text_head` `Split::Test`), `η ∈ {0.25, 0.5,
+1.0}`, `λ/Φ̄₀ ∈ {0, 0.01, 0.03, 0.1}`, `z ∈ {1, 2, 3}` row-spreads (the `z ≥ 2` end §R15.8
+left unrun, because a *tighter* ensemble is the whole point), `β ∈ {1, 0.5, 0.25}`, `k ∈ {1, 8}`,
+two rounds only. Every arm is paired per row and per family against the `λ = 0`, equal-weight
+mean of the same `K` seeds.
+
+**5. Acceptance.** On the declared grid, at `K = 10` and `K = 5`, in **all three** families:
+(a) the penalised ensemble beats the `λ = 0` ensemble on RMSE at `≥ 2 se`; (b) it also beats
+the equal-weight mean of its *own* members' answers at `≥ 2 se` — otherwise the gain belongs to
+the soft vote, which §R15.8b already measured, and not to the penalty; (c) `cov90` and NLL are
+not worse; (d) the mechanism engages: at the winning `(η, λ, z)` the claim count is `< K` on at
+least `20 %` of rows and the ensemble's mean `Φ` is within the `λ = 0` endpoint spread, i.e. the
+members agree *without* paying accuracy for it.
+
+**6. Falsifiers and what a negative means.**
+
+- A win with claim count still `≈ K` is the vote's, not the penalty's; (d) is what separates
+  them, and it is the clause §R15.8 could never satisfy.
+- If each member's `Φ` degrades at `λ > 0` and the combined RMSE does not improve on the
+  `λ = 0` ensemble, the recorded result is "diversity costs accuracy at this scale", and the
+  penalty is retired rather than tuned into the grid.
+- If only the equal-weight arm wins, the weighting claim is withdrawn (direction already
+  replicated at §R15.8b); the vote itself may still be reported.
+- A gain that vanishes at matched `K` and matched Adam budget is a budget effect.
+- A "diverse" ensemble whose per-member test RMSE is worse *and* whose combined RMSE is better
+  is dilution, not diversity: `K` weak members averaged are what §R15.1 already measured.
+
+**7. Prerequisites and scope.** Needs no new dependency and no pcnl machinery: the trainer is
+`vector_model::adam_fit`, the vote and the weight are `distill::{soft_vote, answer_vote,
+wilks_weights}`, and the batch is this crate's full-batch Adam (a member has no minibatch order
+to vary, so seed diversity enters through the initialisation only — printed as `batch=full` in
+the log, like §R15.8b). The buffer and `d` are the only new helpers, and they belong beside
+`wilks_weights` once a second example needs them. The declared instantiation is the linear
+`VectorRegression` readout, whose parameters have no permutation symmetry, so a per-parameter
+distance is unambiguous; a deeper student would make weight-space distance symmetry-dependent,
+and that form is out of scope here.
+
+**8. Open, and not settled by this entry.** Weight-space distance is declared primary exactly
+as specified, but whether it is the right distance is itself a measurable question: if the
+`λ > 0` arms are negative while the members are still close in weight space, the function-space
+variant (`‖f(x) − f_b(x)‖` over the fit rows, no symmetry issue) is the natural follow-up, and
+it is *not* run here. Nothing in this packet has been executed yet: it declares a run, not a
+result, and its acceptance and falsifier clauses are fixed before the first log.
+
+*Cross-reference: §R15.8's remaining untested readings (`z ≥ 2`, discrete outputs, `M = 10`)
+are exactly what this packet's `z` grid and `K = 10` arm supply, but only for members produced
+by the penalised trainer — the independent-seed reading of `M = 10` is still unmeasured.*
+
 ### R15.2 — Executing P4(b): categorical sequence transformer and real-label KL
 
 Extend `src/ensemble_diag.rs` (add ECE, migrating reusable `CalibBin` / `reliability`
