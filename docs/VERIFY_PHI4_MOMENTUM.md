@@ -2017,7 +2017,10 @@ the suite's ten tests pass unchanged.
   record reports `measured 2 of 44`, keeps the first cell's digits and labels
   every cell it did not run `not run in this invocation`; a stubbed binary
   driven with `PHI4_BURST_MAX=0` exits `75`, drops the in-flight cell and writes
-  nothing (§5.12).
+  nothing (§5.12). The same stub driven with `PHI4_SUSTAIN_MAX=0.5
+  PHI4_SUSTAIN_SAMPLES=2` exits `75` on the sustained gate instead, logging
+  `(sustained: load1 >= 0.5 for 2 samples)` — the gate that a burst threshold
+  cannot express, and the one the `8–9 %` refreshes of §8.3 ran under.
 * Measured across every printed leaf: `scripts/compare-phi4-leaves` diffs the
   `{:?}` leaves of the native `aarch64` run and the emulated `x86_64` run. Of
   `29` leaves `8` are bit-identical across builds (`lambda` and `width_k`

@@ -10,9 +10,15 @@
 # does not hold yet.
 #
 # The per-cell timing contract is unchanged: a cell only counts if the host was
-# idle for the whole cell. The driver waits for five idle minutes, aborts the
-# cell if load1 stays at or above the burst threshold for three samples, and
-# never records a contaminated cell.
+# idle for the whole cell. The driver waits for five idle minutes, then watches
+# load1 every 15 s while the cell runs. Two gates abandon it: a **burst** (at or
+# above 6.0 for three samples, i.e. someone started a real build) and a
+# **sustained** drift (at or above 3.0 for four samples, i.e. a minute of a
+# second job on a core). The second gate is the one that matters for a long
+# cell: a rank-4 `C = 44` solve takes ~30 min and its own sampler reads
+# `1.5-1.8`, so a background job raising load to `3-6` for minutes moves the
+# runtime without ever tripping a burst gate. Neither gate records a
+# contaminated cell.
 #
 #   scripts/sweep-phi4-cells                  # resume into target/tmp/phi4_cells.json
 #   PHI4_OUT=/tmp/run.json scripts/sweep-phi4-cells
@@ -26,6 +32,9 @@
 #                    without it this script refuses to run one and says so
 #   PHI4_IDLE_MAX    load1 below which the host counts as idle (default 2.5)
 #   PHI4_BURST_MAX   load1 at which the cell is abandoned (default 6.0)
+#   PHI4_BURST_SAMPLES consecutive samples at/above the burst threshold (default 3)
+#   PHI4_SUSTAIN_MAX load1 that abandons the cell when it *persists* (default 3.0)
+#   PHI4_SUSTAIN_SAMPLES consecutive samples at/above that threshold (default 4)
 #   PHI4_IDLE_SAMPLES consecutive idle samples required (default 10, 30 s apart)
 #
 # A missing example binary is built with `cargo build --release`, which on a cold
@@ -46,6 +55,9 @@ OUT="${PHI4_OUT:-target/tmp/phi4_cells.json}"
 BIN="${PHI4_BIN:-target/release/examples/phi4_momentum_sirk}"
 IDLE_MAX="${PHI4_IDLE_MAX:-2.5}"
 BURST_MAX="${PHI4_BURST_MAX:-6.0}"
+BURST_SAMPLES="${PHI4_BURST_SAMPLES:-3}"
+SUSTAIN_MAX="${PHI4_SUSTAIN_MAX:-3.0}"
+SUSTAIN_SAMPLES="${PHI4_SUSTAIN_SAMPLES:-4}"
 IDLE_SAMPLES="${PHI4_IDLE_SAMPLES:-10}"
 REDO="${PHI4_CELLS:-}"
 # Mirrors `SWEEP_CUTOFF_CEILING` in fock_sirk/examples/phi4_momentum_sirk.rs.
@@ -99,14 +111,20 @@ run_cell() {
     local args=(env "PHI4_CELLS=$cell" "PHI4_OUT=$part")
     [ -f "$OUT" ] && args+=("PHI4_MERGE=$OUT")
     "${args[@]}" "$BIN" > "$LOGDIR/$cell.log" 2>&1 &
-    local pid=$! hot=0 contaminated=0
+    local pid=$! hot=0 warm=0 contaminated=0 why=""
     while kill -0 "$pid" 2>/dev/null; do
         local l
         l="$(load1)"
         echo "$(date -Is) $cell running load1=$l" >> "$LOGDIR/load.log"
         if below "$BURST_MAX"; then hot=0; else hot=$((hot + 1)); fi
-        if [ "$hot" -ge 3 ]; then
-            echo "=== $cell contaminated at load1=$l, abandoning" >> "$LOGDIR/load.log"
+        if below "$SUSTAIN_MAX"; then warm=0; else warm=$((warm + 1)); fi
+        if [ "$hot" -ge "$BURST_SAMPLES" ]; then
+            why="burst: load1 >= $BURST_MAX for $hot samples"
+        elif [ "$warm" -ge "$SUSTAIN_SAMPLES" ]; then
+            why="sustained: load1 >= $SUSTAIN_MAX for $warm samples"
+        fi
+        if [ -n "$why" ]; then
+            echo "=== $cell contaminated at load1=$l ($why), abandoning" >> "$LOGDIR/load.log"
             kill "$pid" 2>/dev/null
             wait "$pid" 2>/dev/null
             contaminated=1

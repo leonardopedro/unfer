@@ -307,8 +307,14 @@ host-bound, which is why a re-measure follows a fixed protocol:
    stealing a core. Sample the load every 15 s during the run into a log so the
    measurement carries its own provenance. The driver enforces its *own* gate and
    will refuse cells that ours would allow (`PHI4_IDLE_MAX=2.5`, ten 30 s idle
-   samples, abandon at `PHI4_BURST_MAX=6.0`), so a manual run is stricter at the
-   start and looser afterwards: state which gate a given timing was taken under.
+   samples; in-cell it abandons at `PHI4_BURST_MAX=6.0` for three samples or at a
+   *sustained* `PHI4_SUSTAIN_MAX=3.0` for four, i.e. a minute of second-job load).
+   The sustained gate is the one that decides a rank-4 cell: `C = 44` takes half an
+   hour, its own sampler reads `1.5–1.8`, and a background job holding load at
+   `3–6` moves the clock without ever tripping the burst gate, which is how the
+   `2026-12-07` refreshes drifted `8–9 %` above the quiet-host cells. A manual run
+   is therefore stricter at the start and, unless it samples in-cell, looser
+   afterwards: state which gate a given timing was taken under.
 2. **Cells only above the ceiling.** `C = 26…44` needs
    `PHI4_EXTENDED_CUTOFFS=1`; without it those cells are merged and report `0`.
    `PHI4_CELLS=<ids>` does **not** restrict the run — it forces those cells to be
