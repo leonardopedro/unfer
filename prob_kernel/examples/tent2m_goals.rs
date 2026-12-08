@@ -1,8 +1,13 @@
 //! UL3: the `§8` Tent2M bounds, as the goals this leg emits.
 //!
 //! ```sh
-//! cargo run -p prob_kernel --example tent2m_goals > ../australVM/lib/liquid/golden/tent2m-goals.txt
+//! ../australVM/scripts/regen-tent2m-golden            # write the golden
+//! ../australVM/scripts/regen-tent2m-golden --check     # or just fail if stale
 //! ```
+//!
+//! (The script runs `cargo run -p prob_kernel --example tent2m_goals` and writes
+//! this example's stdout to that path; redirect it by hand only if the script is
+//! unavailable, since a build that fails would blank the golden.)
 //!
 //! One line per goal, `id<TAB>body`, at the parameters the Why3 leg's own tests
 //! use (`M = 8`, `γ = 1/2`, a mirror vector with weight on `k = M` and `M+1`,
