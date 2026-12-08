@@ -445,7 +445,10 @@ artifact the JIT decodes, so the figure is what would run rather than source tex
 — in each build, with the header both builds share counted once in the totals
 rather than into every row. `LiquidErasureTest` measures the same claim on whole
 builds; the rows are that measurement per pass, which is exactly what lets
-`p4_two_erased_passes_compose` telescope across a pass sequence.
+`p4_two_erased_passes_compose` telescope across a pass sequence. The committed
+`Erasure` instance is a pass with three functions (`nudge`, `bump`, `step`), so
+its group is three rows carrying three different figures: a one-function
+fixture could not tell this schema from a row per pass.
 
 Per function rather than per pass, because a pass's totals hide a dropped
 subject: a function missing from the stripped build only makes `ghost_bytes`
