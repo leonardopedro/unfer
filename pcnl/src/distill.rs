@@ -877,7 +877,9 @@ impl SharedStateHead {
                 return Err("distill: shared-state rows differ in dimension".into());
             }
             let tr: f64 = (0..q).map(|i| cov[i * q + i]).sum();
-            if !(tr > 0.0) {
+            // NaN or non-positive trace: nothing to normalise (see the
+            // neg_cmp_op_on_partial_ord note on the between-variance weights).
+            if tr.is_nan() || tr <= 0.0 {
                 continue;
             }
             let unit = q as f64 / tr;
@@ -1337,7 +1339,7 @@ pub fn wilks_weights(penalties: &[f64], k: usize) -> Result<Vec<f64>, String> {
         p.push(gamma_q(k as f64 / 2.0, delta)?);
     }
     let total: f64 = p.iter().sum();
-    if !(total > 0.0) {
+    if total.is_nan() || total <= 0.0 {
         return Err("distill: wilks weights are all zero".into());
     }
     Ok(p.into_iter().map(|v| v / total).collect())
@@ -1500,7 +1502,7 @@ fn claim_vote_core(
         }
     }
     let total: f64 = mass.iter().sum();
-    if !(total > 0.0) {
+    if total.is_nan() || total <= 0.0 {
         return Err("distill: no vote mass was assigned".into());
     }
     let mut share: Vec<f64> = mass.iter().map(|m| m / total).collect();
@@ -1743,7 +1745,7 @@ pub fn soft_vote(
         / (m * dim) as f64;
     let sigma_sq = temperature * spread_sq;
     let mut q = vec![0.0f64; m];
-    if !(sigma_sq > 0.0) {
+    if sigma_sq.is_nan() || sigma_sq <= 0.0 {
         for v in q.iter_mut() {
             *v = 1.0 / m as f64;
         }
