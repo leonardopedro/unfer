@@ -130,6 +130,11 @@ fn path_str(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
+/// True for the transient "the executable is open for writing" `exec` refusal.
+fn is_text_file_busy(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::ExecutableFileBusy
+}
+
 /// Run a stage, capturing stdout+stderr, with a wall-clock deadline. `Ok` is
 /// `(exit_code, combined_output)`; `Err` is the "could not run at all" case
 /// (missing binary), which is reported differently from a rejection.
@@ -148,15 +153,31 @@ fn run(
         } else {
             Stdio::null()
         });
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => {
-            return Err(format!(
-                "cannot run {}: {e} (build it: `cargo install --path mm0/mm0-rs` and \
-                 `gcc mm0/mm0-c/main.c -O2 -o mm0-c`, then put both on PATH or point \
-                 MM0WEB_MM0_RS / MM0WEB_MM0_C at them)",
-                bin.display()
-            ));
+    // `ETXTBSY`: the executable was still open for writing when `exec` ran. A
+    // sibling thread that is writing an executable while this one forks makes
+    // the forked child inherit the open write fd, so `exec` fails even though
+    // the file is complete and executable. That is routine under a parallel
+    // test run (and possible in production, where a per-request temp dir and
+    // an operator's rebuild can overlap), so a busy text file is retried
+    // briefly instead of being reported as a missing toolchain.
+    let mut child = {
+        let mut attempt = 0u32;
+        loop {
+            match cmd.spawn() {
+                Ok(c) => break c,
+                Err(e) if is_text_file_busy(&e) && attempt < 50 => {
+                    attempt += 1;
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => {
+                    return Err(format!(
+                        "cannot run {}: {e} (build it: `cargo install --path mm0/mm0-rs` and \
+                         `gcc mm0/mm0-c/main.c -O2 -o mm0-c`, then put both on PATH or point \
+                         MM0WEB_MM0_RS / MM0WEB_MM0_C at them)",
+                        bin.display()
+                    ));
+                }
+            }
         }
     };
     if let Some(data) = stdin_data
@@ -200,6 +221,20 @@ mod tests {
     use super::*;
     use std::fs;
 
+    /// A work directory unique to this call. The pid alone is not enough: every
+    /// `#[test]` in a process shares it, so a stale directory left by an earlier
+    /// run is adopted by whichever test runs first and two tests can scribble
+    /// over each other's stubs.
+    fn test_dir(label: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static SEQ: AtomicU32 = AtomicU32::new(0);
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let d =
+            std::env::temp_dir().join(format!("mm0web-check-{label}-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        d
+    }
+
     fn stub(dir: &Path, name: &str, body: &str) -> PathBuf {
         fs::create_dir_all(dir).unwrap();
         let p = dir.join(name);
@@ -216,7 +251,7 @@ mod tests {
 
     #[test]
     fn accepts_when_both_stages_are_clean() {
-        let d = std::env::temp_dir().join(format!("mm0web-check-ok-{}", std::process::id()));
+        let d = test_dir("ok");
         let mm0rs = stub(&d, "mm0-rs", "#!/bin/sh\necho 'elab ok'\ntouch \"$3\"\n");
         let mm0c = stub(&d, "mm0-c", "#!/bin/sh\ncat >/dev/null\nexit 0\n");
         let cfg = CheckerConfig {
@@ -232,8 +267,37 @@ mod tests {
     }
 
     #[test]
+    fn a_transiently_busy_executable_is_retried_not_reported_missing() {
+        // A writer holding the stub open makes `exec` fail with ETXTBSY. The
+        // holder is released after 30 ms, well inside the retry budget, so the
+        // check must go on to succeed rather than report `missing-toolchain`.
+        let d = test_dir("busy");
+        let mm0rs = stub(
+            &d,
+            "mm0-rs",
+            "#!/bin/sh\necho 'elab ok'\ntouch \"$3\"\nexit 0\n",
+        );
+        let mm0c = stub(&d, "mm0-c", "#!/bin/sh\ncat >/dev/null\nexit 0\n");
+        let holder = fs::OpenOptions::new().write(true).open(&mm0rs).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            drop(holder);
+        });
+        let cfg = CheckerConfig {
+            mm0_rs: mm0rs,
+            mm0_c: mm0c,
+            timeout: Duration::from_secs(10),
+        };
+        let out = check(&cfg, "s\n", "p\n", &d.join("w"));
+        release.join().unwrap();
+        assert!(out.accepted, "{:?}", out);
+        assert_eq!(out.stage, "ok");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn rejects_on_warning_even_with_exit_zero() {
-        let d = std::env::temp_dir().join(format!("mm0web-check-warn-{}", std::process::id()));
+        let d = test_dir("warn");
         let mm0rs = stub(
             &d,
             "mm0-rs",
@@ -254,7 +318,7 @@ mod tests {
 
     #[test]
     fn rejects_when_mm0_c_rejects_and_reports_missing_toolchain() {
-        let d = std::env::temp_dir().join(format!("mm0web-check-rej-{}", std::process::id()));
+        let d = test_dir("rej");
         let ok_rs = stub(&d, "mm0-rs", "#!/bin/sh\ntouch \"$3\"\nexit 0\n");
         let bad_c = stub(&d, "mm0-c", "#!/bin/sh\necho 'no such theorem'\nexit 3\n");
         let cfg = CheckerConfig {
@@ -282,7 +346,7 @@ mod tests {
 
     #[test]
     fn a_hanging_stage_times_out_instead_of_hanging_the_server() {
-        let d = std::env::temp_dir().join(format!("mm0web-check-slow-{}", std::process::id()));
+        let d = test_dir("slow");
         let slow = stub(&d, "mm0-rs", "#!/bin/sh\nsleep 30\n");
         let cfg = CheckerConfig {
             mm0_rs: slow,
