@@ -126,6 +126,12 @@ pub enum UsmkError {
     BadContentId,
     #[error("checkpoint parameter lengths differ: {left} vs {right}")]
     ParameterMismatch { left: usize, right: usize },
+    #[error("N12: CRT frame is invalid: {reason}")]
+    CrtDomain { reason: String },
+    #[error("N12: CRT wraparound is not guarded: 2·S·|x| + 1 = {guard} reaches P = {range}")]
+    CrtWraparound { guard: String, range: String },
+    #[error("N12: rational denominator {den} does not divide the CRT scale S = {scale}")]
+    CrtScale { den: i64, scale: i64 },
 }
 
 // ── exact rationals ─────────────────────────────────────────────────────────
@@ -1831,6 +1837,285 @@ impl VectorDistillTarget {
     }
 }
 
+// ── UL3b: arbitrarily large CRT finite precision ─────────────────────────────
+
+/// `CrtFrame[k, P, S]`: `k` pairwise-coprime residue channels, the product
+/// `P = ∏ mᵢ` those channels reconstruct, and the scale `S > 0` every value
+/// admitted here is a multiple of `1/S`.
+///
+/// `U-SMK` keeps each *channel* inside the carrier (`mᵢ < 2⁶²`), so `P` is
+/// tracked in `i128` and never materialized in `B` (§6, the CRT dynamic-range
+/// risk). Enlarging the frame is a solver-budget choice, not a physical cutoff
+/// (`crt_precision_not_continuum`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CrtFrame {
+    moduli: Vec<i64>,
+    range: i128,
+    scale: i64,
+}
+
+impl CrtFrame {
+    /// `k` moduli, each `>= 2` and `< 2⁶²`, pairwise coprime, and a positive
+    /// scale inside the carrier. Pairwise coprimality is the hypothesis of
+    /// `ZMod.prodEquivPi`, so a frame without it cannot reconstruct at all
+    /// (N12.2).
+    pub fn new(moduli: Vec<i64>, scale: i64) -> Result<CrtFrame, UsmkError> {
+        if moduli.is_empty() {
+            return Err(UsmkError::CrtDomain {
+                reason: "no residue channels".into(),
+            });
+        }
+        if scale <= 0 || scale >= CARRIER_BOUND {
+            return Err(UsmkError::CrtDomain {
+                reason: format!("scale {scale} is outside (0, 2⁶²)"),
+            });
+        }
+        let mut range: i128 = 1;
+        for (i, &m) in moduli.iter().enumerate() {
+            if !(2..CARRIER_BOUND).contains(&m) {
+                return Err(UsmkError::CrtDomain {
+                    reason: format!("modulus {m} is outside [2, 2⁶²)"),
+                });
+            }
+            for (j, &prev) in moduli[..i].iter().enumerate() {
+                if gcd_i128(prev as i128, m as i128) != 1 {
+                    return Err(UsmkError::CrtDomain {
+                        reason: format!("moduli {j} = {prev} and {i} = {m} are not coprime"),
+                    });
+                }
+            }
+            range = range
+                .checked_mul(m as i128)
+                .ok_or_else(|| UsmkError::CrtDomain {
+                    reason: "the dynamic range overflows i128".into(),
+                })?;
+        }
+        Ok(CrtFrame {
+            moduli,
+            range,
+            scale,
+        })
+    }
+
+    /// The `k` coprime moduli, in reconstruction order.
+    pub fn moduli(&self) -> &[i64] {
+        &self.moduli
+    }
+
+    /// `P = ∏ mᵢ`, the dynamic range of one frame.
+    pub fn range(&self) -> i128 {
+        self.range
+    }
+
+    /// `S`, the scale every admitted value is a multiple of `1/S` on.
+    pub fn scale(&self) -> i64 {
+        self.scale
+    }
+
+    /// `k`, the number of residue channels.
+    pub fn channels(&self) -> usize {
+        self.moduli.len()
+    }
+
+    /// The centered integer `v` with `q = v/S`, refusing a `q` whose
+    /// denominator does not divide `S` and a `v` outside the wraparound guard
+    /// `2·S·|q| + 1 < P` (`crtQuantInt_range_of_bound`).
+    fn quantized_int(&self, value: Rat) -> Result<i128, UsmkError> {
+        if self.scale % value.den() != 0 {
+            return Err(UsmkError::CrtScale {
+                den: value.den(),
+                scale: self.scale,
+            });
+        }
+        let v = value.num() as i128 * (self.scale / value.den()) as i128;
+        let guard = 2 * v.abs() + 1;
+        if guard >= self.range {
+            return Err(UsmkError::CrtWraparound {
+                guard: guard.to_string(),
+                range: self.range.to_string(),
+            });
+        }
+        Ok(v)
+    }
+
+    /// `crtEncode`: the `k` residues of `q`, each in `[0, mᵢ)`.
+    pub fn encode(&self, value: Rat) -> Result<Vec<i64>, UsmkError> {
+        let v = self.quantized_int(value)?;
+        Ok(self
+            .moduli
+            .iter()
+            .map(|&m| v.rem_euclid(m as i128) as i64)
+            .collect())
+    }
+
+    /// `crtDecodeInt`: Garner reconstruction into the centered representative
+    /// `|v| < P/2`, then `q = v/S`.
+    pub fn decode(&self, residues: &[i64]) -> Result<Rat, UsmkError> {
+        if residues.len() != self.moduli.len() {
+            return Err(UsmkError::LengthMismatch {
+                left: self.moduli.len(),
+                right: residues.len(),
+            });
+        }
+        let mut x: i128 = 0;
+        let mut prod: i128 = 1;
+        for (&m, &r) in self.moduli.iter().zip(residues) {
+            let m = m as i128;
+            if r < 0 || r as i128 >= m {
+                return Err(UsmkError::CrtDomain {
+                    reason: format!("residue {r} is not in [0, {m})"),
+                });
+            }
+            let diff = (r as i128 - x).rem_euclid(m);
+            let inv = mod_inverse(prod.rem_euclid(m), m).ok_or_else(|| UsmkError::CrtDomain {
+                reason: format!("mixed radix {prod} is not invertible modulo {m}"),
+            })?;
+            x += prod * (diff * inv).rem_euclid(m);
+            prod *= m;
+        }
+        if 2 * x >= self.range {
+            x -= self.range;
+        }
+        let guard = 2 * x.abs() + 1;
+        if guard >= self.range {
+            return Err(UsmkError::CrtWraparound {
+                guard: guard.to_string(),
+                range: self.range.to_string(),
+            });
+        }
+        Rat::from_i128(x, self.scale as i128)
+    }
+
+    /// `crtDecodeInt_crtEncode`: does the frame carry `value` through both ways?
+    pub fn roundtrips(&self, value: Rat) -> Result<bool, UsmkError> {
+        match self.encode(value) {
+            Ok(residues) => Ok(self.decode(&residues)? == value),
+            Err(UsmkError::CrtScale { .. } | UsmkError::CrtWraparound { .. }) => Ok(false),
+            Err(other) => Err(other),
+        }
+    }
+
+    /// `ExactCrtRat[q, S, P]`: `q.den | S` **and** `2·S·|q| + 1 < P`, the two
+    /// preconditions `real_eq_uSirk_error_of_exact_crt` charges before it can
+    /// assert zero quantization error (N12.3).
+    pub fn rounds_exactly(&self, value: Rat) -> bool {
+        self.quantized_int(value).is_ok()
+    }
+
+    /// Round to the nearest multiple of `1/S` (ties away from zero), refusing a
+    /// value whose rounded integer leaves the wraparound guard.
+    pub fn quantize(&self, value: Rat) -> Result<Rat, UsmkError> {
+        let numerator = value.num() as i128 * self.scale as i128;
+        let den = value.den() as i128;
+        let magnitude = (2 * numerator.abs() + den) / (2 * den);
+        let v = if numerator < 0 { -magnitude } else { magnitude };
+        let guard = 2 * v.abs() + 1;
+        if guard >= self.range {
+            return Err(UsmkError::CrtWraparound {
+                guard: guard.to_string(),
+                range: self.range.to_string(),
+            });
+        }
+        Rat::from_i128(v, self.scale as i128)
+    }
+
+    /// `crtQuantMatrix`: quantize a square reduced matrix entrywise. Each entry
+    /// moves by at most `1/S`, so `‖B - quant(B)‖_op <= m/S`
+    /// (`crt_sqMatrix_opNorm_le`).
+    pub fn quantize_matrix(&self, b: &[Vec<Rat>]) -> Result<Vec<Vec<Rat>>, UsmkError> {
+        if b.is_empty() {
+            return Err(UsmkError::EmptyMatrix);
+        }
+        for (i, row) in b.iter().enumerate() {
+            if row.len() != b.len() {
+                return Err(UsmkError::NotSquare {
+                    rows: b.len(),
+                    row: i,
+                    cols: row.len(),
+                });
+            }
+        }
+        b.iter()
+            .map(|row| row.iter().map(|&x| self.quantize(x)).collect())
+            .collect()
+    }
+
+    /// `crtRoundingTerm_le` / `errorBudget_crt_nonGrowth`: the rank-uniform
+    /// budget needs `m <= F₀·S` at a fixed scale. Asking a fixed `S` for a
+    /// larger rank is exactly what `sirk_fixed_precision_floor` forbids
+    /// (N12.1).
+    pub fn matrix_budget_holds(&self, m: usize, f0: i64) -> Result<bool, UsmkError> {
+        if f0 <= 0 {
+            return Err(UsmkError::CrtDomain {
+                reason: format!("F₀ = {f0} must be positive"),
+            });
+        }
+        Ok(m as i128 <= f0 as i128 * self.scale as i128)
+    }
+}
+
+/// `HorizonSchedule.dyadicCrtScale`: `S_q = m_q · M_q`, the scale that aligns
+/// `m_q / S_q = 1 / M_q`.
+pub fn dyadic_crt_scale(m_q: i64, horizon_q: i64) -> Result<i64, UsmkError> {
+    if m_q <= 0 || horizon_q <= 0 {
+        return Err(UsmkError::CrtDomain {
+            reason: format!("m_q = {m_q}, M_q = {horizon_q} must both be positive"),
+        });
+    }
+    let s = m_q as i128 * horizon_q as i128;
+    if s >= CARRIER_BOUND as i128 {
+        return Err(UsmkError::CrtDomain {
+            reason: format!("S_q = {s} leaves the carrier"),
+        });
+    }
+    Ok(s as i64)
+}
+
+/// `dyadic_crt_remainder_summable`'s three-term condition, as a check:
+/// `m_q <= S_q / 4^q`, i.e. `m_q · 4^q <= S_q` (`fixed_crt_scale_not_summable`
+/// is the refusal when it fails at a fixed `S`).
+pub fn crt_schedule_holds(m_q: i64, s_q: i64, q: u32) -> Result<bool, UsmkError> {
+    if m_q <= 0 || s_q <= 0 {
+        return Err(UsmkError::CrtDomain {
+            reason: format!("m_q = {m_q}, S_q = {s_q} must both be positive"),
+        });
+    }
+    let four_q = 4i128.checked_pow(q).ok_or_else(|| UsmkError::CrtDomain {
+        reason: format!("4^{q} overflows i128"),
+    })?;
+    Ok(m_q as i128 * four_q <= s_q as i128)
+}
+
+fn gcd_i128(mut a: i128, mut b: i128) -> i128 {
+    a = a.abs();
+    b = b.abs();
+    while b != 0 {
+        let t = a % b;
+        a = b;
+        b = t;
+    }
+    a
+}
+
+fn mod_inverse(a: i128, m: i128) -> Option<i128> {
+    let (mut old_r, mut new_r) = (a.rem_euclid(m), m);
+    let (mut old_s, mut new_s) = (1i128, 0i128);
+    while new_r != 0 {
+        let q = old_r / new_r;
+        let r = old_r - q * new_r;
+        old_r = new_r;
+        new_r = r;
+        let s = old_s - q * new_s;
+        old_s = new_s;
+        new_s = s;
+    }
+    if old_r != 1 {
+        None
+    } else {
+        Some(old_s.rem_euclid(m))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1919,6 +2204,98 @@ mod tests {
             p.kl(&hostile, DEFAULT_LN_TERMS),
             Err(UsmkError::InfiniteKl { .. })
         ));
+    }
+
+    #[test]
+    fn crt_frame_carries_the_exact_entry() {
+        // `crt_tent_m2_entry00_exact`: M = 2, [3, 5, 7], P = 105, S = 4, 7/4.
+        let frame = CrtFrame::new(vec![3, 5, 7], 4).unwrap();
+        assert_eq!(frame.range(), 105);
+        assert_eq!(frame.channels(), 3);
+        let entry = r(7, 4);
+        assert!(frame.rounds_exactly(entry));
+        let residues = frame.encode(entry).unwrap();
+        assert_eq!(residues, vec![1, 2, 0]);
+        assert_eq!(frame.decode(&residues).unwrap(), entry);
+        assert!(frame.roundtrips(entry).unwrap());
+    }
+
+    #[test]
+    fn crt_wraparound_and_scale_are_refused() {
+        let frame = CrtFrame::new(vec![3, 5, 7], 4).unwrap();
+        // 14·4 = 56, so 2·S·|x| + 1 = 113 >= P = 105: unchecked wraparound (N12.2).
+        assert!(matches!(
+            frame.encode(r(14, 1)),
+            Err(UsmkError::CrtWraparound { .. })
+        ));
+        assert!(!frame.rounds_exactly(r(14, 1)));
+        // A denominator that does not divide S is not CRT-representable (N12.3).
+        assert!(matches!(
+            frame.encode(r(1, 3)),
+            Err(UsmkError::CrtScale { .. })
+        ));
+        // Just inside the guard still round-trips (12·4 = 48, 2·48 + 1 = 97 < 105).
+        assert!(frame.roundtrips(r(12, 1)).unwrap());
+        // 13·4 = 52 gives 2·52 + 1 = 105 = P, so it is refused too.
+        assert!(!frame.roundtrips(r(13, 1)).unwrap());
+        // Moduli must be coprime and at least 2.
+        assert!(matches!(
+            CrtFrame::new(vec![4, 6], 2),
+            Err(UsmkError::CrtDomain { .. })
+        ));
+        assert!(matches!(
+            CrtFrame::new(vec![6, 9], 2),
+            Err(UsmkError::CrtDomain { .. })
+        ));
+        assert!(matches!(
+            CrtFrame::new(vec![1, 5], 2),
+            Err(UsmkError::CrtDomain { .. })
+        ));
+        assert!(matches!(
+            CrtFrame::new(vec![3, 5], 0),
+            Err(UsmkError::CrtDomain { .. })
+        ));
+    }
+
+    #[test]
+    fn crt_matrix_quantization_is_bounded_by_the_rank() {
+        let frame = CrtFrame::new(vec![3, 5, 7], 4).unwrap();
+        let b = vec![vec![r(7, 4), r(1, 8)], vec![r(1, 8), r(3, 2)]];
+        let q = frame.quantize_matrix(&b).unwrap();
+        for (row_b, row_q) in b.iter().zip(&q) {
+            for (&x, &y) in row_b.iter().zip(row_q) {
+                let err = x.sub(y).unwrap().abs();
+                assert!(err <= r(1, 4), "entry error {err} exceeds 1/S");
+            }
+        }
+        // ‖B - Q‖_F <= m/S for this 2×2, which is the entrywise sum.
+        let frob: Rat = b
+            .iter()
+            .flatten()
+            .zip(q.iter().flatten())
+            .map(|(&x, &y)| x.sub(y).unwrap().pow(2).unwrap())
+            .try_fold(Rat::ZERO, |acc, e| acc.add(e))
+            .unwrap();
+        assert!(frob <= r(1, 1));
+        // m <= F₀·S is the fixed-scale budget (N12.1).
+        assert!(frame.matrix_budget_holds(8, 2).unwrap());
+        assert!(!frame.matrix_budget_holds(9, 2).unwrap());
+        assert!(frame.matrix_budget_holds(4, 1).unwrap());
+        assert!(frame.quantize_matrix(&[vec![r(1, 1), r(0, 1)]]).is_err());
+    }
+
+    #[test]
+    fn dyadic_schedule_scales_with_the_horizon() {
+        // S_q = m_q · M_q aligns m_q / S_q = 1 / M_q.
+        assert_eq!(dyadic_crt_scale(3, 4).unwrap(), 12);
+        assert!(dyadic_crt_scale(0, 4).is_err());
+        assert!(dyadic_crt_scale(1, CARRIER_BOUND).is_err());
+        // m_q <= S_q / 4^q at q = 0, 1; refused once the remainder stops
+        // shrinking (`fixed_crt_scale_not_summable`).
+        assert!(crt_schedule_holds(8, 8, 0).unwrap());
+        assert!(crt_schedule_holds(2, 8, 1).unwrap());
+        assert!(!crt_schedule_holds(3, 8, 1).unwrap());
+        assert!(!crt_schedule_holds(1, 8, 2).unwrap());
     }
 
     #[test]

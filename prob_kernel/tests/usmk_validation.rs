@@ -21,13 +21,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use prob_kernel::usmk::{
-    BasinId, ConditionalGap, DEFAULT_LN_TERMS, Enclosure, GapPreconditions, GramWitness, Horizon,
-    LadderContract, LadderKind, ProbVec, Rat, SectorGroundWitness, SupportTag, SwaCheckpoint,
-    TransferPool, UsmkError, VectorDistillTarget, decide_gram, isometry_defect, ln_enclosure,
-    log_krylov_order, swa_mean, tent_c6_bound_holds, tent_comm_diag, tent_comm_op_bound_one,
-    tent_num_diag, tent_op_bound, tent_op_bound_holds, tent_order_mehler_feasible,
-    tent_shift_invert_diag, tent_shift_invert_mirror_bound_holds, tent_shifted_prop_diag,
-    tent_shifted_prop_inverse_holds, tent_u4_stopping_holds, u_sirk_budget,
+    BasinId, ConditionalGap, CrtFrame, DEFAULT_LN_TERMS, Enclosure, GapPreconditions, GramWitness,
+    Horizon, LadderContract, LadderKind, ProbVec, Rat, SectorGroundWitness, SupportTag,
+    SwaCheckpoint, TransferPool, UsmkError, VectorDistillTarget, decide_gram, isometry_defect,
+    ln_enclosure, log_krylov_order, swa_mean, tent_c6_bound_holds, tent_comm_diag,
+    tent_comm_op_bound_one, tent_num_diag, tent_op_bound, tent_op_bound_holds,
+    tent_order_mehler_feasible, tent_shift_invert_diag, tent_shift_invert_mirror_bound_holds,
+    tent_shifted_prop_diag, tent_shifted_prop_inverse_holds, tent_u4_stopping_holds, u_sirk_budget,
 };
 
 fn r(n: i64, d: i64) -> Rat {
@@ -538,6 +538,47 @@ fn pinsker_decided_exactly() {
     assert!(p.pinsker_holds(&far, DEFAULT_LN_TERMS).unwrap());
     assert!(ProbVec::new(vec![r(1, 2), r(1, 3)]).is_err());
     assert!(ProbVec::new(vec![r(-1, 2), r(3, 2)]).is_err());
+}
+
+/// UL3b: the CRT leg carries the plan's exact witness and refuses the three
+/// fixed-precision promotions N12 names — unchecked wraparound, a scale that
+/// does not divide the denominator, and a rank the scale cannot pay for.
+#[test]
+fn crt_frame_parity_and_n12_controls() {
+    // `crt_tent_m2_entry00_exact`: M = 2, [3, 5, 7], P = 105, S = 4, 7/4.
+    let frame = CrtFrame::new(vec![3, 5, 7], 4).unwrap();
+    assert_eq!(frame.range(), 105);
+    assert_eq!(frame.quantize(r(7, 4)).unwrap(), r(7, 4));
+    assert!(frame.rounds_exactly(r(7, 4)));
+    assert_eq!(
+        frame.decode(&frame.encode(r(7, 4)).unwrap()).unwrap(),
+        r(7, 4)
+    );
+
+    // N12.2: the centered wraparound guard is 2·S·|q| + 1 < P.
+    assert!(matches!(
+        frame.encode(r(14, 1)),
+        Err(UsmkError::CrtWraparound { .. })
+    ));
+
+    // N12.3: exact equality needs `q.den | S`; 1/3 is not representable at S = 4.
+    assert!(!frame.rounds_exactly(r(1, 3)));
+
+    // N12.1: at a fixed S the rank budget is `m <= F₀·S`, so 16 > 2·4.
+    assert!(frame.matrix_budget_holds(8, 2).unwrap());
+    assert!(!frame.matrix_budget_holds(16, 2).unwrap());
+
+    // The entrywise error is at most 1/S, which is the per-entry half of
+    // `crt_sqMatrix_opNorm_le` (`‖B - Q(B)‖_op <= m/S`).
+    let b = vec![vec![r(7, 4), r(1, 8)], vec![r(1, 8), r(3, 2)]];
+    let q = frame.quantize_matrix(&b).unwrap();
+    for (xb, xq) in b.iter().flatten().zip(q.iter().flatten()) {
+        assert!(xb.sub(*xq).unwrap().abs() <= r(1, 4));
+    }
+
+    // A frame whose moduli are not pairwise coprime cannot reconstruct.
+    assert!(CrtFrame::new(vec![4, 6], 2).is_err());
+    assert!(CrtFrame::new(vec![6, 9], 2).is_err());
 }
 
 /// The log enclosure is a bracket, not an approximation: it contains ln 2 at
