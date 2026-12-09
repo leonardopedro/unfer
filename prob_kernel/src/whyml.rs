@@ -36,7 +36,7 @@ use unfer_protocol::{WhymlOp, WhymlReport, WhymlSpec};
 
 use crate::error::KernelError;
 use crate::hwprofile::{Footprint, MemSpace};
-use crate::usmk::{Enclosure, GramWitness, ProbVec, Rat, UsmkError};
+use crate::usmk::{CrtFrame, Enclosure, GramWitness, ProbVec, Rat, UsmkError};
 
 /// Env var overriding the Why3 binary location.
 pub const WHY3_CLI_ENV: &str = "WHY3_CLI";
@@ -494,6 +494,34 @@ pub enum TentRelation {
     Eq,
 }
 
+/// The `UL3b` CRT finite-precision guards, as the integer formulas
+/// `ChapterSirkCrtPrecision` states them. Each is a *precondition* a cell must
+/// meet before its `Tent2M` bounds may be read at the frame's scale, so a
+/// violated guard is a `false` verdict here rather than a weaker goal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CrtObligation {
+    /// `crtQuantInt_range_of_bound`: the centered representative of
+    /// `x = num/den` cannot wrap the dynamic range, `2·S·|x| + 1 < P`.
+    Wraparound {
+        num: i64,
+        den: i64,
+        scale: i64,
+        range: i128,
+    },
+    /// `real_eq_uSirk_error_of_exact_crt`: `q.den | S`, the hypothesis under
+    /// which the CRT round trip carries `q` with zero quantization error.
+    Divisibility { den: i64, scale: i64 },
+    /// `crtRoundingTerm_le`: the rank-uniform error budget `m <= F₀·S`.
+    MatrixBudget { m: u64, f0: i64, scale: i64 },
+    /// `crt_u4_transfer_from_uSirk`: the *two-sided* bridge gap
+    /// `|e_real − e_uSirk| <= gap` between the real and `Tent2M` evolutions.
+    BridgeGap {
+        real: (i64, i64),
+        usirk: (i64, i64),
+        gap: (i64, i64),
+    },
+}
+
 /// The `TRL-U` sorts this leg emits obligations for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrlUKind {
@@ -518,6 +546,9 @@ pub enum TrlUKind {
         rhs: (i64, i64),
         relation: TentRelation,
     },
+    /// One `UL3b` CRT guard, re-checked cross-multiplied in integer arithmetic
+    /// (zero real axioms), exactly as [`TrlUKind::TentBound`] re-checks §8.
+    CrtBound(CrtObligation),
 }
 
 impl TrlUDeclaration {
@@ -668,6 +699,113 @@ impl TrlUDeclaration {
         ))
     }
 
+    // ── UL3b: the CRT finite-precision guards ───────────────────────────────
+    //
+    // The four constructors below read their figures from the same values the
+    // Rust checkers in [`crate::usmk::CrtFrame`] decide on: the frame's own
+    // `(P, S)` and the same [`Rat`] the witness used. A caller therefore cannot
+    // state a guard at one frame and certify the witness at another, and a
+    // guard the Rust side refused is a domain error here rather than a goal.
+
+    /// `crtQuantInt_range_of_bound`: the centered integer `v = x·S` of
+    /// `x = num/den` stays inside the wraparound margin, `2·S·|x| + 1 < P`.
+    ///
+    /// Stated cross-multiplied, so it holds or fails independently of whether
+    /// `den` divides `S` — that separate hypothesis is
+    /// [`TrlUDeclaration::crt_divisibility`].
+    pub fn crt_wraparound(
+        name: impl Into<String>,
+        frame: &CrtFrame,
+        value: Rat,
+    ) -> Result<TrlUDeclaration, UsmkError> {
+        if value.den() <= 0 {
+            return Err(UsmkError::CrtDomain {
+                reason: "the wraparound guard needs a positive denominator".into(),
+            });
+        }
+        Ok(TrlUDeclaration {
+            name: name.into(),
+            kind: TrlUKind::CrtBound(CrtObligation::Wraparound {
+                num: value.num(),
+                den: value.den(),
+                scale: frame.scale(),
+                range: frame.range(),
+            }),
+        })
+    }
+
+    /// `real_eq_uSirk_error_of_exact_crt`'s first hypothesis: `q.den | S`.
+    ///
+    /// Emitted as the quotient it names (`den · (S div den) = S`) rather than as
+    /// a divisibility predicate, so the goal stays in Why3's linear integer
+    /// fragment. When `den` does not divide `S` the truncating quotient makes
+    /// the goal unprovable, which is the honest reading of the refusal.
+    pub fn crt_divisibility(
+        name: impl Into<String>,
+        frame: &CrtFrame,
+        value: Rat,
+    ) -> Result<TrlUDeclaration, UsmkError> {
+        if value.den() <= 0 {
+            return Err(UsmkError::CrtDomain {
+                reason: "a divisibility hypothesis needs a positive denominator".into(),
+            });
+        }
+        Ok(TrlUDeclaration {
+            name: name.into(),
+            kind: TrlUKind::CrtBound(CrtObligation::Divisibility {
+                den: value.den(),
+                scale: frame.scale(),
+            }),
+        })
+    }
+
+    /// `crtRoundingTerm_le`: the rank-uniform error budget `m <= F₀·S` at the
+    /// frame's fixed scale.
+    pub fn crt_matrix_budget(
+        name: impl Into<String>,
+        frame: &CrtFrame,
+        m: usize,
+        f0: i64,
+    ) -> Result<TrlUDeclaration, UsmkError> {
+        if f0 <= 0 {
+            return Err(UsmkError::CrtDomain {
+                reason: format!("F₀ = {f0} must be positive"),
+            });
+        }
+        Ok(TrlUDeclaration {
+            name: name.into(),
+            kind: TrlUKind::CrtBound(CrtObligation::MatrixBudget {
+                m: m as u64,
+                f0,
+                scale: frame.scale(),
+            }),
+        })
+    }
+
+    /// `crt_u4_transfer_from_uSirk`: the real and `Tent2M` SIRK errors differ by
+    /// at most `gap`, `|e_real − e_uSirk| <= gap`. Two-sided, so a bridge that
+    /// only holds from one side does not discharge it.
+    pub fn crt_bridge_gap(
+        name: impl Into<String>,
+        real: Rat,
+        usirk: Rat,
+        gap: Rat,
+    ) -> Result<TrlUDeclaration, UsmkError> {
+        if real.den() <= 0 || usirk.den() <= 0 || gap.den() <= 0 {
+            return Err(UsmkError::CrtDomain {
+                reason: "the bridge gap needs positive denominators".into(),
+            });
+        }
+        Ok(TrlUDeclaration {
+            name: name.into(),
+            kind: TrlUKind::CrtBound(CrtObligation::BridgeGap {
+                real: (real.num(), real.den()),
+                usirk: (usirk.num(), usirk.den()),
+                gap: (gap.num(), gap.den()),
+            }),
+        })
+    }
+
     /// How many `goal`s this declaration contributes.
     fn goal_count(&self) -> usize {
         match &self.kind {
@@ -677,6 +815,9 @@ impl TrlUDeclaration {
                 TentRelation::Eq => 2,
                 TentRelation::Le | TentRelation::Lt => 1,
             },
+            // The bridge gap is two-sided; the other three guards are one goal.
+            TrlUKind::CrtBound(CrtObligation::BridgeGap { .. }) => 2,
+            TrlUKind::CrtBound(_) => 1,
             _ => 1,
         }
     }
@@ -784,6 +925,15 @@ fn lit(v: i64) -> String {
     }
 }
 
+/// [`lit`] for the dynamic range `P`, which outgrows `i64` by design (§6).
+fn lit_i128(v: i128) -> String {
+    if v < 0 {
+        format!("(0 - {})", v.unsigned_abs())
+    } else {
+        v.to_string()
+    }
+}
+
 fn build_trl_u_mlw(module_name: &str, decls: &[TrlUDeclaration]) -> String {
     let mut goals = String::new();
     for (i, decl) in decls.iter().enumerate() {
@@ -855,6 +1005,72 @@ fn build_trl_u_mlw(module_name: &str, decls: &[TrlUDeclaration]) -> String {
                     ));
                 }
             }
+            TrlUKind::CrtBound(obligation) => match *obligation {
+                CrtObligation::Wraparound {
+                    num,
+                    den,
+                    scale,
+                    range,
+                } => {
+                    // `2·S·|x| + 1 < P` cross-multiplied by `den > 0`, so the
+                    // left side is the closed integer `2·S·|num| + den`.
+                    let guard = 2 * (scale as i128) * (num as i128).abs() + den as i128;
+                    goals.push_str(&format!(
+                        "  (* {name}: UL3b crtQuantInt_range_of_bound, cross-multiplied by\n     the denominator: the centered representative cannot wrap P. *)\n  goal {id}_clearance: {guard} < {range} * {den} /\\ 0 < {den}\n\n",
+                        name = decl.name,
+                        guard = lit_i128(guard),
+                        range = lit_i128(range),
+                        den = lit(den),
+                    ));
+                }
+                CrtObligation::Divisibility { den, scale } => {
+                    // `den | S` as the quotient it names, the linear form Why3
+                    // decides: a truncating quotient only satisfies it exactly.
+                    let quotient = scale / den;
+                    goals.push_str(&format!(
+                        "  (* {name}: real_eq_uSirk_error_of_exact_crt — the exact-rational\n     hypothesis `q.den | S`, stated as the quotient it names. *)\n  goal {id}_divides: 0 < {den} /\\ {den} * {quotient} = {scale}\n\n",
+                        name = decl.name,
+                        den = lit(den),
+                        quotient = lit(quotient),
+                        scale = lit(scale),
+                    ));
+                }
+                CrtObligation::MatrixBudget { m, f0, scale } => {
+                    goals.push_str(&format!(
+                        "  (* {name}: crtRoundingTerm_le — the rank-uniform error budget\n     `m <= F0 * S` at the frame's fixed scale. *)\n  goal {id}_budget: 0 < {f0} /\\ {m} <= {f0} * {scale}\n\n",
+                        name = decl.name,
+                        f0 = lit(f0),
+                        m = m,
+                        scale = lit(scale),
+                    ));
+                }
+                CrtObligation::BridgeGap { real, usirk, gap } => {
+                    let (a, b) = real;
+                    let (c, d) = usirk;
+                    let (e, f) = gap;
+                    let guards = format!("0 < {} /\\ 0 < {} /\\ 0 < {}", lit(b), lit(d), lit(f));
+                    goals.push_str(&format!(
+                        "  (* {name}: crt_u4_transfer_from_uSirk — the real and uSIRK errors\n     differ by at most the gap, cross-multiplied; each side is one\n     direction of |e_real - e_uSirk| <= gap. *)\n  goal {id}_gap_upper: {f} * ({a} * {d} - {c} * {b}) <= {e} * {b} * {d} /\\ {guards}\n\n",
+                        name = decl.name,
+                        f = lit(f),
+                        a = lit(a),
+                        d = lit(d),
+                        c = lit(c),
+                        b = lit(b),
+                        e = lit(e),
+                    ));
+                    goals.push_str(&format!(
+                        "  (* {name}: the other direction, so the bridge is two-sided. *)\n  goal {id}_gap_lower: {f} * ({c} * {b} - {a} * {d}) <= {e} * {b} * {d} /\\ {guards}\n\n",
+                        name = decl.name,
+                        f = lit(f),
+                        c = lit(c),
+                        b = lit(b),
+                        a = lit(a),
+                        d = lit(d),
+                        e = lit(e),
+                    ));
+                }
+            },
             TrlUKind::Gram {
                 pivots,
                 rank,
@@ -1921,6 +2137,126 @@ mod tests {
         let report = trl_u_emit("TentSirkBad", &[bad], WhymlOp::Prove, 60_000).unwrap();
         assert_eq!(report.verified, Some(false), "1/2 <= 1/4 must fail");
         assert!(report.error.is_some());
+    }
+
+    // ── UL3b: CRT finite-precision guards ──────────────────────────────────
+
+    /// The `crt_tent_m2_entry00_exact` frame: `M = 2`, moduli `[3, 5, 7]`, so
+    /// `P = 105`, at scale `S = 4`.
+    fn crt_frame() -> CrtFrame {
+        CrtFrame::new(vec![3, 5, 7], 4).unwrap()
+    }
+
+    fn crt_bounds() -> Vec<TrlUDeclaration> {
+        let frame = crt_frame();
+        vec![
+            TrlUDeclaration::crt_wraparound("crt entry00", &frame, Rat::new(7, 4).unwrap())
+                .unwrap(),
+            TrlUDeclaration::crt_divisibility("crt entry00", &frame, Rat::new(7, 4).unwrap())
+                .unwrap(),
+            TrlUDeclaration::crt_matrix_budget("crt rank 2", &frame, 2, 1).unwrap(),
+            // |1/2 - 1/3| = 1/6 exactly, at the edge of the gap.
+            TrlUDeclaration::crt_bridge_gap(
+                "crt bridge",
+                Rat::HALF,
+                Rat::new(1, 3).unwrap(),
+                Rat::new(1, 6).unwrap(),
+            )
+            .unwrap(),
+        ]
+    }
+
+    #[test]
+    fn crt_bounds_emit_as_named_goals() {
+        let report = trl_u_emit("CrtSirk", &crt_bounds(), WhymlOp::Emit, 30_000).unwrap();
+        // Three one-sided guards plus the two-sided bridge gap.
+        assert_eq!(report.goals, TRL_U_THEORY_GOALS + 5);
+        // 2·S·|x| + 1 < P at x = 7/4, S = 4, P = 105 → 60 < 105·4.
+        assert!(
+            report
+                .whyml
+                .contains("goal d0_crt_entry00_clearance: 60 < 105 * 4 /\\ 0 < 4"),
+            "{}",
+            report.whyml
+        );
+        // q.den | S at 7/4 and S = 4 → 4 · 1 = 4.
+        assert!(
+            report
+                .whyml
+                .contains("goal d1_crt_entry00_divides: 0 < 4 /\\ 4 * 1 = 4"),
+            "{}",
+            report.whyml
+        );
+        // m <= F₀·S at m = 2, F₀ = 1, S = 4.
+        assert!(
+            report
+                .whyml
+                .contains("goal d2_crt_rank_2_budget: 0 < 1 /\\ 2 <= 1 * 4"),
+            "{}",
+            report.whyml
+        );
+        // The bridge gap is stated from both sides: 6·(1·3 − 1·2) = 6 <= 1·2·3.
+        assert!(
+            report.whyml.contains(
+                "goal d3_crt_bridge_gap_upper: 6 * (1 * 3 - 1 * 2) <= 1 * 2 * 3 /\\ 0 < 2 /\\ 0 < 3 /\\ 0 < 6"
+            ),
+            "{}",
+            report.whyml
+        );
+        assert!(
+            report.whyml.contains(
+                "goal d3_crt_bridge_gap_lower: 6 * (1 * 2 - 1 * 3) <= 1 * 2 * 3 /\\ 0 < 2 /\\ 0 < 3 /\\ 0 < 6"
+            ),
+            "the reverse direction must be a goal of its own: {}",
+            report.whyml
+        );
+    }
+
+    #[test]
+    fn crt_bounds_prove_under_why3() {
+        if !why3_available() {
+            eprintln!("SKIP: why3 not on PATH (the UL3b leg needs it; the gate requires it)");
+            return;
+        }
+        let report = trl_u_emit("CrtSirk", &crt_bounds(), WhymlOp::Prove, 120_000).unwrap();
+        assert_eq!(
+            report.verified,
+            Some(true),
+            "every UL3b CRT guard must be Valid: {:?}",
+            report.error
+        );
+    }
+
+    #[test]
+    fn crt_bound_tampering_is_unprovable() {
+        if !why3_available() {
+            eprintln!("SKIP: why3 not on PATH (the UL3b leg needs it; the gate requires it)");
+            return;
+        }
+        let frame = crt_frame();
+        // `x = 100` needs `2·4·100 + 1 = 801 < 105`, which the frame cannot
+        // hold: exactly the wraparound the Rust checker refuses as
+        // `UsmkError::CrtWraparound`, and why3 must not discharge it either.
+        let bad =
+            TrlUDeclaration::crt_wraparound("wrapped entry", &frame, Rat::from_i64(100).unwrap())
+                .unwrap();
+        let report = trl_u_emit("CrtSirkBad", &[bad], WhymlOp::Prove, 60_000).unwrap();
+        assert_eq!(report.verified, Some(false), "801 < 105 must fail");
+        assert!(report.error.is_some());
+        // A denominator outside the scale (`1/3` at `S = 4`) is refused by the
+        // Rust checker as `CrtScale`; the goal states it so the prover agrees.
+        let bad =
+            TrlUDeclaration::crt_divisibility("off-scale entry", &frame, Rat::new(1, 3).unwrap())
+                .unwrap();
+        let report = trl_u_emit("CrtSirkBad", &[bad], WhymlOp::Prove, 60_000).unwrap();
+        assert_eq!(report.verified, Some(false), "3 does not divide 4");
+    }
+
+    #[test]
+    fn crt_bounds_refuse_a_negative_budget() {
+        let frame = crt_frame();
+        let err = TrlUDeclaration::crt_matrix_budget("bad rank", &frame, 2, 0).unwrap_err();
+        assert!(matches!(err, UsmkError::CrtDomain { .. }), "{err:?}");
     }
 
     // ── UL4b: hardware-bound QF_BV obligations ──────────────────────────────
