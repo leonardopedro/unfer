@@ -88,8 +88,29 @@
 # `cargo check --locked -p fock_sirk --features austral-gpu` finishes with no
 # errors. 9955fd019 is an ancestor of master's present tip (7f71ff3c7), so this
 # is a published commit, not a branch tip.
+#
+# Bumped australVM to 4cdc7e26e on 2026-12-09, because 9955fd019 fixes the
+# message but not the test: `cross-repo` runs the bridge's own suite, whose
+# isolation test built its wait status with `ExitStatus::from_raw(6)` -- the same
+# decoding the formatter performs -- so a wrong signal extraction agreed with the
+# test as readily as a right one. The test now spawns `sh -c 'kill -ABRT $$'` and
+# asserts on the reaped status (cdedeacef). The range also carries the rustfmt
+# pass over `safestos/gpu` + `adapter-rt`, the `many =>` wrap that stopped
+# rustfmt toggling itself there, and a warning-free `avm-gpu` bin without the
+# `device` feature. The pin moves 59 commits (9955fd019..4cdc7e26e), 102 files /
+# +11413 -1581; by dirstat it is `safestos/gpu/src` (22.5%), `safestos/pkg` +
+# `avm-exec` + `avm-cas` (the pkg store/index work), `mm0/`, `docs/` and
+# `safestos/cranelift/src` (5.8%, the capstd-probe relocations and the isolation
+# message). The only manifests in the range are `safestos/pkg/Cargo.toml`, its
+# lock and `avm-termux/Cargo.toml`; none under `safestos/gpu`, the one crate this
+# workspace path-deps (`fock_sirk` -> `avm-gpu`), so the lock resolves unchanged.
+# Measured at the pin: `cargo metadata --offline --locked` exits 0 with the lock
+# untouched and `cargo check --locked -p fock_sirk --features austral-gpu`
+# finishes with 0 errors, and the bridge's isolation tests pass 2/2 against a real
+# SIGABRT. 4cdc7e26e is published on origin/master (`git ls-remote` agrees) and
+# was its tip on the day of the bump; a later sibling push leaves this row alone.
 dynamic-arctic https://github.com/leonardopedro/dynamic-arctic.git main   ced862d689940f7abca9bb2bf38f3f32cb398793
-australVM      https://github.com/leonardopedro/australVM.git      master 9955fd0194a2dcc4d219d38da99fa847b429f669
+australVM      https://github.com/leonardopedro/australVM.git      master 4cdc7e26edeb467f92e6ec3b28dce3c10a238ff1
 velysterm      https://github.com/leonardopedro/velysterm.git      main   d21e008a52bb61bc4d471898f7fd198ce89db5ed
 timepiece      https://github.com/leonardopedro/timepiece.git      main   586b659acc54c0af03de5892560ad4d3245e5c67
 emthin         https://github.com/leonardopedro/emthin.git         main   79a517cf7c1ab887e4934c297bcbd229c2106244
