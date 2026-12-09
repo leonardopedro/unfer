@@ -109,8 +109,22 @@
 # finishes with 0 errors, and the bridge's isolation tests pass 2/2 against a real
 # SIGABRT. 4cdc7e26e is published on origin/master (`git ls-remote` agrees) and
 # was its tip on the day of the bump; a later sibling push leaves this row alone.
+# Bumped australVM to 0e8b34521 on 2026-12-09, because UL3b's CRT leg landed on
+# both sides of the contract and `cross-repo` builds the bridge against the
+# sibling at the pin. australVM's `LiquidVCTest` now links `CrtGolden`, which
+# `lib/liquid/dune` generates from `lib/liquid/golden/crt-goals.txt` -- a file
+# this repository emits (`cargo run -p prob_kernel --example crt_goals`) and
+# `scripts/regen-goal-golden crt --check` holds current -- and
+# `test-programs/suites/042-crt-aui` pins the `.aui` half. At 4cdc7e26e none of
+# that exists, so the job would compile an OCaml leg whose golden the Rust leg
+# has no emission for. The pin moves 53 files / +4577 -248 (`git diff --stat
+# 4cdc7e26e..0e8b34521`); the only manifests in the range are
+# `safestos/pkg/Cargo.lock` and `safestos/pkg/avm-cli/Cargo.toml`, and nothing
+# is under `safestos/gpu` -- the one crate this workspace path-deps
+# (`fock_sirk` -> `avm-gpu`) -- so the lock resolves unchanged. 0e8b34521 is a
+# published merge on origin/master (`git ls-remote` agrees), not a branch tip.
 dynamic-arctic https://github.com/leonardopedro/dynamic-arctic.git main   ced862d689940f7abca9bb2bf38f3f32cb398793
-australVM      https://github.com/leonardopedro/australVM.git      master 4cdc7e26edeb467f92e6ec3b28dce3c10a238ff1
+australVM      https://github.com/leonardopedro/australVM.git      master 0e8b34521df20372910946216c30a9922e1acb0c
 velysterm      https://github.com/leonardopedro/velysterm.git      main   d21e008a52bb61bc4d471898f7fd198ce89db5ed
 timepiece      https://github.com/leonardopedro/timepiece.git      main   586b659acc54c0af03de5892560ad4d3245e5c67
 emthin         https://github.com/leonardopedro/emthin.git         main   79a517cf7c1ab887e4934c297bcbd229c2106244
