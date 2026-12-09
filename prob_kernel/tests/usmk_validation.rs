@@ -29,6 +29,7 @@ use prob_kernel::usmk::{
     tent_order_mehler_feasible, tent_shift_invert_diag, tent_shift_invert_mirror_bound_holds,
     tent_shifted_prop_diag, tent_shifted_prop_inverse_holds, tent_u4_stopping_holds, u_sirk_budget,
 };
+use prob_kernel::usmk::{crt_schedule_holds, dyadic_crt_scale};
 
 fn r(n: i64, d: i64) -> Rat {
     Rat::new(n, d).expect("rational in the carrier")
@@ -579,6 +580,57 @@ fn crt_frame_parity_and_n12_controls() {
     // A frame whose moduli are not pairwise coprime cannot reconstruct.
     assert!(CrtFrame::new(vec![4, 6], 2).is_err());
     assert!(CrtFrame::new(vec![6, 9], 2).is_err());
+}
+
+/// N12's four refusals, one assertion group each: a fixed scale cannot pay for
+/// a growing rank or a growing dyadic schedule, an unchecked residue/frame is
+/// refused rather than wrapped, rounding to `1/S` is not the zero-rounding
+/// theorem, and enlarging `(k, P, S)` is a solver-budget choice rather than a
+/// physical cutoff refinement.
+#[test]
+fn crt_n12_controls_refuse_the_fixed_precision_promotions() {
+    // N12.1 — at a fixed S the dyadic schedule `m_q <= S_q / 4^q` cannot hold
+    // as q grows; the aligned scale `S_q = m_q * 4^q` is the one that does.
+    assert!(!crt_schedule_holds(1, 4, 2).unwrap());
+    assert!(crt_schedule_holds(1, 16, 2).unwrap());
+    // And `S_q = m_q * M_q` is refused before the product leaves the carrier.
+    assert!(dyadic_crt_scale(1 << 40, 1 << 40).is_err());
+
+    // N12.2 — unchecked residues and frames are refused instead of wrapped.
+    let frame = CrtFrame::new(vec![3, 5, 7], 4).unwrap();
+    assert!(matches!(
+        frame.decode(&[0, 0]),
+        Err(UsmkError::LengthMismatch { .. })
+    ));
+    assert!(matches!(
+        frame.decode(&[0, 5, 0]),
+        Err(UsmkError::CrtDomain { .. })
+    ));
+    assert!(CrtFrame::new(vec![1, 5], 4).is_err()); // m_i >= 2
+    assert!(CrtFrame::new(vec![3, 5], 0).is_err()); // S > 0
+    assert!(CrtFrame::new(vec![3, 5, 9], 4).is_err()); // not coprime
+    // `P > i128::MAX` is refused rather than silently wrapped: three
+    // consecutive 61-bit channels multiply past the tracked range.
+    let big = [(1i64 << 61) - 1, (1i64 << 61) - 2, (1i64 << 61) - 3];
+    assert!(CrtFrame::new(big.to_vec(), 4).is_err());
+
+    // N12.3 — rounding to `1/S` is not exactness: `1/3` has a rounded value at
+    // S = 4 and no exact one, so only the tag distinguishes them.
+    assert!(!frame.rounds_exactly(r(1, 3)));
+    assert_ne!(frame.quantize(r(1, 3)).unwrap(), r(1, 3));
+
+    // N12.4 — a wider frame is a solver-budget choice, not a cutoff
+    // refinement: `P = 1155` still refuses the value the guard forbids.
+    let wider = CrtFrame::new(vec![3, 5, 7, 11], 4).unwrap();
+    assert_eq!(wider.range(), 1155);
+    assert!(matches!(
+        frame.encode(r(150, 1)),
+        Err(UsmkError::CrtWraparound { .. })
+    ));
+    assert!(matches!(
+        wider.encode(r(150, 1)),
+        Err(UsmkError::CrtWraparound { .. })
+    ));
 }
 
 /// The log enclosure is a bracket, not an approximation: it contains ln 2 at

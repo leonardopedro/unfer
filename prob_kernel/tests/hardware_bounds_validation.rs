@@ -81,6 +81,45 @@ fn tent_2m_tile_beyond_smem_fails() {
     assert_eq!(err.code, E_CAPACITY, "{err}");
 }
 
+/// UL3b: a `CrtFrame[k, P, S]` keeps every channel inside the carrier, so the
+/// residue tile is `k` words wide instead of the `P`-wide integer nobody can
+/// hold — but it is still `k` times the tent tile, and that product is what has
+/// to fit. A `2M`-mode residue tile is `(2 * M) * k * sizeof(word)` bytes (one
+/// centered `i64` per channel), and the `m × m × k` residue matrix is the
+/// Gram-side companion of the same frame.
+#[test]
+fn rns_tiles_fit_the_declared_spaces() {
+    let m: u64 = 128;
+    let two_m: u64 = 2 * m;
+    // The `[3, 5, 7]` frame of `crt_tent_m2_entry00_exact`: `k = 3`.
+    let channels: u64 = 3;
+    let word_bytes: u64 = 8;
+
+    let machine = h100();
+    let residue_tile = two_m * channels * word_bytes;
+    machine
+        .check_capacity(MemSpace::Smem, residue_tile)
+        .unwrap();
+
+    let residue_matrix = m * m * channels * word_bytes;
+    machine
+        .check_capacity(MemSpace::Hbm, residue_matrix)
+        .unwrap();
+}
+
+/// The oversize control: `k` grows with `log P`, so the residue tile grows
+/// linearly in the channel count and leaves shared memory while the untagged
+/// (`k = 1`) tent tile would still fit.
+#[test]
+fn rns_tile_beyond_smem_fails() {
+    let machine = h100();
+    // M = 32768 and k = 3: `(2 * 32768) * 3 * 8` is 1.5 MiB, far past the
+    // H100's 228 KiB of shared memory.
+    let tile = (2 * 32768) * 3 * 8;
+    let err = machine.check_capacity(MemSpace::Smem, tile).unwrap_err();
+    assert_eq!(err.code, E_CAPACITY, "{err}");
+}
+
 #[test]
 fn pcnl_checkpoints_fit_and_overcommit_is_refused() {
     let machine = npu();
