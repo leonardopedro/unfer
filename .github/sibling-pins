@@ -70,8 +70,26 @@
 # between c4afe7c3 and b7a2179b2, so this row moves without the lock resolution
 # the note above had to redo -- and the only file under `safestos/cranelift/src`
 # that differs is `isolation.rs` itself.
+#
+# Bumped australVM to 9955fd019 on 2026-12-09, because b7a2179b2 still reports a
+# signal as an exit status. `isolation::describe_worker_status` now names the
+# signal (`LFI-7003: the isolated worker was killed by signal 6`) where the old
+# shape printed `exited with status -1` for a wait status that has no code, so a
+# worker killed by a fuel abort or a Rust runtime abort read as one that chose
+# to exit -- exactly the confusion the b7a2179b2 note above had to explain in
+# prose. The pin moves 78 commits (b7a2179b2..9955fd019); the range that matters
+# to this workspace is the bridge's `isolation.rs` message, `cps_worker_image.rs`
+# (+405, the suite `cross-repo` runs) and the `[[bin]] netcert` feature gate.
+# This workspace's `Cargo.lock` resolves only `avm-gpu` out of the sibling, and no
+# `*Cargo.toml` in the range touches `safestos/gpu`: the manifest changes are
+# `safestos/adapter-rt` dropping `libc` and `umbrella` gaining `toml`, both of
+# which the bridge resolves through its own lock. Measured at the pin:
+# `cargo metadata --offline --locked` exits 0 with the lock unchanged, and
+# `cargo check --locked -p fock_sirk --features austral-gpu` finishes with no
+# errors. 9955fd019 is an ancestor of master's present tip (7f71ff3c7), so this
+# is a published commit, not a branch tip.
 dynamic-arctic https://github.com/leonardopedro/dynamic-arctic.git main   ced862d689940f7abca9bb2bf38f3f32cb398793
-australVM      https://github.com/leonardopedro/australVM.git      master b7a2179b2a21a3e7b6dd7f237df96d24849085cb
+australVM      https://github.com/leonardopedro/australVM.git      master 9955fd0194a2dcc4d219d38da99fa847b429f669
 velysterm      https://github.com/leonardopedro/velysterm.git      main   d21e008a52bb61bc4d471898f7fd198ce89db5ed
 timepiece      https://github.com/leonardopedro/timepiece.git      main   586b659acc54c0af03de5892560ad4d3245e5c67
 emthin         https://github.com/leonardopedro/emthin.git         main   79a517cf7c1ab887e4934c297bcbd229c2106244
