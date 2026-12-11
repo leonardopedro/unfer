@@ -496,7 +496,7 @@ producer measured them is refused), and the denominator travels into the rows
 document as `coverage`:
 
 ```json
-"coverage": {"loops": {"visited": 2, "rows": 2, "uncountable": 0}}
+"coverage": {"loops": {"visited": 2, "rows": 2, "uncountable": 0, "mono": 2}}
 ```
 
 `scripts/refinement-ledger-rows` re-derives that arithmetic (`check_coverage`):
@@ -507,10 +507,28 @@ release sites the lowering emitted, erasures must account for the pass's
 with no `coverage` entry is refused — a build that emits fewer rows than it
 accounted for is caught here even when the producer did not run on this tree. The `uncountable` figure is
 the honest half of P1's runtime-bound case: the loop is counted, and the absence
-of a row is a stated number rather than a silent one. Three suite tests pin the
+of a row is a stated number rather than a silent one.
+
+**P1's denominator is anchored before the lowering.** `count_loops` is
+independent of the producing walk, but both walk the *CPS*: a lowering that
+never emitted a `for`/`while` gives the rows and the denominator the same
+shortfall, so the arithmetic closes while the build is missing a loop. The
+placement plan walks the monomorphic tree *before* the lowering, and
+`HardwareBoundsGate.refinement_rows_json` now reports that walk's loop count as
+`mono_loops`; `RefinementRows.merge` refuses a `visited` that disagrees with it
+("the loop walk visited N loop(s) of the M the monomorphic tree has"), and the
+figure travels as `coverage.loops.mono` so `scripts/refinement-ledger-rows`
+re-checks `mono = visited` without the producer. `CpsLoopLoweringTest`'s
+`test_the_mono_tree_anchors_the_loop_denominator` hands `merge` one of the
+fixture's two functions — the shortfall a dropped lowering would produce, and
+the one its own denominator cannot see — and requires the refusal. P2 and P4
+have no equivalent pre-lowering anchor (their subjects are `Discard`s and
+functions the lowering *creates*), so their denominators stay CPS-side; that is
+stated rather than implied. Four suite tests pin the
 producer side (`../australVM/test/CpsLoopLoweringTest.ml`: the fixture's two loops
-are both accounted for, a runtime bound reports `uncountable: 1`, and `merge`
-refuses a row set shorter than its denominator), and the script's selftest
+are both accounted for, a runtime bound reports `uncountable: 1`, `merge`
+refuses a row set shorter than its denominator, and a CPS walk shorter than the
+monomorphic tree is refused), and the script's selftest
 refuses each way a document can be short.
 
 **The pass-emission edge is written down.** §8 says the ledger's production is a
@@ -530,8 +548,9 @@ checked next to the figures instead of left to the falsification table: the
 producers' denominators, `merge`'s re-check and `check_coverage` above make a
 build that emits fewer rows than it accounted for a refusal rather than a
 shorter artifact. What that cannot do is invent a subject the tree itself does
-not have — a loop the lowering never emitted is not a row anybody can count — so
-the falsification table in §9 stays mandatory in CI.
+not have, so the falsification table in §9 stays mandatory in CI — and the one
+subject it *can* now tell is missing (a loop the lowering never emitted) is the
+one the monomorphic walk anchors.
 
 What it is worth, said plainly: MM0's `Idx` is uninterpreted, so the *comparisons*
 are decided by the script — that is the trusted edge §8 names, and the instance
