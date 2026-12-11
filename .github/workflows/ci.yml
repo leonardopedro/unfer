@@ -371,7 +371,7 @@ jobs:
           # master, not main: australVM's only remote branch is `master`
           bash scripts/checkout-sibling australVM ../australVM
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # Swatinem/rust-cache@v2
       - name: build the examples the quick rows run
         run: |
           set +e
@@ -469,7 +469,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # actions/checkout@v7.0.1
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # Swatinem/rust-cache@v2
 
       # ---------------------------------------------------------------------
       # Sibling pins (X7).
@@ -980,7 +980,7 @@ jobs:
           bash scripts/checkout-sibling dynamic-arctic ../dynamic-arctic
           bash scripts/checkout-sibling australVM       ../australVM
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # Swatinem/rust-cache@v2
       - name: cargo build
         run: |
           set +e
@@ -1181,7 +1181,7 @@ jobs:
         with:
           toolchain: 1.99.0
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # Swatinem/rust-cache@v2
       # NOT `--all`: that flag means "all packages, and also their local
       # path-based dependencies", which reaches into ../australVM's tree and
       # reports diffs in its own files (safestos/gpu/src/bin/avm-gpu.rs) -- a
@@ -1243,7 +1243,7 @@ jobs:
           # master, not main: australVM's only remote branch is `master`
           bash scripts/checkout-sibling australVM ../australVM
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # Swatinem/rust-cache@v2
       # This step has been red since at least 2026-11-24 and passes on the dev
       # box, but it was the one failing step with no reachable text: job logs
       # need admin rights, and the step itself asserted nothing about *why*.
@@ -1312,7 +1312,7 @@ jobs:
           # master, not main: australVM's only remote branch is `master`
           bash scripts/checkout-sibling australVM ../australVM
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # Swatinem/rust-cache@v2
       - name: cargo build (unfer_ffi)
         run: |
           set +e
@@ -1385,7 +1385,7 @@ jobs:
         # pin in a workflow is how the table goes stale.
         run: bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # Swatinem/rust-cache@v2
         with:
           workspaces: |
             unfer
@@ -1426,7 +1426,7 @@ jobs:
         # pin in a workflow is how the table goes stale.
         run: bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # Swatinem/rust-cache@v2
         with:
           workspaces: |
             unfer
@@ -1463,7 +1463,7 @@ jobs:
         # pin in a workflow is how the table goes stale.
         run: bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # Swatinem/rust-cache@v2
         with:
           workspaces: |
             unfer
@@ -1500,7 +1500,7 @@ jobs:
         # pin in a workflow is how the table goes stale.
         run: bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # Swatinem/rust-cache@v2
         with:
           workspaces: |
             unfer
@@ -1537,7 +1537,7 @@ jobs:
         # pin in a workflow is how the table goes stale.
         run: bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # Swatinem/rust-cache@v2
         with:
           workspaces: |
             unfer
@@ -1579,7 +1579,7 @@ jobs:
         # pin in a workflow is how the table goes stale.
         run: bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # Swatinem/rust-cache@v2
         with:
           workspaces: |
             unfer
@@ -1643,7 +1643,7 @@ jobs:
         # pin in a workflow is how the table goes stale.
         run: bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # Swatinem/rust-cache@v2
         with:
           workspaces: |
             unfer
@@ -1732,7 +1732,7 @@ jobs:
         # pin in a workflow is how the table goes stale.
         run: bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # Swatinem/rust-cache@v2
         with:
           workspaces: |
             unfer
@@ -1787,7 +1787,7 @@ jobs:
           rm -rf dynamic-arctic
           bash unfer/scripts/checkout-sibling dynamic-arctic dynamic-arctic
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # Swatinem/rust-cache@v2
         with:
           workspaces: |
             unfer
