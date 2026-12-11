@@ -111,6 +111,15 @@ echo "  ok: rational witness layer (Gram, enclosures, gap typing, provenance)"
 "$CARGO" test -p prob_kernel --lib whyml
 echo "  ok: TRL-U obligations emitted as WhyML and discharged by why3/alt-ergo"
 
+# ── 4b. UL4 — the coupled R15 leg ───────────────────────────────────────────
+# The figure is pcnl's own (`ensemble_diag::tv_distance`), the witness is
+# `usmk`'s, and the goal is the `whyml` leg's: the test asserts the rational the
+# goal names *is* the number pcnl computed, then requires alt-ergo to discharge
+# the module. Skipping it here would leave the two crates free to disagree about
+# the same quantity.
+"$CARGO" test -p prob_kernel --test r15_trl_u_parity
+echo "  ok: pcnl's R15-S2 figure is stated as a TRL-U witness and discharged"
+
 # ── 5. UL4b — the hardware-bound corpus ─────────────────────────────────────
 # The unit tests also emit the E6009/E6010/E6029 obligations as ground 64-bit
 # word goals (`bv.BV64`) and run `why3 prove -P alt-ergo` on them: the admitted

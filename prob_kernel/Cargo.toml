@@ -30,3 +30,10 @@ hex = "0.4"
 # against this tree failed with E0560 (`Config` has no field `stack_size_bytes`).
 nanoda_lib = { git = "https://github.com/ammkrn/nanoda_lib", rev = "0da9f98feadd3a0a2ef4b3dbcf52a298a6fef929" }
 logos = { path = "../logos" }
+
+# UL4: the coupled R15 leg. `tests/r15_trl_u_parity.rs` needs pcnl's own
+# `tv_distance` to state a figure *its* kernel computed as a TRL-U witness, so
+# the dependency direction is test-only: pcnl does not depend on prob_kernel, and
+# downstream crates that path-dep prob_kernel never build a dev-dependency.
+[dev-dependencies]
+pcnl = { path = "../pcnl" }

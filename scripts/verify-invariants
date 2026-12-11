@@ -268,10 +268,10 @@ for tool in mm0-rs mm0-c why3 alt-ergo; do
     command -v "$tool" >/dev/null 2>&1 || ul_tools=0
 done
 if [ "$ul_tools" -eq 1 ]; then
-    check "UL2/UL4b: ultrafinitist liquid compiler gate (MM0 + Why3 + UL4b corpus)" \
+    check "UL2/UL4/UL4b: ultrafinitist liquid compiler gate (MM0 + Why3 + R15 coupling + UL4b corpus)" \
         bash "$repo_root/scripts/check-ultrafinitist-usmk"
 else
-    gap "UL2/UL4b: ultrafinitist liquid compiler gate (toolchain absent: mm0-rs/mm0-c/why3/alt-ergo; enforced by the ultrafinitist-usmk CI job)"
+    gap "UL2/UL4/UL4b: ultrafinitist liquid compiler gate (toolchain absent: mm0-rs/mm0-c/why3/alt-ergo; enforced by the ultrafinitist-usmk CI job)"
 fi
 
 # --- H12: agent notes + doc-sync wiring ---
