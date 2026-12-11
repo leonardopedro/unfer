@@ -11,7 +11,7 @@ nothing here is *implemented* until it does. What *is* measured is listed in §1
 
 | UL5 clause | Arithmetic/automaton core | Where it is checked | What is missing (this document) |
 |---|---|---|---|
-| P2 linear consumption | `mm0/linearity_certificate.mm0` — a timeline is a run of the `memsafe.mm0` automaton from `st_idle` back to `st_idle` (`docs/memsafe.md` §4–5) | `scripts/mm0-comparator`, `verify-invariants` W9.3 | the **edge from a source consumption to a CPS release**: the ledger is written by `lib/LinearityCheck.ml` and says nothing about the lowered code |
+| P2 linear consumption | `mm0/linearity_certificate.mm0` — a timeline is a run of the `memsafe.mm0` automaton from `st_idle` back to `st_idle` (`docs/memsafe.md` §4–5) | `scripts/mm0-comparator`, `verify-invariants` W9.3; the edge and its source variable are paired per row (§6.2) | — the pairing is stated by the producer: `Compiler_cps` records the source variable each release frees and `LinearityCheck` counts its uses, so `mm0/rows/Release` carries `uses` beside `edges` |
 | P3 span-split non-aliasing | `mm0/liquid_split.mm0` — `split_halves_disjoint`, `split_write_left_keeps_right`, …, 10 theorems | `mm0/approved/liquid_split.stmts` | the **address lemma**: what the CPS emits for an index is `p + k·sizeof T` (`lib/Compiler_cps.ml`, `pointer_element_addr`), so the split's extents are byte ranges the target actually walks |
 | P4 ghost erasure | — | `test/LiquidErasureTest.ml` (3 tests): two builds differing only in an annotation emit identical CPS bytes | the statement that *every* TRL-U sort is in the erased class, not just the measured ones |
 | P5 range invariance | `prob_kernel/src/whyml.rs` (`trl_u_emit`), the `U-SMK` rational fragment | `scripts/check-ultrafinitist-usmk` step 4 | which target edges are *trusted* rather than proved for it (§6.5) |
@@ -410,9 +410,16 @@ comparison and aliases both endpoints to lets. `RefinementRows.loop_rows`
 both are literals; the measure is `iterations + 1`, which is the premise
 `p1_the_iterations_are_within_measure` takes, and the script refuses a row whose
 `measure != iterations + 1` or `measure > step_max`. A loop whose bound is a
-runtime value produces **no row** — `Totality` rule 1 admits exactly that shape,
-and its count is not a number, so rounding it to the type's range would certify a
-claim nobody made. `../australVM/mm0/rows/LoopRows.{mm0,mm1}` is the instance.
+**runtime value** states a symbolic count rather than no row: the row is
+`iterations = n + k`, `measure = n + k + 1` over one symbol (`symbolic: true`),
+and the script re-checks the offset relation — the same identity, written as a
+form. Only nonnegative forms are stated (`n - 3` is negative for small `n`,
+where the loop runs zero times — a different claim), and such a row carries no
+`step_max`, because comparing a symbolic measure with a constant is exactly the
+numeric check it cannot make. A loop whose *start* is also symbolic has no
+single-symbol form and produces **no row**; the coverage counts it under
+`uncountable`. `../australVM/mm0/rows/LoopRows.{mm0,mm1}` and
+`Symbolic.{mm0,mm1}` are the two instances.
 
 **P2's target half has a producer, from the same walk.** The gap §8.1 left was
 that `Compiler_cps` decides releases per function, so nothing carried a per-value
@@ -428,12 +435,21 @@ it (`test/CpsLoopLoweringTest.ml`) lowers an `rs_*` import whose declared result
 is `Option[Int64]`, so the row comes from real lowered code rather than a
 hand-built CPS.
 
-What the row does *not* carry is `uses`: which source consumption the edge belongs
-to is `linearity_certificate.mm0`'s timeline, and the producer does not invent a
-second count for it. So the script pins the target half — `edges == 1` for a
-settled row, refusing a value released twice — and the pairing of the two counts
-stays the labelling §8 describes. A value the lowering does not release produces
-**no row**, for the same reason a runtime-bound loop does not.
+The row carries **both halves**. `Compiler_cps` records, at each release site,
+the *source* variable the edge frees — through the copies the monomorphizer
+hoisted (`owned_roots`), so the pair names the source's variable rather than a
+CPS temporary — and `LinearityCheck` counts that variable's uses in its function
+for **every** type (`LinearityLedger.note_use`), because the released value is
+usually a `Free` union the linear timeline does not cover. `release_rows
+~consumed` then states `origin` and `uses` on the row, refuses an edge whose
+source variable the ledger never saw (or that no timeline consumes once), and
+the script requires `edges == uses`, with `settled` exactly the 1-and-1 case.
+So the pairing §8 describes is now a row figure the producer refuses to invent:
+`../australVM/mm0/rows/Release.{mm0,mm1}` carries `uses = 1` as an axiom, and
+`coverage.releases.sources` refuses a document in which an edge is unpaired. A
+value the lowering does not release still produces **no row** —
+`CpsLoopLoweringTest`'s second half checks that a release paired with a variable
+no timeline consumes is refused.
 
 **P4's rows are the erasure measurement, taken per pass and per function.**
 §6.4's statement is byte-indifference, `bytes(compile s) = bytes(compile ⌊s⌋)`, so
@@ -496,18 +512,21 @@ producer measured them is refused), and the denominator travels into the rows
 document as `coverage`:
 
 ```json
-"coverage": {"loops": {"visited": 2, "rows": 2, "uncountable": 0, "mono": 2}}
+"coverage": {"loops": {"visited": 2, "rows": 2, "uncountable": 0, "symbolic": 1, "mono": 2},
+             "releases": {"sites": 1, "rows": 1, "sources": 1}}
 ```
 
 `scripts/refinement-ledger-rows` re-derives that arithmetic (`check_coverage`):
 each clause's `rows` must equal the rows actually emitted, loops must satisfy
-`visited = rows + uncountable`, releases must name no more values than the
-release sites the lowering emitted, erasures must account for the pass's
-`functions` (so a dropped function is a short row set), and a non-empty row group
-with no `coverage` entry is refused — a build that emits fewer rows than it
-accounted for is caught here even when the producer did not run on this tree. The `uncountable` figure is
-the honest half of P1's runtime-bound case: the loop is counted, and the absence
-of a row is a stated number rather than a silent one.
+`visited = rows + uncountable` with `symbolic <= rows`, releases must name no
+more values than the release sites the lowering emitted and must pair every row
+with a source consumption (`sources = rows`), erasures must account for the
+pass's `functions` (so a dropped function is a short row set), and a non-empty
+row group with no `coverage` entry is refused — a build that emits fewer rows
+than it accounted for is caught here even when the producer did not run on this
+tree. The `uncountable` figure remains the honest half of P1: a loop whose
+*start* is also symbolic has no single-symbol form, and the absence of a row is
+a stated number rather than a silent one.
 
 **P1's denominator is anchored before the lowering.** `count_loops` is
 independent of the producing walk, but both walk the *CPS*: a lowering that
@@ -524,12 +543,13 @@ fixture's two functions — the shortfall a dropped lowering would produce, and
 the one its own denominator cannot see — and requires the refusal. P2 and P4
 have no equivalent pre-lowering anchor (their subjects are `Discard`s and
 functions the lowering *creates*), so their denominators stay CPS-side; that is
-stated rather than implied. Four suite tests pin the
+stated rather than implied. Five suite tests pin the
 producer side (`../australVM/test/CpsLoopLoweringTest.ml`: the fixture's two loops
-are both accounted for, a runtime bound reports `uncountable: 1`, `merge`
-refuses a row set shorter than its denominator, and a CPS walk shorter than the
-monomorphic tree is refused), and the script's selftest
-refuses each way a document can be short.
+are both accounted for, a runtime bound states a symbolic count, the same
+fixture's symbolic *start* reports `uncountable: 1`, `merge` refuses a row set
+shorter than its denominator, and a CPS walk shorter than the monomorphic tree is
+refused), and the script's selftest (48 rows) refuses each way a document can be
+short.
 
 **The pass-emission edge is written down.** §8 says the ledger's production is a
 trusted edge; `../australVM/mm0/trusted_edges.json` is where it is named, and
@@ -558,8 +578,12 @@ ties the build's figures to the clauses and re-derives each span's containment
 through `le_sum_bound` (each loop's bound through the ledger's two P1 cores, each
 enclosure's non-emptiness through the two P5 axioms), so a producer that drops a
 fact cannot produce the instance. What it is not: a decision procedure inside MM0.
-Two gaps stay open and named — P2's `uses` half is the certificate's, not the
-producer's, and P1's rows cover the literal-endpoint case only.
+The two gaps this section used to name are closed: P2's `uses` half is now the
+producer's (the source variable and its use count travel with the edge, and the
+script requires `edges == uses`), and P1's rows state a symbolic count for a
+runtime bound instead of covering only the literal-endpoint case. What remains
+out of reach is stated in place: a symbolic row carries no `StepMax` comparison,
+and a loop whose start is symbolic has no single-symbol form.
 
 ---
 
