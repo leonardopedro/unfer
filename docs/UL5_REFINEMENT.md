@@ -15,7 +15,7 @@ nothing here is *implemented* until it does. What *is* measured is listed in §1
 | P3 span-split non-aliasing | `mm0/liquid_split.mm0` — `split_halves_disjoint`, `split_write_left_keeps_right`, …, 10 theorems | `mm0/approved/liquid_split.stmts` | the **address lemma**: what the CPS emits for an index is `p + k·sizeof T` (`lib/Compiler_cps.ml`, `pointer_element_addr`), so the split's extents are byte ranges the target actually walks |
 | P4 ghost erasure | — | `test/LiquidErasureTest.ml` (3 tests): two builds differing only in an annotation emit identical CPS bytes | the statement that *every* TRL-U sort is in the erased class, not just the measured ones |
 | P5 range invariance | `prob_kernel/src/whyml.rs` (`trl_u_emit`), the `U-SMK` rational fragment | `scripts/check-ultrafinitist-usmk` step 4 | which target edges are *trusted* rather than proved for it (§6.5) |
-| P6 self-bounds | `prob_kernel::buildgate` (`CompilerArena`, `E6009`/`E6010`) | `build_gate_validation.rs`, the plan JSON's `arena_bytes` | the relation's own reading of "the pass stayed inside its bound" |
+| P6 self-bounds | `prob_kernel::buildgate` (`CompilerArena`, `E6009`/`E6010`) | `build_gate_validation.rs`; the plan JSON's `arena_bytes`/`steps`/`depth`; `mm0/rows/Tiles` (all three figures) | — the relation's reading is a row: `arena`/`arena_cap`, `pass_steps`/`step_max`, `depth`/`stack_max`, each decided by `scripts/refinement-ledger-rows` |
 | E6033 registers | `RegTile` + `HardwareBoundsGate` (the `registers` claim) | `test/CpsLoopLoweringTest.ml`, incl. execution on the JIT | the abstract *array object* the relation talks about (§6.7) |
 
 So the relation is not a new theory. It is the **link** between three things that
@@ -264,15 +264,24 @@ claim that rode on it is void.
 
 ### 6.6 P6 — compiler self-bounds
 
-**Statement.** Every pass in `↝` allocates at most `CompilerArena` bytes and runs in
-at most `StepMax` steps, so the compiler is subject to the same bound as the program it
-admits (N10).
+**Statement.** Every pass in `↝` allocates at most `CompilerArena` bytes, takes at
+most `StepMax` steps and recurses at most `StackMax` deep, so the compiler is subject
+to the same bounds as the program it admits (N10).
 
-**What it needs.** The measurement exists: `HardwareBoundsGate` reports
-`arena_bytes` for the monomorphic AST and `buildgate` refuses a plan over the declared
-`CompilerArena` (`a CompilerArena of 8 bytes refuses it`). What is missing is the
-relation's reading: the walk's own report must be a *row* of the ledger (§8) so that
-"the pass stayed inside its bound" is checked rather than reported.
+**What it needs.** The measurements exist: `HardwareBoundsGate` reports the walk's
+`arena_bytes`, its `steps` (the node count it bumped) and its `depth` (the deepest
+declaration AST it recursed into), and `buildgate` refuses a plan over the declared
+`CompilerArena` (`a CompilerArena of 8 bytes refuses it`). What §8 then needs is the
+relation's **reading** of them, and that is what the rows are: `refinement_rows_json`
+writes `bytes`/`cap`, `steps`/`step_max` and `depth`/`stack_max`, and
+`scripts/refinement-ledger-rows` decides each comparison (`bytes <= cap`,
+`steps <= step_max`, `depth <= stack_max`) before it states anything. The three
+ceilings are **host** figures (`AUSTRAL_COMPILER_ARENA`, `AUSTRAL_STEP_MAX`,
+`AUSTRAL_STACK_MAX`), so an absent one is a `null` and the script refuses to state
+that half instead of checking a budget nobody declared. `StepMax` is the same term a
+P1 loop row's `measure` is checked against — N10's point is that it is *one* budget,
+so `refinement_ledger.mm0` proves `p6_a_pass_fits_the_step_bound` and
+`p6_the_loop_fits_the_step_bound` from the shared figure.
 
 ### 6.7 The placement claim (E6033) inside the relation
 
@@ -373,14 +382,20 @@ holds a non-negative value — and *not* anything about `au_f64_*`: the enclosur
 inherited from the edge named in `trusted_edges.json`, which is §6.5's condition
 written down rather than assumed.
 * **P6** — a compiler pass's row reports the bytes its own walk allocates (`arena`)
-against the declared `CompilerArena` (`arena_cap`). The row is the `E6009` shape
-applied to the compiler itself: a budget that covers the passes charged together
-covers each pass (`p6_a_pass_in_a_shared_arena_fits`, `p6_the_second_pass_fits_too`),
-so the compiler does not escape the bound it imposes on the programs it admits. This
-is the link `UL4b` left open, now closed: `HardwareBoundsGate.plan_json`'s
-`arena_bytes` is the figure the row reports.
+against the declared `CompilerArena` (`arena_cap`), the steps it took (`pass_steps`)
+against the declared `StepMax`, and how deep it recursed (`depth`) against the
+declared `StackMax`. Each is the `E6009` shape applied to the compiler itself: a
+budget that covers the passes charged together covers each pass
+(`p6_a_pass_in_a_shared_arena_fits`, `p6_the_second_pass_fits_too`), a `StepMax` that
+covers the walk and a loop's measure bounds both
+(`p6_a_pass_fits_the_step_bound`, `p6_the_loop_fits_the_step_bound`), and a
+`StackMax` that covers two nested walks bounds the outer one
+(`p6_a_pass_fits_the_stack_bound`) — so the compiler does not escape any bound it
+imposes on the programs it admits. This is the link `UL4b` left open, now closed:
+`HardwareBoundsGate.plan_json`'s `arena_bytes`, `steps` and `depth` are the figures
+the row reports.
 
-21 residual premises, 14 proved theorems, no `sorry`; `mm0-rs` compiles the pair and
+21 residual premises, 18 proved theorems, no `sorry`; `mm0-rs` compiles the pair and
 `mm0-c` re-checks it (measured: `[ok] mm0-rs compiled and mm0-c accepted the pair`),
 and it is registered in `mm0-comparator`'s `EMITTERS` and in that plan's W3 table, so
 the gate re-derives it.
@@ -390,13 +405,15 @@ the gate re-derives it.
 P3 and P6 now have a producer, so the artifact is no longer arithmetic waiting for
 one. `HardwareBoundsGate.refinement_rows_json` reports the rows a build's placement
 plan already implies — each `reg` tile's constant index as a byte span with its
-extent, and the compiler arena the plan charges — and writes them as JSON when
-`AUSTRAL_REFINEMENT_ROWS` names the file (`AUSTRAL_COMPILER_ARENA` is the host's
-`CompilerArena`; with no ceiling the row says `null` rather than inventing one).
+extent, and P6's three figures: the arena the plan charges, the walk's node count and
+the deepest declaration's nesting — and writes them as JSON when
+`AUSTRAL_REFINEMENT_ROWS` names the file (the ceilings are the host's
+`AUSTRAL_COMPILER_ARENA`/`AUSTRAL_STEP_MAX`/`AUSTRAL_STACK_MAX`; an absent one is a
+`null` rather than an invented budget).
 `../australVM/scripts/refinement-ledger-rows` then decides the figures' arithmetic
-(`off + size <= extent`, `off == index * size`, `bytes <= cap`, refusing loudly when
-they do not hold), emits an instance of the clauses, and `mm0-rs` + `mm0-c`
-re-check it. The committed instance is `../australVM/mm0/rows/Tiles.{mm0,mm1}`,
+(`off + size <= extent`, `off == index * size`, `bytes <= cap`,
+`steps <= step_max`, `depth <= stack_max`, refusing loudly when they do not hold),
+emits an instance of the clauses, and `mm0-rs` + `mm0-c` re-check it. The committed instance is `../australVM/mm0/rows/Tiles.{mm0,mm1}`,
 generated from `mm0/rows/Tiles.json`, with the schema in `mm0/rows/README.md`.
 
 **P1 has a producer too, from the other end of the pipeline.** §6.1's worry was
@@ -548,7 +565,7 @@ producer side (`../australVM/test/CpsLoopLoweringTest.ml`: the fixture's two loo
 are both accounted for, a runtime bound states a symbolic count, the same
 fixture's symbolic *start* reports `uncountable: 1`, `merge` refuses a row set
 shorter than its denominator, and a CPS walk shorter than the monomorphic tree is
-refused), and the script's selftest (48 rows) refuses each way a document can be
+refused), and the script's selftest (52 rows) refuses each way a document can be
 short.
 
 **The pass-emission edge is written down.** §8 says the ledger's production is a

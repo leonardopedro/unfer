@@ -79,11 +79,19 @@ growing a new common denominator per operation.
   literals 0 and 3 is claimed as
   `{"name":"reg t","dtype":"f64","len":4,"indices":[0,3]}`, lowers with no
   allocation at all, and the JIT executes it to `1.5 + 2.5 = 4.0` out of the
-  elements. What is still *not* claimable is stated as such: a buffer from
-  `Memory.allocateBuffer` makes no register claim, because `au_calloc` sits in
-  that monomorph's body rather than the caller's, so the recognizer sees no
-  anchor; that half is unchanged and pinned by
-  `test_a_source_allocator_buffer_makes_no_register_claim`.
+  elements. A buffer from `Memory.allocateBuffer` is claimed the same way. The
+  anchor there is a **call**, not an embed: `var t := allocateBuffer(4)` lowers
+  to `t = monomorph_(Id.MonoId n)(4)` and the `au_calloc` sits in the callee, so
+  the recognizer identifies the allocator by its shape — one `MReturn`, the
+  `au_calloc` embed, and the embed's count its own parameter
+  (`RegTile.allocators_of_decls`; the mono id itself is opaque). A call to it
+  with a literal count is the tile's anchor, the CPS drops the call, and the JIT
+  runs the same fixture to the same `4.0`
+  (`test_a_source_allocator_buffer_is_a_register_tile`,
+  `test_a_source_allocator_tile_executes`). What still makes no claim is a
+  buffer whose count is dynamic, one that escapes (any use that is not a
+  constant index refuses the whole tile), and a callee that is not that shape — a
+  fixed-size allocator or a wrapper with two returns grants nothing.
 - **Bitwise goals in the Why3 leg** — `E6002`/`E6003` are the bit test
   `mask & (1 << index)`. The certificate leg bit-blasts them (per-bit `and`, a
   constant shift as a wire rename), but the Why3 leg refuses them by name
