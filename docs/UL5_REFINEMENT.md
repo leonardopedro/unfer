@@ -416,6 +416,16 @@ the deepest declaration's nesting — and writes them as JSON when
 emits an instance of the clauses, and `mm0-rs` + `mm0-c` re-check it. The committed instance is `../australVM/mm0/rows/Tiles.{mm0,mm1}`,
 generated from `mm0/rows/Tiles.json`, with the schema in `mm0/rows/README.md`.
 
+The absent-ceiling case is pinned beside it rather than argued: `Undeclared` is a
+build whose host declares `CompilerArena` and neither `StepMax` nor `StackMax`, so
+its row carries `"step_max": null` and `"stack_max": null` and
+`../australVM/mm0/rows/Undeclared.{mm0,mm1}` states only the arena half —
+`passes_are_within_the_arena` and `arena_is_not_negative`, with no
+`pass_steps_in_the_step_bound` / `pass_depth_in_the_stack_bound` at all. The test
+that writes it (`test_a_host_that_declares_no_bounds_states_none`) also pins that
+neither missing figure is filled in from a default, which is the failure a `null`
+is there to prevent.
+
 **P1 has a producer too, from the other end of the pipeline.** §6.1's worry was
 that the measure lives in `TotalityCheck`, which reads the typed AST, while the
 rows come from the plan. It does — but the count does not have to come from the
