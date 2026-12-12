@@ -46,6 +46,12 @@ fn readback_port(
                 Ok(format!("{}({})", tag_name, args.join(", ")))
             }
         }
+        AgentKind::Ite => {
+            let cond = readback_port(net, &net.get_aux(port.node, 1)?, visited)?;
+            let yes = readback_port(net, &net.get_aux(port.node, 2)?, visited)?;
+            let no = readback_port(net, &net.get_aux(port.node, 3)?, visited)?;
+            Ok(format!("(ite {cond} {yes} {no})"))
+        }
         AgentKind::App => {
             let func = readback_port(net, &net.get_aux(port.node, 0)?, visited)?;
             let arg = readback_port(net, &net.get_aux(port.node, 1)?, visited)?;

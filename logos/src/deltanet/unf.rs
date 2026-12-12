@@ -54,6 +54,9 @@ mod tag {
     pub const ABSENT: u8 = 0xFF;
     pub const ENTRY_SLOT: u8 = 0x0C;
     pub const EXPLICIT_PRINCIPAL: u8 = 0x0D;
+    /// `Ite` — appended, so every tag above keeps its byte and no existing
+    /// term's hash moves.
+    pub const ITE: u8 = 0x0E;
 }
 
 /// Depth bound on the walk.
@@ -161,6 +164,7 @@ fn encode_label(node: &Node, out: &mut Vec<u8>) {
         AgentKind::App
         | AgentKind::Abs
         | AgentKind::Fold
+        | AgentKind::Ite
         | AgentKind::Dup(_)
         | AgentKind::Era
         | AgentKind::Prim(_) => {
@@ -180,6 +184,7 @@ fn agent_tag(kind: &AgentKind) -> u8 {
         AgentKind::App => tag::APP,
         AgentKind::Abs => tag::ABS,
         AgentKind::Fold => tag::FOLD,
+        AgentKind::Ite => tag::ITE,
         AgentKind::Dup(_) => tag::DUP,
         AgentKind::Era => tag::ERA,
         AgentKind::Prim(_) => tag::PRIM,

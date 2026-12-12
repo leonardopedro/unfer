@@ -23,6 +23,12 @@
       "entry": "authorize"
     },
     {
+      "name": "authorize-gate-verdict",
+      "ocaml": "authorize_gate.ml",
+      "austral": "AuthorizeGate.aum",
+      "entry": "gate_verdict"
+    },
+    {
       "name": "authorize-gate-or",
       "ocaml": "authorize_gate.ml",
       "austral": "AuthorizeGateOr.aum",

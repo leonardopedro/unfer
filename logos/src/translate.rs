@@ -491,11 +491,13 @@ fn rename_free(term: &CoreIR, from: &str, to: &str) -> CoreIR {
                     .map(|(p, b)| (p.clone(), go(b, from, to)))
                     .collect(),
             ),
-            CoreIR::Fold(f, i, l) => CoreIR::Fold(
-                Box::new(go(f, from, to)),
-                Box::new(go(i, from, to)),
-                Box::new(go(l, from, to)),
-            ),
+            CoreIR::Fold(f, i, l) | CoreIR::Ite(f, i, l) => {
+                let (f, i, l) = (go(f, from, to), go(i, from, to), go(l, from, to));
+                match t {
+                    CoreIR::Ite(..) => CoreIR::Ite(Box::new(f), Box::new(i), Box::new(l)),
+                    _ => CoreIR::Fold(Box::new(f), Box::new(i), Box::new(l)),
+                }
+            }
             CoreIR::Clone(id, a, b, body) => CoreIR::Clone(
                 if id == from {
                     to.to_owned()
@@ -618,6 +620,11 @@ fn subst(term: &CoreIR, name: &str, arg: &CoreIR, counter: &mut usize) -> CoreIR
             Box::new(subst(i, name, arg, counter)),
             Box::new(subst(l, name, arg, counter)),
         ),
+        CoreIR::Ite(cond, yes, no) => CoreIR::Ite(
+            Box::new(subst(cond, name, arg, counter)),
+            Box::new(subst(yes, name, arg, counter)),
+            Box::new(subst(no, name, arg, counter)),
+        ),
         CoreIR::Clone(id, a, b, body) => CoreIR::Clone(
             id.clone(),
             a.clone(),
@@ -726,6 +733,11 @@ fn rewrite_calls(term: &CoreIR, env: &HashMap<String, CoreIR>) -> CoreIR {
             Box::new(rewrite_calls(f, env)),
             Box::new(rewrite_calls(i, env)),
             Box::new(rewrite_calls(l, env)),
+        ),
+        CoreIR::Ite(cond, yes, no) => CoreIR::Ite(
+            Box::new(rewrite_calls(cond, env)),
+            Box::new(rewrite_calls(yes, env)),
+            Box::new(rewrite_calls(no, env)),
         ),
         CoreIR::Clone(id, id1, id2, body) => CoreIR::Clone(
             id.clone(),

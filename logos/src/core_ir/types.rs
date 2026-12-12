@@ -14,6 +14,11 @@ pub enum CoreIR {
     Let(Id, Box<CoreIR>, Box<CoreIR>),
     Match(Box<CoreIR>, Vec<(Pattern, CoreIR)>),
     Fold(Box<CoreIR>, Box<CoreIR>, Box<CoreIR>),
+    /// `if cond then yes else no` — the one branching constructor, and the
+    /// reason the reducer has an `Ite` agent: a `match` is a tag destructuring
+    /// (its `Con` node meets a constructor), while a branch on a `bool` literal
+    /// needs an agent whose principal port *is* the condition.
+    Ite(Box<CoreIR>, Box<CoreIR>, Box<CoreIR>),
     Prim(PrimOp, Vec<CoreIR>),
     Clone(Id, Id, Id, Box<CoreIR>),
     Drop(Id, Box<CoreIR>),
@@ -95,6 +100,7 @@ impl fmt::Display for CoreIR {
                 write!(out, ")")
             }
             CoreIR::Fold(fi, init, list) => write!(out, "(fold {} {} {})", fi, init, list),
+            CoreIR::Ite(cond, yes, no) => write!(out, "(ite {} {} {})", cond, yes, no),
             CoreIR::Clone(id, id1, id2, body) => {
                 write!(out, "(clone {} {} {} {})", id, id1, id2, body)
             }

@@ -14,4 +14,8 @@ module body AuthorizeGate is
     function authorize(grants: [Int64], required: [Int64]): Bool is
         return fold(authorize_step(grants), true, required);
     end;
+
+    function gate_verdict(grants: [Int64], required: [Int64]): Int64 is
+        return if authorize(grants, required) then 0 else 1;
+    end;
 end module body.

@@ -16,6 +16,19 @@ pub fn reduce(net: &mut Net) -> Result<(), String> {
         // never forms a principal-to-principal active pair, so we detect it
         // directly. This is the "numerical operations" path of the reducer.
         eval_ready_prims(net);
+        // A branch whose condition has collapsed to a `Bool` literal picks its
+        // arm and erases the other one. Like the `Prim` pass above this cannot
+        // be an `interact` rule: the condition is an *auxiliary* wire of the
+        // `Ite` agent, so the pair never forms principal-to-principal.
+        eval_ready_ites(net);
+
+        // A pass above can *create* a redex rather than find one: the branch's
+        // discarded arm is handed to a fresh `Era`, whose partner only becomes
+        // a pair once the wiring exists. Collecting here before deciding the
+        // net is finished is what keeps that from leaving a live `Era`.
+        if net.active_pairs.is_empty() {
+            net.collect_active_pairs();
+        }
 
         if let Some((a, b)) = net.active_pairs.pop() {
             if net.is_freed(a) || net.is_freed(b) {
@@ -92,6 +105,61 @@ fn eval_ready_prims(net: &mut Net) {
                 net.free_node(i as NodeId);
                 fired = true;
             }
+        }
+        if !fired {
+            break;
+        }
+    }
+}
+
+/// Fire every `Ite` whose condition has become a `Bool` literal.
+///
+/// The agent is `Ite` with the result on its principal port and
+/// `(condition, then, else)` on aux 1–3 — the same polarities as `Fold`, whose
+/// list is an aux wire too. So, like the `Prim` pass, the redex is found by
+/// looking at the aux connections: the taken arm's value is handed to whatever
+/// the principal port fed, and the other arm is wired to a fresh `Era` so it is
+/// erased rather than left dangling. A condition that is not a literal yet (an
+/// open application, say) leaves the node alone.
+fn eval_ready_ites(net: &mut Net) {
+    loop {
+        let mut fired = false;
+        for i in 0..net.nodes.len() {
+            if net.is_freed(i as NodeId) {
+                continue;
+            }
+            if !matches!(
+                net.nodes[i].as_ref().map(|n| &n.kind),
+                Some(AgentKind::Ite)
+            ) {
+                continue;
+            }
+            let condition = match net.get_connected_lit(i as NodeId, 1) {
+                Some(Literal::Bool(value)) => value,
+                _ => continue,
+            };
+            let (taken, dropped) = if condition { (2u8, 3u8) } else { (3u8, 2u8) };
+            let (branch, dead) = match (
+                net.get_aux(i as NodeId, taken),
+                net.get_aux(i as NodeId, dropped),
+            ) {
+                // Resolve first: the arm on the far side may already have been
+                // rewritten by the `Prim` pass, and wiring an `Era` to a stale
+                // hole left the era live with no partner.
+                (Ok(branch), Ok(dead)) => {
+                    (net.resolve_port(&branch), net.resolve_port(&dead))
+                }
+                _ => continue,
+            };
+            let era = net.alloc_node(AgentKind::Era);
+            net.wire(dead, Port::principal(era));
+            if let Some(out) = net.nodes[i].as_ref().and_then(|n| n.ports[0].clone()) {
+                net.wire(out, branch);
+            } else {
+                net.root = branch;
+            }
+            net.free_node(i as NodeId);
+            fired = true;
         }
         if !fired {
             break;
@@ -394,6 +462,42 @@ fn eval_prim(op: PrimOp, a: &Literal, b: &Literal) -> Option<Literal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core_ir::CoreIR;
+
+    /// The `Ite` agent: a literal condition picks an arm and drives the other
+    /// one into an `Era`, so nothing is left dangling and the result is the
+    /// chosen value — not merely a `(ite …)` readback.
+    #[test]
+    fn a_literal_condition_collapses_a_branch() {
+        for (condition, expected) in [(true, 7i64), (false, 2)] {
+            let term = CoreIR::Ite(
+                Box::new(CoreIR::Lit(Literal::Bool(condition))),
+                Box::new(CoreIR::Lit(Literal::Int64(7))),
+                Box::new(CoreIR::Prim(
+                    PrimOp::Add64,
+                    vec![
+                        CoreIR::Lit(Literal::Int64(1)),
+                        CoreIR::Lit(Literal::Int64(1)),
+                    ],
+                )),
+            );
+            let mut net = crate::deltanet::compiler::compile_to_net(&term).unwrap();
+            reduce(&mut net).unwrap();
+            let printed = crate::deltanet::readback::readback(&net).unwrap();
+            assert_eq!(printed, expected.to_string(), "condition {condition}");
+            // The discarded arm is gone, not merely unreachable: the net keeps
+            // no live `Ite` and no live `Era` waiting for a partner.
+            let live: Vec<String> = net
+                .nodes
+                .iter()
+                .flatten()
+                .filter(|n| !n.freed)
+                .filter(|n| matches!(n.kind, AgentKind::Ite | AgentKind::Era))
+                .map(|n| n.kind.to_string())
+                .collect();
+            assert!(live.is_empty(), "a discarded arm left {live:?} live");
+        }
+    }
 
     #[test]
     fn test_reduce_identity() {

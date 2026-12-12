@@ -211,6 +211,11 @@ if [ -f "$ANCHOR" ]; then
     fi
     "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$ANCHOR" \
         logos/testdata/ocaml_iso/AuthorizeGate.aum --entry authorize >/dev/null
+    # The conditional entry: `if authorize grants required then 0 else 1`. It
+    # used to be reported as not lowered; the `Ite` agent carries it now, so
+    # both the match and its `or`-mismatch are measured like the fold's.
+    "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$ANCHOR" \
+        logos/testdata/ocaml_iso/AuthorizeGate.aum --entry gate_verdict >/dev/null
     set +e
     "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$ANCHOR" \
         logos/testdata/ocaml_iso/AuthorizeGateOr.aum --entry authorize >/dev/null 2>&1
@@ -220,7 +225,16 @@ if [ -f "$ANCHOR" ]; then
         echo "  error: the anchor's declared mismatch exited $ANCHOR_STATUS; expected 1 (different)." >&2
         exit 1
     fi
-    echo "  ok: the authorize_gate anchor compares (fold over int list) and its or/and mismatch is exit 1"
+    set +e
+    "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$ANCHOR" \
+        logos/testdata/ocaml_iso/AuthorizeGateOr.aum --entry gate_verdict >/dev/null 2>&1
+    ANCHOR_VERDICT_STATUS=$?
+    set -e
+    if [ "$ANCHOR_VERDICT_STATUS" -ne 1 ]; then
+        echo "  error: the conditional entry against the or-mismatch exited $ANCHOR_VERDICT_STATUS; expected 1 (different)." >&2
+        exit 1
+    fi
+    echo "  ok: the authorize_gate anchor compares (fold over int list, and the conditional entry through the Ite agent); both or/and mismatches are exit 1"
 else
     echo "  note: $ANCHOR is absent; the anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
 fi
@@ -250,6 +264,17 @@ if [ -x ../australVM/scripts/check-why3-a1-range ]; then
     fi
 else
     echo "  note: ../australVM/scripts/check-why3-a1-range is absent; the A1 band is not checked"
+fi
+# UL7b.2's extraction pins: the OCaml/WhyML pair `../australVM` ships has to be
+# re-derived from its banded `.mlw` and compared byte for byte, so a hand-edited
+# extraction cannot drift from the spec it claims to come from.
+if [ -x ../australVM/scripts/check-why3-extraction-pins ]; then
+    if ! python3 ../australVM/scripts/check-why3-extraction-pins; then
+        echo "  error: an extraction pin is not the byte-for-byte re-extraction of its .mlw." >&2
+        exit 1
+    fi
+else
+    echo "  note: ../australVM/scripts/check-why3-extraction-pins is absent; the extraction pins are not checked"
 fi
 echo "  ok: ocaml2coreir + logos iso-ocaml (witness, mutation, swapped argument, list carrier + bounded fold, fragment refusals)"
 

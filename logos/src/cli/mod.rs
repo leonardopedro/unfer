@@ -1001,10 +1001,7 @@ mod iso_ocaml_tests {
     #[test]
     fn an_out_of_fragment_source_is_exit_two() {
         for (ml, needle) in [
-            (
-                "let f (x: int) : int = if x then 1 else 0",
-                "if",
-            ),
+            ("let f (x: int) : int = match x with _ -> 1", "match"),
             ("let rec f (x: int) : int = f x", "recursion"),
         ] {
             let au = "function f(x: Int64): Int64 is return x; end;";
@@ -1020,55 +1017,90 @@ mod iso_ocaml_tests {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/ocaml_iso");
         let (line, code) = iso_ocaml_manifest(&format!("{dir}/pairs.json"), false).unwrap();
         assert_eq!(code, 0, "{line}");
-        assert!(line.starts_with("5 pair(s): 3 equivalent, 2 different, 0 error(s)"), "{line}");
+        assert!(line.starts_with("6 pair(s): 4 equivalent, 2 different, 0 error(s)"), "{line}");
         assert!(line.contains("sub-swapped\tdifferent\tdifferent\tok"), "{line}");
         assert!(line.contains("authorize-gate-anchor\tequivalent\tequivalent\tok"), "{line}");
+        assert!(
+            line.contains("authorize-gate-verdict\tequivalent\tequivalent\tok"),
+            "{line}"
+        );
         assert!(line.contains("authorize-gate-or\tdifferent\tdifferent\tok"), "{line}");
         let (json, code) = iso_ocaml_manifest(&format!("{dir}/pairs.json"), true).unwrap();
         assert_eq!(code, 0);
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["expectations_met"], true);
-        assert_eq!(v["pairs"].as_array().unwrap().len(), 5);
+        assert_eq!(v["pairs"].as_array().unwrap().len(), 6);
     }
 
     /// The UL7b.4 anchor: the real pinned extraction (`authorize_gate.ml`,
-    /// two `let rec` functions over `int list`) against the AustralVM module
-    /// that spells the same folds. `gate_verdict` has no net agent, so it is
-    /// *not lowered* — and the report says so instead of dropping it, while a
-    /// call to it would be refused by name.
+    /// two `let rec` functions over `int list` plus a conditional) against the
+    /// AustralVM module that spells the same folds and the same branch. Nothing
+    /// in it is now outside the fragment, so `not_lowered` must be empty — and
+    /// the branch is compared through the `Ite` agent, not dropped.
     #[test]
-    fn the_authorize_gate_anchor_compares_and_names_what_it_did_not_lower() {
+    fn the_authorize_gate_anchor_compares_through_the_conditional_agent() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/ocaml_iso");
         let ml = std::fs::read_to_string(format!("{dir}/authorize_gate.ml")).unwrap();
         let au = std::fs::read_to_string(format!("{dir}/AuthorizeGate.aum")).unwrap();
         let (line, code) = iso_ocaml_report(&ml, &au, Some("authorize"), false).unwrap();
         assert_eq!(code, 0, "{line}");
-        assert!(line.contains("gate_verdict"), "{line}");
-        assert!(line.contains("`if`"), "{line}");
+        assert!(line.ends_with("\t-"), "nothing is skipped any more: {line}");
         let (json, _) = iso_ocaml_report(&ml, &au, Some("authorize"), true).unwrap();
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["equivalent"], true, "{json}");
         assert_eq!(v["verified"], true, "{json}");
-        assert_eq!(v["not_lowered"][0]["name"], "gate_verdict", "{json}");
+        assert_eq!(v["not_lowered"], serde_json::json!([]), "{json}");
         assert_eq!(
             v["ports"],
             serde_json::json!(["p0:[Int64]", "p1:[Int64]", "result:Bool"]),
             "{json}"
         );
 
+        // The conditional entry: `if authorize grants required then 0 else 1`,
+        // with the folds inlined on both sides.
+        let (json, code) = iso_ocaml_report(&ml, &au, Some("gate_verdict"), true).unwrap();
+        assert_eq!(code, 0, "{json}");
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["equivalent"], true, "{json}");
+        assert_eq!(v["verified"], true, "{json}");
+        assert_eq!(
+            v["ports"],
+            serde_json::json!(["p0:[Int64]", "p1:[Int64]", "result:Int64"]),
+            "{json}"
+        );
+
         // The same extraction against an `or` step (a gate that admits a
         // missing grant) is *different*, not "could not compare".
         let wrong = std::fs::read_to_string(format!("{dir}/AuthorizeGateOr.aum")).unwrap();
-        let (line, code) = iso_ocaml_report(&ml, &wrong, Some("authorize"), false).unwrap();
+        let (line, code) = iso_ocaml_report(&ml, &wrong, Some("gate_verdict"), false).unwrap();
         assert_eq!(code, 1, "{line}");
         assert!(line.starts_with("false\t"), "{line}");
+        let (line, code) = iso_ocaml_report(&ml, &wrong, Some("authorize"), false).unwrap();
+        assert_eq!(code, 1, "{line}");
+    }
 
-        // Naming the unlowered function as the entry is a refusal with the
-        // reason, not "no such function".
-        let (msg, code) = iso_ocaml_report(&ml, &au, Some("gate_verdict"), false).unwrap_err();
+    /// A definition the front end cannot lower is *reported* by name (with the
+    /// construct), and naming it as the entry is a refusal with that reason —
+    /// never a silently dropped function that a call could then reach.
+    #[test]
+    fn a_definition_outside_the_fragment_is_reported_not_dropped() {
+        let ml = "let ok (x: int) : int = x + 1\n\
+                  let uses_exn (x: int) : int = try x with Failure _ -> 0";
+        let au = "function ok(x: Int64): Int64 is return (x + 1); end;";
+        let (json, code) = iso_ocaml_report(ml, au, Some("ok"), true).unwrap();
+        assert_eq!(code, 0, "{json}");
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert!(v["not_lowered"][0]["reason"].as_str().is_some(), "{json}");
+        assert!(
+            v["not_lowered"][0]["reason"]
+                .as_str()
+                .unwrap()
+                .contains("`try`"),
+            "{json}"
+        );
+        let (msg, code) = iso_ocaml_report(ml, au, Some("uses_exn"), false).unwrap_err();
         assert_eq!(code, 2, "{msg}");
         assert!(msg.contains("outside the OCaml-DN fragment"), "{msg}");
-        assert!(msg.contains("`if`"), "{msg}");
     }
 }
 

@@ -159,6 +159,14 @@ impl Validator<'_> {
                 self.walk(init)?;
                 self.walk(list)
             }
+            CoreIR::Ite(cond, yes, no) => {
+                // Both branches are consumed: the agent erases the one the
+                // condition does not pick, so neither may be dropped early and
+                // both are walked here.
+                self.walk(cond)?;
+                self.walk(yes)?;
+                self.walk(no)
+            }
             CoreIR::Prim(_, args) => {
                 for a in args {
                     self.walk(a)?;
@@ -282,7 +290,7 @@ fn count_uses(term: &CoreIR, id: &str) -> usize {
             }
             n
         }
-        CoreIR::Fold(f, init, list) => {
+        CoreIR::Fold(f, init, list) | CoreIR::Ite(f, init, list) => {
             count_uses(f, id) + count_uses(init, id) + count_uses(list, id)
         }
         CoreIR::Prim(_, args) => args.iter().map(|a| count_uses(a, id)).sum(),

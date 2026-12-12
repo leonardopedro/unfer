@@ -158,6 +158,14 @@ impl AustralEmitter {
                 let list_str = self.emit_expr(list, output);
                 format!("fold({f_str}, {init_str}, {list_str})")
             }
+            // The Austral surface spells the same agent; a module that came
+            // through this back end must round-trip the branch, not drop it.
+            CoreIR::Ite(cond, yes, no) => {
+                let cond_str = self.emit_expr(cond, output);
+                let yes_str = self.emit_expr(yes, output);
+                let no_str = self.emit_expr(no, output);
+                format!("if {cond_str} then {yes_str} else {no_str}")
+            }
             CoreIR::Clone(id, id1, id2, body) => {
                 output.push_str(&format!("    let {id1}: Int64 = clone {id};\n"));
                 output.push_str(&format!("    let {id2}: Int64 = clone {id};\n"));
@@ -253,6 +261,18 @@ pub fn fold_closed_through_deltanet(term: &CoreIR) -> CoreIR {
             Box::new(fold_closed_through_deltanet(i)),
             Box::new(fold_closed_through_deltanet(l)),
         ),
+        CoreIR::Ite(cond, yes, no) => {
+            let cond = fold_closed_through_deltanet(cond);
+            let yes = fold_closed_through_deltanet(yes);
+            let no = fold_closed_through_deltanet(no);
+            // A literal condition picks the branch here, which is what the
+            // reducer's `Ite` agent does; an open one stays a branch.
+            match &cond {
+                CoreIR::Lit(Literal::Bool(true)) => yes,
+                CoreIR::Lit(Literal::Bool(false)) => no,
+                _ => CoreIR::Ite(Box::new(cond), Box::new(yes), Box::new(no)),
+            }
+        }
         CoreIR::Clone(id, id1, id2, body) => CoreIR::Clone(
             id.clone(),
             id1.clone(),

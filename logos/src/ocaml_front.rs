@@ -621,10 +621,14 @@ impl Parser {
         env: &Env,
         defined: &HashSet<String>,
     ) -> Result<CoreIR, OcamlError> {
-        if self.at_keyword("if") || self.at_keyword("match") || self.at_keyword("function") {
+        if self.at_keyword("if") {
+            return self.parse_if(env, defined);
+        }
+        if self.at_keyword("match") || self.at_keyword("function") {
             return Err(OcamlError::Unsupported(
-                "`if`/`match`/`function` is outside the OCaml-DN fragment: the reducer has no \
-                 conditional agent, so a branch would be silently dropped"
+                "`match` outside a bounded fold / `function` is outside the OCaml-DN fragment: \
+                 a tag match on a value whose constructors the bridge cannot see would drop an \
+                 arm"
                     .into(),
             ));
         }
@@ -889,6 +893,39 @@ impl Parser {
         }
     }
 
+    /// `if cond then yes else no` — the conditional agent's source form.
+    ///
+    /// The reducer's `Ite` node has the result on its principal port and
+    /// `(condition, then, else)` on aux 1–3; the condition has to be a `Bool`,
+    /// and both arms have to be the same sort (the fragment refuses a branch
+    /// whose type it cannot tell, rather than comparing two different things).
+    fn parse_if(&mut self, env: &Env, defined: &HashSet<String>) -> Result<CoreIR, OcamlError> {
+        self.pos += 1; // `if`
+        let condition = self.parse_expr(env, defined)?;
+        require_bool(&condition, env, "the condition of `if`")?;
+        if !self.eat_keyword("then") {
+            return Err(self.syntax("expected `then` after the condition of `if`".into()));
+        }
+        let yes = self.parse_expr(env, defined)?;
+        if !self.eat_keyword("else") {
+            return Err(self.syntax("expected `else` after the `then` arm of `if`".into()));
+        }
+        let no = self.parse_expr(env, defined)?;
+        // Both arms must denote the same sort. An arm whose sort the fragment
+        // cannot tell (a call) is admitted: the extracted module is type-correct
+        // by construction, and the comparison is structural.
+        if let (Some(yes_sort), Some(no_sort)) = (sort_of(&yes, env), sort_of(&no, env))
+            && yes_sort != no_sort
+        {
+            return Err(OcamlError::Unsupported(format!(
+                "the arms of `if` return {} and {} — a branch must have one result sort",
+                yes_sort.name(),
+                no_sort.name()
+            )));
+        }
+        Ok(CoreIR::Ite(Box::new(condition), Box::new(yes), Box::new(no)))
+    }
+
     fn parse_let_in(
         &mut self,
         env: &Env,
@@ -1140,6 +1177,15 @@ fn splice_self_call(
                 calls_f + calls_i + calls_l,
             ))
         }
+        CoreIR::Ite(cond, yes, no) => {
+            let (cond, calls_c) = splice_self_call(cond, name, expected, accumulator)?;
+            let (yes, calls_y) = splice_self_call(yes, name, expected, accumulator)?;
+            let (no, calls_n) = splice_self_call(no, name, expected, accumulator)?;
+            Ok((
+                CoreIR::Ite(Box::new(cond), Box::new(yes), Box::new(no)),
+                calls_c + calls_y + calls_n,
+            ))
+        }
         CoreIR::Clone(orig, a, b, body) => {
             let (body, calls) = splice_self_call(body, name, expected, accumulator)?;
             Ok((CoreIR::Clone(orig.clone(), a.clone(), b.clone(), Box::new(body)), calls))
@@ -1168,7 +1214,7 @@ fn binds_name(term: &CoreIR, name: &str) -> bool {
                     binders.iter().any(|b| b == name) || binds_name(body, name)
                 })
         }
-        CoreIR::Fold(f, init, list) => {
+        CoreIR::Fold(f, init, list) | CoreIR::Ite(f, init, list) => {
             binds_name(f, name) || binds_name(init, name) || binds_name(list, name)
         }
         CoreIR::Clone(orig, a, b, body) => {
@@ -1215,6 +1261,10 @@ fn sort_of(term: &CoreIR, env: &Env) -> Option<Sort> {
         CoreIR::Lit(Literal::Bool(_)) => Some(Sort::Bool),
         CoreIR::Lit(Literal::F64(_)) => Some(Sort::Float),
         CoreIR::Var(name) => env.get(name).copied(),
+        CoreIR::Ite(_, yes, no) => {
+            let yes = sort_of(yes, env);
+            (yes == sort_of(no, env)).then_some(yes).flatten()
+        }
         CoreIR::Con(tag, args) if *tag == NIL_TAG && args.is_empty() => Some(Sort::IntList),
         CoreIR::Con(tag, args) if *tag == CONS_TAG && args.len() == 2 => Some(Sort::IntList),
         CoreIR::Prim(op, _) => match op {
@@ -1306,7 +1356,7 @@ fn check_linear(term: &CoreIR) -> Result<(), OcamlError> {
             }
             Ok(())
         }
-        CoreIR::Fold(f, i, l) => {
+        CoreIR::Fold(f, i, l) | CoreIR::Ite(f, i, l) => {
             check_linear(f)?;
             check_linear(i)?;
             check_linear(l)
@@ -1352,7 +1402,9 @@ fn occurrences(term: &CoreIR, name: &str) -> usize {
                     })
                     .sum::<usize>()
         }
-        CoreIR::Fold(f, i, l) => occurrences(f, name) + occurrences(i, name) + occurrences(l, name),
+        CoreIR::Fold(f, i, l) | CoreIR::Ite(f, i, l) => {
+            occurrences(f, name) + occurrences(i, name) + occurrences(l, name)
+        }
         CoreIR::Clone(orig, a, b, body) => {
             let mut n = if orig == name { 1 } else { 0 };
             n += usize::from(a == name) + usize::from(b == name);
@@ -1520,6 +1572,38 @@ mod tests {
     }
 
     #[test]
+    fn a_conditional_lowers_to_the_ite_agent() {
+        let f = parse_function("let sign (x: int) : int = if x < 0 then -1 else 1").unwrap();
+        let CoreIR::Lam(_, body) = &f.term else {
+            panic!("lambda expected");
+        };
+        let CoreIR::Ite(cond, yes, no) = body.as_ref() else {
+            panic!("the branch is an Ite, found {body:?}");
+        };
+        assert!(matches!(cond.as_ref(), CoreIR::Prim(PrimOp::Lt64, _)));
+        // Unary minus is the `0 - x` primitive, not a negative literal.
+        assert_eq!(
+            yes.as_ref(),
+            &CoreIR::Prim(
+                PrimOp::Sub64,
+                vec![CoreIR::Lit(Literal::Int64(0)), CoreIR::Lit(Literal::Int64(1))]
+            )
+        );
+        assert_eq!(no.as_ref(), &CoreIR::Lit(Literal::Int64(1)));
+        assert_eq!(f.signature.result, Sort::Int);
+        // A branch on a non-`bool` is a type error, and two arms of different
+        // sorts cannot be one value.
+        for (src, needle) in [
+            ("let f (x: int) : int = if x then 1 else 0", "bool connective"),
+            ("let f (c: bool) : int = if c then true else 1", "one result sort"),
+            ("let f (c: bool) : int = if c then 1", "then"),
+        ] {
+            let err = parse_function(src).unwrap_err();
+            assert!(err.message().contains(needle), "{src}: {err}");
+        }
+    }
+
+    #[test]
     fn only_the_int_list_carrier_is_admitted() {
         for (src, needle) in [
             ("let f (b: bool list) : bool = true", "int list"),
@@ -1541,7 +1625,7 @@ mod tests {
     #[test]
     fn branch_and_list_forms_are_refused_rather_than_dropped() {
         for (src, needle) in [
-            ("let f (x: int) : int = if x then 1 else 0", "if"),
+            ("let f (x: int) : int = match x with _ -> 1", "match"),
             ("let f (x: int) : int = fun y -> y", "fun"),
             ("let f (x: float) : float = x + x", "Float64"),
             ("let f (x: int) : int = x / x", "Div64"),

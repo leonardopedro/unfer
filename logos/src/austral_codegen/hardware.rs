@@ -353,6 +353,14 @@ impl Walker {
                 }
                 end
             }
+            // A branch materializes its condition and then one of its two
+            // arms; both arms are walked so a footprint never under-reports.
+            CoreIR::Ite(cond, yes, no) => {
+                self.walk(cond);
+                let yes_end = self.walk(yes);
+                let no_end = self.walk(no);
+                yes_end.max(no_end)
+            }
             CoreIR::Fold(step, init, list) => {
                 // The accumulator exists across the whole loop, so it is live
                 // while every part of the step, seed and list is evaluated.

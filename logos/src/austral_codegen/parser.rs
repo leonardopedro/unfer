@@ -511,6 +511,35 @@ impl<'a> Parser<'a> {
                 vec![arg, CoreIR::Lit(Literal::Bool(false))],
             ));
         }
+        // `if cond then yes else no` — the same `Ite` agent the OCaml front end
+        // lowers to, so a module with a branch is comparable instead of being
+        // one-sided. Both arms are ordinary expressions; the reducer picks one
+        // and erases the other once the condition is a `Bool` literal.
+        if self.keyword("if") {
+            self.bump_word("if");
+            let condition = self.parse_expr()?;
+            if !self.keyword("then") {
+                return Err(format!(
+                    "expected `then` after the condition of `if` at byte {}",
+                    self.pos
+                ));
+            }
+            self.bump_word("then");
+            let yes = self.parse_expr()?;
+            if !self.keyword("else") {
+                return Err(format!(
+                    "expected `else` after the `then` arm of `if` at byte {}",
+                    self.pos
+                ));
+            }
+            self.bump_word("else");
+            let no = self.parse_expr()?;
+            return Ok(CoreIR::Ite(
+                Box::new(condition),
+                Box::new(yes),
+                Box::new(no),
+            ));
+        }
         if let Some(lit) = self.try_literal() {
             return Ok(CoreIR::Lit(lit));
         }

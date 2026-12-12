@@ -63,6 +63,16 @@ fn emit(term: &CoreIR, net: &mut Net) -> Result<Port, String> {
             net.wire(Port::new(node, 3), list_port);
             Ok(Port::principal(node))
         }
+        CoreIR::Ite(cond, yes, no) => {
+            let node = net.alloc_node(AgentKind::Ite);
+            let cond_port = emit(cond, net)?;
+            let yes_port = emit(yes, net)?;
+            let no_port = emit(no, net)?;
+            net.wire(Port::new(node, 1), cond_port);
+            net.wire(Port::new(node, 2), yes_port);
+            net.wire(Port::new(node, 3), no_port);
+            Ok(Port::principal(node))
+        }
         CoreIR::Prim(op, args) => {
             assert_eq!(args.len(), 2);
             let node = net.alloc_node(AgentKind::Prim(*op));
