@@ -58,6 +58,7 @@ fn readback_port(
             Ok(format!("({} {})", func, arg))
         }
         AgentKind::Abs => Ok("<abs>".to_string()),
+        AgentKind::Match(arms) => Ok(format!("<match {}>", arms.len())),
         AgentKind::Fold => Ok("<fold>".to_string()),
         AgentKind::Dup(_) => Ok("<dup>".to_string()),
         AgentKind::Era => Ok("<era>".to_string()),

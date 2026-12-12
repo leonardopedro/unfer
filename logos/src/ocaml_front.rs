@@ -17,6 +17,16 @@
 //!   • the `int list` carrier: `[]`, `[a; b]`, `h :: t` and the `int list`
 //!     type. Both tags are the `CoreIR` list tags (NIL_TAG/CONS_TAG), so the
 //!     OCaml `[]`/`::` and the Austral `Tag` spine are the same term;
+//!   • **declared finite-tag types** — `type t = { a: int; b: bool }` (a
+//!     record) and `type t = A | B of int | C of int * bool` (a variant).
+//!     Tags are the constructors' declaration order, and a record is the
+//!     single-constructor case, so the net has one mechanism (`Match`) and not
+//!     two. A record projection `x.a` is a one-arm `Match` that keeps the
+//!     selected field and drops the rest (a `_` binder the compiler wires to
+//!     an `Era`); `match x with A -> … | B n -> …` is the multi-arm one and is
+//!     required to cover the type's constructors exactly once. Polymorphic
+//!     parameters, mutually recursive types and self-referential fields are
+//!     refused: the tag set has to be finite for either side to enumerate it;
 //!   • **bounded folds** — `let rec f … = match l with [] -> seed | h :: t ->
 //!     step`, where `l` is the single `int list` parameter and `step` contains
 //!     exactly one call `f a₁ … t … aₙ` whose arguments are the parameters in
@@ -32,10 +42,11 @@
 //!
 //! Refused, with the reason in the error: any `let rec` that is not the fold
 //! shape above (non-list recursion, two recursive calls, a recursive call with
-//! permuted arguments, mutual recursion), `if`/`fun`/`[| … |]` outside that
-//! match, `Z.t`/`string`/`Obj`, `bool list`/`float list`/nested lists,
-//! module-level `;;` value declarations, mutation (`:=`, `ref`), exceptions
-//! and any float or string arithmetic.
+//! permuted arguments, mutual recursion), a `match` that is not exhaustive, a
+//! `match` that would bind one field twice, `fun`/`function`/`[| … |]`,
+//! `Z.t`/`string`/`Obj`, `bool list`/`float list`/nested lists, a type that
+//! was not declared earlier, module-level `;;` value declarations, mutation
+//! (`:=`, `ref`), exceptions and any float or string arithmetic.
 //!
 //! The by-product of the closed fragment is a `Signature`: the declared
 //! parameter types in order and the result type. [`Signature::compatible_with`]
@@ -44,7 +55,7 @@
 //! not "different").
 
 use crate::core_ir::{
-    CONS_TAG, CoreIR, Literal, NIL_TAG, Pattern, PrimOp, free_variables,
+    CONS_TAG, CoreIR, Id, Literal, NIL_TAG, Pattern, PrimOp, TagId, free_variables,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -79,26 +90,75 @@ impl std::fmt::Display for OcamlError {
 /// here means the 63-bit native `int` `unfer_ocaml.drv` maps Why3's unbounded
 /// `int` to, and `Int64` is its AustralVM counterpart).
 ///
-/// `IntList` is the one inductive carrier: `[Int64]` is how an AustralVM
-/// declaration spells the list whose `Tag` spine `[]`/`::` lowers to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// `IntList` is the one built-in inductive carrier: `[Int64]` is how an
+/// AustralVM declaration spells the list whose `Tag` spine `[]`/`::` lowers
+/// to. `Adt` is a type the module *declares* (`type …`); its name is carried
+/// verbatim so the port check compares the two sides' spelling of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sort {
     Int,
     Bool,
     Float,
     IntList,
+    /// A type declared by the module. Its constructors, tags and fields are in
+    /// the [`Types`] table — the sort is only the name.
+    Adt(String),
 }
 
 impl Sort {
-    pub fn name(self) -> &'static str {
+    pub fn name(&self) -> &str {
         match self {
             Sort::Int => "Int64",
             Sort::Bool => "Bool",
             Sort::Float => "Float64",
             Sort::IntList => "[Int64]",
+            Sort::Adt(name) => name,
         }
     }
 }
+
+/// One field of a constructor. Records name their fields (that is what a
+/// projection `x.field` selects); a variant's fields are positional and their
+/// names are `None`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Field {
+    pub name: Option<String>,
+    pub sort: Sort,
+}
+
+/// One constructor of a declared type. `tag` is its index in the declaration,
+/// which is the number the net's `Match`/`Con` agents carry: the two sides of
+/// a comparison agree on it because the fixture pins the same order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Constructor {
+    pub name: String,
+    pub tag: TagId,
+    pub fields: Vec<Field>,
+}
+
+/// A `type` declaration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeDecl {
+    pub name: String,
+    /// Tag order is declaration order. A record (`type r = { … }`) is the
+    /// single-constructor case with named fields, so a projection is a
+    /// one-arm `Match` and nothing else.
+    pub constructors: Vec<Constructor>,
+}
+
+impl TypeDecl {
+    pub fn is_record(&self) -> bool {
+        self.constructors.len() == 1
+            && self.constructors[0].fields.iter().all(|f| f.name.is_some())
+    }
+}
+
+/// The module's declared types, by name.
+pub type Types = HashMap<String, TypeDecl>;
+
+/// Tags are handed out per declaration (0, 1, …). The net compares tags
+/// within one `Match`, whose scrutinee's type the fronts have already agreed
+/// on, so two unrelated types may both use tag 0.
 
 /// A function's declared ports, in order, plus its result. This is what a
 /// conversion subject is allowed to disagree about without being *equivalent*:
@@ -185,11 +245,30 @@ fn parse_module_inner(
     recover: bool,
 ) -> Result<(Vec<Function>, Vec<Skipped>), OcamlError> {
     let tokens = lex(src)?;
-    let mut p = Parser { tokens, pos: 0 };
+    let mut p = Parser {
+        tokens,
+        pos: 0,
+        types: Types::new(),
+    };
     let mut functions: Vec<Function> = Vec::new();
     let mut skipped: Vec<Skipped> = Vec::new();
     while !p.at_end() {
         let start = p.pos;
+        // A `type` declaration is module structure, not a subject: a module
+        // that declares types and then functions is one file, and the
+        // functions are what a comparison picks up. A malformed declaration is
+        // reported directly rather than skipped — every later function would
+        // fail on the same missing type, and a cascade of skips hides the one
+        // line that is wrong.
+        if p.at_keyword("type") {
+            let decl = p.parse_type_decl()?;
+            if p.types.insert(decl.name.clone(), decl).is_some() {
+                return Err(OcamlError::Syntax(
+                    "a `type` is declared twice in this module".into(),
+                ));
+            }
+            continue;
+        }
         match p.parse_function(&functions) {
             Ok(function) => functions.push(function),
             Err(err) if !recover => return Err(err),
@@ -376,6 +455,10 @@ fn lex(src: &str) -> Result<Vec<Tok>, OcamlError> {
 struct Parser {
     tokens: Vec<Tok>,
     pos: usize,
+    /// The types declared *before* the current position. A function can only
+    /// name a type its module declared earlier, which is the same total order
+    /// the function inliner relies on.
+    types: Types,
 }
 
 type Env = HashMap<String, Sort>;
@@ -478,6 +561,113 @@ impl Parser {
         }
     }
 
+    /// `type t = { a: int; b: int }` or `type t = A | B of int | C of int * bool`.
+    ///
+    /// Tags are the constructors' indices in declaration order, and a record
+    /// is the single-constructor type whose fields are named — so a projection
+    /// `x.a` is a one-arm match on tag 0 and a variant is a multi-arm one, with
+    /// no second mechanism. Parameters are refused: a type variable would make
+    /// the tag set infinite, which is exactly what the net cannot encode.
+    fn parse_type_decl(&mut self) -> Result<TypeDecl, OcamlError> {
+        self.pos += 1; // `type`
+        if matches!(self.peek(), Some(Tok::Ident(word)) if word.starts_with('\'')) {
+            return Err(OcamlError::Unsupported(
+                "a polymorphic `type` parameter is outside the OCaml-DN fragment: the tag set \
+                 has to be finite"
+                    .into(),
+            ));
+        }
+        let name = self.expect_ident()?;
+        if self.at_keyword("and") {
+            return Err(OcamlError::Unsupported(format!(
+                "`type {name} … and …` is a mutually recursive type group; the OCaml-DN fragment \
+                 declares finite, non-recursive types one at a time"
+            )));
+        }
+        if !matches!(self.peek(), Some(Tok::Op("="))) {
+            return Err(self.syntax(format!("expected `=` in the declaration of `{name}`")));
+        }
+        self.pos += 1;
+        if self.at_punct('{') {
+            self.pos += 1;
+            let mut fields: Vec<Field> = Vec::new();
+            if !self.eat_punct('}') {
+                loop {
+                    let field = self.expect_ident()?;
+                    self.expect_punct(':')?;
+                    let sort = self.parse_type()?;
+                    if fields.iter().any(|f| f.name.as_deref() == Some(field.as_str())) {
+                        return Err(OcamlError::Syntax(format!(
+                            "`{name}` declares the field `{field}` twice"
+                        )));
+                    }
+                    fields.push(Field {
+                        name: Some(field),
+                        sort,
+                    });
+                    if self.eat_punct(';') {
+                        if self.eat_punct('}') {
+                            break;
+                        }
+                        continue;
+                    }
+                    self.expect_punct('}')?;
+                    break;
+                }
+            }
+            if fields.is_empty() {
+                return Err(OcamlError::Unsupported(format!(
+                    "`type {name} = {{}}` has no field, so its projection has nothing to select"
+                )));
+            }
+            return Ok(TypeDecl {
+                name,
+                constructors: vec![Constructor {
+                    name: String::new(),
+                    tag: 0,
+                    fields,
+                }],
+            });
+        }
+        let mut constructors: Vec<Constructor> = Vec::new();
+        // OCaml allows the first constructor to be written `| A | B`.
+        let _ = self.eat_bar();
+        loop {
+            let mut name_of = self.expect_ident()?;
+            // `exception`-style capitalisation is not checked; a lowercase
+            // constructor would still be a tag, and the OCaml compiler is the
+            // one that rejects it upstream.
+            let mut fields: Vec<Field> = Vec::new();
+            if self.eat_keyword("of") {
+                loop {
+                    let sort = self.parse_type()?;
+                    fields.push(Field { name: None, sort });
+                    if matches!(self.peek(), Some(Tok::Op("*"))) {
+                        self.pos += 1;
+                        continue;
+                    }
+                    break;
+                }
+            }
+            if constructors.iter().any(|c| c.name == name_of) {
+                return Err(OcamlError::Syntax(format!(
+                    "`{name_of}` is a constructor of `{name}` twice"
+                )));
+            }
+            let tag = TagId::try_from(constructors.len())
+                .map_err(|_| OcamlError::Unsupported(format!("`{name}` has too many constructors")))?;
+            constructors.push(Constructor {
+                name: std::mem::take(&mut name_of),
+                tag,
+                fields,
+            });
+            if !self.eat_bar() {
+                break;
+            }
+        }
+        Ok(TypeDecl { name, constructors })
+    }
+
     fn parse_function(&mut self, earlier: &[Function]) -> Result<Function, OcamlError> {
         if !self.eat_keyword("let") {
             return Err(self.syntax("expected `let`".into()));
@@ -505,8 +695,8 @@ impl Parser {
                     "parameter `{id}` is bound twice in `{name}`"
                 )));
             }
-            env.insert(id.clone(), sort);
-            params.push((id, sort));
+            env.insert(id.clone(), sort.clone());
+            params.push((id, sort.clone()));
             inputs.push(sort);
         }
         if !self.eat_punct(':') {
@@ -577,9 +767,14 @@ impl Parser {
                     ));
                 }
                 other => {
-                    return Err(OcamlError::Unsupported(format!(
-                        "type `{other}` is outside the OCaml-DN fragment (int, bool, float only)"
-                    )));
+                    if !self.types.contains_key(other) {
+                        return Err(OcamlError::Unsupported(format!(
+                            "type `{other}` is not declared before this point; the OCaml-DN \
+                             fragment resolves a named type only through an earlier `type` \
+                             declaration (built-ins: int, bool, float, int list)"
+                        )));
+                    }
+                    Sort::Adt(other.to_string())
                 }
             }
         };
@@ -624,11 +819,13 @@ impl Parser {
         if self.at_keyword("if") {
             return self.parse_if(env, defined);
         }
-        if self.at_keyword("match") || self.at_keyword("function") {
+        if self.at_keyword("match") {
+            return self.parse_match(env, defined);
+        }
+        if self.at_keyword("function") {
             return Err(OcamlError::Unsupported(
-                "`match` outside a bounded fold / `function` is outside the OCaml-DN fragment: \
-                 a tag match on a value whose constructors the bridge cannot see would drop an \
-                 arm"
+                "`function` is outside the OCaml-DN fragment: write the arms as `match x with …` \
+                 so the scrutinee (and therefore its tag set) is named"
                     .into(),
             ));
         }
@@ -798,7 +995,18 @@ impl Parser {
         defined: &HashSet<String>,
     ) -> Result<CoreIR, OcamlError> {
         let mut term = self.parse_atom(env, defined)?;
-        while self.starts_atom() {
+        loop {
+            // Field access binds tighter than application, as in OCaml:
+            // `f b.offset` is `f (b.offset)`.
+            if matches!(self.peek(), Some(Tok::Op("."))) {
+                self.pos += 1;
+                let field = self.expect_ident()?;
+                term = self.project(term, &field, env)?;
+                continue;
+            }
+            if !self.starts_atom() {
+                break;
+            }
             let arg = self.parse_atom(env, defined)?;
             term = CoreIR::App(Box::new(term), Box::new(arg));
         }
@@ -926,6 +1134,195 @@ impl Parser {
         Ok(CoreIR::Ite(Box::new(condition), Box::new(yes), Box::new(no)))
     }
 
+    /// `match x with A -> e | B n -> f n` on a declared finite-tag type.
+    ///
+    /// Where a bounded fold is the *one* recursive `match`, this is the
+    /// non-recursive one: every arm is an ordinary expression, the arms cover
+    /// the type's constructors exactly once, and each pattern binds as many
+    /// values as its constructor has fields. Because the type is declared in
+    /// this module, the tag set is finite and known — which is what makes
+    /// "an arm is missing" a refusal here instead of a stuck net later.
+    fn parse_match(
+        &mut self,
+        env: &Env,
+        defined: &HashSet<String>,
+    ) -> Result<CoreIR, OcamlError> {
+        self.pos += 1; // `match`
+        let scrutinee = self.parse_expr(env, defined)?;
+        let sort = sort_of(&scrutinee, env).ok_or_else(|| {
+            OcamlError::Unsupported(
+                "cannot tell the type of the value `match` destructures; annotate the binding \
+                 (the OCaml-DN fragment reads the arm set from the type declaration)"
+                    .into(),
+            )
+        })?;
+        let Sort::Adt(type_name) = sort else {
+            return Err(OcamlError::Unsupported(format!(
+                "`match` on {} — only a declared finite-tag type has constructors to split on",
+                sort.name()
+            )));
+        };
+        let decl = self
+            .types
+            .get(&type_name)
+            .cloned()
+            .ok_or_else(|| OcamlError::Syntax(format!("type `{type_name}` is not declared")))?;
+        if decl.is_record() {
+            return Err(OcamlError::Unsupported(format!(
+                "`{type_name}` is a record: a record is destructured by projecting a field \
+                 (`x.field`), not by `match`"
+            )));
+        }
+        if !self.eat_keyword("with") {
+            return Err(self.syntax("expected `with` after the subject of `match`".into()));
+        }
+        let _ = self.eat_bar();
+        let mut arms: Vec<(Pattern, CoreIR)> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        loop {
+            let constructor_name = self.expect_ident()?;
+            let Some(constructor) = decl
+                .constructors
+                .iter()
+                .find(|c| c.name == constructor_name)
+                .cloned()
+            else {
+                return Err(OcamlError::Unsupported(format!(
+                    "`{constructor_name}` is not a constructor of `{type_name}` (its constructors \
+                     are {})",
+                    decl.constructors
+                        .iter()
+                        .map(|c| c.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )));
+            };
+            if !seen.insert(constructor_name.clone()) {
+                return Err(OcamlError::Syntax(format!(
+                    "`{constructor_name}` is matched twice in the `match` on `{type_name}`"
+                )));
+            }
+            let mut local = env.clone();
+            let mut binders: Vec<Id> = Vec::with_capacity(constructor.fields.len());
+            if !constructor.fields.is_empty() {
+                if self.eat_punct('(') {
+                    for (i, field) in constructor.fields.iter().enumerate() {
+                        if i > 0 {
+                            self.expect_punct(',')?;
+                        }
+                        let binder = self.pattern_binder(&local)?;
+                        local.insert(binder.clone(), field.sort.clone());
+                        binders.push(binder);
+                    }
+                    self.expect_punct(')')?;
+                } else {
+                    let binder = self.pattern_binder(&local)?;
+                    local.insert(binder.clone(), constructor.fields[0].sort.clone());
+                    binders.push(binder);
+                }
+            }
+            if !matches!(self.peek(), Some(Tok::Op("->"))) {
+                return Err(self.syntax(format!(
+                    "expected `->` after the pattern `{constructor_name}`"
+                )));
+            }
+            self.pos += 1;
+            let body = self.parse_expr(&local, defined)?;
+            arms.push((Pattern::Tag(constructor.tag, binders), body));
+            if !self.eat_bar() {
+                break;
+            }
+        }
+        if let Some(missing) = decl
+            .constructors
+            .iter()
+            .find(|c| !seen.contains(&c.name))
+        {
+            return Err(OcamlError::Unsupported(format!(
+                "the `match` on `{type_name}` has no arm for `{}` — a finite-tag type is matched \
+                 exhaustively or not at all (an uncovered tag would leave the net stuck)",
+                missing.name
+            )));
+        }
+        Ok(CoreIR::Match(Box::new(scrutinee), arms))
+    }
+
+    /// One pattern binder: `x`, or `_` for a field the arm does not use. The
+    /// unused name is fresh and unreachable, so the compiler wires it to an
+    /// `Era` rather than leaving the slot dangling.
+    fn pattern_binder(&mut self, env: &Env) -> Result<Id, OcamlError> {
+        let name = self.expect_ident()?;
+        if name != "_" {
+            if env.contains_key(&name) {
+                return Err(OcamlError::Syntax(format!(
+                    "the pattern binds `{name}`, which is already in scope"
+                )));
+            }
+            return Ok(name);
+        }
+        Ok(format!("#{}", self.pos))
+    }
+
+    /// `x.field` — a record projection is a one-arm `Match` on the record's
+    /// single constructor, keeping the selected field and erasing the rest.
+    /// The net has no separate projection agent for the same reason it has no
+    /// separate variant agent: both are the tag split.
+    fn project(&self, base: CoreIR, field: &str, env: &Env) -> Result<CoreIR, OcamlError> {
+        let sort = sort_of(&base, env).ok_or_else(|| {
+            OcamlError::Unsupported(format!(
+                "cannot tell the type of the value `.{field}` projects; annotate the binding"
+            ))
+        })?;
+        let Sort::Adt(type_name) = sort else {
+            return Err(OcamlError::Unsupported(format!(
+                "`{}.{field}` — {} has no fields",
+                base,
+                sort.name()
+            )));
+        };
+        let decl = self
+            .types
+            .get(&type_name)
+            .ok_or_else(|| OcamlError::Syntax(format!("type `{type_name}` is not declared")))?;
+        if !decl.is_record() {
+            return Err(OcamlError::Unsupported(format!(
+                "`{type_name}` is a variant, not a record: split it with `match`, not with \
+                 `.{field}`"
+            )));
+        }
+        let constructor = &decl.constructors[0];
+        let Some(index) = constructor
+            .fields
+            .iter()
+            .position(|f| f.name.as_deref() == Some(field))
+        else {
+            return Err(OcamlError::Unsupported(format!(
+                "`{type_name}` has no field `{field}` (its fields are {})",
+                constructor
+                    .fields
+                    .iter()
+                    .filter_map(|f| f.name.as_deref())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )));
+        };
+        // The binders are named after the projection so a refusal or a test
+        // can read which field it kept; `#` cannot appear in a source
+        // identifier, so they never capture a user name.
+        let binders: Vec<Id> = constructor
+            .fields
+            .iter()
+            .map(|f| format!("{field}#{}", f.name.as_deref().unwrap_or("?")))
+            .collect();
+        Ok(CoreIR::Match(
+            Box::new(base),
+            vec![(
+                Pattern::Tag(constructor.tag, binders.clone()),
+                CoreIR::Var(binders[index].clone()),
+            )],
+        ))
+    }
+
     fn parse_let_in(
         &mut self,
         env: &Env,
@@ -939,17 +1336,38 @@ impl Parser {
         }
         let id = self.expect_ident()?;
         let mut local = env.clone();
-        if self.eat_punct(':') {
-            local.insert(id.clone(), self.parse_type()?);
-        }
+        let annotated = if self.eat_punct(':') {
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
         if !matches!(self.peek(), Some(Tok::Op("="))) {
             return Err(self.syntax("expected `=` after a `let … in` binder".into()));
         }
         self.pos += 1;
         let value = self.parse_expr(&local, defined)?;
-        local.insert(id.clone(), sort_of(&value, env).ok_or_else(|| {
-            OcamlError::Unsupported(format!("cannot give `{id}` a sort in the OCaml-DN fragment"))
-        })?);
+        // An annotation is what lets a `let` whose right-hand side the fragment
+        // cannot type (a projection, a call) stay usable — but an annotation
+        // that disagrees with the value's evident sort is still a mistake.
+        let sort = match (annotated, sort_of(&value, env)) {
+            (Some(declared), Some(inferred)) if declared != inferred => {
+                return Err(OcamlError::Unsupported(format!(
+                    "`{id}: {}` is bound to a {} value",
+                    declared.name(),
+                    inferred.name()
+                )));
+            }
+            (Some(declared), _) => Some(declared),
+            (None, inferred) => inferred,
+        };
+        local.insert(
+            id.clone(),
+            sort.ok_or_else(|| {
+                OcamlError::Unsupported(format!(
+                    "cannot give `{id}` a sort in the OCaml-DN fragment; annotate the binding"
+                ))
+            })?,
+        );
         if !self.eat_keyword("in") {
             return Err(self.syntax("expected `in` after a `let … in` binding".into()));
         }
@@ -987,8 +1405,8 @@ impl Parser {
                     "the fold of `{name}` matches `{param}`, which is {} — a bounded fold has to \
                      consume an `int list` parameter",
                     sort_of(&scrutinee, env)
-                        .map(Sort::name)
-                        .unwrap_or("untyped")
+                        .map(|s| s.name().to_string())
+                        .unwrap_or_else(|| "untyped".to_string())
                 )));
             }
             _ => {
@@ -1260,10 +1678,17 @@ fn sort_of(term: &CoreIR, env: &Env) -> Option<Sort> {
         CoreIR::Lit(Literal::Int64(_)) => Some(Sort::Int),
         CoreIR::Lit(Literal::Bool(_)) => Some(Sort::Bool),
         CoreIR::Lit(Literal::F64(_)) => Some(Sort::Float),
-        CoreIR::Var(name) => env.get(name).copied(),
+        CoreIR::Var(name) => env.get(name).cloned(),
         CoreIR::Ite(_, yes, no) => {
             let yes = sort_of(yes, env);
             (yes == sort_of(no, env)).then_some(yes).flatten()
+        }
+        // A split denotes one sort only when every arm agrees; otherwise the
+        // caller is told it cannot tell, not handed a guess.
+        CoreIR::Match(_, arms) => {
+            let mut sorts = arms.iter().map(|(_, body)| sort_of(body, env));
+            let first = sorts.next()??;
+            sorts.all(|s| s.as_ref() == Some(&first)).then_some(first)
         }
         CoreIR::Con(tag, args) if *tag == NIL_TAG && args.is_empty() => Some(Sort::IntList),
         CoreIR::Con(tag, args) if *tag == CONS_TAG && args.len() == 2 => Some(Sort::IntList),
@@ -1351,8 +1776,21 @@ fn check_linear(term: &CoreIR) -> Result<(), OcamlError> {
         }
         CoreIR::Match(s, arms) => {
             check_linear(s)?;
-            for (Pattern::Tag(_, _), body) in arms {
+            for (Pattern::Tag(_, binders), body) in arms {
                 check_linear(body)?;
+                for binder in binders {
+                    // Zero uses is a drop (the compiler wires it to an `Era`),
+                    // which is how a record projection ignores a field. Two
+                    // uses would be a duplication, which this fragment has no
+                    // spelling for.
+                    let uses = occurrences(body, binder);
+                    if uses > 1 {
+                        return Err(OcamlError::Unsupported(format!(
+                            "the field `{binder}` is used {uses} times in its arm; the OCaml-DN \
+                             fragment is linear (a net has one wire per binder)"
+                        )));
+                    }
+                }
             }
             Ok(())
         }
@@ -1666,6 +2104,91 @@ mod tests {
             ["one", "add"]
         );
         assert_eq!(functions[0].signature.ports(), ["result:Int64"]);
+    }
+
+    // ── declared finite-tag types ──────────────────────────────────
+
+    #[test]
+    fn a_record_projection_is_a_one_arm_match() {
+        let f = parse_function(
+            "type buffer = { size: int; width: int }\n\
+             let size_of (b: buffer) : int = b.size",
+        )
+        .unwrap();
+        assert_eq!(f.signature.inputs, [Sort::Adt("buffer".into())]);
+        assert_eq!(f.signature.ports(), ["p0:buffer", "result:Int64"]);
+        let CoreIR::Lam(_, body) = &f.term else {
+            panic!("lambda expected");
+        };
+        let CoreIR::Match(scrutinee, arms) = body.as_ref() else {
+            panic!("a projection is a match, found {body:?}");
+        };
+        assert_eq!(scrutinee.as_ref(), &CoreIR::Var("b".into()));
+        let [(Pattern::Tag(tag, binders), kept)] = arms.as_slice() else {
+            panic!("one arm over the record's single constructor");
+        };
+        // The record is a single constructor at tag 0; the projection selects
+        // the field and erases the other, which the compiler wires to an `Era`.
+        assert_eq!(*tag, 0);
+        assert_eq!(binders.len(), 2);
+        assert_eq!(kept, &CoreIR::Var(binders[0].clone()));
+    }
+
+    #[test]
+    fn a_variant_match_carries_declaration_order_tags() {
+        let f = parse_function(
+            "type verdict = Pass | Fail of int\n\
+             let code (v: verdict) (fallback: int) : int =\n\
+             match v with Pass -> fallback | Fail n -> n",
+        )
+        .unwrap();
+        let CoreIR::Lam(_, body) = &f.term else {
+            panic!("lambda expected");
+        };
+        let CoreIR::Lam(_, body) = body.as_ref() else {
+            panic!("second lambda expected");
+        };
+        let CoreIR::Match(_, arms) = body.as_ref() else {
+            panic!("a split is a match");
+        };
+        let tags: Vec<TagId> = arms
+            .iter()
+            .map(|(Pattern::Tag(tag, _), _)| *tag)
+            .collect();
+        assert_eq!(tags, [0, 1]);
+    }
+
+    #[test]
+    fn a_missing_arm_is_refused_rather_than_left_stuck() {
+        let err = parse_function(
+            "type verdict = Pass | Fail of int\n\
+             let code (v: verdict) : int = match v with Pass -> 1",
+        )
+        .unwrap_err();
+        assert!(err.message().contains("no arm for `Fail`"), "{err}");
+    }
+
+    #[test]
+    fn a_record_is_projected_and_not_matched() {
+        let err = parse_function(
+            "type buffer = { size: int }\n\
+             let f (b: buffer) : int = match b with size -> size",
+        )
+        .unwrap_err();
+        assert!(err.message().contains("projecting a field"), "{err}");
+    }
+
+    #[test]
+    fn an_unknown_field_or_type_is_named_in_the_refusal() {
+        let err = parse_function(
+            "type buffer = { size: int }\n\
+             let f (b: buffer) : int = b.width",
+        )
+        .unwrap_err();
+        assert!(err.message().contains("no field `width`"), "{err}");
+
+        let err = parse_function("let f (x: missing) : int = 1").unwrap_err();
+        assert!(err.message().contains("`missing` is not declared"), "{err}");
     }
 
     #[test]

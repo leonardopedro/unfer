@@ -1,5 +1,5 @@
 use super::types::*;
-use crate::core_ir::{CONS_TAG, CoreIR, NIL_TAG, Pattern, PrimOp};
+use crate::core_ir::{CONS_TAG, CoreIR, NIL_TAG, Pattern, PrimOp, TagId};
 
 pub fn compile_to_net(term: &CoreIR) -> Result<Net, String> {
     let mut net = Net::new();
@@ -109,28 +109,67 @@ fn emit(term: &CoreIR, net: &mut Net) -> Result<Port, String> {
             Ok(body_port)
         }
         CoreIR::Match(scrutinee, arms) => {
+            // `Match` agent: aux 1 is the scrutinee, aux 2..=m+1 are the arm
+            // bodies, then each arm's binders in order. The payload arity of
+            // each pattern is part of the agent's label, so the firing rule
+            // can check the scrutinee's constructor against the arm it picks
+            // instead of trusting that the fronts agreed.
+            let mut structure: Vec<(TagId, u8)> = Vec::with_capacity(arms.len());
+            for (pat, _) in arms {
+                let Pattern::Tag(tag, binders) = pat;
+                let arity = u8::try_from(binders.len())
+                    .map_err(|_| "match arm binds more than 255 fields")?;
+                structure.push((*tag, arity));
+            }
+            let body_slots = u8::try_from(arms.len()).map_err(|_| "match has more than 255 arms")?;
+            let binder_slots: u8 = structure.iter().map(|(_, n)| *n).sum();
+            // Slot indices are `u8`s, so the arithmetic has to be checked
+            // before it wraps rather than after.
+            let total = body_slots
+                .checked_add(binder_slots)
+                .and_then(|n| n.checked_add(1))
+                .ok_or("match has more than 255 aux slots")?;
+            debug_assert_eq!(total, AgentKind::Match(structure.clone()).aux_count());
+            let match_node = net.alloc_node(AgentKind::Match(structure));
+
             let scrutinee_port = emit(scrutinee, net)?;
-            let match_node = net.alloc_node(AgentKind::Con(0, arms.len() as u8));
-            net.wire(Port::principal(match_node), scrutinee_port);
+            net.wire(Port::new(match_node, 1), scrutinee_port);
+
+            let mut first_binder = body_slots + 2;
             for (i, (pat, body)) in arms.iter().enumerate() {
-                match pat {
-                    Pattern::Tag(tag, binders) => {
-                        let con_node = net.alloc_node(AgentKind::Con(*tag, binders.len() as u8));
-                        net.wire(
-                            Port::new(match_node, (i + 1) as u8),
-                            Port::principal(con_node),
-                        );
-                        let mut shadowed = Vec::with_capacity(binders.len());
-                        for (j, binder) in binders.iter().enumerate() {
-                            shadowed.push(net.replace_var(binder, Port::new(con_node, (j + 1) as u8)));
-                        }
-                        let body_port = emit(body, net)?;
-                        for (binder, previous) in binders.iter().zip(shadowed) {
-                            net.restore_var(binder, previous);
-                        }
-                        net.wire(Port::new(con_node, 0), body_port);
+                let Pattern::Tag(_, binders) = pat;
+                // `_` is a drop, not a binding: the body cannot name it, and
+                // several `_`s in one pattern would otherwise share one var
+                // slot. Its slot is wired to an `Era` below like any other
+                // field the arm does not use.
+                let mut shadowed: Vec<(String, Option<Port>)> = Vec::new();
+                for (j, binder) in binders.iter().enumerate() {
+                    if binder == "_" {
+                        continue;
+                    }
+                    let previous = net.replace_var(
+                        binder,
+                        Port::new(match_node, first_binder + j as u8),
+                    );
+                    shadowed.push((binder.clone(), previous));
+                }
+                let body_port = emit(body, net)?;
+                for (binder, previous) in shadowed {
+                    net.restore_var(&binder, previous);
+                }
+                net.wire(Port::new(match_node, (i + 2) as u8), body_port);
+                // A field the arm does not use is still a wire of the agent.
+                // Leaving it unconnected would make the firing rule read an
+                // absent port (a record projection does exactly this: it
+                // destructures the record and keeps one field).
+                for j in 0..binders.len() {
+                    let slot = first_binder + j as u8;
+                    if net.get_aux(match_node, slot).is_err() {
+                        let era = net.alloc_node(AgentKind::Era);
+                        net.wire(Port::new(match_node, slot), Port::principal(era));
                     }
                 }
+                first_binder += binders.len() as u8;
             }
             Ok(Port::principal(match_node))
         }

@@ -299,6 +299,44 @@ pub fn parse_austral_module(src: &str) -> Result<(String, Vec<(String, CoreIR)>)
 
 type Declarations = Vec<(String, CoreIR, Signature)>;
 
+/// The byte just past the `end;` that closes the declaration starting at
+/// `start`, counting `match … end` nesting so a nested terminator is not
+/// mistaken for the declaration's. `end module body.` is never a candidate: it
+/// is not followed by `;`.
+fn function_end(src: &str, start: usize) -> Option<usize> {
+    let bytes = src.as_bytes();
+    let mut i = start;
+    let mut depth = 0usize;
+    while i < bytes.len() {
+        let c = bytes[i] as char;
+        if c.is_alphanumeric() || c == '_' {
+            let from = i;
+            while i < bytes.len()
+                && ((bytes[i] as char).is_alphanumeric() || bytes[i] == b'_')
+            {
+                i += 1;
+            }
+            match &src[from..i] {
+                "match" => depth += 1,
+                "end" if depth > 0 => depth -= 1,
+                "end" => {
+                    let mut next = i;
+                    while next < bytes.len() && (bytes[next] as char).is_whitespace() {
+                        next += 1;
+                    }
+                    if next < bytes.len() && bytes[next] == b';' {
+                        return Some(next + 1);
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        i += 1;
+    }
+    None
+}
+
 pub(crate) fn parse_module_declarations(src: &str) -> Result<(String, Declarations), String> {
     let mut p = Parser::new(src);
     p.skip_ws();
@@ -338,10 +376,12 @@ pub(crate) fn parse_module_declarations(src: &str) -> Result<(String, Declaratio
         }
         if p.keyword("function") {
             let start = p.pos;
-            let rel = p.src[start..]
-                .find("end;")
+            // Not a plain `find("end;")`: an expression `match … end` closes
+            // with the same word, and slicing at the first one truncated the
+            // declaration. The scan tracks `match` nesting and takes the
+            // `end;` that is at depth zero.
+            let end = function_end(p.src, start)
                 .ok_or_else(|| "function declaration missing its terminating `end;`".to_string())?;
-            let end = start + rel + 4;
             p.bump_word("function");
             let function_name = p.parse_ident()?;
             p.shadow(&function_name);
@@ -503,6 +543,98 @@ impl<'a> Parser<'a> {
             self.bump();
             return Ok(inner);
         }
+        // `match e with | Tag N -> e | Tag M(x) -> e end` — the tag split.
+        //
+        // Patterns are tag numbers, not constructor names, because this parser
+        // carries no type table: the number *is* the wire-level constructor
+        // identity, the same way `Tag 100`/`Tag 101` are the list's. The OCaml
+        // front end derives the numbers from its `type` declaration, so a
+        // pair agrees as long as the two sides number their constructors in
+        // the same order.
+        if self.keyword("match") {
+            self.bump_word("match");
+            let scrutinee = self.parse_expr()?;
+            if !self.keyword("with") {
+                return Err(format!(
+                    "expected `with` after the subject of `match` at byte {}",
+                    self.pos
+                ));
+            }
+            self.bump_word("with");
+            let mut arms: Vec<(crate::core_ir::Pattern, CoreIR)> = Vec::new();
+            loop {
+                self.skip_ws();
+                if self.peek() == '|' {
+                    self.bump();
+                    self.skip_ws();
+                }
+                if !self.starts_with("Tag") {
+                    return Err(format!(
+                        "expected a `Tag <n>` pattern at byte {} (found `{}`)",
+                        self.pos,
+                        self.rest_preview()
+                    ));
+                }
+                self.bump_word("Tag");
+                self.skip_ws();
+                let start = self.pos;
+                while !self.at_end() && self.peek().is_ascii_digit() {
+                    self.bump();
+                }
+                let tag_text = &self.src[start..self.pos];
+                if tag_text.is_empty() {
+                    return Err(format!(
+                        "expected a tag number after `Tag` at byte {}",
+                        self.pos
+                    ));
+                }
+                let tag: u32 = tag_text
+                    .parse()
+                    .map_err(|_| "tag number overflow".to_string())?;
+                let mut binders: Vec<String> = Vec::new();
+                self.skip_ws();
+                if self.peek() == '(' {
+                    self.bump();
+                    self.skip_ws();
+                    if self.peek() != ')' {
+                        loop {
+                            binders.push(self.parse_ident()?);
+                            self.skip_ws();
+                            if self.peek() == ',' {
+                                self.bump();
+                                self.skip_ws();
+                                continue;
+                            }
+                            break;
+                        }
+                    }
+                    self.expect_char(')')?;
+                }
+                self.skip_ws();
+                if !self.starts_with("->") {
+                    return Err(format!(
+                        "expected `->` after the pattern `Tag {tag}` at byte {}",
+                        self.pos
+                    ));
+                }
+                self.bump_word("->");
+                let body = self.parse_expr()?;
+                arms.push((crate::core_ir::Pattern::Tag(tag, binders), body));
+                self.skip_ws();
+                if self.peek() == '|' {
+                    continue;
+                }
+                break;
+            }
+            if !self.keyword("end") {
+                return Err(format!(
+                    "expected `end` after the arms of `match` at byte {}",
+                    self.pos
+                ));
+            }
+            self.bump_word("end");
+            return Ok(CoreIR::Match(Box::new(scrutinee), arms));
+        }
         if self.keyword("not") {
             self.bump_word("not");
             let arg = self.parse_expr()?;
@@ -545,6 +677,10 @@ impl<'a> Parser<'a> {
         }
         if self.starts_with("Tag") {
             self.bump_word("Tag");
+            // `Tag1(…)` and `Tag 1(…)` are the same constructor; the emitter
+            // writes the first, and a pattern in a `match` reads better as
+            // the second.
+            self.skip_ws();
             let start = self.pos;
             while !self.at_end() && self.peek().is_ascii_digit() {
                 self.bump();

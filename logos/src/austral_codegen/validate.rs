@@ -133,10 +133,20 @@ impl Validator<'_> {
                 self.walk(scrutinee)?;
                 for (pat, body) in arms {
                     for binder in pattern_binders(pat) {
+                        // `_` is the drop spelling: the field is destructured
+                        // and discarded (the compiler wires it to an `Era`),
+                        // which is what a record projection does with the
+                        // fields it does not keep. A *named* binder is still
+                        // required to be used, so a typo cannot silently drop
+                        // a value.
+                        if binder == "_" {
+                            continue;
+                        }
                         let uses = count_uses(body, &binder);
                         if uses == 0 {
                             return Err(format!(
-                                "{}: linearity violation: pattern variable `{binder}` is never used",
+                                "{}: linearity violation: pattern variable `{binder}` is never used \
+                                 (bind it as `_` to drop it)",
                                 self.context
                             ));
                         }

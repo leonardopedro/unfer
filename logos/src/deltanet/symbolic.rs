@@ -253,6 +253,9 @@ fn readback_port(
             let b = readback_port(net, &net.get_aux(port.node, 2)?, visited, depth + 1)?;
             Ok(SymExpr::Prim(*op, Box::new(a), Box::new(b)))
         }
+        // A live `Match` means its scrutinee never became a constructor, so
+        // the split is unresolved — the same status as a stuck `Fold`.
+        AgentKind::Match(_) => Ok(SymExpr::Stuck("match".to_string())),
         AgentKind::Dup(_) => Ok(SymExpr::Stuck("dup".to_string())),
         AgentKind::Era => Ok(SymExpr::Stuck("era".to_string())),
     }

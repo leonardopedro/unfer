@@ -890,6 +890,44 @@ mod tests {
         module[start + is_pos + 3..start + end_pos].to_string()
     }
 
+    /// A `match` on each side of the bridge, applied to a constructor, has to
+    /// *evaluate*: the arm is chosen by tag, the payload is spliced onto the
+    /// binder, and the projection's discarded field reaches an `Era`. Both
+    /// fronts emit the same `Match` agent, so an applied split is a value and
+    /// not a stuck term with two equal hashes.
+    #[test]
+    fn an_applied_match_reduces_to_the_selected_arm() {
+        let src = "module body TagPick is\n\
+                   function pick(v: verdict, fallback: Int64): Int64 is\n\
+                       return match v with\n\
+                           | Tag 0 -> fallback\n\
+                           | Tag 1(code) -> code\n\
+                           end;\n\
+                   end;\n\
+                   function main(): Int64 is\n\
+                       return pick(Tag 1(7), 0);\n\
+                   end;\n\
+                   end module body.\n";
+        let module = translate_austral_module(src).unwrap();
+        assert_eq!(module.main.value, Some(Literal::Int64(7)));
+        assert!(module.main.verified);
+
+        // The other arm, and a projection that drops one field.
+        let src = "module body TagZero is\n\
+                   function pick(v: verdict, fallback: Int64): Int64 is\n\
+                       return match v with\n\
+                           | Tag 0 -> fallback\n\
+                           | Tag 1(code) -> code\n\
+                           end;\n\
+                   end;\n\
+                   function main(): Int64 is\n\
+                       return pick(Tag 0, 5);\n\
+                   end;\n\
+                   end module body.\n";
+        let module = translate_austral_module(src).unwrap();
+        assert_eq!(module.main.value, Some(Literal::Int64(5)));
+    }
+
     #[test]
     fn translate_function_body_stays_symbolic() {
         // f(x) = x + 1 — the parameter is an unknown, so the translation is

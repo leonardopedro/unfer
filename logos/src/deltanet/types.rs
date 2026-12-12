@@ -24,6 +24,13 @@ pub enum AgentKind {
     App,
     Abs,
     Con(TagId, u8),
+    /// A finite-tag case split. Aux 1 is the scrutinee, aux 2..=m+1 are the
+    /// arm bodies in source order, and the remaining slots are each arm's
+    /// binders (in arm order, in pattern order). The vector records
+    /// `(constructor tag, binder count)` per arm, because the payload arity
+    /// is what the scrutinee's constructor has to agree with. Principal = the
+    /// result, the same polarity as `Fold` and `Ite`.
+    Match(Vec<(TagId, u8)>),
     Fold,
     /// `if`: principal = the `Bool` condition, aux 1 = then, aux 2 = else.
     Ite,
@@ -40,6 +47,9 @@ impl AgentKind {
             AgentKind::App => 2,
             AgentKind::Abs => 2,
             AgentKind::Con(_, arity) => *arity,
+            AgentKind::Match(arms) => {
+                1 + arms.len() as u8 + arms.iter().map(|(_, n)| *n).sum::<u8>()
+            }
             AgentKind::Fold => 3,
             AgentKind::Ite => 3,
             AgentKind::Dup(_) => 2,
@@ -57,6 +67,13 @@ impl fmt::Display for AgentKind {
             AgentKind::App => write!(f, "App"),
             AgentKind::Abs => write!(f, "Abs"),
             AgentKind::Con(tag, _) => write!(f, "Con({})", tag),
+            AgentKind::Match(arms) => {
+                let arms: Vec<String> = arms
+                    .iter()
+                    .map(|(tag, n)| format!("{tag}/{n}"))
+                    .collect();
+                write!(f, "Match[{}]", arms.join(","))
+            }
             AgentKind::Fold => write!(f, "Fold"),
             AgentKind::Ite => write!(f, "Ite"),
             AgentKind::Dup(level) => write!(f, "Dup({})", level),
