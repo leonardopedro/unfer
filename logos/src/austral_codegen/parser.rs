@@ -166,6 +166,16 @@ pub(crate) struct Signature {
 }
 
 impl Signature {
+    /// The declared input type names, in parameter order.
+    pub(crate) fn inputs(&self) -> &[String] {
+        &self.inputs
+    }
+
+    /// The declared result type name.
+    pub(crate) fn result(&self) -> &str {
+        &self.result
+    }
+
     pub(crate) fn returns_literal(&self, value: Option<&Literal>) -> bool {
         self.inputs.is_empty()
             && matches!(

@@ -1,0 +1,8 @@
+{
+  "pairs": [
+    { "name": "add",    "ocaml": "add.ml",    "austral": "Add.aum" },
+    { "name": "answer", "ocaml": "answer.ml", "austral": "Answer.aum" },
+    { "name": "sub-swapped", "ocaml": "sub.ml", "austral": "SubSwapped.aum",
+      "expect": "different" }
+  ]
+}

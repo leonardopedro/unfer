@@ -45,7 +45,7 @@ pub fn run_cli(args: Vec<String>) {
     if args.len() < 2 {
         eprintln!("Usage: logos <subcommand> [args]");
         eprintln!(
-            "Subcommands: parse, run, verify, hash, l1, unf, iso, extract-word, formalize, mm0"
+            "Subcommands: parse, run, verify, hash, l1, unf, iso, iso-ocaml, extract-word, formalize, mm0"
         );
         process::exit(1);
     }
@@ -58,13 +58,14 @@ pub fn run_cli(args: Vec<String>) {
         "l1" => cmd_l1(&args[2..]),
         "unf" => cmd_unf(&args[2..]),
         "iso" => cmd_iso(&args[2..]),
+        "iso-ocaml" => cmd_iso_ocaml(&args[2..]),
         "extract-word" => cmd_extract_word(&args[2..]),
         "formalize" => process::exit(formalize::run(&args[2..])),
         "mm0" => process::exit(crate::mm0::run(&args[2..])),
         _ => {
             eprintln!("Unknown subcommand: {}", args[1]);
             eprintln!(
-                "Subcommands: parse, run, verify, hash, l1, unf, iso, extract-word, formalize, mm0"
+                "Subcommands: parse, run, verify, hash, l1, unf, iso, iso-ocaml, extract-word, formalize, mm0"
             );
             process::exit(1);
         }
@@ -443,6 +444,261 @@ fn cmd_extract_word(args: &[String]) {
     }
 }
 
+/// `logos iso-ocaml <a.ml> <b.aum> [--entry f] [--json]` — the UL7b bridge's
+/// comparison of a `why3 extract` OCaml module against an AustralVM module.
+///
+/// Exit codes follow the `dnx-verify` convention the plan's translation
+/// workflow quotes, not `iso`'s: 0 = equivalent (with a witness), 1 = both
+/// compiled but **different**, 2 = could not compare (a source outside the
+/// `OCaml-DN` fragment, or ports that do not match). A mutated literal
+/// therefore reports 1, which is what N13.4 requires, and a construct the
+/// front end refuses reports 2 rather than being approximated.
+fn iso_ocaml_report(
+    ml: &str,
+    austral: &str,
+    entry: Option<&str>,
+    json: bool,
+) -> Result<(String, i32), (String, i32)> {
+    let fail = |e: String| (format!("error: {e}"), 2);
+    let comparison =
+        crate::translate::compare_ocaml_austral(ml, austral, entry).map_err(fail)?;
+    let equivalent = comparison.witness.is_some();
+    let pairs: Vec<(u32, u32)> = comparison
+        .witness
+        .as_ref()
+        .map(|w| w.pairs.clone())
+        .unwrap_or_default();
+    let line = if json {
+        let report = serde_json::json!({
+            "equivalent": equivalent,
+            "verified": comparison.verified(),
+            "ports": comparison.ports,
+            "unf_hash_ml": comparison.ml.unf_hash,
+            "unf_hash_austral": comparison.austral.unf_hash,
+            "sym_expr_ml": comparison.ml.sym_expr.to_prefix_string(),
+            "sym_expr_austral": comparison.austral.sym_expr.to_prefix_string(),
+            // null (not []) when not equivalent: an absent certificate is a
+            // different statement than an empty one.
+            "witness": if equivalent {
+                serde_json::Value::from(
+                    pairs
+                        .iter()
+                        .map(|(a, b)| serde_json::json!([a, b]))
+                        .collect::<Vec<_>>(),
+                )
+            } else {
+                serde_json::Value::Null
+            },
+        });
+        serde_json::to_string(&report).expect("a report of strings and pairs serializes")
+    } else {
+        let witness = if equivalent {
+            pairs
+                .iter()
+                .map(|(a, b)| format!("{a}>{b}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        } else {
+            "-".to_string()
+        };
+        format!(
+            "{}\t{}\t{}\t{}\t{}\t{}",
+            equivalent,
+            comparison.verified(),
+            comparison.ports.join(","),
+            comparison.ml.unf_hash,
+            comparison.austral.unf_hash,
+            if witness.is_empty() { "-" } else { &witness },
+        )
+    };
+    Ok((line, if equivalent { 0 } else { 1 }))
+}
+
+/// The manifest form: `pairs.json` lists `{name, ocaml, austral, entry?,
+/// expect?}` and every path is relative to the manifest. `expect` is
+/// `"equivalent"` by default, or `"different"` for the declared-mismatch
+/// control. Exit: 0 all expectations met, 2 a pair could not be compared,
+/// 1 an expectation was violated (which is how a 1-literal mutation or a
+/// swapped-argument pair reports).
+fn iso_ocaml_manifest(path: &str, json: bool) -> Result<(String, i32), (String, i32)> {
+    let fail = |e: String| (format!("error: {e}"), 2);
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| fail(format!("cannot read manifest `{path}`: {e}")))?;
+    let manifest: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| fail(format!("manifest `{path}` is not JSON: {e}")))?;
+    let base = std::path::Path::new(path).parent().unwrap_or_else(|| ".".as_ref());
+    let pairs = manifest
+        .get("pairs")
+        .and_then(|p| p.as_array())
+        .ok_or_else(|| fail("manifest has no `pairs` array".to_string()))?;
+    let mut rows = Vec::new();
+    let mut text_rows: Vec<(String, String, String, bool)> = Vec::new();
+    let (mut equivalent, mut different, mut errors, mut violated) = (0usize, 0usize, 0usize, 0usize);
+    for pair in pairs {
+        let name = pair
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("<unnamed>")
+            .to_string();
+        let expect = pair
+            .get("expect")
+            .and_then(|v| v.as_str())
+            .unwrap_or("equivalent")
+            .to_string();
+        let entry = pair.get("entry").and_then(|v| v.as_str());
+        let read = |key: &str| -> Result<String, String> {
+            let rel = pair
+                .get(key)
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| format!("pair `{name}` has no `{key}`"))?;
+            let full = base.join(rel);
+            std::fs::read_to_string(&full)
+                .map_err(|e| format!("pair `{name}`: cannot read `{}`: {e}", full.display()))
+        };
+        let outcome = read("ocaml").and_then(|ml| {
+            read("austral").and_then(|au| {
+                crate::translate::compare_ocaml_austral(&ml, &au, entry)
+                    .map_err(|e| format!("pair `{name}`: {e}"))
+            })
+        });
+        let (verdict, verified, ok) = match outcome {
+            Ok(c) => {
+                let equal = c.witness.is_some();
+                if equal {
+                    equivalent += 1;
+                } else {
+                    different += 1;
+                }
+                let wanted = expect != "different";
+                let ok = equal == wanted;
+                if !ok {
+                    violated += 1;
+                }
+                (
+                    if equal { "equivalent" } else { "different" },
+                    c.verified(),
+                    ok,
+                )
+            }
+            Err(e) => {
+                errors += 1;
+                text_rows.push((name.clone(), "error".into(), expect.clone(), false));
+                rows.push(serde_json::json!({
+                    "name": name,
+                    "verdict": "error",
+                    "expect": expect,
+                    "ok": false,
+                    "detail": e,
+                }));
+                continue;
+            }
+        };
+        text_rows.push((name.clone(), verdict.to_string(), expect.clone(), ok));
+        rows.push(serde_json::json!({
+            "name": name,
+            "verdict": verdict,
+            "expect": expect,
+            "ok": ok,
+            "verified": verified,
+        }));
+    }
+    let met = errors == 0 && violated == 0;
+    let line = if json {
+        serde_json::to_string(&serde_json::json!({
+            "equivalent": equivalent,
+            "different": different,
+            "errors": errors,
+            "expectations_met": met,
+            "pairs": rows,
+        }))
+        .expect("a report of counts and rows serializes")
+    } else {
+        let mut line = format!(
+            "{} pair(s): {equivalent} equivalent, {different} different, {errors} error(s); \
+             expectations {}",
+            pairs.len(),
+            if met { "met" } else { "NOT met" }
+        );
+        for (name, verdict, expect, ok) in &text_rows {
+            line.push_str(&format!(
+                "\n{name}\t{verdict}\t{expect}\t{}",
+                if *ok { "ok" } else { "FAIL" }
+            ));
+        }
+        line
+    };
+    Ok((line, if errors > 0 { 2 } else if violated > 0 { 1 } else { 0 }))
+}
+
+fn cmd_iso_ocaml(args: &[String]) {
+    let mut json = false;
+    let mut manifest: Option<String> = None;
+    let mut entry: Option<String> = None;
+    let mut positional: Vec<String> = Vec::new();
+    let mut iter = args.iter();
+    while let Some(a) = iter.next() {
+        match a.as_str() {
+            "--json" => json = true,
+            "--manifest" => {
+                manifest = Some(
+                    iter.next()
+                        .cloned()
+                        .unwrap_or_else(|| usage_iso_ocaml()),
+                );
+            }
+            "--entry" => {
+                entry = Some(
+                    iter.next()
+                        .cloned()
+                        .unwrap_or_else(|| usage_iso_ocaml()),
+                );
+            }
+            "-h" | "--help" => usage_iso_ocaml(),
+            other => positional.push(other.to_string()),
+        }
+    }
+    let outcome = match &manifest {
+        Some(path) => {
+            if !positional.is_empty() || entry.is_some() {
+                eprintln!("--manifest takes no sources and no --entry");
+                process::exit(2);
+            }
+            iso_ocaml_manifest(path, json)
+        }
+        None => {
+            if positional.len() != 2 {
+                usage_iso_ocaml()
+            }
+            match (
+                std::fs::read_to_string(&positional[0]),
+                std::fs::read_to_string(&positional[1]),
+            ) {
+                (Ok(ml), Ok(au)) => iso_ocaml_report(&ml, &au, entry.as_deref(), json),
+                (Err(e), _) | (_, Err(e)) => Err((format!("error: {e}"), 2)),
+            }
+        }
+    };
+    match outcome {
+        Ok((line, 0)) => println!("{line}"),
+        Ok((line, code)) => {
+            println!("{line}");
+            process::exit(code);
+        }
+        Err((msg, code)) => {
+            eprintln!("{msg}");
+            process::exit(code);
+        }
+    }
+}
+
+fn usage_iso_ocaml() -> ! {
+    eprintln!(
+        "Usage: logos iso-ocaml <a.ml> <b.aum> [--entry NAME] [--json]\n\
+         \x20      logos iso-ocaml --manifest pairs.json [--json]"
+    );
+    process::exit(2);
+}
+
 fn cmd_iso(args: &[String]) {
     let mut json = false;
     let mut positional: Vec<String> = Vec::new();
@@ -626,6 +882,117 @@ mod iso_tests {
         let (msg, code) = iso_report("(x + 1)", "@@@ nonsense @@@", true).unwrap_err();
         assert_eq!(code, 1);
         assert!(msg.starts_with("error:"), "{msg}");
+    }
+}
+
+#[cfg(test)]
+mod iso_ocaml_tests {
+    use super::{iso_ocaml_manifest, iso_ocaml_report};
+
+    const ADD_ML: &str = "let add (x: int) (y: int) : int = x + y";
+    const ADD_AU: &str =
+        "function add(x: Int64, y: Int64): Int64 is return (x + y); end;";
+
+    #[test]
+    fn an_equivalent_pair_is_zero_with_a_witness_and_ports() {
+        let (line, code) = iso_ocaml_report(ADD_ML, ADD_AU, None, true).unwrap();
+        assert_eq!(code, 0, "{line}");
+        let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(v["equivalent"], true);
+        assert_eq!(v["verified"], true);
+        assert_eq!(
+            v["ports"],
+            serde_json::json!(["p0:Int64", "p1:Int64", "result:Int64"])
+        );
+        let witness = v["witness"].as_array().expect("a witness is present");
+        assert!(!witness.is_empty());
+        // The plain line carries the same witness in `g1>g2` form.
+        let (plain, code) = iso_ocaml_report(ADD_ML, ADD_AU, None, false).unwrap();
+        assert_eq!(code, 0);
+        let fields: Vec<&str> = plain.split('\t').collect();
+        assert_eq!(fields.len(), 6, "{plain}");
+        assert_eq!(fields[0], "true");
+        assert_eq!(fields[1], "true");
+        assert_eq!(fields[2], "p0:Int64,p1:Int64,result:Int64");
+        assert!(fields[5].contains('>'), "{plain}");
+    }
+
+    /// N13.4: a one-literal change must be reported *different* (exit 1), not
+    /// as "could not compare" (exit 2).
+    #[test]
+    fn a_one_literal_mutation_reports_different_with_exit_one() {
+        let mutated = ADD_AU.replace("x + y", "x + y + 1");
+        let (line, code) = iso_ocaml_report(ADD_ML, &mutated, None, false).unwrap();
+        assert_eq!(code, 1, "{line}");
+        assert!(line.starts_with("false\t"), "{line}");
+    }
+
+    /// N13.4: a call site that swaps two arguments is caught even though the
+    /// callee and the parameter names are byte-identical.
+    #[test]
+    fn a_swapped_argument_call_site_is_caught() {
+        let ml = "let h (p0: int) (p1: int) : int = p0 - p1\n\
+                  let combine (p0: int) (p1: int) : int = h p0 p1";
+        let in_order = "module body Pair is\n\
+            function h(p0: Int64, p1: Int64): Int64 is return (p0 - p1); end;\n\
+            function combine(p0: Int64, p1: Int64): Int64 is return h(p0, p1); end;\n\
+            end module body.";
+        let swapped = in_order.replace("h(p0, p1)", "h(p1, p0)");
+        assert_eq!(
+            iso_ocaml_report(ml, in_order, Some("combine"), false)
+                .unwrap()
+                .1,
+            0
+        );
+        assert_eq!(
+            iso_ocaml_report(ml, &swapped, Some("combine"), false)
+                .unwrap()
+                .1,
+            1
+        );
+    }
+
+    /// A port-sort disagreement is a type error — exit 2, and never a claim
+    /// that the two functions compute different things.
+    #[test]
+    fn incompatible_ports_could_not_compare() {
+        let au = "function add(x: Bool): Bool is return x; end;";
+        let (msg, code) = iso_ocaml_report(ADD_ML, au, None, true).unwrap_err();
+        assert_eq!(code, 2);
+        assert!(msg.contains("incompatible ports"), "{msg}");
+    }
+
+    /// A construct outside the fragment is refused by name at exit 2, so a
+    /// caller can tell "did not run" from "ran and disagreed".
+    #[test]
+    fn an_out_of_fragment_source_is_exit_two() {
+        for (ml, needle) in [
+            (
+                "let f (x: int) : int = if x then 1 else 0",
+                "if",
+            ),
+            ("let rec f (x: int) : int = f x", "recursion"),
+        ] {
+            let au = "function f(x: Int64): Int64 is return x; end;";
+            let (msg, code) = iso_ocaml_report(ml, au, None, true).unwrap_err();
+            assert_eq!(code, 2, "{msg}");
+            assert!(msg.contains("ocaml2coreir"), "{msg}");
+            assert!(msg.contains(needle), "{msg}");
+        }
+    }
+
+    #[test]
+    fn a_manifest_runs_its_pairs_and_its_declared_mismatch() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/ocaml_iso");
+        let (line, code) = iso_ocaml_manifest(&format!("{dir}/pairs.json"), false).unwrap();
+        assert_eq!(code, 0, "{line}");
+        assert!(line.starts_with("3 pair(s): 2 equivalent, 1 different, 0 error(s)"), "{line}");
+        assert!(line.contains("sub-swapped\tdifferent\tdifferent\tok"), "{line}");
+        let (json, code) = iso_ocaml_manifest(&format!("{dir}/pairs.json"), true).unwrap();
+        assert_eq!(code, 0);
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["expectations_met"], true);
+        assert_eq!(v["pairs"].as_array().unwrap().len(), 3);
     }
 }
 

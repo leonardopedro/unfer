@@ -1,8 +1,8 @@
 # PLAN_ULTRAFINITIST_LIQUID_COMPILER — Why3/SMT + MM0-Verified AustralVM Compiler with Ultrafinitist Liquid Types (SIRK, PCNL Ensembles & Hardware Bounds)
 
-**Status: active implementation plan (updated 2026-12-10; originally drafted 2026-11-30; renamed from `PLAN_FINITIST_LIQUID_COMPILER.md`).**
+**Status: active implementation plan (updated 2026-12-12; originally drafted 2026-11-30; renamed from `PLAN_FINITIST_LIQUID_COMPILER.md`).**
 
-> **Present status (2026-12-10) & foundational update:** Substantial portions of `UL0–UL5` have
+> **Present status (2026-12-12) & foundational update:** Substantial portions of `UL0–UL6` have
 > landed across `unfer`, `../australVM`, and `../timepiece`, tracked against live verification
 > commands in [ULTRAFINITIST_LIQUID_COMPILER.md](docs/ULTRAFINITIST_LIQUID_COMPILER.md),
 > [UL5_REFINEMENT.md](docs/UL5_REFINEMENT.md), and
@@ -42,9 +42,22 @@
 >   `ContinuumManifest.lean` §6b). `UL3b` CRT finite-precision parity landed across all four legs on
 >   2026-12-09 (Rust `CrtFrame` checkers, Why3 `CrtBound` goals, OCaml `crt_goals` golden, `.aui`
 >   `042-crt-aui` + RNS tile admission).
-> - **Remaining / proposed:** `UL6`–`UL8`. `UL4b`'s allocation limit is closed (`allocateBuffer`
+> - **Remaining / proposed:** `UL6` (per-buffer/edge `plan_ceiling_<edge>` and live-cell domain
+>   predicate on `transfer.mm0`), `UL7` (4-gate self-extension round trip), **`UL7b`**
+>   (Why3-OCaml ↔ LLM-AustralVM DeltaNet equivalence & property transfer — `UL7b.1`'s
+>   `ocaml2coreir` + `logos iso-ocaml` front end is landed; `.mlw` A1 template, the
+>   synthesis-verify loop and the anchor ports remain), and `UL8` (unified CI
+>   matrix). `UL4b`'s allocation limit is closed (`allocateBuffer`
 >   is a register tile when the callee's shape is the allocator and the argument a literal, checked
 >   by the JIT), and `UL5` P6's three self-bounds are ledger rows (arena, `StepMax`, `StackMax`).
+> - **Why3-OCaml ↔ LLM-AustralVM DeltaNet equivalence path (`UL7b`, 2026-12-12):** Mirroring
+>   [PLAN_avm_pkg.md](../australVM/PLAN_avm_pkg.md) §4.16 (where Nix expressions and LLM-authored
+>   AustralVM modules are both lowered to DeltaNets and compared for canonical UNF isomorphism),
+>   Why3-proved pure OCaml (`why3 prove` + `why3 extract`) and LLM-generated AustralVM cells are
+>   both lowered to DeltaNets and compared via an explicit bijective isomorphism witness `π`
+>   (`logos iso --json` / `uk_austral_defeq`). When the two nets match under A1 no-wrap range
+>   bounds, every extensional property proved in Why3 transfers to the AustralVM cell with zero
+>   trust in the LLM, before the cell enters `UL1`–`UL6` and `avm-pkg` signed packaging.
 > - **Strict `±1`-commutator foundation & CRT bridge (2026-12-09):** This compiler plan and `TRL-U`
 >   rest **solely on the `2M`-dimensional `±1`-commutator ultrafinitist theory**
 >   (`[a_M, a_M†] = ±I` on `Fin (2 * M) → ℚ`). Non-`±1`-commutator theories (`I - (2/M) N̂` and
@@ -99,11 +112,20 @@
   [fock_sirk/certificate.rs](fock_sirk/src/certificate.rs) ·
   [fock_sirk/linalg.rs](fock_sirk/src/linalg.rs) ·
   [tent2m_goals.rs](prob_kernel/examples/tent2m_goals.rs) ·
+  [logos/src/translate.rs](logos/src/translate.rs) ·
+  [logos/src/ocaml_front.rs](logos/src/ocaml_front.rs) ·
+  [logos/testdata/ocaml_iso](logos/testdata/ocaml_iso/pairs.json) ·
+  [logos/src/deltanet/unf.rs](logos/src/deltanet/unf.rs) ·
+  [logos/src/deltanet/ted.rs](logos/src/deltanet/ted.rs) ·
+  [logos/lean/Confluence.lean](logos/lean/Confluence.lean) ·
   [sirk_core_model/README](sirk_core_model/README.md) ·
   [ode_sirk/esa.rs](ode_sirk/src/esa.rs) ·
   [ode_sirk/flow.rs](ode_sirk/src/flow.rs)
 - **In `../australVM`:**
   [PLAN_liquid_types](../australVM/PLAN_liquid_types.md) ·
+  [PLAN_avm_pkg.md](../australVM/PLAN_avm_pkg.md) ·
+  [examples/nix-pkg/README.md](../australVM/examples/nix-pkg/README.md) ·
+  [examples/nix-pkg/run.sh](../australVM/examples/nix-pkg/run.sh) ·
   [LIQUID](../australVM/docs/LIQUID.md) ·
   [PROOF_CHAIN](../australVM/docs/PROOF_CHAIN.md) ·
   [lean4mm0](../australVM/docs/lean4mm0.md) ·
@@ -115,6 +137,9 @@
   [GPU_PLAN](../australVM/docs/proof/GPU_PLAN.md) ·
   [NPU_PROFILE](../australVM/docs/proof/NPU_PROFILE.md) ·
   [Compiler_plugin.ml](../australVM/lib/Compiler_plugin.ml) ·
+  [deltanet_plugin.ml](../australVM/lib/deltanet_plugin.ml) ·
+  [authorize_gate.mlw](../australVM/lib/why3_plugin/authorize_gate.mlw) ·
+  [unfer_ocaml.drv](../australVM/lib/why3_plugin/unfer_ocaml.drv) ·
   [HardwareBoundsGate.ml](../australVM/lib/HardwareBoundsGate.ml) ·
   [LratBvCheck.ml](../australVM/lib/LratBvCheck.ml) ·
   [hardware_gate.rs](../australVM/safestos/cranelift/src/hardware_gate.rs) ·
@@ -136,6 +161,8 @@
   [RefinementCounterexamplesTest.ml](../australVM/test/RefinementCounterexamplesTest.ml) ·
   [LiquidVCTest.ml](../australVM/test/LiquidVCTest.ml) ·
   [regen-goal-golden](../australVM/scripts/regen-goal-golden) ·
+  [check-deltanet-conversion](../australVM/scripts/check-deltanet-conversion) ·
+  [check-deltanet-fold-mm0](../australVM/scripts/check-deltanet-fold-mm0) ·
   [LiquidErasureTest.ml](../australVM/test/LiquidErasureTest.ml) ·
   [HwLanePragmaTest.ml](../australVM/test/hw_lane_pragma/HwLanePragmaTest.ml)
 - **In `../timepiece`:**
@@ -335,25 +362,24 @@ Restricting compiler proofs to `U-SMK_{D,M,ρ,B}` yields two cleanly separated s
        ▼                                                      ▼                                     ▼
   [A] Why3 / Alt-Ergo Leg                                [B] U-SMK Rational Witness Generator  [C] LRAT/BV Proof Generator & Checker
       [landed] whyml.rs (trl_u_emit, hw_emit BV64)           [landed] usmk.rs (Rat, Enclosure,     [landed] bvcert.rs + lrat.rs +
-      [landed] LiquidConstraints.ml Tent2M §8 parity                  decide_gram, ln_enclosure,            ../australVM/lib/LratBvCheck.ml
-      [proposed] LiquidConstraints.ml general TRL-U VCs               ConditionalGap::certify,     • Bit-blasts E6002/E6003 (bw_and)
+      [landed] LiquidConstraints.ml (trl_u_*, Tent2M,                 decide_gram, ln_enclosure,            ../australVM/lib/LratBvCheck.ml
+               CrtFrame parity)                                       ConditionalGap::certify,     • Bit-blasts E6002/E6003 (bw_and)
       • Int64 ∈ [-2^62, 2^62), ADT/match, span splits                 ProbVec, kl, pinsker_holds)           & E6009/E6010/E6029 over bv.BV64
-      • Arithmetic hw goals E6009/E6010/E6029                         [landed] Tent2M SIRK parity &    • RUP-only LRAT proof re-checked
-        (Note: bitwise E6002/E6003 route to [C])                      whyml TentBound + .aui         in-process (zero solver trust)
-                                                                      [landed]    UL3b CrtFrame parity,
-                                                                      PCNL R15 parity / OCaml plugin
+      • Arithmetic hw goals E6009/E6010/E6029                         [landed] Tent2M & CrtFrame parity,   • RUP-only LRAT proof re-checked
+        (Note: bitwise E6002/E6003 route to [C])                      PCNL R15 parity, GramDecide.ml        in-process (zero solver trust)
+                                                                      & .aui suites (041–043)
        │                                                      │                                     │
        └──────────────────────────────────────────────────────┴─────────────────┬───────────────────┘
                                                                                 ▼  (all provers & checkers pass)
                    ultrafinitist_usmk.mm0/.mm1  +  refinement_ledger.mm0/.mm1  ──(mm0-rs + mm0-c)──▶ `.mmb`
                    • [landed] Q/B/E carrier axioms (unfer) + P1–P6 ledger cores & row producers (australVM)
-                   • [landed] P1 denominator anchored pre-lowering (coverage.loops.mono)
-                   • [proposed] P2/P4 walk anchoring, non-literal P1 endpoints, self-bounds
-                     (StackMax/StepMax)
+                   • [landed] P1 denominator anchored pre-lowering (coverage.loops.mono), P2 source-to-CPS
+                     pairing, P6 arena/StepMax/StackMax self-bounds (rows)
+                   • [proposed] P2/P4 walk anchoring, non-literal P1 endpoints
                                   │
-                                  ▼  Backend compositional transfer (TRANSFER.md — UL6)
+                                  ▼  Backend compositional transfer (TRANSFER.md — UL6 partial, UL7b DeltaNet bridge)
              clif.mm0 / isa.mm0 (CPU) · mlir_pass.mm0 / layout_certificate.mm0 / PARSED_WGSL.md (GPU)
-             + explicit trusted_edges.json for any opaque native/driver/runtime boundary
+             + transfer.mm0 (state-level cpu_admit/gpu_admit) + trusted_edges.json
 ```
 
 Four strict engineering invariants govern this architecture:
@@ -392,6 +418,85 @@ Four strict engineering invariants govern this architecture:
    [verify.rs](prob_kernel/src/verify.rs) (`nanoda_lib`), proof terms must remain `rfl`-reducible
    with zero `native_decide` ([LOGOS_MM0](docs/LOGOS_MM0.md)).
 
+### 2.1 Untrusted LLM Translation of Why3-Extracted OCaml to AustralVM via DeltaNet Equivalence (`PLAN_avm_pkg.md` §4.16 Pattern)
+
+Mirroring the [Nix → AustralVM verifier](../australVM/examples/nix-pkg/README.md) in
+[PLAN_avm_pkg.md](../australVM/PLAN_avm_pkg.md) §4.16 (where independently authored Nix
+expressions and LLM-generated AustralVM modules are both lowered to DeltaNets and checked for
+canonical UNF isomorphism before signed `avm-pkg` packaging), **`UL7b`** uses DeltaNet
+equivalence to turn an **untrusted LLM** into a property-preserving Why3-OCaml → AustralVM
+translator:
+
+```text
+  WhyML (.mlw + proved U-SMK / capability / SIRK / PCNL postconditions under A1 no-wrap bounds)
+        │
+        ├── why3 prove -P alt-ergo (subprocesses only, LGPL-isolated)
+        └── why3 extract (.ml, pure OCaml-DN fragment)
+                │
+                ├──────────────────────────────────────────────┐
+                │                                              ▼
+                │                           Untrusted LLM (0% TCB: synthesize → verify → retry)
+                │                                              │
+                ▼  ocaml2coreir (pure OCaml-DN → CoreIR)       ▼  austral2coreir (logos/src/translate.rs)
+         logos/src/deltanet (unf.rs + ted.rs)           logos/src/deltanet (unf.rs + ted.rs)
+                │                                              │
+                └──▶ net_ml, unf_hash_ml, ted_hash_ml          └──▶ net_au, unf_hash_au, ted_hash_au
+                                        │                      │
+                                        ▼                      ▼
+                         logos iso --json / uk_austral_defeq (explicit bijection witness π,
+                             verified=true fixed-point check, ordered input/output ports)
+                         + optional MM0 replay (check-deltanet-fold-mm0 / check-deltanet-conversion)
+                                                     │
+                                                     ▼  (matched net + A1 range alignment)
+                    Extensional Why3 properties transfer to AustralVM (.aui / .aum)
+                                                     │
+                                                     ▼  independent compiler & loader checks (N8/UL1–UL6)
+               TotalityCheck + UltrafinitistGate (E6040) + HardwareBoundsGate/LratBvCheck (E6002..E6033)
+               + UL5/UL6 MM0 ledgers + avm-pkg build --plan --for (sources = [unf_hash_ml]) ──▶ load --exec
+```
+
+Why this architecture works with zero trust in the LLM, reusing [logos/src/translate.rs](logos/src/translate.rs),
+[deltanet/unf.rs](logos/src/deltanet/unf.rs), [deltanet/ted.rs](logos/src/deltanet/ted.rs),
+[deltanet_plugin.ml](../australVM/lib/deltanet_plugin.ml),
+[check-deltanet-conversion](../australVM/scripts/check-deltanet-conversion), and
+[check-deltanet-fold-mm0](../australVM/scripts/check-deltanet-fold-mm0):
+
+1. **A1 no-wrap integer alignment (`Why3 int` = OCaml `int` = Austral `Int64` = DeltaNet `Add64`):**
+   As recorded in [LIQUID.md §8.5](../australVM/docs/LIQUID.md) and
+   [check-deltanet-conversion](../australVM/scripts/check-deltanet-conversion), native OCaml `int`
+   from [unfer_ocaml.drv](../australVM/lib/why3_plugin/unfer_ocaml.drv) is 63-bit signed while
+   DeltaNet's `+` (`Add64`) is modular 64-bit arithmetic and MM0 Peano arithmetic is unbounded.
+   Every `.mlw` specification targeting `UL7b` must therefore discharge explicit A1 no-wrap range
+   postconditions (`|v| < 2^62` or explicit `n <= cap`), ensuring Why3 integers, OCaml `int`, and
+   Austral `Int64` agree without wraparound on the entire admitted domain.
+2. **Closed `OCaml-DN` fragment with loud refusal:** Only pure, total, monomorphic functions enter
+   the bridge — `let`/`fun` bindings, bounded/unrolled folds matching `UL1`, `int`/`int64`/`bool`/`float`,
+   and flat records or finite-tag ADTs, with **zero** mutable `ref`/arrays, exceptions, side-effecting
+   I/O, `Obj`, or unbounded recursion. Unsupported constructs in either `ocaml2coreir` or
+   `austral2coreir` must exit `2` (`could not compare`), never silently dropping or approximating syntax.
+3. **Checked isomorphism witness `π` & port ordering (never bare hashes):** Mirroring `witness_ok`
+   in [check-deltanet-conversion](../australVM/scripts/check-deltanet-conversion) and `iso_report` in
+   [logos iso](logos/src/cli/mod.rs), acceptance requires a verified bijective node-permutation
+   witness `π` mapping every source/target observable node in declared parameter order (`p_0, …, p_{k-1}`,
+   catching swapped-argument bugs such as `acc_two p1 p0 p2` in
+   [check-deltanet-fold-mm0](../australVM/scripts/check-deltanet-fold-mm0)) plus `verified: true`
+   second-pass fixed-point confluence ([Confluence.lean](logos/lean/Confluence.lean)). Algebraic
+   polynomial equality via `ted_hash` ([ted.rs](logos/src/deltanet/ted.rs)) applies strictly inside
+   the proved A1 no-wrap `Int64` fragment.
+4. **Separation of extensional properties from resource/capability safety:** A passing DeltaNet
+   equivalence establishes **extensional functional equivalence** (`∀ x ∈ D, ⟦austral⟧(x) = ⟦ocaml⟧(x)`),
+   transferring every functional invariant and postcondition proved in Why3 (e.g., monotonicity,
+   bounds, exact subset/authorization verdicts, `Tent2M`/`CrtFrame` checkers) onto the LLM-written
+   AustralVM module. Linear ownership (`memsafe.mm0`), `MemSpace` and register bounds (`UL4b`),
+   pass preservation (`UL5`/`UL6`), and capability gating (`avm-pkg load --exec`) remain enforced
+   independently by the AustralVM compiler and loader.
+5. **Zero LLM trust & explicit translator TCB ledger:** The LLM sits strictly outside the TCB: a
+   hallucinated module simply fails `logos iso` (exit `2` or `1`) and triggers regeneration. Following
+   **N8**, the `ocaml2coreir` / `austral2coreir` translators and the DeltaNet reducer are declared
+   explicitly as trusted edges in [trusted_edges.json](../australVM/mm0/trusted_edges.json), guarded
+   continuously by a declared-mismatch pair, a 1-literal mutation test (must report `different`),
+   and post-packaging `avm-pkg load --exec` execution checks ([examples/nix-pkg/run.sh](../australVM/examples/nix-pkg/run.sh)).
+
 ---
 
 ## 3. Ultrafinitist Liquid Type Extensions (`TRL-U`)
@@ -405,13 +510,13 @@ ultrafinitist sorts, measures, and type-state tags tailored to rational linear a
 | `TRL-U` Construct | Underlying Ultrafinitist Representation | Verification Rule & Current Status |
 | :--- | :--- | :--- |
 | `Rat` (`num / den`, `den > 0`) | Canonical `ℚ` pair inside horizon bound `B` (`[-2^62, 2^62)`) | Exact rational arithmetic (`+`, `-`, `*`, safe division with `den != 0`); overflow guarded (`ultrafinitist_usmk.mm0`, `usmk.rs` `Rat`, `whyml.rs` `trl_u_emit` **landed**). |
-| `Enclosure[lo, hi]` | Ordered rational pair `lo <= hi` enclosing an `f64` value | Sound outward interval arithmetic; `f64` enters `TRL-U` solely with explicit roundoff (`u = 2⁻⁵³`) + backward-error margin (`usmk.rs` `Enclosure` **landed**; `.aui` surface proposed). |
+| `Enclosure[lo, hi]` | Ordered rational pair `lo <= hi` enclosing an `f64` value | Sound outward interval arithmetic; `f64` enters `TRL-U` solely with explicit roundoff (`u = 2⁻⁵³`) + backward-error margin (`usmk.rs` `Enclosure` **landed**; `.aui` surface **landed** in `041-tent2m-aui`). |
 | `Horizon[D, M, R, B]` / `TentLadder[M]` | Positive naturals parameterizing `U-SMK_{D,M,ρ,B}` on `Fin (2 * M) → ℚ` | Fixes the **`2M`-dimensional `±1`-commutator mirrored-tent algebra** (no non-`±1` ladder selector); enforces static interior clearance `L_occ + deg <= M` and N6 mirror guard (`usmk.rs` `Horizon` **landed**; legacy `Krawtchouk`/`SharpCeiling` enum variants retired 2026-12-08, N11 admission enforced). |
 | `CrtFrame[k, P, S]` / `ExactCrtRat[q, S, P]` | Tuple of `k` pairwise coprime moduli `m_i >= 2` (`m_i < 2^62`), dynamic range `P = ∏ m_i`, and scale `S > 0` | Arbitrarily large non-ultrafinitist RNS precision carrier per compiled cell (unbounded across families via external `exists_crtSystem_gt`). Enforces centered wraparound margin `2 * S * \|x\| + 1 < P`, rational zero-rounding tag `q.den \| S` (`crtRound_exact_of_dvd`), and matrix rounding budget `m <= F₀ * S` (`crtRoundingTerm_le`) (**`UL3b` landed**, Lean formalization in `ChapterSirkCrtPrecision`). |
 | `GramCert[m, R]` | Symmetric rational `m × m` matrix `G` + witness `(k ≤ R, d > 0, L)` | Discharged in $O(m^3)$ by `decide_gram` / `GramWitness::recheck` (`decideGram_sound` / `decideGram_complete`; Rust + Why3 **landed**, and the OCaml `GramDecide` leg **landed** with `UL2` — exact `ℚ`, same refusals, carrier-enforcing). |
-| `ProbVec[K]` | Length-`K` vector of nonnegative `Rat` (or `Enclosure`) summing to `1` | Simplex invariants `0 <= p[i]`, `sum(p) == 1` in `ℚ` (`usmk.rs` `ProbVec` **landed**; `.aui` surface proposed). |
-| `SupportTag[s]`, `TransferPool[kind]` | Finite provenance tags (`Train`, `UnlabeledPool`, `OOD`, `TestSplit`) | Nominal subtyping guard blocking `TestSplit` leakage and unverified OOD/adaptation promotion (`usmk.rs` **landed**; `.aui` surface proposed). |
-| `BasinId[b]`, `TargetId[h_t]`, `KernelId[h_k]` | Content-addressed identity hashes (`pcnl/src/certificate.rs`) | Static separation between parameter basins, target definitions, and Markov proposals (`usmk.rs` **landed**; `.aui` surface proposed). |
+| `ProbVec[K]` | Length-`K` vector of nonnegative `Rat` (or `Enclosure`) summing to `1` | Simplex invariants `0 <= p[i]`, `sum(p) == 1` in `ℚ` (`usmk.rs` `ProbVec` **landed**; `.aui` surface **landed** in `043-pcnl-aui`). |
+| `SupportTag[s]`, `TransferPool[kind]` | Finite provenance tags (`Train`, `UnlabeledPool`, `OOD`, `TestSplit`) | Nominal subtyping guard blocking `TestSplit` leakage and unverified OOD/adaptation promotion (`usmk.rs` **landed**; `.aui` surface **landed** in `043-pcnl-aui`). |
+| `BasinId[b]`, `TargetId[h_t]`, `KernelId[h_k]` | Content-addressed identity hashes (`pcnl/src/certificate.rs`) | Static separation between parameter basins, target definitions, and Markov proposals (`usmk.rs` **landed**; `.aui` surface **landed** in `043-pcnl-aui`). |
 
 **Eliminating transcendentals from the trusted axiom base:** Functions like `exp`, `log`, and
 `sqrt` in SIRK/PCNL never invoke continuous analysis or SMT transcendental heuristics inside `TRL-U`.
@@ -603,7 +708,7 @@ recognizer have **landed** (`UL4b`).
 
 ## 4. Implementation Status & Phased Roadmap (`UL0–UL8`)
 
-### 4.1 Present Implementation Ledger (2026-12-09)
+### 4.1 Present Implementation Ledger (2026-12-12)
 
 | Packet | Status | Landed Artifacts & Measured Checks | Remaining Work |
 | :--- | :---: | :--- | :--- |
@@ -617,7 +722,8 @@ recognizer have **landed** (`UL4b`).
 | **`UL5`** | **Proposed (relation drafted; P1–P6 arithmetic cores + row producers landed, P1's denominator anchored pre-lowering)** | [UL5_REFINEMENT.md](docs/UL5_REFINEMENT.md); [refinement_ledger.mm0](../australVM/mm0/refinement_ledger.mm0) + [refinement_ledger.mm1](../australVM/mm0/refinement_ledger.mm1) (P1–P6 arithmetic cores, 18 theorems, 0 `sorry`); P1–P6 row producers ([HardwareBoundsGate](../australVM/lib/HardwareBoundsGate.ml), [RefinementRows](../australVM/lib/RefinementRows.ml), [LiquidConstraints](../australVM/lib/liquid/LiquidConstraints.ml)) → [mm0/rows](../australVM/mm0/rows/README.md) gated by [trusted_edges.json](../australVM/mm0/trusted_edges.json) + [check-trusted-edges](../australVM/scripts/check-trusted-edges); [RefinementCounterexamplesTest.ml](../australVM/test/RefinementCounterexamplesTest.ml); [LiquidErasureTest.ml](../australVM/test/LiquidErasureTest.ml). | `UL5` P6's self-bounds are all rows (`arena`/`CompilerArena`, `steps`/`StepMax`, `depth`/`StackMax`), and `refinement_ledger.mm0` carries their cores (18 theorems). P1's runtime-bound rows state a symbolic count (`iterations = n + k`, `measure = n + k + 1`) instead of staying uncountable, P1's denominator carries the monomorphic tree's count (`coverage.loops.mono`), and P2's source-to-CPS link is a row figure: `Compiler_cps` records the source variable each release frees, `LinearityCheck` counts its uses, and the script requires `edges == uses` (`coverage.releases.sources`). |
 | **`UL6`** | **Partial (layout half and transfer certificate landed)** | Baseline `clif.mm0`, `isa.mm0`, `mlir_pass.mm0`, `layout_certificate.mm0`, `COMPOSITION.md` exist in `../australVM`. The layout half is closed: `../timepiece/Layout.lean` carries ten `rfl` certificates — the list/layout bijectivity family and the bank-conflict family's composition with every bank rotation (`swizzle_rotations`, `swizzle_composition`) — re-verified in nanoda and re-emitted as `mm0/layout_certificate.{mm0,mm1}` (39 term/def, 29 ax/thm; trust split 5 structural / 5 grounded). The two image facts the per-shape instances used to check are now general theorems — `row_image_eq` (row image `m/gcd(a,m)`) and `grid_image_eq` (grid image `m/gcd(a,b,m)`), both proper subgroups for every `(a, b, m)` with `0 < m`. They are in the pinned export and nanoda-checked, but not certificates: `mm0-c` checks a closed Bool reduction and `cic.mm0`'s `teq` layer has no induction, so the artifact names them on its generated `-- not-certified:` line instead of shrinking its certificate set silently. The transfer half's certificate is landed: [transfer.mm0](../australVM/mm0/proof_chain/transfer.mm0) + `.mm1` state and prove `SourceSafe ∧ Refines ⇒ TargetSafe` for the two residual lowerings (`cpu_admit` CLIF→ISA, `gpu_admit` MLIR→target) as an axiom-free fragment assembled over PC02's word theory and PC03's relation (`clamp_chain_cpu_hi`/`clamp_chain_gpu_hi` spend PC03's `edge_src_ir` as the chain's first hop; 22 theorems, assembled `3 sorts, 28 term/def, 50 ax/thm`). The certificate carries **states, not words**: a state is PC02's `Mem` (one word per index), the lowering is `*_admit_state`, and `cpu_state_cell_hi`/`gpu_state_cell_hi` plus `state_frame_{cpu,gpu}_hi` cover every cell of it — the cells the lowering rewrites by the edge, the rest by the frame — so one proof instance is a statement about every word the pass carries and no cell is exempt. Its bound is no longer a bare premise: it is the placement plan's two facts (`plan_places` on the lowering's image, `ule plan_ceiling u100` for the plan's ceiling), composed by PC02's `ule_trans` in `plan_ceiling_bound`. Each lowering's edge is a `lowering` edge in [trusted_edges.json](../australVM/mm0/trusted_edges.json), whose producer list names the plan (`HardwareBoundsGate`), cross-checked against the certificate's `-- edge:` markers by [check-trusted-edges](../australVM/scripts/check-trusted-edges); [ul6-transfer](../australVM/scripts/ul6-transfer) checks the assembly, refuses six mutations of the plan premises/edge/proof (weakened ceiling, ceiling past the model, plan premise at the source word instead of the image, wrong edge, flipped edge, swapped chain hop) and reports a finite necessity witness. [docs/proof/TRANSFER.md](../australVM/docs/proof/TRANSFER.md) records the split. | The plan vocabulary is one ceiling for both edges: the real layout pass has one per buffer and per edge, so `plan_ceiling_<edge>` (and the producer that fills it) is the next refinement. The state's *live* cells are a domain predicate the plan owns (`off + size <= extent` rows), not something this fragment should invent. |
 | **`UL7`** | **Proposed** | [WHYML_CYCLE](docs/WHYML_CYCLE.md) subprocess pattern verified for `trl_u_emit` / `hw_emit`. | Close self-extension round trip (`why3 prove` + `unfer_ocaml.drv` + `mm0-c` + optional `nanoda` `rfl`) for the 4 gates with `UL5` self-bounds. |
-| **`UL8`** | **Partial (`unfer` CI gate landed)** | `scripts/check-ultrafinitist-usmk` CI job in `unfer` runs MM0 + Rust + Why3 + `hwprofile` + `buildgate` + `lrat`/`bvcert`. | Unified 3-workspace CI matrix covering positive `Tent2M` + `CrtFrame` SIRK / PCNL / multi-chip builds and all **N1–N12** negative controls. |
+| **`UL7b`** | **Partial (`UL7b.1` landed: `ocaml2coreir` + `logos iso-ocaml`; DeltaNet UNF/iso and the Nix→AustralVM blueprint were already landed)** | **Landed prerequisites:** `logos/src/deltanet/` ([unf.rs](logos/src/deltanet/unf.rs), [ted.rs](logos/src/deltanet/ted.rs), [translate.rs](logos/src/translate.rs), `logos iso --json`, `uk_austral_unf` / `uk_austral_defeq`), [examples/nix-pkg/](../australVM/examples/nix-pkg/README.md) (`14` pairs, `13` equivalent + `1` declared mismatch + mutation/linker controls + `avm-pkg` signed cells + `load --exec`), [deltanet_plugin.ml](../australVM/lib/deltanet_plugin.ml), [check-deltanet-conversion](../australVM/scripts/check-deltanet-conversion), [check-deltanet-fold-mm0](../australVM/scripts/check-deltanet-fold-mm0), and [authorize_gate.mlw](../australVM/lib/why3_plugin/authorize_gate.mlw) + [unfer_ocaml.drv](../australVM/lib/why3_plugin/unfer_ocaml.drv). `UL7b.1` is landed in `unfer`: `logos/src/ocaml_front.rs` (`ocaml2coreir`, closed fragment, refusals by name) and `logos iso-ocaml <a.ml> <b.aum> [--entry f] [--json]` / `--manifest pairs.json`, with `logos/testdata/ocaml_iso/` (`2` equivalent pairs + `1` declared mismatch) and unit controls for a 1-literal mutation (exit `1`), a swapped argument call site (`h(p1, p0)`), a port-sort mismatch and an out-of-fragment source (exit `2`). Gated by `scripts/check-ultrafinitist-usmk` §7. | A1 no-wrap `.mlw` contract template; untrusted LLM synthesis-and-verify loop emitting `avm-pkg` derivations keyed by `unf_hash_ml`; anchor ports (`authorize_gate`, `Tent2M`/`CrtFrame`/`decideGram`, PCNL witness checks) — the extracted modules recurse over lists, so the anchor work starts by extending the fragment (list carrier, bounded folds), not by relaxing the refusal; translator entries in `trusted_edges.json` (**N13.4**). |
+| **`UL8`** | **Partial (`unfer` CI gate landed)** | `scripts/check-ultrafinitist-usmk` CI job in `unfer` runs MM0 + Rust + Why3 + `hwprofile` + `buildgate` + `lrat`/`bvcert`. | Unified 3-workspace CI matrix covering positive `Tent2M` + `CrtFrame` SIRK / PCNL / `UL7b` OCaml↔AustralVM DeltaNet equivalence + `avm-pkg load --exec` / multi-chip builds and all **N1–N13** negative controls. |
 
 ### 4.2 Detailed Remaining Work Packets (`UL0–UL8`)
 
@@ -752,7 +858,7 @@ recognizer have **landed** (`UL4b`).
   `StackMax`, each refused when the host declared no ceiling. P2/P4 have no pre-lowering anchor
   (their subjects are `Discard`s and functions the lowering creates), which the docs state rather
   than imply.
-- **`UL6`–`UL8` (Backend Composition, Why3 Self-Extension & Cross-Repo CI):** The
+- **`UL6` (Partial — layout and transfer certificates landed):** The
   `SourceSafe ∧ Refines ⇒ TargetSafe` transfer certificates exist for the two residual lowerings
   (`mm0/proof_chain/transfer.mm0`, with `clif.mm0`, `isa.mm0`, `mlir_pass.mm0` and
   `layout_certificate.mm0` as the models they name, and the bound laws in `trusted_edges.json`);
@@ -760,16 +866,45 @@ recognizer have **landed** (`UL4b`).
   plan's ceiling inside the model's bound, composed by PC02's `ule_trans`) and the statement is
   made about a state, not one word per state (`Mem` + per-cell `refines_*_cell`/`frames_*_cell`).
   Still open: split the single plan ceiling per buffer/edge and give the state's live cells the
-  plan's domain predicate; then close the
-  Why3 subprocess extraction + `mm0-c` + optional pure-`rfl` `nanoda` round trip for all 4 compiler
-  gates under `UL5` self-bounds, and run the unified 3-workspace **N1–N12** CI matrix.
+  plan's domain predicate.
+- **`UL7` (Why3 self-extension round trip):** Close the Why3 subprocess extraction + `mm0-c` +
+  optional pure-`rfl` `nanoda` round trip for all 4 compiler gates under `UL5` self-bounds.
+- **`UL7b` (Proposed — Why3-OCaml ↔ LLM-AustralVM DeltaNet Equivalence & Property Transfer):**
+  1. **`UL7b.1` (landed 2026-12-12 — `ocaml2coreir` & `logos iso-ocaml`):**
+     [logos/src/ocaml_front.rs](logos/src/ocaml_front.rs) lowers the closed `OCaml-DN` fragment to
+     `CoreIR` alongside [logos/src/translate.rs](logos/src/translate.rs) and refuses everything
+     outside it by name (unbounded recursion, `if`/`match`, list/option/ref carriers, `/`, float
+     arithmetic, non-linear binders) at exit `2`; `logos iso-ocaml <a.ml> <b.aum> [--entry f] [--json]`
+     and `--manifest pairs.json` compare with the checked witness and distinguish *different* (exit
+     `1`) from *could not compare* (exit `2`), as the `dnx-verify` workflow does. What remains here
+     is a wider fragment, not a different mechanism: the extracted anchor modules recurse over
+     lists.
+  2. **`UL7b.2` (A1 no-wrap `.mlw` contract alignment):** Require explicit A1 range postconditions
+     (`|v| < 2^62` / `n <= cap`) on `.mlw` specs targeting `UL7b` so Why3 `int`, OCaml 63-bit
+     `int`, and DeltaNet `Add64` coincide identically (`LIQUID.md §8.5`,
+     [check-deltanet-conversion](../australVM/scripts/check-deltanet-conversion)).
+  3. **`UL7b.3` (Untrusted LLM synthesis-verify loop & signed `avm-pkg` build):** Generate candidate
+     AustralVM `.aui`/`.aum` modules using an untrusted LLM loop, admit only when `logos iso-ocaml`
+     returns `equivalent: true`, `verified: true`, and a complete port-ordered bijection witness
+     `witness` (**N13**), then compile (`TotalityCheck`, `UltrafinitistGate`, `HardwareBoundsGate`)
+     and package via `avm-pkg build --plan --for` recording `sources = [<verified OCaml net digest>]`
+     in `plan.json` and executing under `avm-pkg load --exec`, complete with a declared-mismatch
+     pair, a 1-literal mutation test (exit `1`), and a swapped-argument test (`acc_two p1 p0 p2`).
+  4. **`UL7b.4` (Why3-proved anchor ports & MM0 replay):** Translate and verify three concrete
+     Why3-proved modules — `authorize_gate` ([authorize_gate.mlw](../australVM/lib/why3_plugin/authorize_gate.mlw)
+     subset check), `Tent2M`/`CrtFrame`/`decideGram` rational checkers, and PCNL simplex/KL witness
+     routines — plus MM0 proof replay via [check-deltanet-fold-mm0](../australVM/scripts/check-deltanet-fold-mm0)
+     / [check-deltanet-conversion](../australVM/scripts/check-deltanet-conversion).
+- **`UL8` (Cross-Repo CI Matrix):** Run the unified 3-workspace CI matrix covering positive
+  `Tent2M`, `CrtFrame`, PCNL, `UL7b` OCaml↔AustralVM DeltaNet equivalence + `avm-pkg load --exec`,
+  multi-chip builds, and all **N1–N13** negative controls.
 
 ---
 
-## 5. Explicit Negative Controls & Non-Claims (`N1–N12`)
+## 5. Explicit Negative Controls & Non-Claims (`N1–N13`)
 
 Any implementation claiming compliance with this plan **must fail verification** if it violates
-any of controls **N1–N12**:
+any of controls **N1–N13**:
 
 - **N1 — Completeness overclaim on unbounded inputs:** Never claim ultrafinitist completeness over full
   Austral `T1–T5` modules containing unbounded `List[T]` folds (PCP) or unbounded `Int * Int`
@@ -835,6 +970,21 @@ any of controls **N1–N12**:
   4. imports the non-ultrafinitist unbounded prime/CRT existence theorems (`exists_crtSystem_gt`)
      into `ultrafinitist_usmk.mm0`, or treats enlarging `(k, P, S)` as a physical cutoff
      refinement (`crt_precision_not_continuum`).
+- **N13 — Unverified LLM translation, bare-digest DeltaNet claims, silent integer-width mismatch,
+  or unrecorded translator TCB (`UL7b`):** Reject any Why3-OCaml → AustralVM workflow that:
+  1. accepts an LLM-generated AustralVM module on unit tests or bare `unf_hash` equality without a
+     checked bijective isomorphism witness `π` (`witness_ok`, `verified: true`) covering every
+     declared input/output port in order;
+  2. omits A1 no-wrap range postconditions (`|v| < 2^62` or explicit `n <= cap`) from the Why3 `.mlw`
+     source, letting Why3 `int`, OCaml 63-bit `int` ([unfer_ocaml.drv](../australVM/lib/why3_plugin/unfer_ocaml.drv)),
+     and DeltaNet `Add64` diverge;
+  3. silently drops or approximates unsupported OCaml constructs (mutation, exceptions, unbounded
+     recursion) in `ocaml2coreir` rather than exiting `2` (`could not compare`);
+  4. passes a declared-mismatch pair, fails to distinguish a 1-literal mutation (must report
+     `different`, exit `1` rather than exit `2`) or swapped argument (`acc_two p1 p0 p2`), or omits
+     the `ocaml2coreir`/`austral2coreir`/reducer trusted edges from `trusted_edges.json`; or
+  5. misrepresents DeltaNet extensional equivalence as a proof of Austral linearity, `MemSpace`/register
+     bounds (`UL4b`), or `avm-pkg` capability isolation.
 
 ---
 
@@ -846,4 +996,5 @@ any of controls **N1–N12**:
 | **Double state width (`2M` vs. `M+1`) and mirror fold-back (`k >= M`)** | Tent representation requires `Fin (2 * M) → ℚ` vectors (`(2*M)*sizeof(f64)` bytes) and raw `a_M† a_M` folds mirror states back to `2M - k`. | Track `(2*M)` byte footprints directly in `hwprofile.rs`/`buildgate.rs` SMEM checks (**UL4b**); statically forbid `a†a` on `k >= M` via `TentEnergyOp` / `MirrorHamiltonian` (**N6**) and contract mirror errors via `tentShiftInvert_mirror_bound`. |
 | **Temporary legacy ladder drift in `usmk.rs` & tests** | *Closed 2026-12-08:* `LadderKind` is the single `Tent2M` variant, N11 admission and decode refusals are tested, and the tile fixture is `tent_2m_tile` with `tent_2m_tile_beyond_smem_fails` as its oversize control. | Any re-introduction of a second ladder variant must come with an N11 refusal path and a new `admit` case; `usmk_validation.rs` fails otherwise. |
 | **CRT dynamic-range growth (`P = ∏ m_i` vs. `B = 2^62` and SRAM bytes)** | Increasing `S_m >= m / F₀` and avoiding wraparound (`2 S \|x\| + 1 < P`) requires `k = O(log P)` moduli (`two_pow_le_modulus` in `ChapterSirkCrtPrecision`), where `P` itself exceeds `2^62` while per-modulus hardware buffers grow as `(2 * M) * k * sizeof(word)`. | Keep unbounded `exists_crtSystem_gt` in the external `../timepiece` Lean meta-theory; keep per-modulus machine channels `r_i ∈ [0, m_i)` strictly inside `m_i < 2^62` (`B`) without materializing `P` in one `Int64`; and price `(2 * M) * k * sizeof(word)` in `hwprofile.rs`/`buildgate.rs` under **UL3b** / **N12**. |
+| **Why3 `int` / OCaml `int` / DeltaNet `Add64` width divergence & `OCaml-DN` fragment limits (`UL7b`)** | Measured in `LIQUID.md §8.5` (`unfer_ocaml.drv` 63-bit OCaml `int` wraps before `Z`), `check-deltanet-conversion` (`1024` embedding cap between `Add64` and MM0 Peano `+`), and `PLAN_avm_pkg.md §4.16` (translator subset initially omits `if` / full statement grammar). | Require explicit A1 no-wrap range postconditions on every `.mlw` spec targeting `UL7b` (**N13.2**); enforce loud exit-2 refusals on unsupported `OCaml-DN` / `Austral` forms (**N13.3**); and extend `CoreIR` incrementally (conditionals + finite-tag ADTs + bounded folds) under MM0 fold/conversion replay and declared-mismatch controls. |
 | **Pass-to-ledger trust gap (`UL5`)** | `refinement_ledger.mm0` proves the P2/P3 arithmetic cores and P1/P2/P3/P4/P5/P6 rows now come from the build, and the pass-emission edge they depend on is recorded in [`mm0/trusted_edges.json`](../australVM/mm0/trusted_edges.json), gated by [`scripts/check-trusted-edges`](../australVM/scripts/check-trusted-edges) (paths must exist, exactly one `pass_emission` edge over `mm0/rows`, every P5 `origin` resolved against a declared bridge edge). Row completeness is checked at the producer's edge as far as the document itself allows: every counted group a rows file reports needs its own denominator — including one reported empty — so `"loops": []` with no loop coverage, or a `coverage` object that names another group, is refused instead of read as "there were none" (52/52 selftest cases). P1's own denominator is anchored outside the CPS: `coverage.loops.mono` is the monomorphic tree's loop count and must equal `visited`, so a lowering that dropped a loop is refused rather than producing a smaller figure that still adds up. What remains cannot be closed by a denominator at all — P2's `uses` half is a row figure paired at the producer, and P1's runtime-bound rows state a symbol plus an offset rather than a number — so `UL5` remains proposed on the *universal* reading, not on a missing figure. | Keep negative controls in `RefinementCounterexamplesTest.ml` mandatory in CI until row completeness has a producer-side check. |

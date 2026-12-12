@@ -176,4 +176,27 @@ echo "  ok: DIMACS + LRAT (RUP) certificate re-checked from text; tampered proof
 echo "  ok: the certificate is written next to the module and re-checks from the files"
 echo "  ok: E6002/E6003/E6009/E6010/E6029 goals certify; an out-of-SKU Austral module is not emitted"
 
+# ── 7. UL7b — the OCaml-DN front end and the conversion check ───────────────
+# `logos iso-ocaml` lowers a `why3 extract` module and an AustralVM module into
+# CoreIR, reduces both, and relates them with the checked isomorphism witness.
+# The unit tests cover the positive pair, the one-literal mutation (which must
+# be *different*, exit 1, not "could not compare") and the swapped-argument
+# call site; the CLI run here re-checks the pinned manifest through the binary,
+# and the swapped pair below is required to report exactly exit 1.
+"$CARGO" test -p logos --lib 'ocaml_front::'
+"$CARGO" test -p logos --lib 'iso_ocaml_tests::'
+"$CARGO" run -q -p logos --bin logos -- iso-ocaml \
+    --manifest logos/testdata/ocaml_iso/pairs.json >/dev/null
+set +e
+"$CARGO" run -q -p logos --bin logos -- iso-ocaml \
+    logos/testdata/ocaml_iso/sub.ml logos/testdata/ocaml_iso/SubSwapped.aum \
+    >/dev/null 2>&1
+SWAPPED_STATUS=$?
+set -e
+if [ "$SWAPPED_STATUS" -ne 1 ]; then
+    echo "  error: the swapped-argument pair exited $SWAPPED_STATUS; expected 1 (different)." >&2
+    exit 1
+fi
+echo "  ok: ocaml2coreir + logos iso-ocaml (witness, mutation, swapped argument, fragment refusals)"
+
 echo "[check-ultrafinitist-usmk] all checks passed"
