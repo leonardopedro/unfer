@@ -304,6 +304,35 @@ if [ -f "$CRT_ANCHOR" ]; then
 else
     echo "  note: $CRT_ANCHOR is absent; the crt_frame anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
 fi
+
+# The fourth `UL7b.4` anchor: the tent ladder's §8 Mehler-order theorem, stated
+# cross-multiplied by `M^6` (`(M-6)·M⁵ <= (M-1)⁶`) so nothing divides and nothing
+# is a float, with the ladder's `M >= 8` decided in the body. It is the anchor
+# that measures the duplicator *chain*: `m` is read thirteen times, so the net
+# carries twelve nested `Clone` agents. The mutant moves the threshold to 7, a
+# rung the theorem refuses, and has to be *different* (exit 1), not "could not
+# compare" (exit 2).
+TENT_ANCHOR="../australVM/lib/tent2m.ml"
+if [ -f "$TENT_ANCHOR" ]; then
+    if ! cmp -s "$TENT_ANCHOR" logos/testdata/ocaml_iso/tent2m.ml; then
+        echo "  error: logos/testdata/ocaml_iso/tent2m.ml is not the pinned extraction." >&2
+        exit 1
+    fi
+    "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$TENT_ANCHOR" \
+        logos/testdata/ocaml_iso/Tent2M.aum --entry tent_mehler_ok >/dev/null
+    set +e
+    "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$TENT_ANCHOR" \
+        logos/testdata/ocaml_iso/Tent2MMutant.aum --entry tent_mehler_ok >/dev/null 2>&1
+    TENT_MUTANT_STATUS=$?
+    set -e
+    if [ "$TENT_MUTANT_STATUS" -ne 1 ]; then
+        echo "  error: the tent2m mutant exited $TENT_MUTANT_STATUS; expected 1 (different)." >&2
+        exit 1
+    fi
+    echo "  ok: the tent2m anchor compares (cross-multiplied Mehler bound, 13 duplicator copies); the mutant is exit 1"
+else
+    echo "  note: $TENT_ANCHOR is absent; the tent2m anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
+fi
 # N13.4's ledger entry lives in `../australVM`, and its consumer script replays
 # the pinned report there (ports, both hashes, the witness pair list, the
 # not-lowered list) plus its own mutation controls. Run it from here so the
