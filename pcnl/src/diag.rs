@@ -9,7 +9,7 @@
 //! * `split_rhat_rank`, `ess_bulk`, `ess_tail` — the rank-normalised
 //!   split/folded `R̂` and the bulk/tail ESS of
 //!   [Vehtari et al. (2021)](https://arxiv.org/abs/1903.08008), which do not
-//!   assume near-normal draws and are the form `RESEARCH_PLAN.md` §R0.3 names
+//!   assume near-normal draws and are the form `RESEARCH_PCNL.md` §R0.3 names
 //!   as the gate.
 //!
 //! **A frozen trace is a failure, not a good score.**  Before 2026-11-08 a

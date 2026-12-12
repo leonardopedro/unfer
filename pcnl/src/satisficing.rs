@@ -11,7 +11,7 @@
 //! the term grows and pushes the configuration back in.
 //!
 //! The three hinge families (`Softplus` and `Huberized` are the two named in
-//! `RESEARCH_PLAN.md` §14.1; `FlatSoftplus` is the inner-plateau variant R15.3d
+//! `RESEARCH_PCNL.md` §14.1; `FlatSoftplus` is the inner-plateau variant R15.3d
 //! needed):
 //!
 //! * [`Hinge::Softplus`] — `ψ_δ(u) = δ·log(1 + e^{u/δ})`, strictly positive

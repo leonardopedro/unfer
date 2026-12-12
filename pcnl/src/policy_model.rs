@@ -12,7 +12,7 @@
 //!
 //! with `N` counting **transitions** (see [`DtPotential::n_terms`]) while the
 //! independent unit of the data is the *trajectory* — the distinction
-//! `RESEARCH_PLAN.md` §R7.1 requires every DT cell to state.
+//! `RESEARCH_PCNL.md` §R7.1 requires every DT cell to state.
 //!
 //! # Sequence layout
 //!
@@ -529,7 +529,7 @@ pub fn dt_loss(
 /// `NormGrad::Exact` is the convention whose gradient agrees with a finite
 /// difference of [`dt_loss`]; the `Stopped` convention keeps the Frobenius
 /// denominators constant and is what every recorded anchor was trained with
-/// (`RESEARCH_PLAN.md` §R0.1).  The classifier's `grad_phi` takes the same
+/// (`RESEARCH_PCNL.md` §R0.1).  The classifier's `grad_phi` takes the same
 /// decision for the same reason, so the two potentials are read the same way.
 pub fn dt_loss_and_grad(
     theta: &Tensor,

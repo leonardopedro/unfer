@@ -30,7 +30,7 @@ pub fn normalize_last(x: &Tensor) -> Result<Tensor> {
 /// every number recorded before this date — anchors included — was produced
 /// with the stopped form, and it is the map `NormGrad::Stopped` reproduces.
 /// Use [`normalize_fro_with`] with `NormGrad::Exact` wherever a *gradient*
-/// claim is being made (§R0.1 of `RESEARCH_PLAN.md`); the two agree on values
+/// claim is being made (§R0.1 of `RESEARCH_PCNL.md`); the two agree on values
 /// to f32 rounding and differ only in the radial term, whose measured size is
 /// pinned by `tests/numerics.rs::stopped_gradient_bias_is_the_radial_term`.
 pub fn normalize_fro(w: &Tensor) -> Result<Tensor> {

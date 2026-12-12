@@ -227,7 +227,7 @@ pub fn forward(
 /// normalisations.  `NormGrad::Exact` differentiates the map as written and is
 /// the form whose gradient agrees with a finite difference of the loss; the
 /// default keeps the stopped denominator every recorded anchor was trained
-/// with (`RESEARCH_PLAN.md` §R0.1).
+/// with (`RESEARCH_PCNL.md` §R0.1).
 pub fn forward_norm(
     theta: &Tensor,
     shapes: &Shapes,

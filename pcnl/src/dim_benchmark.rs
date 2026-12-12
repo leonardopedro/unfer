@@ -13,7 +13,7 @@
 //! `1 − ρ` is the complement pCN gap. The point is that the constant contains
 //! `n` nowhere: growing the complement preserves the bound exactly, at a
 //! per-step cost that does grow. That is the *first* dimension claim in
-//! `RESEARCH_PLAN.md` §R8.2, and it is deliberately separated from any coupled
+//! `RESEARCH_PCNL.md` §R8.2, and it is deliberately separated from any coupled
 //! target (whose deterministic sweep need not be reversible).
 //!
 //! The informed block is

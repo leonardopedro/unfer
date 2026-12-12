@@ -17,7 +17,7 @@
 //!
 //! The low-rank summary was measured as an alternative, not adopted as the
 //! default: at a full replay budget it preserved old classes no better than the
-//! diagonal summary and cost final accuracy.  See R11 in `RESEARCH_PLAN.md`.
+//! diagonal summary and cost final accuracy.  See R11 in `RESEARCH_PCNL.md`.
 
 use crate::subspace::{AffineSubspace, Basis, SubspaceError, pca_basis};
 use std::fmt;

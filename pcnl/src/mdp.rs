@@ -59,7 +59,7 @@
 //! test, not a comment.
 //!
 //! Two corpora from the *same* environment but different behaviour policies are
-//! this track's version of the anchor experiment (`RESEARCH_PLAN.md` §R7.0):
+//! this track's version of the anchor experiment (`RESEARCH_PCNL.md` §R7.0):
 //! changing the corpus changes the DT's prior mean, which R2n–R2s measured as
 //! the largest lever on the predictive.  The sampler dials are not where that
 //! variation belongs.

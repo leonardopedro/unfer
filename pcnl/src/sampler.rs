@@ -459,7 +459,7 @@ mod tests {
     }
 
     /// Where the implemented clamp and the mathematical power law part company
-    /// (`RESEARCH_PLAN.md` §R0.2).  Two claims, both checkable:
+    /// (`RESEARCH_PCNL.md` §R0.2).  Two claims, both checkable:
     /// the crossover formula is the one `beta_at` obeys, and at every schedule
     /// this crate actually runs the crossover is ~10¹⁴ steps away, so the two
     /// laws agree bit-for-bit over the run.

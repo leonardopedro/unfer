@@ -16,7 +16,7 @@
 //!
 //! The point of the module is to make the D3 budget arithmetic checkable, not to
 //! certify the crate's SG-pCNL branch: that branch's step, floor, schedule and
-//! rounding remain separate theorem IDs (`RESEARCH_PLAN.md` §R8.3). In
+//! rounding remain separate theorem IDs (`RESEARCH_PCNL.md` §R8.3). In
 //! particular a nonzero invariant-variance bias is a property of the *ideal
 //! real-arithmetic* kernel here; an `f32` rounding-to-statistical-error bridge is
 //! a different claim and is not made.

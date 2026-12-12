@@ -1,7 +1,7 @@
 //! R14/P2 — intra-basin SWA (online averaging, interpolation barriers, output
 //! means).
 //!
-//! `RESEARCH_PLAN.md` §14.2 states the two boundaries this module keeps
+//! `RESEARCH_PCNL.md` §14.2 states the two boundaries this module keeps
 //! explicit:
 //!
 //! 1. constant-LR SGD is not automatically scalar-temperature Langevin, so a
