@@ -47,6 +47,10 @@
 //!     chain), which is exactly where the Austral side's `clone …;` statement
 //!     sits. It is the same agent on both sides, so a duplicated value still
 //!     compares net-for-net instead of being a second, weaker mechanism.
+//!     Several binders of one function may each be read more than once: an
+//!     enclosing binder's copies are renamed *through* an already inserted
+//!     `Clone`, so each binder gets its own duplicator and a function with two
+//!     twice-read parameters lowers instead of being refused.
 //!
 //! Refused, with the reason in the error: any `let rec` that is not the fold
 //! shape above (non-list recursion, two recursive calls, a recursive call with
@@ -1949,8 +1953,21 @@ fn rename_uses(term: &CoreIR, name: &str, copies: &mut impl Iterator<Item = Id>)
         CoreIR::Drop(id, body) => {
             CoreIR::Drop(id.clone(), Box::new(rename_uses(body, name, copies)))
         }
-        // Not reachable from the parser, like `share`'s case above.
-        CoreIR::Clone(..) => term.clone(),
+        // A `Clone` a previous `share_uses` inserted is on the way to the uses
+        // of an enclosing binder, so the rename has to pass through it: its
+        // source is one read like any other, and its body carries the rest.
+        // Leaving it alone was the bug that made a second duplicated binder
+        // look unread — its copies were named, but nothing was wired to them.
+        CoreIR::Clone(orig, first, second, body) => CoreIR::Clone(
+            if orig == name {
+                next(copies)
+            } else {
+                orig.clone()
+            },
+            first.clone(),
+            second.clone(),
+            Box::new(rename_uses(body, name, copies)),
+        ),
     }
 }
 
@@ -2328,6 +2345,41 @@ mod tests {
             "the second duplicator is fed by the first's copy, got {}",
             inner
         );
+    }
+
+    #[test]
+    fn two_duplicated_binders_each_get_their_duplicator() {
+        // `d` and `q` are both read twice. The second duplicator is inserted
+        // around a term that already contains the first, so the rename for the
+        // outer binder has to pass *through* that `Clone` — otherwise the
+        // outer copies are named but never wired and the binder reads as
+        // unused, which is the refusal this used to hit.
+        let f = parse_function("let f (d: int) (q: int) : bool = d > 0 && q >= 0 && d < q")
+            .unwrap_or_else(|e| panic!("two duplicated binders: {e}"));
+        let CoreIR::Lam(d, rest) = &f.term else {
+            panic!("a parameter is a lambda");
+        };
+        assert_eq!(d, "d");
+        let CoreIR::Lam(q, rest) = rest.as_ref() else {
+            panic!("the second parameter is the second lambda, got {rest}");
+        };
+        assert_eq!(q, "q");
+        // Both duplicators sit inside both binders, the outer binder's first.
+        let CoreIR::Clone(d_source, d_first, d_second, rest) = rest.as_ref() else {
+            panic!("`d` is read twice, so it is duplicated, got {rest}");
+        };
+        assert_eq!(d_source, "d");
+        let CoreIR::Clone(q_source, q_first, q_second, body) = rest.as_ref() else {
+            panic!("`q` is read twice, so it is duplicated, got {rest}");
+        };
+        assert_eq!(q_source, "q");
+        // Each copy is read exactly once and the binder itself only as the
+        // duplicator's source, which is the one-wire-per-binder shape.
+        for copy in [d_first, d_second, q_first, q_second] {
+            assert_eq!(occurrences(body, copy), 1, "`{copy}` is read once");
+        }
+        assert_eq!(occurrences(rest, d), 0, "`d` reaches the body only as a copy");
+        assert_eq!(occurrences(body, q), 0, "`q` reaches the body only as a copy");
     }
 
     #[test]
