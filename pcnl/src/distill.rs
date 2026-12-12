@@ -65,6 +65,240 @@ pub fn ensemble_probs(members: &[Vec<f64>]) -> Result<Vec<f64>, String> {
     Ok(mean)
 }
 
+/// How members are combined into the ensemble predictive.
+///
+/// Exactly one variant is active in `pcnl/RESEARCH_PLAN.md` (2026-12-11d): the
+/// equal-weight mean of member *probabilities*. Logit averaging/pooling and the
+/// exponential, Wilks and inverse-entropy rules exist below as names only so a
+/// reader can reject them by name; [`CombinationRule::from_label`] refuses every
+/// one of them. They are paused — in no grid, comparator or gate — and may return
+/// only by an explicit plan amendment predeclaring a gate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CombinationRule {
+    /// $p_\text{prior}(y\mid x)=\frac1M\sum_k p_k(y\mid x)$, each member at $1/M$.
+    EqualProbability,
+}
+
+impl CombinationRule {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::EqualProbability => "equal-probability",
+        }
+    }
+
+    /// The recorded label for a paused rule, for error messages and logs.
+    pub const PAUSED_LABELS: &'static [&'static str] = &[
+        "logit-weighted",
+        "logit-averaged",
+        "logit-pooled",
+        "exponential",
+        "wilks",
+        "inverse-entropy",
+    ];
+
+    pub fn from_label(s: &str) -> Result<Self, String> {
+        match s {
+            "equal-probability" | "equal" => Ok(Self::EqualProbability),
+            paused if Self::PAUSED_LABELS.contains(&paused) => Err(format!(
+                "combination rule {paused:?} is paused in RESEARCH_PLAN.md (2026-12-11d); \
+                 the ensemble predictive is the equal-weight probability mean"
+            )),
+            other => Err(format!("unknown combination rule {other:?}")),
+        }
+    }
+}
+
+/// Stage 2 of `pcnl/RESEARCH_PLAN.md` — the record of how the prior predictive
+/// $p_\text{prior}$ was formed from the member ensemble.
+///
+/// The rule is fixed by construction: members are temperature-calibrated
+/// individually (`temperatures`, fitted on a calibration split only and clipped
+/// to $[0.5,5]$), turned into probability distributions, and averaged with
+/// weight $1/M$ each — the ensemble read as a statistical sample. Logits are
+/// never averaged across members and no member is weighted by fit, entropy or
+/// any other score. The mean is then smoothed,
+/// $p\leftarrow(1-\epsilon)p+\epsilon/|\mathcal{Y}|$.
+///
+/// `identity()` is the checkable half (same pattern as
+/// [`crate::manifest::DistillManifest`]): it changes whenever the base, member
+/// seeds, count, temperatures, $\epsilon$ or combination rule changes, so a
+/// student distilled from a different prior cannot present as a replay.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EnsemblePrior {
+    base_id: String,
+    member_seeds: Vec<u64>,
+    epsilon: f64,
+    temperatures: Vec<f64>,
+    combination: CombinationRule,
+}
+
+impl EnsemblePrior {
+    /// Temperature clip of Stage 2 item 1: fitted grid points outside
+    /// $[0.5, 5]$ are clipped, never silently used raw.
+    pub const TEMP_MIN: f64 = 0.5;
+    pub const TEMP_MAX: f64 = 5.0;
+
+    pub fn new(
+        base_id: impl Into<String>,
+        member_seeds: Vec<u64>,
+        epsilon: f64,
+    ) -> Result<Self, String> {
+        if member_seeds.is_empty() {
+            return Err("distill: an EnsemblePrior needs at least one member seed".into());
+        }
+        if !epsilon.is_finite() || !(0.0..1.0).contains(&epsilon) {
+            return Err(format!(
+                "distill: epsilon {epsilon} outside [0, 1); 1 would erase the predictive"
+            ));
+        }
+        let m = member_seeds.len();
+        Ok(Self {
+            base_id: base_id.into(),
+            member_seeds,
+            epsilon,
+            temperatures: vec![1.0; m],
+            combination: CombinationRule::EqualProbability,
+        })
+    }
+
+    pub fn base_id(&self) -> &str {
+        &self.base_id
+    }
+
+    pub fn member_seeds(&self) -> &[u64] {
+        &self.member_seeds
+    }
+
+    pub fn m(&self) -> usize {
+        self.member_seeds.len()
+    }
+
+    pub fn epsilon(&self) -> f64 {
+        self.epsilon
+    }
+
+    pub fn temperatures(&self) -> &[f64] {
+        &self.temperatures
+    }
+
+    pub fn combination(&self) -> CombinationRule {
+        self.combination
+    }
+
+    /// Fit each member's temperature on calibration rows only
+    /// (`member_cal_logits[m][row][class]`), via [`fit_temperature`], clipped to
+    /// $[0.5, 5]$. Test rows must never enter here (plan §5).
+    pub fn fit_temperatures(
+        &mut self,
+        member_cal_logits: &[Vec<Vec<f64>>],
+        labels: &[usize],
+    ) -> Result<(), String> {
+        if member_cal_logits.len() != self.m() {
+            return Err(format!(
+                "distill: {} members but {} calibration logit sets",
+                self.m(),
+                member_cal_logits.len()
+            ));
+        }
+        let mut fitted = Vec::with_capacity(self.m());
+        for logits in member_cal_logits {
+            let (t, _) = fit_temperature(logits, labels)
+                .ok_or("distill: temperature fit failed on a member's calibration rows")?;
+            fitted.push(t.clamp(Self::TEMP_MIN, Self::TEMP_MAX));
+        }
+        self.temperatures = fitted;
+        Ok(())
+    }
+
+    /// Set temperatures directly (e.g. the uncalibrated control $T\equiv1$, or a
+    /// refit after quantization — Stage 2b item 8, where a refit is mandatory).
+    pub fn set_temperatures(&mut self, temperatures: Vec<f64>) -> Result<(), String> {
+        if temperatures.len() != self.m() {
+            return Err(format!(
+                "distill: {} members but {} temperatures",
+                self.m(),
+                temperatures.len()
+            ));
+        }
+        if temperatures.iter().any(|t| !t.is_finite() || *t <= 0.0) {
+            return Err("distill: temperatures must be finite and positive".into());
+        }
+        self.temperatures = temperatures;
+        Ok(())
+    }
+
+    /// $(1-\epsilon)p + \epsilon/|\mathcal{Y}|$; identity at $\epsilon=0$.
+    pub fn smooth(&self, p: &[f64]) -> Vec<f64> {
+        let k = p.len() as f64;
+        p.iter()
+            .map(|v| (1.0 - self.epsilon) * v + self.epsilon / k)
+            .collect()
+    }
+
+    /// The prior predictive from member **probabilities**: equal-weight mean,
+    /// then smoothing. Each row must be a distribution (non-negative, summing
+    /// to 1); a member supplying logits instead is a caller bug, caught here
+    /// rather than averaged.
+    pub fn predictive_from_probs(&self, member_probs: &[Vec<f64>]) -> Result<Vec<f64>, String> {
+        if member_probs.len() != self.m() {
+            return Err(format!(
+                "distill: {} members but {} probability rows supplied",
+                self.m(),
+                member_probs.len()
+            ));
+        }
+        for p in member_probs {
+            let sum: f64 = p.iter().sum();
+            if !sum.is_finite() || (sum - 1.0).abs() > 1e-3 {
+                return Err(format!(
+                    "distill: member row sums to {sum}, not a probability distribution"
+                ));
+            }
+        }
+        Ok(self.smooth(&ensemble_probs(member_probs)?))
+    }
+
+    /// The prior predictive from member **logits**: each member is calibrated
+    /// by its own $T_k$ into a probability distribution first
+    /// ($p_k=\mathrm{softmax}(z_k/T_k)$), and only then are the probabilities
+    /// averaged with equal weight. Logits themselves are never pooled.
+    pub fn predictive_from_logits(&self, member_logits: &[Vec<f64>]) -> Result<Vec<f64>, String> {
+        if member_logits.len() != self.m() {
+            return Err(format!(
+                "distill: {} members but {} logit rows supplied",
+                self.m(),
+                member_logits.len()
+            ));
+        }
+        let mut probs = Vec::with_capacity(self.m());
+        for (z, &t) in member_logits.iter().zip(&self.temperatures) {
+            probs.push(
+                temperature_probs(z, t).ok_or("distill: a member's logits cannot be calibrated")?,
+            );
+        }
+        self.predictive_from_probs(&probs)
+    }
+
+    /// FNV-1a over the full provenance record (base, seeds, $\epsilon$,
+    /// temperatures, combination rule).
+    pub fn identity(&self) -> u64 {
+        use crate::manifest::Fnv;
+        let mut h = Fnv::new();
+        h.write(b"pcnl/ensemble-prior/v1");
+        h.write(self.base_id.as_bytes());
+        h.write(&[0xff]);
+        for s in &self.member_seeds {
+            h.write(&s.to_le_bytes());
+        }
+        h.write(&self.epsilon.to_bits().to_le_bytes());
+        for t in &self.temperatures {
+            h.write(&t.to_bits().to_le_bytes());
+        }
+        h.write(self.combination.label().as_bytes());
+        h.finish()
+    }
+}
+
 /// `∂/∂z KL(t ‖ softmax(z)) = softmax(z) − t`.
 pub fn softmax_kl_grad(student_logits: &[f64], teacher: &[f64]) -> Result<Vec<f64>, String> {
     let p = softmax(student_logits)?;
@@ -2436,5 +2670,126 @@ mod r15_tests {
         assert!((m[0] - 1.0).abs() < 1e-15);
         // ½(1+0) + ½(1+4) − 1² = 3 − 1 = 2, not the average spread 1.
         assert!((v[0] - 2.0).abs() < 1e-15);
+    }
+
+    #[test]
+    fn ensemble_prior_is_the_equal_weight_probability_mean() {
+        // Sole active rule (2026-12-11d): probabilities at 1/M each, then smoothing.
+        let mut prior = EnsemblePrior::new("ultrabert-20ng4", vec![101, 202], 0.0).unwrap();
+        let p = prior
+            .predictive_from_probs(&[vec![0.9, 0.1], vec![0.1, 0.9]])
+            .unwrap();
+        assert_eq!(p, vec![0.5, 0.5]);
+        // smoothing: (1-eps) p + eps/K, and the result is still a distribution
+        prior = EnsemblePrior::new("ultrabert-20ng4", vec![101, 202], 0.01).unwrap();
+        let p = prior
+            .predictive_from_probs(&[vec![1.0, 0.0], vec![1.0, 0.0]])
+            .unwrap();
+        assert!((p[0] - 0.995).abs() < 1e-15 && (p[1] - 0.005).abs() < 1e-15);
+        assert!((p.iter().sum::<f64>() - 1.0).abs() < 1e-15);
+        // wrong member count / non-distributions are refused, not averaged
+        assert!(prior.predictive_from_probs(&[vec![0.5, 0.5]]).is_err());
+        assert!(
+            prior
+                .predictive_from_probs(&[vec![2.0, 1.0], vec![0.5, 0.5]])
+                .is_err()
+        );
+        assert!(EnsemblePrior::new("b", vec![], 0.0).is_err());
+        assert!(EnsemblePrior::new("b", vec![1], 1.0).is_err());
+        assert!(EnsemblePrior::new("b", vec![1], -0.1).is_err());
+    }
+
+    #[test]
+    fn ensemble_prior_calibrates_each_member_then_averages_probabilities() {
+        // Per-member temperature first, probability averaging second; logits are
+        // never pooled. With T = (1, 1) this must differ from softmax(mean logit)
+        // whenever the members disagree in scale.
+        let mut prior = EnsemblePrior::new("b", vec![1, 2], 0.0).unwrap();
+        let z1 = vec![4.0, 0.0];
+        let z2 = vec![0.0, 0.4];
+        let p = prior
+            .predictive_from_logits(&[z1.clone(), z2.clone()])
+            .unwrap();
+        let p1 = temperature_probs(&z1, 1.0).unwrap();
+        let p2 = temperature_probs(&z2, 1.0).unwrap();
+        let expect = [(p1[0] + p2[0]) / 2.0, (p1[1] + p2[1]) / 2.0];
+        assert!((p[0] - expect[0]).abs() < 1e-15);
+        let mean_logit = vec![(z1[0] + z2[0]) / 2.0, (z1[1] + z2[1]) / 2.0];
+        let pooled = softmax(&mean_logit).unwrap();
+        assert!(
+            (p[0] - pooled[0]).abs() > 0.05,
+            "equal probability mean {p:?} must not be the logit-pooled {pooled:?}"
+        );
+        // a fitted temperature actually moves the member's distribution
+        prior.set_temperatures(vec![2.0, 1.0]).unwrap();
+        let p_hot = prior
+            .predictive_from_logits(&[z1.clone(), z2.clone()])
+            .unwrap();
+        assert!((p_hot[0] - p[0]).abs() > 0.01);
+        assert!(prior.set_temperatures(vec![1.0]).is_err());
+        assert!(prior.set_temperatures(vec![1.0, 0.0]).is_err());
+    }
+
+    #[test]
+    fn ensemble_prior_temperature_fit_clips_to_the_declared_band() {
+        // Calibration rows whose unconstrained optimum sits outside [0.5, 5]:
+        // always-right with huge margins wants T -> 0; always-wrong wants T large.
+        // The record clips to the declared band either way.
+        let mut right = EnsemblePrior::new("b", vec![7], 0.0).unwrap();
+        right
+            .fit_temperatures(&[vec![vec![30.0, 0.0]; 20]], &[0usize; 20])
+            .unwrap();
+        assert!(
+            (right.temperatures()[0] - EnsemblePrior::TEMP_MIN).abs() < 1e-12,
+            "confident-and-right clips to TEMP_MIN, got {}",
+            right.temperatures()[0]
+        );
+        let mut wrong = EnsemblePrior::new("b", vec![8], 0.0).unwrap();
+        let half: Vec<usize> = vec![0usize; 10]
+            .into_iter()
+            .chain(vec![1usize; 10])
+            .collect();
+        wrong
+            .fit_temperatures(&[vec![vec![30.0, 0.0]; 20]], &half)
+            .unwrap();
+        assert!(
+            (wrong.temperatures()[0] - EnsemblePrior::TEMP_MAX).abs() < 1e-12,
+            "confident-and-wrong clips to TEMP_MAX, got {}",
+            wrong.temperatures()[0]
+        );
+    }
+
+    #[test]
+    fn ensemble_prior_identity_covers_every_provenance_field() {
+        let base = EnsemblePrior::new("ultrabert", vec![101, 202], 0.001).unwrap();
+        let id = base.identity();
+        let variants = [
+            EnsemblePrior::new("agnews", vec![101, 202], 0.001).unwrap(),
+            EnsemblePrior::new("ultrabert", vec![101, 303], 0.001).unwrap(),
+            EnsemblePrior::new("ultrabert", vec![101], 0.001).unwrap(),
+            EnsemblePrior::new("ultrabert", vec![101, 202], 0.01).unwrap(),
+            {
+                let mut v = base.clone();
+                v.set_temperatures(vec![1.0, 2.0]).unwrap();
+                v
+            },
+        ];
+        for v in &variants {
+            assert_ne!(v.identity(), id);
+        }
+        assert_eq!(base.identity(), id);
+    }
+
+    #[test]
+    fn paused_combination_rules_are_refused_by_name() {
+        assert_eq!(
+            CombinationRule::from_label("equal-probability").unwrap(),
+            CombinationRule::EqualProbability
+        );
+        for paused in CombinationRule::PAUSED_LABELS {
+            let err = CombinationRule::from_label(paused).unwrap_err();
+            assert!(err.contains("paused"), "{paused}: {err}");
+        }
+        assert!(CombinationRule::from_label("magic").is_err());
     }
 }

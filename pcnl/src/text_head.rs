@@ -632,6 +632,13 @@ pub struct MlpHeadPotential {
     /// so every present class contributes the same total weight; `None` is the
     /// ordinary unweighted mean over rows.
     weights: Option<Vec<f32>>,
+    /// Stage 2b of `pcnl/RESEARCH_PLAN.md`: the nGPT-lite convention, matching
+    /// `model::Variant::Cosine` — the input rows are normalized, each weight
+    /// matrix enters as `W/(‖W‖_F + ε)`, and every hidden activation is
+    /// re-normalized.  The output layer's logits are left unnormalized, because
+    /// a unit-norm logit row would fix the softmax's scale.  Off by default, so
+    /// every pre-Stage-2b number is unchanged.
+    normalize: bool,
 }
 
 impl MlpHeadPotential {
@@ -660,7 +667,23 @@ impl MlpHeadPotential {
             x: table.train_x.clone(),
             y: table.train_y.clone(),
             weights: None,
+            normalize: false,
         })
+    }
+
+    /// Serve this head in the normalized (`model::Variant::Cosine`) convention.
+    ///
+    /// This is a different architecture, not a reparameterisation: the forward
+    /// map sees only the direction of every matrix, so the radial component is a
+    /// gauge direction (Stage 2b, gate G3b(a)).
+    pub fn with_normalization(mut self) -> Self {
+        self.normalize = true;
+        self
+    }
+
+    /// Whether this head uses the normalized convention.
+    pub fn normalized(&self) -> bool {
+        self.normalize
     }
 
     /// Reweight the rows so each present class carries `n / n_present` total
@@ -781,24 +804,101 @@ impl MlpHeadPotential {
         dim: usize,
         classes: usize,
     ) -> candle_core::Result<Tensor> {
+        Self::logits_with(theta, x, hidden, dim, classes, false, NormGrad::Stopped)
+    }
+
+    /// The forward pass with the normalization convention stated explicitly.
+    ///
+    /// `normalize = true` is the Stage 2b nGPT-lite head: input rows on the
+    /// sphere, each matrix used as `Ŵ = W/(‖W‖_F + ε)`, hidden activations
+    /// re-normalized after the non-linearity, and the final logits left
+    /// unnormalized.  `norm` chooses the Frobenius derivative; values agree, so
+    /// only a *training* arm cares.
+    fn logits_with(
+        theta: &Tensor,
+        x: &Tensor,
+        hidden: &[usize],
+        dim: usize,
+        classes: usize,
+        normalize: bool,
+        norm: NormGrad,
+    ) -> candle_core::Result<Tensor> {
         let mut widths = Vec::with_capacity(hidden.len() + 2);
         widths.push(dim);
         widths.extend_from_slice(hidden);
         widths.push(classes);
         let mut at = 0usize;
-        let mut h = x.clone();
+        let mut h = if normalize {
+            crate::normalize::normalize_last(x)?
+        } else {
+            x.clone()
+        };
         for (i, pair) in widths.windows(2).enumerate() {
             let (fin, fout) = (pair[0], pair[1]);
             let w = theta.narrow(0, at, fin * fout)?.reshape((fin, fout))?;
+            let w = if normalize {
+                crate::normalize::normalize_fro_with(&w, norm)?
+            } else {
+                w
+            };
             at += fin * fout;
             let b = theta.narrow(0, at, fout)?;
             at += fout;
-            h = h.matmul(&w)?.broadcast_add(&b)?;
-            if i + 1 < widths.len() - 1 {
-                h = h.tanh()?;
-            }
+            let z = h.matmul(&w)?.broadcast_add(&b)?;
+            h = if i + 1 == widths.len() - 1 {
+                z
+            } else if normalize {
+                crate::normalize::normalize_last(&z.tanh()?)?
+            } else {
+                z.tanh()?
+            };
         }
         Ok(h)
+    }
+
+    /// Softmax probabilities at explicit rows (a calibration or test block, not
+    /// necessarily one of the table's own splits).
+    pub fn proba_rows(
+        &self,
+        theta: &[f32],
+        x: &[f32],
+        rows: usize,
+    ) -> Result<Vec<Vec<f64>>, EmbeddingError> {
+        let expected = self.flat_size();
+        if theta.len() != expected {
+            return Err(EmbeddingError::Shape(format!(
+                "MLP head has {} values, expected {expected}",
+                theta.len()
+            )));
+        }
+        if rows == 0 || x.len() != rows * self.dim {
+            return Err(EmbeddingError::Shape(format!(
+                "expected {rows}×{} rows, got {} values",
+                self.dim,
+                x.len()
+            )));
+        }
+        let dev = Device::Cpu;
+        let x = Tensor::from_vec(x.to_vec(), (rows, self.dim), &dev)
+            .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
+        let t = Tensor::from_vec(theta.to_vec(), expected, &dev)
+            .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
+        let logits = Self::logits_with(
+            &t,
+            &x,
+            &self.hidden,
+            self.dim,
+            self.classes,
+            self.normalize,
+            NormGrad::Stopped,
+        )
+        .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
+        let p = candle_nn::ops::softmax(&logits, D::Minus1)
+            .and_then(|p| p.to_vec2::<f32>())
+            .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
+        Ok(p.into_iter()
+            .map(|row| row.into_iter().map(f64::from).collect())
+            .collect())
     }
 }
 
@@ -888,22 +988,37 @@ impl Potential for MlpHeadPotential {
             Ok(v) => v,
             Err(_) => return f64::INFINITY,
         };
-        MlpHeadPotential::logits(theta, &x, &self.hidden, self.dim, self.classes)
-            .and_then(|logits| self.objective(&logits, &y, &onehot))
-            .and_then(|l| l.to_scalar::<f32>())
-            .map(|l| l as f64)
-            .ok()
-            .filter(|l| l.is_finite())
-            .unwrap_or(f64::INFINITY)
+        MlpHeadPotential::logits_with(
+            theta,
+            &x,
+            &self.hidden,
+            self.dim,
+            self.classes,
+            self.normalize,
+            NormGrad::Stopped,
+        )
+        .and_then(|logits| self.objective(&logits, &y, &onehot))
+        .and_then(|l| l.to_scalar::<f32>())
+        .map(|l| l as f64)
+        .ok()
+        .filter(|l| l.is_finite())
+        .unwrap_or(f64::INFINITY)
     }
 
-    fn mean_grad_with(&self, theta: &Tensor, _norm: NormGrad) -> Option<Tensor> {
+    fn mean_grad_with(&self, theta: &Tensor, norm: NormGrad) -> Option<Tensor> {
         let (x, y) = self.tensors().ok()?;
         let onehot = self.onehot().ok()?;
         let var = Var::from_tensor(theta).ok()?;
-        let logits =
-            MlpHeadPotential::logits(var.as_tensor(), &x, &self.hidden, self.dim, self.classes)
-                .ok()?;
+        let logits = MlpHeadPotential::logits_with(
+            var.as_tensor(),
+            &x,
+            &self.hidden,
+            self.dim,
+            self.classes,
+            self.normalize,
+            norm,
+        )
+        .ok()?;
         let loss = self.objective(&logits, &y, &onehot).ok()?;
         let value = loss.to_scalar::<f32>().ok()?;
         if !value.is_finite() {

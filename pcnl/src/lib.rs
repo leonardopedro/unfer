@@ -63,7 +63,9 @@
 //!   `N·L′(d)·tan d = P − 2` whose left side the sweep prints. §5's
 //!   "no mode anywhere on the sphere" is a comparison of those two numbers.
 
+pub mod adapters;
 pub mod approx_pricing;
+pub mod bayes;
 pub mod budget;
 pub mod certificate;
 pub mod constrained;
@@ -87,6 +89,7 @@ pub mod persist;
 pub mod policy_model;
 pub mod policy_readout;
 pub mod policy_rl;
+pub mod quantize;
 pub mod radial;
 pub mod readout;
 pub mod rl_track;
