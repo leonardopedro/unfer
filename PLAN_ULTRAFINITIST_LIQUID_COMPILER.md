@@ -1017,9 +1017,13 @@ recognizer have **landed** (`UL4b`).
      pinned to [authorize_gate.ocaml_iso.json](../australVM/mm0/fixtures/authorize_gate.ocaml_iso.json)
      and replayed by [check-ocaml-anchor](../australVM/scripts/check-ocaml-anchor) (both entries
      compared field by field, four difference controls — including the branches swapped — and the
-     out-of-fragment refusal checked on a module that still has one). `npu_dma_gate.ml` is now the
-     second anchor on the Phase 1 OCaml baseline (`UL7b.1c` above), compared in the `unfer`
-     manifest; wiring that pair and its fixture into `check-ocaml-anchor` is a `../australVM` change.
+     out-of-fragment refusal checked on a module that still has one). `npu_dma_gate.ml` is the
+     second anchor on the Phase 1 OCaml baseline (`UL7b.1c` above) and is wired into the same
+     replay: [npu_dma_gate.ocaml_iso.json](../australVM/mm0/fixtures/npu_dma_gate.ocaml_iso.json)
+     pins both entries field by field and by normal form, so the inlined `262144` and the
+     duplicator placed for the second `buf.offset` read are `verified` in the fixture rather than
+     only hashed, and its four controls (the mutant module on both entries, the SRAM constant
+     mutated, the second read replaced) are each exit 1.
      Remaining: verify direct `unfer_deltanet.drv` extraction of
      [authorize_gate.mlw](../australVM/lib/why3_plugin/authorize_gate.mlw) and [npu_dma_gate.mlw](../australVM/lib/why3_plugin/npu_dma_gate.mlw)
      directly against AustralVM, then port `Tent2M`/`CrtFrame`/`decideGram` rational checkers and the
