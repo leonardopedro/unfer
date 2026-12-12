@@ -105,8 +105,12 @@ growing a new common denominator per operation.
   the front end and the comparison (`UL7b.1`), now with the `int` list carrier
   and bounded folds; the A1 no-wrap contract template and its checker
   (`UL7b.2`); the `authorize_gate` anchor compared against the real pinned
-  extraction, with its declared mismatch (`UL7b.4`, first of the anchor ports);
-  and the translators' ledger entry (N13.4). **Not** implemented: the untrusted
+  extraction, with its declared mismatch (`UL7b.4`, first of the anchor ports),
+  and the second port beside it — `npu_dma_gate`'s `dma_ok` and `dma_verdict`
+  entries compared against `lib/npu_dma_gate.ml` under their own fixture, whose
+  extra fields carry the normal form itself, so the inlined constant and the
+  duplicator's placement are compared rather than only hashed; and the
+  translators' ledger entry (N13.4). **Not** implemented: the untrusted
   LLM synthesis-verify loop and its `avm-pkg` derivations keyed by the verified
   net digest (`UL7b.3`); the remaining anchor ports — `Tent2M`, `CrtFrame`,
   `decideGram` and the PCNL witness checks — which are not ported yet; and the
