@@ -109,6 +109,15 @@ thereby drag the zarith OCaml library into the compiler plugin, so the
 custom driver maps `int` to native OCaml `int` (the `int32`/`int63` pattern
 inside `ocaml64.drv` itself).
 
+That mapping is why every `.mlw` here states the **A1 no-wrap band**: Why3
+proves over unbounded `int`, the extracted module carries a 63-bit value, and
+DeltaNet's `+` is modular, so a postcondition stated only over Why3 `int` says
+nothing about either target. `australVM/lib/why3_plugin/a1_no_wrap.mlw` is the
+template and `australVM/scripts/check-why3-a1-range` enforces it on every spec
+in that directory (`in_band` on each arithmetic operand and on an `int` result).
+The measured failure is `npu_dma_gate.mlw`'s `offset + bytes`, which wrapped on
+the extracted word before the band was added.
+
 **Why3 1.8 note**: `list.Mem`'s `mem` is a *logical predicate* and Why3 1.8
 refuses it in program code — the emitted program therefore defines a
 program-level recursive `mem` function whose postcondition

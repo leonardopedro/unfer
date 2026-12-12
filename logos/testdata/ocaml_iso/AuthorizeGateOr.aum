@@ -1,0 +1,17 @@
+module body AuthorizeGateOr is
+    function mem_step(x: Int64, y: Int64, acc: Bool): Bool is
+        return ((x == y) or acc);
+    end;
+
+    function mem(x: Int64, l: [Int64]): Bool is
+        return fold(mem_step(x), false, l);
+    end;
+
+    function authorize_step(grants: [Int64], x: Int64, acc: Bool): Bool is
+        return ((mem(x, grants) or acc));
+    end;
+
+    function authorize(grants: [Int64], required: [Int64]): Bool is
+        return fold(authorize_step(grants), true, required);
+    end;
+end module body.

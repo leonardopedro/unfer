@@ -1,8 +1,33 @@
 {
   "pairs": [
-    { "name": "add",    "ocaml": "add.ml",    "austral": "Add.aum" },
-    { "name": "answer", "ocaml": "answer.ml", "austral": "Answer.aum" },
-    { "name": "sub-swapped", "ocaml": "sub.ml", "austral": "SubSwapped.aum",
-      "expect": "different" }
+    {
+      "name": "add",
+      "ocaml": "add.ml",
+      "austral": "Add.aum"
+    },
+    {
+      "name": "answer",
+      "ocaml": "answer.ml",
+      "austral": "Answer.aum"
+    },
+    {
+      "name": "sub-swapped",
+      "ocaml": "sub.ml",
+      "austral": "SubSwapped.aum",
+      "expect": "different"
+    },
+    {
+      "name": "authorize-gate-anchor",
+      "ocaml": "authorize_gate.ml",
+      "austral": "AuthorizeGate.aum",
+      "entry": "authorize"
+    },
+    {
+      "name": "authorize-gate-or",
+      "ocaml": "authorize_gate.ml",
+      "austral": "AuthorizeGateOr.aum",
+      "entry": "authorize",
+      "expect": "different"
+    }
   ]
 }

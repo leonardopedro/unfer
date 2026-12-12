@@ -205,6 +205,11 @@ pub struct OcamlComparison {
     pub austral: UnfTranslation,
     pub witness: Option<deltanet::IsomorphismWitness>,
     pub ports: Vec<String>,
+    /// Definitions of the OCaml module that are outside the fragment, with
+    /// the reason. They are *not* part of the subject: a call to one is
+    /// refused by name, so only unreachable definitions appear here, and the
+    /// report prints them instead of dropping them.
+    pub skipped: Vec<crate::ocaml_front::Skipped>,
 }
 
 impl OcamlComparison {
@@ -227,13 +232,30 @@ pub fn compare_ocaml_austral(
     austral_src: &str,
     entry: Option<&str>,
 ) -> Result<OcamlComparison, String> {
-    let functions = crate::ocaml_front::parse_module(ml_src)
+    let (functions, skipped) = crate::ocaml_front::parse_module_recovering(ml_src)
         .map_err(|e| format!("ocaml2coreir: {e}"))?;
+    if functions.is_empty() {
+        // Nothing was lowered, so the refusal that explains why is the error —
+        // not "0 functions", which would hide the construct's name.
+        let reason = skipped
+            .first()
+            .map(|s| s.reason.clone())
+            .unwrap_or_else(|| "no `let` binding found".to_string());
+        return Err(format!("ocaml2coreir: {reason}"));
+    }
     let selected = match entry {
-        Some(name) => functions
-            .iter()
-            .position(|f| f.name == name)
-            .ok_or_else(|| format!("OCaml module has no function `{name}`"))?,
+        Some(name) => match functions.iter().position(|f| f.name == name) {
+            Some(index) => index,
+            None => {
+                if let Some(skip) = skipped.iter().find(|s| s.name.as_deref() == Some(name)) {
+                    return Err(format!(
+                        "OCaml entry `{name}` is outside the OCaml-DN fragment: {}",
+                        skip.reason
+                    ));
+                }
+                return Err(format!("OCaml module has no function `{name}`"));
+            }
+        },
         None => match functions.iter().position(|f| f.name == "main") {
             Some(index) => index,
             None if functions.len() == 1 => 0,
@@ -278,6 +300,7 @@ pub fn compare_ocaml_austral(
         austral,
         witness,
         ports: signature.ports(),
+        skipped,
     })
 }
 

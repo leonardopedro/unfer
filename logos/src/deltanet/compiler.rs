@@ -34,8 +34,11 @@ fn emit(term: &CoreIR, net: &mut Net) -> Result<Port, String> {
         CoreIR::Lam(id, body) => {
             let node = net.alloc_node(AgentKind::Abs);
             let var_port = Port::new(node, 1);
-            net.bind_var(id, var_port.clone());
+            // Scoped: a nested binder of the same name shadows only inside its
+            // own body, so the outer wire is still the one a later `Var` reads.
+            let shadowed = net.replace_var(id, var_port.clone());
             let body_port = emit(body, net)?;
+            net.restore_var(id, shadowed);
             net.wire(Port::new(node, 2), body_port);
             Ok(Port::principal(node))
         }
@@ -75,9 +78,12 @@ fn emit(term: &CoreIR, net: &mut Net) -> Result<Port, String> {
             net.wire(Port::principal(node), orig_port);
             let p1 = Port::new(node, 1);
             let p2 = Port::new(node, 2);
-            net.bind_var(id1, p1);
-            net.bind_var(id2, p2);
-            emit(body, net)
+            let shadowed_1 = net.replace_var(id1, p1);
+            let shadowed_2 = net.replace_var(id2, p2);
+            let body_port = emit(body, net)?;
+            net.restore_var(id2, shadowed_2);
+            net.restore_var(id1, shadowed_1);
+            Ok(body_port)
         }
         CoreIR::Drop(id, body) => {
             let node = net.alloc_node(AgentKind::Era);
@@ -87,8 +93,10 @@ fn emit(term: &CoreIR, net: &mut Net) -> Result<Port, String> {
         }
         CoreIR::Let(id, value, body) => {
             let val_port = emit(value, net)?;
-            net.bind_var(id, val_port);
-            emit(body, net)
+            let shadowed = net.replace_var(id, val_port);
+            let body_port = emit(body, net)?;
+            net.restore_var(id, shadowed);
+            Ok(body_port)
         }
         CoreIR::Match(scrutinee, arms) => {
             let scrutinee_port = emit(scrutinee, net)?;
@@ -102,10 +110,14 @@ fn emit(term: &CoreIR, net: &mut Net) -> Result<Port, String> {
                             Port::new(match_node, (i + 1) as u8),
                             Port::principal(con_node),
                         );
+                        let mut shadowed = Vec::with_capacity(binders.len());
                         for (j, binder) in binders.iter().enumerate() {
-                            net.bind_var(binder, Port::new(con_node, (j + 1) as u8));
+                            shadowed.push(net.replace_var(binder, Port::new(con_node, (j + 1) as u8)));
                         }
                         let body_port = emit(body, net)?;
+                        for (binder, previous) in binders.iter().zip(shadowed) {
+                            net.restore_var(binder, previous);
+                        }
                         net.wire(Port::new(con_node, 0), body_port);
                     }
                 }

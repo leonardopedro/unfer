@@ -197,6 +197,60 @@ if [ "$SWAPPED_STATUS" -ne 1 ]; then
     echo "  error: the swapped-argument pair exited $SWAPPED_STATUS; expected 1 (different)." >&2
     exit 1
 fi
-echo "  ok: ocaml2coreir + logos iso-ocaml (witness, mutation, swapped argument, fragment refusals)"
+
+# The `UL7b.4` anchor: the pinned `why3 extract` output `../australVM` ships is
+# compared against the AustralVM module here. `authorize_gate.ml` recurses over
+# `int list`, which is the OCaml-DN bounded fold, so the two sides lower to the
+# same fold net; `AuthorizeGateOr.aum` flips the step's `and` to `or` (a gate
+# that admits a missing grant) and is required to report exactly exit 1.
+ANCHOR="../australVM/lib/authorize_gate.ml"
+if [ -f "$ANCHOR" ]; then
+    if ! cmp -s "$ANCHOR" logos/testdata/ocaml_iso/authorize_gate.ml; then
+        echo "  error: logos/testdata/ocaml_iso/authorize_gate.ml is not the pinned extraction." >&2
+        exit 1
+    fi
+    "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$ANCHOR" \
+        logos/testdata/ocaml_iso/AuthorizeGate.aum --entry authorize >/dev/null
+    set +e
+    "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$ANCHOR" \
+        logos/testdata/ocaml_iso/AuthorizeGateOr.aum --entry authorize >/dev/null 2>&1
+    ANCHOR_STATUS=$?
+    set -e
+    if [ "$ANCHOR_STATUS" -ne 1 ]; then
+        echo "  error: the anchor's declared mismatch exited $ANCHOR_STATUS; expected 1 (different)." >&2
+        exit 1
+    fi
+    echo "  ok: the authorize_gate anchor compares (fold over int list) and its or/and mismatch is exit 1"
+else
+    echo "  note: $ANCHOR is absent; the anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
+fi
+# N13.4's ledger entry lives in `../australVM`, and its consumer script replays
+# the pinned report there (ports, both hashes, the witness pair list, the
+# not-lowered list) plus its own mutation controls. Run it from here so the
+# translator edge cannot drift from the module text on this side.
+if [ -x ../australVM/scripts/check-ocaml-anchor ]; then
+    if ! python3 ../australVM/scripts/check-ocaml-anchor; then
+        echo "  error: the N13.4 translator edge did not replay against ../australVM/mm0/fixtures." >&2
+        exit 1
+    fi
+else
+    echo "  note: ../australVM/scripts/check-ocaml-anchor is absent; N13.4's replay is skipped"
+fi
+# UL7b.2's A1 no-wrap band: every `.mlw` in `../australVM/lib/why3_plugin`
+# that does integer arithmetic has to state |v| < 2^62, guard each operand and
+# the result, and re-prove (the script self-tests its own refusals first).
+if [ -x ../australVM/scripts/check-why3-a1-range ]; then
+    if ! python3 ../australVM/scripts/check-why3-a1-range --selftest >/dev/null; then
+        echo "  error: the A1 no-wrap check accepted a spec it must refuse." >&2
+        exit 1
+    fi
+    if ! python3 ../australVM/scripts/check-why3-a1-range; then
+        echo "  error: a UL7b WhyML spec does not state the A1 no-wrap band." >&2
+        exit 1
+    fi
+else
+    echo "  note: ../australVM/scripts/check-why3-a1-range is absent; the A1 band is not checked"
+fi
+echo "  ok: ocaml2coreir + logos iso-ocaml (witness, mutation, swapped argument, list carrier + bounded fold, fragment refusals)"
 
 echo "[check-ultrafinitist-usmk] all checks passed"

@@ -269,6 +269,28 @@ impl Net {
         self.var_bindings.insert(name.to_string(), port);
     }
 
+    /// Bind `name` and hand back what it was bound to before, so a binder can
+    /// shadow an enclosing one **inside its scope only**. Without this, a
+    /// nested binder of the same name left its own port in place after the
+    /// scope ended, and every later use of the outer name read the inner wire
+    /// (measured: the inlined `authorize_gate` step's accumulator pointed back
+    /// into the nested fold, so the readback printed `<cycle>`).
+    pub fn replace_var(&mut self, name: &str, port: Port) -> Option<Port> {
+        self.var_bindings.insert(name.to_string(), port)
+    }
+
+    /// Undo a [`Net::replace_var`] once the binder's scope is over.
+    pub fn restore_var(&mut self, name: &str, previous: Option<Port>) {
+        match previous {
+            Some(port) => {
+                self.var_bindings.insert(name.to_string(), port);
+            }
+            None => {
+                self.var_bindings.remove(name);
+            }
+        }
+    }
+
     pub fn lookup_var_port(&self, name: &str) -> Result<Port, String> {
         self.var_bindings
             .get(name)

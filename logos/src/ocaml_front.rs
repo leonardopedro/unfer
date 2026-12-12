@@ -14,15 +14,28 @@
 //!   • `int`, `bool` and `float` values (only `int` arithmetic);
 //!   • application by juxtaposition, `let … in`, `+ - *`, `= <> < <= > >=`,
 //!     `&& || not`, and `-` as unary minus;
+//!   • the `int list` carrier: `[]`, `[a; b]`, `h :: t` and the `int list`
+//!     type. Both tags are the `CoreIR` list tags (NIL_TAG/CONS_TAG), so the
+//!     OCaml `[]`/`::` and the Austral `Tag` spine are the same term;
+//!   • **bounded folds** — `let rec f … = match l with [] -> seed | h :: t ->
+//!     step`, where `l` is the single `int list` parameter and `step` contains
+//!     exactly one call `f a₁ … t … aₙ` whose arguments are the parameters in
+//!     order. That is lowered to `CoreIR::Fold(λh.λacc.step[acc], seed, l)`,
+//!     which is the reducer's own right fold over `Nil`/`Cons`: the recursion
+//!     depth is the list's length, so it terminates on every finite list. It
+//!     is *not* general recursion — the reduction says
+//!     `Fold f i (Cons h t) → f h (Fold f i t)`, so the swapped/duplicated
+//!     shapes below are refused;
 //!   • linear names: every `fun`/`let` binder is used exactly once, because a
 //!     net has one wire per binder and the Austral side must say `clone`
 //!     explicitly when it duplicates one.
 //!
-//! Refused, with the reason in the error: `let rec` and any call that would
-//! close a cycle (unbounded recursion), `if`/`match`/`fun`/`[| … |]`, list
-//! literals and `::` (there is no inductive `list` sort in the fragment yet),
-//! `Z.t`/`string`/`Obj`, module-level `;;` value declarations, mutation
-//! (`:=`, `ref`), exceptions and any float or string arithmetic.
+//! Refused, with the reason in the error: any `let rec` that is not the fold
+//! shape above (non-list recursion, two recursive calls, a recursive call with
+//! permuted arguments, mutual recursion), `if`/`fun`/`[| … |]` outside that
+//! match, `Z.t`/`string`/`Obj`, `bool list`/`float list`/nested lists,
+//! module-level `;;` value declarations, mutation (`:=`, `ref`), exceptions
+//! and any float or string arithmetic.
 //!
 //! The by-product of the closed fragment is a `Signature`: the declared
 //! parameter types in order and the result type. [`Signature::compatible_with`]
@@ -30,7 +43,9 @@
 //! being reported as a disagreement (a *type* error is "could not compare",
 //! not "different").
 
-use crate::core_ir::{CoreIR, Literal, Pattern, PrimOp, free_variables};
+use crate::core_ir::{
+    CONS_TAG, CoreIR, Literal, NIL_TAG, Pattern, PrimOp, free_variables,
+};
 use std::collections::{HashMap, HashSet};
 
 /// Why a source is outside the fragment. Both variants mean "could not
@@ -59,15 +74,19 @@ impl std::fmt::Display for OcamlError {
     }
 }
 
-/// The three sorts the bridge admits. The names are the AustralVM spellings
-/// so a signature comparison is a string comparison (UL7b.2's A1 discipline:
-/// `int` here means the 63-bit native `int` `unfer_ocaml.drv` maps Why3's
-/// unbounded `int` to, and `Int64` is its AustralVM counterpart).
+/// The sorts the bridge admits. The names are the AustralVM spellings so a
+/// signature comparison is a string comparison (UL7b.2's A1 discipline: `int`
+/// here means the 63-bit native `int` `unfer_ocaml.drv` maps Why3's unbounded
+/// `int` to, and `Int64` is its AustralVM counterpart).
+///
+/// `IntList` is the one inductive carrier: `[Int64]` is how an AustralVM
+/// declaration spells the list whose `Tag` spine `[]`/`::` lowers to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sort {
     Int,
     Bool,
     Float,
+    IntList,
 }
 
 impl Sort {
@@ -76,6 +95,7 @@ impl Sort {
             Sort::Int => "Int64",
             Sort::Bool => "Bool",
             Sort::Float => "Float64",
+            Sort::IntList => "[Int64]",
         }
     }
 }
@@ -129,19 +149,71 @@ pub struct Function {
 /// calls may only name an *earlier* function, which is what makes the
 /// non-recursive inlining in [`crate::translate::link_functions`] total.
 pub fn parse_module(src: &str) -> Result<Vec<Function>, OcamlError> {
+    let (functions, skipped) = parse_module_inner(src, false)?;
+    if let Some(skipped) = skipped.into_iter().next() {
+        // The strict pass never skips; this is unreachable and kept as a
+        // guard rather than an assumption.
+        return Err(OcamlError::Unsupported(skipped.reason));
+    }
+    Ok(functions)
+}
+
+/// A top-level definition that could not be lowered, with the reason.
+///
+/// The recovering parse exists because a `why3 extract` module is a *file*,
+/// not a subject: `authorize_gate.ml` contains `gate_verdict`, whose `if` has
+/// no net agent, while the entry under comparison is `authorize`. Nothing is
+/// dropped silently — a skipped definition is **not in scope** for the rest of
+/// the module, so any call to it is refused by name ([`parse_atom`]'s "not a
+/// parameter, a local binding, or an earlier function"); only definitions that
+/// nothing calls can be skipped, and they are reported with this reason.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Skipped {
+    pub name: Option<String>,
+    pub reason: String,
+}
+
+/// Parse a module, recovering at the next top-level `let` after a definition
+/// the fragment cannot lower. The strict [`parse_module`] is the same loop with
+/// recovery disabled.
+pub fn parse_module_recovering(src: &str) -> Result<(Vec<Function>, Vec<Skipped>), OcamlError> {
+    parse_module_inner(src, true)
+}
+
+fn parse_module_inner(
+    src: &str,
+    recover: bool,
+) -> Result<(Vec<Function>, Vec<Skipped>), OcamlError> {
     let tokens = lex(src)?;
     let mut p = Parser { tokens, pos: 0 };
     let mut functions: Vec<Function> = Vec::new();
+    let mut skipped: Vec<Skipped> = Vec::new();
     while !p.at_end() {
-        let function = p.parse_function(&functions)?;
-        functions.push(function);
+        let start = p.pos;
+        match p.parse_function(&functions) {
+            Ok(function) => functions.push(function),
+            Err(err) if !recover => return Err(err),
+            Err(err) => {
+                let name = p.definition_name(start);
+                // `start + 1` so a failure at the `let` itself still moves.
+                let mut next = start + 1;
+                while next < p.tokens.len() && !p.tokens[next].is_ident("let") {
+                    next += 1;
+                }
+                p.pos = next;
+                skipped.push(Skipped {
+                    name,
+                    reason: err.message().to_string(),
+                });
+            }
+        }
     }
-    if functions.is_empty() {
+    if functions.is_empty() && skipped.is_empty() {
         return Err(OcamlError::Syntax(
             "no `let` binding found (the fragment is a sequence of `let` functions)".into(),
         ));
     }
-    Ok(functions)
+    Ok((functions, skipped))
 }
 
 /// Parse and lower one function with an explicit port list.
@@ -344,6 +416,21 @@ impl Parser {
         }
     }
 
+    /// `|` lexes as an operator, not as punctuation, so the match arms take
+    /// it through these two.
+    fn at_bar(&self) -> bool {
+        matches!(self.peek(), Some(Tok::Op("|")))
+    }
+
+    fn eat_bar(&mut self) -> bool {
+        if self.at_bar() {
+            self.pos += 1;
+            true
+        } else {
+            false
+        }
+    }
+
     fn at_keyword(&self, word: &str) -> bool {
         self.peek().is_some_and(|t| t.is_ident(word))
     }
@@ -375,16 +462,27 @@ impl Parser {
         }
     }
 
+    /// The name of the definition starting at `start`, for a skip report.
+    fn definition_name(&self, start: usize) -> Option<String> {
+        let mut i = start;
+        if !self.tokens.get(i).is_some_and(|t| t.is_ident("let")) {
+            return None;
+        }
+        i += 1;
+        if self.tokens.get(i).is_some_and(|t| t.is_ident("rec")) {
+            i += 1;
+        }
+        match self.tokens.get(i) {
+            Some(Tok::Ident(name)) if !is_keyword(name) => Some(name.clone()),
+            _ => None,
+        }
+    }
+
     fn parse_function(&mut self, earlier: &[Function]) -> Result<Function, OcamlError> {
         if !self.eat_keyword("let") {
             return Err(self.syntax("expected `let`".into()));
         }
-        if self.eat_keyword("rec") {
-            return Err(OcamlError::Unsupported(
-                "`let rec` is unbounded recursion — outside the OCaml-DN fragment (UL7b N13.3)"
-                    .into(),
-            ));
-        }
+        let is_rec = self.eat_keyword("rec");
         let name = self.expect_ident()?;
         let mut inputs = Vec::new();
         let mut params: Vec<(String, Sort)> = Vec::new();
@@ -427,18 +525,23 @@ impl Parser {
         // refuses.
         let mut scope: HashSet<String> = earlier.iter().map(|f| f.name.clone()).collect();
         scope.insert(name.clone());
-        let body = self.parse_expr(&env, &scope)?;
-
-        // A call to a later function would be a forward reference; the
-        // non-recursive inliner has no name for it yet, and two functions
-        // calling each other is exactly the cycle N13.3 refuses.
-        for called in free_variables(&body) {
-            if called == name {
-                return Err(OcamlError::Unsupported(format!(
-                    "`{name}` calls itself — recursion is outside the OCaml-DN fragment"
-                )));
+        let body = if is_rec {
+            self.parse_bounded_fold(&name, &params, &env, &scope)?
+        } else {
+            let body = self.parse_expr(&env, &scope)?;
+            // A call to a later function would be a forward reference; the
+            // non-recursive inliner has no name for it yet, and two functions
+            // calling each other is exactly the cycle N13.3 refuses.
+            for called in free_variables(&body) {
+                if called == name {
+                    return Err(OcamlError::Unsupported(format!(
+                        "`{name}` calls itself — recursion is outside the OCaml-DN fragment; \
+                         `let rec` is accepted only as a bounded fold over an `int list`"
+                    )));
+                }
             }
-        }
+            body
+        };
 
         let mut term = body;
         for (param, _) in params.into_iter().rev() {
@@ -480,15 +583,35 @@ impl Parser {
                 }
             }
         };
-        // Postfix type constructors — `int list`, `int option` — are refused by
-        // name rather than skipped.
-        if let Some(Tok::Ident(word)) = self.peek()
-            && matches!(word.as_str(), "list" | "option" | "array" | "ref")
-        {
-            return Err(OcamlError::Unsupported(format!(
-                "`{} {word}` is outside the OCaml-DN fragment: no inductive or mutable carrier",
-                sort.name()
-            )));
+        // Postfix type constructors. `int list` is the one carrier the
+        // fragment has; every other one is refused by name rather than
+        // skipped.
+        if let Some(Tok::Ident(word)) = self.peek() {
+            if word == "list" {
+                if sort != Sort::Int {
+                    return Err(OcamlError::Unsupported(format!(
+                        "`{} list` is outside the OCaml-DN fragment: the only inductive \
+                         carrier is `int list` (one wire sort, one tag pair)",
+                        sort.name()
+                    )));
+                }
+                self.pos += 1;
+                if let Some(Tok::Ident(next)) = self.peek()
+                    && matches!(next.as_str(), "list" | "option" | "array" | "ref")
+                {
+                    return Err(OcamlError::Unsupported(format!(
+                        "`int list {next}` is outside the OCaml-DN fragment: the carrier does \
+                         not nest"
+                    )));
+                }
+                return Ok(Sort::IntList);
+            }
+            if matches!(word.as_str(), "option" | "array" | "ref") {
+                return Err(OcamlError::Unsupported(format!(
+                    "`{} {word}` is outside the OCaml-DN fragment: no inductive or mutable carrier",
+                    sort.name()
+                )));
+            }
         }
         Ok(sort)
     }
@@ -545,13 +668,13 @@ impl Parser {
         env: &Env,
         defined: &HashSet<String>,
     ) -> Result<CoreIR, OcamlError> {
-        let left = self.parse_additive(env, defined)?;
+        let left = self.parse_cons(env, defined)?;
         let op = match self.peek() {
             Some(Tok::Op(op)) if matches!(*op, "=" | "<>" | "<" | "<=" | ">" | ">=") => *op,
             _ => return Ok(left),
         };
         self.pos += 1;
-        let right = self.parse_additive(env, defined)?;
+        let right = self.parse_cons(env, defined)?;
         require_int(&left, env, op)?;
         require_int(&right, env, op)?;
         Ok(CoreIR::Prim(
@@ -565,6 +688,32 @@ impl Parser {
             },
             vec![left, right],
         ))
+    }
+
+    /// `h :: t`, right-associative and tighter than comparison, as in OCaml.
+    /// Both tags are the `CoreIR` list tags, which is what makes the OCaml
+    /// spine and an Austral `Tag` spine one term.
+    fn parse_cons(
+        &mut self,
+        env: &Env,
+        defined: &HashSet<String>,
+    ) -> Result<CoreIR, OcamlError> {
+        let head = self.parse_additive(env, defined)?;
+        if matches!(self.peek(), Some(Tok::Op("@"))) {
+            return Err(OcamlError::Unsupported(
+                "`@` stays outside the OCaml-DN fragment: it concatenates two lists instead of \
+                 consuming one, so it is not a bounded fold"
+                    .into(),
+            ));
+        }
+        if !matches!(self.peek(), Some(Tok::Op("::"))) {
+            return Ok(head);
+        }
+        self.pos += 1;
+        let tail = self.parse_cons(env, defined)?;
+        require_int(&head, env, "the head of `::`")?;
+        require_int_list(&tail, env, "the tail of `::`")?;
+        Ok(CoreIR::Con(CONS_TAG, vec![head, tail]))
     }
 
     fn parse_additive(
@@ -683,16 +832,30 @@ impl Parser {
                 Ok(inner)
             }
             Some(Tok::Punct('[')) => {
-                // `[]` is Nil; anything else is a list literal, which needs the
-                // carrier the fragment does not have.
-                if self.eat_punct(']') {
-                    return Err(OcamlError::Unsupported(
-                        "the list carrier is not in the OCaml-DN fragment yet".into(),
-                    ));
+                // `[]` is Nil and `[a; b; c]` is the Cons spine of the same
+                // carrier, so both reduce against the same tags an Austral
+                // `Tag 100`/`Tag 101` module does.
+                let mut elements: Vec<CoreIR> = Vec::new();
+                if !self.eat_punct(']') {
+                    loop {
+                        let element = self.parse_expr(env, defined)?;
+                        require_int(&element, env, "a list element")?;
+                        elements.push(element);
+                        if self.eat_punct(';') {
+                            if self.eat_punct(']') {
+                                break;
+                            }
+                            continue;
+                        }
+                        self.expect_punct(']')?;
+                        break;
+                    }
                 }
-                Err(OcamlError::Unsupported(
-                    "list literals are outside the OCaml-DN fragment".into(),
-                ))
+                let mut list = CoreIR::Con(NIL_TAG, Vec::new());
+                for element in elements.into_iter().rev() {
+                    list = CoreIR::Con(CONS_TAG, vec![element, list]);
+                }
+                Ok(list)
             }
             Some(Tok::Ident(name)) => {
                 if name == "true" {
@@ -715,8 +878,9 @@ impl Parser {
                     "`{name}` is not a parameter, a local binding, or an earlier function"
                 )))
             }
-            Some(Tok::Op(op)) if op == "::" || op == "@" => Err(OcamlError::Unsupported(format!(
-                "`{op}` needs the list carrier, which is outside the OCaml-DN fragment"
+            Some(Tok::Op(op)) if op == "@" => Err(OcamlError::Unsupported(format!(
+                "`{op}` stays outside the OCaml-DN fragment: it concatenates two lists instead \
+                 of consuming one, so it is not a bounded fold"
             ))),
             other => {
                 self.pos = self.pos.saturating_sub(1);
@@ -755,6 +919,266 @@ impl Parser {
         let body = self.parse_expr(&local, defined)?;
         Ok(CoreIR::Let(id, Box::new(value), Box::new(body)))
     }
+
+    /// `let rec f … = match l with [] -> seed | h :: t -> step` — the one
+    /// recursive shape the fragment has, lowered to the reducer's own right
+    /// fold. The recursion depth is the list's length, so it terminates on
+    /// every finite list, and `Fold f i (Cons h t)` is *by definition*
+    /// `f h (Fold f i t)`: the step is `step` with its single self-call
+    /// replaced by the accumulator.
+    fn parse_bounded_fold(
+        &mut self,
+        name: &str,
+        params: &[(String, Sort)],
+        env: &Env,
+        defined: &HashSet<String>,
+    ) -> Result<CoreIR, OcamlError> {
+        if !self.eat_keyword("match") {
+            return Err(OcamlError::Unsupported(format!(
+                "`let rec {name}` must be the bounded fold `match <int list param> with [] -> … | h \
+                 :: t -> …`; general recursion is outside the OCaml-DN fragment (UL7b N13.3)"
+            )));
+        }
+        let scrutinee = self.parse_expr(env, defined)?;
+        // The matched value is the recursion's driver, so it has to be a list
+        // parameter. Other list parameters may ride along unfolded; they are
+        // just values the step passes through.
+        let list_param = match &scrutinee {
+            CoreIR::Var(param) if env.get(param) == Some(&Sort::IntList) => param.clone(),
+            CoreIR::Var(param) => {
+                return Err(OcamlError::Unsupported(format!(
+                    "the fold of `{name}` matches `{param}`, which is {} — a bounded fold has to \
+                     consume an `int list` parameter",
+                    sort_of(&scrutinee, env)
+                        .map(Sort::name)
+                        .unwrap_or("untyped")
+                )));
+            }
+            _ => {
+                return Err(OcamlError::Unsupported(format!(
+                    "the fold of `{name}` matches a computed value; the recursion has to consume an \
+                     `int list` parameter"
+                )));
+            }
+        };
+        if !self.eat_keyword("with") {
+            return Err(self.syntax(format!("expected `with` in the fold of `{name}`")));
+        }
+        let _ = self.eat_bar();
+        if !self.eat_punct('[') {
+            return Err(self.syntax(format!(
+                "expected the `[]` case of the fold of `{name}`"
+            )));
+        }
+        self.expect_punct(']')?;
+        if !matches!(self.peek(), Some(Tok::Op("->"))) {
+            return Err(self.syntax(format!("expected `->` after `[]` in `{name}`")));
+        }
+        self.pos += 1;
+        let seed = self.parse_expr(env, defined)?;
+        if !self.eat_bar() {
+            return Err(self.syntax(format!(
+                "expected the `h :: t` case of the fold of `{name}`"
+            )));
+        }
+        let head = self.expect_ident()?;
+        if !matches!(self.peek(), Some(Tok::Op("::"))) {
+            return Err(self.syntax(format!(
+                "expected `h :: t` as the second pattern of `{name}`"
+            )));
+        }
+        self.pos += 1;
+        let tail = self.expect_ident()?;
+        if !matches!(self.peek(), Some(Tok::Op("->"))) {
+            return Err(self.syntax(format!(
+                "expected `->` after `{head} :: {tail}` in `{name}`"
+            )));
+        }
+        self.pos += 1;
+        let mut local = env.clone();
+        local.insert(head.clone(), Sort::Int);
+        local.insert(tail.clone(), Sort::IntList);
+        let step = self.parse_expr(&local, defined)?;
+        if self.at_bar() {
+            return Err(OcamlError::Unsupported(format!(
+                "`{name}` has a third match arm; the bounded fold is the two-arm `Nil`/`Cons` \
+                 right fold and nothing else"
+            )));
+        }
+        if head == FOLD_ACCUMULATOR || binds_name(&step, FOLD_ACCUMULATOR) {
+            return Err(OcamlError::Unsupported(format!(
+                "the fold step of `{name}` binds `{FOLD_ACCUMULATOR}`; rename it (the fold's \
+                 accumulator is spelled `{FOLD_ACCUMULATOR}` on the net)"
+            )));
+        }
+        // The self-call must be the parameters in order, with the list
+        // argument replaced by the tail. Anything else (a permutation, a
+        // constant, two calls) is not the fold the reducer performs.
+        let expected: Vec<CoreIR> = params
+            .iter()
+            .map(|(param, _)| {
+                if *param == list_param {
+                    CoreIR::Var(tail.clone())
+                } else {
+                    CoreIR::Var(param.clone())
+                }
+            })
+            .collect();
+        let (spliced, calls) = splice_self_call(&step, name, &expected, FOLD_ACCUMULATOR)
+            .map_err(OcamlError::Unsupported)?;
+        if calls != 1 {
+            return Err(OcamlError::Unsupported(format!(
+                "`{name}` makes {calls} recursive call(s) in its fold step; the bounded fold is \
+                 exactly one, applied to the tail"
+            )));
+        }
+        let step_fn = CoreIR::Lam(
+            head,
+            Box::new(CoreIR::Lam(
+                FOLD_ACCUMULATOR.to_string(),
+                Box::new(spliced),
+            )),
+        );
+        Ok(CoreIR::Fold(
+            Box::new(step_fn),
+            Box::new(seed),
+            Box::new(CoreIR::Var(list_param)),
+        ))
+    }
+}
+
+/// The accumulator binder of a lowered fold. It is named in the refusal when
+/// a step already binds it, so the collision is fixable from the message.
+const FOLD_ACCUMULATOR: &str = "acc";
+
+/// The arguments of `name` applied to anything, when `term` is such a call.
+fn self_call_args(term: &CoreIR, name: &str) -> Option<Vec<CoreIR>> {
+    let mut args = Vec::new();
+    let mut cursor = term;
+    while let CoreIR::App(f, a) = cursor {
+        args.push((**a).clone());
+        cursor = f;
+    }
+    args.reverse();
+    match cursor {
+        CoreIR::Var(head) if head == name => Some(args),
+        _ => None,
+    }
+}
+
+/// Replace the single self-call by the accumulator, returning the rebuilt step
+/// and how many self-calls it contained. A call with the wrong arguments is an
+/// error, not a count: the reducer will never perform that call.
+fn splice_self_call(
+    term: &CoreIR,
+    name: &str,
+    expected: &[CoreIR],
+    accumulator: &str,
+) -> Result<(CoreIR, usize), String> {
+    if let Some(args) = self_call_args(term, name) {
+        if args.len() != expected.len() || args.iter().zip(expected).any(|(a, e)| a != e) {
+            return Err(format!(
+                "`{name}` calls itself with different arguments than its parameters in order \
+                 (the list argument replaced by the tail); the bounded fold cannot express that"
+            ));
+        }
+        return Ok((CoreIR::Var(accumulator.to_string()), 1));
+    }
+    let children = |terms: &[CoreIR]| -> Result<(Vec<CoreIR>, usize), String> {
+        let mut out = Vec::with_capacity(terms.len());
+        let mut calls = 0;
+        for term in terms {
+            let (rebuilt, n) = splice_self_call(term, name, expected, accumulator)?;
+            out.push(rebuilt);
+            calls += n;
+        }
+        Ok((out, calls))
+    };
+    match term {
+        CoreIR::Var(_) | CoreIR::Lit(_) => Ok((term.clone(), 0)),
+        CoreIR::Con(tag, args) => {
+            let (args, calls) = children(args)?;
+            Ok((CoreIR::Con(*tag, args), calls))
+        }
+        CoreIR::Prim(op, args) => {
+            let (args, calls) = children(args)?;
+            Ok((CoreIR::Prim(*op, args), calls))
+        }
+        CoreIR::Lam(id, body) => {
+            let (body, calls) = splice_self_call(body, name, expected, accumulator)?;
+            Ok((CoreIR::Lam(id.clone(), Box::new(body)), calls))
+        }
+        CoreIR::App(f, a) => {
+            let (f, calls_f) = splice_self_call(f, name, expected, accumulator)?;
+            let (a, calls_a) = splice_self_call(a, name, expected, accumulator)?;
+            Ok((CoreIR::App(Box::new(f), Box::new(a)), calls_f + calls_a))
+        }
+        CoreIR::Let(id, value, body) => {
+            let (value, calls_v) = splice_self_call(value, name, expected, accumulator)?;
+            let (body, calls_b) = splice_self_call(body, name, expected, accumulator)?;
+            Ok((
+                CoreIR::Let(id.clone(), Box::new(value), Box::new(body)),
+                calls_v + calls_b,
+            ))
+        }
+        CoreIR::Match(scrutinee, arms) => {
+            let (scrutinee, mut calls) = splice_self_call(scrutinee, name, expected, accumulator)?;
+            let mut rebuilt = Vec::with_capacity(arms.len());
+            for (pattern, body) in arms {
+                let (body, n) = splice_self_call(body, name, expected, accumulator)?;
+                calls += n;
+                rebuilt.push((pattern.clone(), body));
+            }
+            Ok((CoreIR::Match(Box::new(scrutinee), rebuilt), calls))
+        }
+        CoreIR::Fold(f, init, list) => {
+            let (f, calls_f) = splice_self_call(f, name, expected, accumulator)?;
+            let (init, calls_i) = splice_self_call(init, name, expected, accumulator)?;
+            let (list, calls_l) = splice_self_call(list, name, expected, accumulator)?;
+            Ok((
+                CoreIR::Fold(Box::new(f), Box::new(init), Box::new(list)),
+                calls_f + calls_i + calls_l,
+            ))
+        }
+        CoreIR::Clone(orig, a, b, body) => {
+            let (body, calls) = splice_self_call(body, name, expected, accumulator)?;
+            Ok((CoreIR::Clone(orig.clone(), a.clone(), b.clone(), Box::new(body)), calls))
+        }
+        CoreIR::Drop(id, body) => {
+            let (body, calls) = splice_self_call(body, name, expected, accumulator)?;
+            Ok((CoreIR::Drop(id.clone(), Box::new(body)), calls))
+        }
+    }
+}
+
+/// Whether a term binds `name` with a `Lam`/`Let`/`Match` binder. Used to keep
+/// the fold's accumulator from being captured by the step.
+fn binds_name(term: &CoreIR, name: &str) -> bool {
+    match term {
+        CoreIR::Var(_) | CoreIR::Lit(_) => false,
+        CoreIR::Con(_, args) | CoreIR::Prim(_, args) => args.iter().any(|a| binds_name(a, name)),
+        CoreIR::Lam(id, body) => id == name || binds_name(body, name),
+        CoreIR::App(f, a) => binds_name(f, name) || binds_name(a, name),
+        CoreIR::Let(id, value, body) => {
+            id == name || binds_name(value, name) || binds_name(body, name)
+        }
+        CoreIR::Match(scrutinee, arms) => {
+            binds_name(scrutinee, name)
+                || arms.iter().any(|(Pattern::Tag(_, binders), body)| {
+                    binders.iter().any(|b| b == name) || binds_name(body, name)
+                })
+        }
+        CoreIR::Fold(f, init, list) => {
+            binds_name(f, name) || binds_name(init, name) || binds_name(list, name)
+        }
+        CoreIR::Clone(orig, a, b, body) => {
+            orig == name
+                || a == name
+                || b == name
+                || binds_name(body, name)
+        }
+        CoreIR::Drop(id, body) => id == name || binds_name(body, name),
+    }
 }
 
 /// Reserved words of the surrounding OCaml grammar. They are not plausible
@@ -791,6 +1215,8 @@ fn sort_of(term: &CoreIR, env: &Env) -> Option<Sort> {
         CoreIR::Lit(Literal::Bool(_)) => Some(Sort::Bool),
         CoreIR::Lit(Literal::F64(_)) => Some(Sort::Float),
         CoreIR::Var(name) => env.get(name).copied(),
+        CoreIR::Con(tag, args) if *tag == NIL_TAG && args.is_empty() => Some(Sort::IntList),
+        CoreIR::Con(tag, args) if *tag == CONS_TAG && args.len() == 2 => Some(Sort::IntList),
         CoreIR::Prim(op, _) => match op {
             PrimOp::Add64 | PrimOp::Sub64 | PrimOp::Mul64 => Some(Sort::Int),
             PrimOp::Eq64
@@ -807,28 +1233,36 @@ fn sort_of(term: &CoreIR, env: &Env) -> Option<Sort> {
     }
 }
 
+/// A known sort must be the required one. `None` is a call to another
+/// function, whose result sort this front end does not track — the extracted
+/// module is type-correct by construction and the comparison is structural, so
+/// an untyped call is admitted here rather than guessed at.
 fn require_int(term: &CoreIR, env: &Env, what: &str) -> Result<(), OcamlError> {
     match sort_of(term, env) {
-        Some(Sort::Int) => Ok(()),
+        Some(Sort::Int) | None => Ok(()),
         Some(other) => Err(OcamlError::Unsupported(format!(
             "{what} on {} — the OCaml-DN fragment has int arithmetic only",
             other.name()
         ))),
-        None => Err(OcamlError::Unsupported(format!(
-            "cannot type the operand of {what}"
+    }
+}
+
+fn require_int_list(term: &CoreIR, env: &Env, what: &str) -> Result<(), OcamlError> {
+    match sort_of(term, env) {
+        Some(Sort::IntList) | None => Ok(()),
+        Some(other) => Err(OcamlError::Unsupported(format!(
+            "{what} is {}, not `int list`",
+            other.name()
         ))),
     }
 }
 
 fn require_bool(term: &CoreIR, env: &Env, what: &str) -> Result<(), OcamlError> {
     match sort_of(term, env) {
-        Some(Sort::Bool) => Ok(()),
+        Some(Sort::Bool) | None => Ok(()),
         Some(other) => Err(OcamlError::Unsupported(format!(
             "{what} on {} — it is a bool connective",
             other.name()
-        ))),
-        None => Err(OcamlError::Unsupported(format!(
-            "cannot type the operand of {what}"
         ))),
     }
 }
@@ -969,12 +1403,133 @@ mod tests {
     }
 
     #[test]
-    fn recursion_is_refused_by_name() {
+    fn non_fold_recursion_is_refused_by_name() {
+        // No list parameter: there is nothing to bound the recursion.
         let err = parse_function("let rec f (x: int) : int = f x").unwrap_err();
-        assert!(
-            matches!(&err, OcamlError::Unsupported(m) if m.contains("recursion")),
-            "{err}"
+        assert!(err.message().contains("bounded fold"), "{err}");
+        // A list parameter whose recursion does not consume the tail is the
+        // same defect: the net would have an unbounded `Fold` step.
+        let err = parse_function(
+            "let rec f (l: (int) list) : int = match l with [] -> 0 | h :: t -> f l",
+        )
+        .unwrap_err();
+        assert!(err.message().contains("tail"), "{err}");
+    }
+
+    #[test]
+    fn a_bounded_fold_lowers_to_the_reducer_fold() {
+        let f = parse_function(
+            "let rec mem (x: int) (l: (int) list) : bool =\n\
+             match l with [] -> false | y :: r -> x = y || mem x r",
+        )
+        .unwrap();
+        assert_eq!(
+            f.signature,
+            Signature {
+                inputs: vec![Sort::Int, Sort::IntList],
+                result: Sort::Bool
+            }
         );
+        assert_eq!(f.signature.ports(), ["p0:Int64", "p1:[Int64]", "result:Bool"]);
+        let CoreIR::Lam(x, body) = &f.term else {
+            panic!("first parameter is a lambda");
+        };
+        assert_eq!(x, "x");
+        let CoreIR::Lam(l, body) = body.as_ref() else {
+            panic!("second parameter is a lambda");
+        };
+        assert_eq!(l, "l");
+        let CoreIR::Fold(step, seed, list) = body.as_ref() else {
+            panic!("the recursion is a fold, found {body:?}");
+        };
+        assert_eq!(list.as_ref(), &CoreIR::Var("l".into()));
+        assert_eq!(seed.as_ref(), &CoreIR::Lit(Literal::Bool(false)));
+        // λy.λacc. x = y || acc — the self-call became the accumulator.
+        let CoreIR::Lam(y, step) = step.as_ref() else {
+            panic!("the step has the head as its first binder");
+        };
+        assert_eq!(y, "y");
+        let CoreIR::Lam(acc, step) = step.as_ref() else {
+            panic!("the step has the accumulator as its second binder");
+        };
+        assert_eq!(acc, "acc");
+        assert_eq!(
+            step.as_ref(),
+            &CoreIR::Prim(
+                PrimOp::Or,
+                vec![
+                    CoreIR::Prim(PrimOp::Eq64, vec![CoreIR::Var("x".into()), CoreIR::Var("y".into())]),
+                    CoreIR::Var("acc".into())
+                ]
+            )
+        );
+        assert!(matches!(step.as_ref(), CoreIR::Prim(_, _)));
+    }
+
+    #[test]
+    fn a_fold_whose_recursive_call_is_not_the_tail_argument_is_refused() {
+        // `f r y x` — a permutation of the parameter list is not the fold the
+        // reducer performs, so it must not be accepted as one.
+        let err = parse_function(
+            "let rec f (x: int) (l: (int) list) : bool =\n\
+             match l with [] -> false | y :: r -> f r x",
+        )
+        .unwrap_err();
+        assert!(err.message().contains("different arguments"), "{err}");
+        // Two recursive calls are a tree, not a fold.
+        let err = parse_function(
+            "let rec f (l: (int) list) : bool =\n\
+             match l with [] -> true | y :: r -> f r && f r",
+        )
+        .unwrap_err();
+        assert!(err.message().contains("2 recursive call"), "{err}");
+    }
+
+    #[test]
+    fn list_values_carry_the_nil_and_cons_tags() {
+        let f = parse_function("let one : (int) list = [1; 2;]").unwrap();
+        assert_eq!(f.signature.inputs, Vec::<Sort>::new());
+        assert_eq!(f.signature.result, Sort::IntList);
+        assert_eq!(
+            f.term,
+            CoreIR::Con(
+                CONS_TAG,
+                vec![
+                    CoreIR::Lit(Literal::Int64(1)),
+                    CoreIR::Con(
+                        CONS_TAG,
+                        vec![
+                            CoreIR::Lit(Literal::Int64(2)),
+                            CoreIR::Con(NIL_TAG, Vec::new())
+                        ]
+                    )
+                ]
+            )
+        );
+        let empty = parse_function("let none : (int) list = []").unwrap();
+        assert_eq!(empty.term, CoreIR::Con(NIL_TAG, Vec::new()));
+        let consed = parse_function("let more (h: int) (t: (int) list) : (int) list = h :: t").unwrap();
+        assert_eq!(
+            consed.signature.ports(),
+            ["p0:Int64", "p1:[Int64]", "result:[Int64]"]
+        );
+        assert!(matches!(
+            consed.term,
+            CoreIR::Lam(_, ref body) if matches!(body.as_ref(), CoreIR::Lam(_, inner) if matches!(inner.as_ref(), CoreIR::Con(CONS_TAG, _)))
+        ));
+    }
+
+    #[test]
+    fn only_the_int_list_carrier_is_admitted() {
+        for (src, needle) in [
+            ("let f (b: bool list) : bool = true", "int list"),
+            ("let f (n: (int) list list) : bool = true", "does not nest"),
+            ("let f (x: int) : int = [1] @ [2]", "concatenates"),
+            ("let f (x: int) : int = [true]", "list element"),
+        ] {
+            let err = parse_function(src).unwrap_err();
+            assert!(err.message().contains(needle), "{src}: {err}");
+        }
     }
 
     #[test]
@@ -987,8 +1542,7 @@ mod tests {
     fn branch_and_list_forms_are_refused_rather_than_dropped() {
         for (src, needle) in [
             ("let f (x: int) : int = if x then 1 else 0", "if"),
-            ("let f (x: (int) list) : bool = true", "list"),
-            ("let f (x: int) : int = [1; 2]", "list literal"),
+            ("let f (x: int) : int = fun y -> y", "fun"),
             ("let f (x: float) : float = x + x", "Float64"),
             ("let f (x: int) : int = x / x", "Div64"),
             ("let f (x: string) : int = 1", "string"),

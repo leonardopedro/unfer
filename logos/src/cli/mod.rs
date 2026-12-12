@@ -477,6 +477,20 @@ fn iso_ocaml_report(
             "unf_hash_austral": comparison.austral.unf_hash,
             "sym_expr_ml": comparison.ml.sym_expr.to_prefix_string(),
             "sym_expr_austral": comparison.austral.sym_expr.to_prefix_string(),
+            // Definitions of the module that are outside the fragment and are
+            // therefore *not* part of the subject. A call to one is refused by
+            // name, so these are unreachable from the entry by construction;
+            // they are listed rather than dropped.
+            "not_lowered": comparison
+                .skipped
+                .iter()
+                .map(|skip| {
+                    serde_json::json!({
+                        "name": skip.name,
+                        "reason": skip.reason,
+                    })
+                })
+                .collect::<Vec<_>>(),
             // null (not []) when not equivalent: an absent certificate is a
             // different statement than an empty one.
             "witness": if equivalent {
@@ -501,14 +515,31 @@ fn iso_ocaml_report(
         } else {
             "-".to_string()
         };
+        let not_lowered = comparison
+            .skipped
+            .iter()
+            .map(|skip| {
+                format!(
+                    "{} ({})",
+                    skip.name.as_deref().unwrap_or("<unnamed>"),
+                    skip.reason
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
         format!(
-            "{}\t{}\t{}\t{}\t{}\t{}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}",
             equivalent,
             comparison.verified(),
             comparison.ports.join(","),
             comparison.ml.unf_hash,
             comparison.austral.unf_hash,
             if witness.is_empty() { "-" } else { &witness },
+            if not_lowered.is_empty() {
+                "-".to_string()
+            } else {
+                not_lowered
+            },
         )
     };
     Ok((line, if equivalent { 0 } else { 1 }))
@@ -910,11 +941,14 @@ mod iso_ocaml_tests {
         let (plain, code) = iso_ocaml_report(ADD_ML, ADD_AU, None, false).unwrap();
         assert_eq!(code, 0);
         let fields: Vec<&str> = plain.split('\t').collect();
-        assert_eq!(fields.len(), 6, "{plain}");
+        // equivalent, verified, ports, hash_ml, hash_austral, witness, not_lowered
+        assert_eq!(fields.len(), 7, "{plain}");
         assert_eq!(fields[0], "true");
         assert_eq!(fields[1], "true");
         assert_eq!(fields[2], "p0:Int64,p1:Int64,result:Int64");
         assert!(fields[5].contains('>'), "{plain}");
+        // Nothing was skipped for a source that is entirely in the fragment.
+        assert_eq!(fields[6], "-", "{plain}");
     }
 
     /// N13.4: a one-literal change must be reported *different* (exit 1), not
@@ -986,13 +1020,55 @@ mod iso_ocaml_tests {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/ocaml_iso");
         let (line, code) = iso_ocaml_manifest(&format!("{dir}/pairs.json"), false).unwrap();
         assert_eq!(code, 0, "{line}");
-        assert!(line.starts_with("3 pair(s): 2 equivalent, 1 different, 0 error(s)"), "{line}");
+        assert!(line.starts_with("5 pair(s): 3 equivalent, 2 different, 0 error(s)"), "{line}");
         assert!(line.contains("sub-swapped\tdifferent\tdifferent\tok"), "{line}");
+        assert!(line.contains("authorize-gate-anchor\tequivalent\tequivalent\tok"), "{line}");
+        assert!(line.contains("authorize-gate-or\tdifferent\tdifferent\tok"), "{line}");
         let (json, code) = iso_ocaml_manifest(&format!("{dir}/pairs.json"), true).unwrap();
         assert_eq!(code, 0);
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["expectations_met"], true);
-        assert_eq!(v["pairs"].as_array().unwrap().len(), 3);
+        assert_eq!(v["pairs"].as_array().unwrap().len(), 5);
+    }
+
+    /// The UL7b.4 anchor: the real pinned extraction (`authorize_gate.ml`,
+    /// two `let rec` functions over `int list`) against the AustralVM module
+    /// that spells the same folds. `gate_verdict` has no net agent, so it is
+    /// *not lowered* — and the report says so instead of dropping it, while a
+    /// call to it would be refused by name.
+    #[test]
+    fn the_authorize_gate_anchor_compares_and_names_what_it_did_not_lower() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/ocaml_iso");
+        let ml = std::fs::read_to_string(format!("{dir}/authorize_gate.ml")).unwrap();
+        let au = std::fs::read_to_string(format!("{dir}/AuthorizeGate.aum")).unwrap();
+        let (line, code) = iso_ocaml_report(&ml, &au, Some("authorize"), false).unwrap();
+        assert_eq!(code, 0, "{line}");
+        assert!(line.contains("gate_verdict"), "{line}");
+        assert!(line.contains("`if`"), "{line}");
+        let (json, _) = iso_ocaml_report(&ml, &au, Some("authorize"), true).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["equivalent"], true, "{json}");
+        assert_eq!(v["verified"], true, "{json}");
+        assert_eq!(v["not_lowered"][0]["name"], "gate_verdict", "{json}");
+        assert_eq!(
+            v["ports"],
+            serde_json::json!(["p0:[Int64]", "p1:[Int64]", "result:Bool"]),
+            "{json}"
+        );
+
+        // The same extraction against an `or` step (a gate that admits a
+        // missing grant) is *different*, not "could not compare".
+        let wrong = std::fs::read_to_string(format!("{dir}/AuthorizeGateOr.aum")).unwrap();
+        let (line, code) = iso_ocaml_report(&ml, &wrong, Some("authorize"), false).unwrap();
+        assert_eq!(code, 1, "{line}");
+        assert!(line.starts_with("false\t"), "{line}");
+
+        // Naming the unlowered function as the entry is a refusal with the
+        // reason, not "no such function".
+        let (msg, code) = iso_ocaml_report(&ml, &au, Some("gate_verdict"), false).unwrap_err();
+        assert_eq!(code, 2, "{msg}");
+        assert!(msg.contains("outside the OCaml-DN fragment"), "{msg}");
+        assert!(msg.contains("`if`"), "{msg}");
     }
 }
 
