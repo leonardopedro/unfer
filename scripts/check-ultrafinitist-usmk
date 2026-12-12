@@ -273,8 +273,10 @@ fi
 
 # The third `UL7b.4` anchor: the UL3b `CrtFrame` contract. It is the first port
 # whose body is a product rather than a subtraction, so the margin is the
-# cross-multiplied `2*S*q + den < P*den` and the duplicator is the single `den`
-# inside it. The mutant flattens the margin's right-hand product to a sum
+# cross-multiplied `2*S*q + den < P*den`; it is also the first whose body decides
+# the `.aui`'s sign conditions, which is what makes `den` (three reads) and
+# `scale`/`quant_int` (two each) nested duplicators rather than caller
+# hypotheses. The mutant flattens the margin's right-hand product to a sum
 # (`range + den`) and swaps `crt_verdict`'s arms; both entries have to be
 # *different* (exit 1), not "could not compare" (exit 2).
 CRT_ANCHOR="../australVM/lib/crt_frame.ml"
@@ -298,7 +300,7 @@ if [ -f "$CRT_ANCHOR" ]; then
             exit 1
         fi
     done
-    echo "  ok: the crt_frame anchor compares (cross-multiplied margin, one duplicator); both mutants are exit 1"
+    echo "  ok: the crt_frame anchor compares (cross-multiplied margin, signs in the body, 7 duplicator copies); both mutants are exit 1"
 else
     echo "  note: $CRT_ANCHOR is absent; the crt_frame anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
 fi
