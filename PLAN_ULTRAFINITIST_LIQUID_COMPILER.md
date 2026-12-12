@@ -935,8 +935,9 @@ recognizer have **landed** (`UL4b`).
   1. **`UL7b.1` (landed 2026-12-12 — Phase 1 baseline `ocaml2coreir` & `logos iso-ocaml`):**
      [logos/src/ocaml_front.rs](logos/src/ocaml_front.rs) lowers the closed `OCaml-DN` fragment to
      `CoreIR` alongside [logos/src/translate.rs](logos/src/translate.rs) and refuses everything
-     outside it by name (unbounded recursion, `if`/`match`, list/option/ref carriers, `/`, float
-     arithmetic, non-linear binders) at exit `2`; `logos iso-ocaml <a.ml> <b.aum> [--entry f] [--json]`
+     outside it by name (unbounded recursion, `fun`/`function`, list/option/ref carriers other than
+     `int list`, `/`, float arithmetic, a binder nothing reads) at exit `2`;
+     `logos iso-ocaml <a.ml> <b.aum> [--entry f] [--json]`
      and `--manifest pairs.json` compare with the checked witness and distinguish *different* (exit
      `1`) from *could not compare* (exit `2`), as the `dnx-verify` workflow does. `UL7b.1b` (landed
      2026-12-12) extends the fragment by two constructs rather than relaxing a refusal: the `int`
@@ -946,7 +947,17 @@ recognizer have **landed** (`UL4b`).
      `CoreIR::Fold(λh.λacc.step, seed, l)`, the reducer's own right fold; a permuted call, a second
      call, a non-list scrutinee or a third arm is refused with the reason. A definition the fragment
      cannot lower is reported under `not_lowered` and any call to it is refused by name, so nothing
-     is dropped silently.
+     is dropped silently. `UL7b.1c` (landed 2026-12-12) adds the two constructs `npu_dma_gate.ml`
+     needs, again without relaxing a refusal: a **module-level constant** (`let max : int = 262144`)
+     is a nullary definition whose reads are inlined at link time, and a **repeated read** of a
+     binder is materialised as the same `CoreIR::Clone`/`Dup` agent the Austral side spells
+     `clone …;` — placed as deep as the uses allow, i.e. inside a following `Lam`/`Let` chain, which
+     is where the Austral statement sits, so a duplicated value still compares net-for-net. The
+     anchor is [npu_dma_gate.ml](testdata/ocaml_iso/npu_dma_gate.ml) against
+     [NpuDmaGate.aum](testdata/ocaml_iso/NpuDmaGate.aum) (`dma_ok` projects a record field twice;
+     `dma_verdict` branches on two reads of a parameter), both equivalent with identical UNF hashes,
+     with [NpuDmaGateMutant.aum](testdata/ocaml_iso/NpuDmaGateMutant.aum) as the declared mismatch
+     (a swapped projected field, a constant off by one) at exit `1`.
   2. **`UL7b.2` (A1 no-wrap `.mlw` contract alignment — landed 2026-12-12):** [a1_no_wrap.mlw](../australVM/lib/why3_plugin/a1_no_wrap.mlw)
      is the template (`a1_bound = 2^62`, `in_band`, and the two lemmas that survive: negation
      preserves the band, one addition of two in-band values stays inside a signed 64-bit word), and
@@ -1006,8 +1017,10 @@ recognizer have **landed** (`UL4b`).
      pinned to [authorize_gate.ocaml_iso.json](../australVM/mm0/fixtures/authorize_gate.ocaml_iso.json)
      and replayed by [check-ocaml-anchor](../australVM/scripts/check-ocaml-anchor) (both entries
      compared field by field, four difference controls — including the branches swapped — and the
-     out-of-fragment refusal checked on a module that still has one). Remaining: verify direct
-     `unfer_deltanet.drv` extraction of
+     out-of-fragment refusal checked on a module that still has one). `npu_dma_gate.ml` is now the
+     second anchor on the Phase 1 OCaml baseline (`UL7b.1c` above), compared in the `unfer`
+     manifest; wiring that pair and its fixture into `check-ocaml-anchor` is a `../australVM` change.
+     Remaining: verify direct `unfer_deltanet.drv` extraction of
      [authorize_gate.mlw](../australVM/lib/why3_plugin/authorize_gate.mlw) and [npu_dma_gate.mlw](../australVM/lib/why3_plugin/npu_dma_gate.mlw)
      directly against AustralVM, then port `Tent2M`/`CrtFrame`/`decideGram` rational checkers and the
      PCNL simplex/KL witness routines, plus MM0 proof replay via

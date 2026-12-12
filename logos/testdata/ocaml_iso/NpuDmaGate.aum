@@ -1,0 +1,13 @@
+module body NpuDmaGate is
+    function dma_ok(buf: npu_buffer, bytes: Int64): Bool is
+        clone buf -> b1, b2;
+        let off1: Int64 = match b1 with | Tag 0(_, o) -> o end;
+        let off2: Int64 = match b2 with | Tag 0(_, o) -> o end;
+        return ((off1 <= 262144) and (bytes <= (262144 - off2)));
+    end;
+
+    function dma_verdict(offset1: Int64, bytes: Int64): Int64 is
+        clone offset1 -> o1, o2;
+        return if ((o1 <= 262144) and (bytes <= (262144 - o2))) then 0 else 1;
+    end;
+end module body.

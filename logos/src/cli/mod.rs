@@ -1017,7 +1017,7 @@ mod iso_ocaml_tests {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/ocaml_iso");
         let (line, code) = iso_ocaml_manifest(&format!("{dir}/pairs.json"), false).unwrap();
         assert_eq!(code, 0, "{line}");
-        assert!(line.starts_with("8 pair(s): 6 equivalent, 2 different, 0 error(s)"), "{line}");
+        assert!(line.starts_with("12 pair(s): 8 equivalent, 4 different, 0 error(s)"), "{line}");
         assert!(line.contains("sub-swapped\tdifferent\tdifferent\tok"), "{line}");
         assert!(line.contains("authorize-gate-anchor\tequivalent\tequivalent\tok"), "{line}");
         assert!(
@@ -1030,11 +1030,29 @@ mod iso_ocaml_tests {
             "{line}"
         );
         assert!(line.contains("tag-gate-variant\tequivalent\tequivalent\tok"), "{line}");
+        assert!(
+            line.contains("npu-dma-ok\tequivalent\tequivalent\tok"),
+            "{line}"
+        );
+        assert!(
+            line.contains("npu-dma-verdict\tequivalent\tequivalent\tok"),
+            "{line}"
+        );
+        // Both declared mismatches are *differences* (exit 1), not "could not
+        // compare": the record field and the literal are load-bearing.
+        assert!(
+            line.contains("npu-dma-ok-mutant\tdifferent\tdifferent\tok"),
+            "{line}"
+        );
+        assert!(
+            line.contains("npu-dma-verdict-mutant\tdifferent\tdifferent\tok"),
+            "{line}"
+        );
         let (json, code) = iso_ocaml_manifest(&format!("{dir}/pairs.json"), true).unwrap();
         assert_eq!(code, 0);
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["expectations_met"], true);
-        assert_eq!(v["pairs"].as_array().unwrap().len(), 8);
+        assert_eq!(v["pairs"].as_array().unwrap().len(), 12);
     }
 
     /// The UL7b.4 anchor: the real pinned extraction (`authorize_gate.ml`,
@@ -1082,6 +1100,46 @@ mod iso_ocaml_tests {
         assert!(line.starts_with("false\t"), "{line}");
         let (line, code) = iso_ocaml_report(&ml, &wrong, Some("authorize"), false).unwrap();
         assert_eq!(code, 1, "{line}");
+    }
+
+    /// The `npu_dma_gate` anchor: the second pinned extraction, which reads a
+    /// module-level constant and projects the same record field twice. Both
+    /// used to be refusals; now the constant is inlined and the repeated read
+    /// is the same `Clone` agent the Austral side spells `clone`, so the two
+    /// modules reduce to one UNF and the mutants stay *differences*.
+    #[test]
+    fn the_npu_dma_gate_anchor_compares_through_projection_and_sharing() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/ocaml_iso");
+        let ml = std::fs::read_to_string(format!("{dir}/npu_dma_gate.ml")).unwrap();
+        let au = std::fs::read_to_string(format!("{dir}/NpuDmaGate.aum")).unwrap();
+        for (entry, ports) in [
+            (
+                "dma_ok",
+                serde_json::json!(["p0:npu_buffer", "p1:Int64", "result:Bool"]),
+            ),
+            (
+                "dma_verdict",
+                serde_json::json!(["p0:Int64", "p1:Int64", "result:Int64"]),
+            ),
+        ] {
+            let (json, code) = iso_ocaml_report(&ml, &au, Some(entry), true).unwrap();
+            assert_eq!(code, 0, "{entry}: {json}");
+            let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+            assert_eq!(v["equivalent"], true, "{entry}: {json}");
+            assert_eq!(v["verified"], true, "{entry}: {json}");
+            assert_eq!(v["not_lowered"], serde_json::json!([]), "{entry}: {json}");
+            assert_eq!(v["ports"], ports, "{entry}: {json}");
+        }
+
+        // A mutant that swaps the projected field, and one that shifts the
+        // constant by one: both differ (exit 1) rather than failing to
+        // compare (exit 2).
+        let mutant = std::fs::read_to_string(format!("{dir}/NpuDmaGateMutant.aum")).unwrap();
+        for entry in ["dma_ok", "dma_verdict"] {
+            let (line, code) = iso_ocaml_report(&ml, &mutant, Some(entry), false).unwrap();
+            assert_eq!(code, 1, "{entry}: {line}");
+            assert!(line.starts_with("false\t"), "{entry}: {line}");
+        }
     }
 
     /// A definition the front end cannot lower is *reported* by name (with the

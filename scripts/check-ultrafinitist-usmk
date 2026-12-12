@@ -238,6 +238,38 @@ if [ -f "$ANCHOR" ]; then
 else
     echo "  note: $ANCHOR is absent; the anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
 fi
+
+# The second `UL7b.4` anchor, and the two constructs `UL7b.1c` added: a
+# module-level constant (`max_npu_sram`, inlined to its literal) and a record
+# field projected twice (`buf.offset`, the inserted `Clone` the Austral side
+# spells `clone buf -> b1, b2;`). Both entries have to compare equivalent, and
+# the mutant — which projects `size` instead of `offset`, and subtracts 262145
+# instead of 262144 — has to be *different* (exit 1), not "could not compare".
+NPU_ANCHOR="../australVM/lib/npu_dma_gate.ml"
+if [ -f "$NPU_ANCHOR" ]; then
+    if ! cmp -s "$NPU_ANCHOR" logos/testdata/ocaml_iso/npu_dma_gate.ml; then
+        echo "  error: logos/testdata/ocaml_iso/npu_dma_gate.ml is not the pinned extraction." >&2
+        exit 1
+    fi
+    for entry in dma_ok dma_verdict; do
+        "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$NPU_ANCHOR" \
+            logos/testdata/ocaml_iso/NpuDmaGate.aum --entry "$entry" >/dev/null
+    done
+    for entry in dma_ok dma_verdict; do
+        set +e
+        "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$NPU_ANCHOR" \
+            logos/testdata/ocaml_iso/NpuDmaGateMutant.aum --entry "$entry" >/dev/null 2>&1
+        NPU_MUTANT_STATUS=$?
+        set -e
+        if [ "$NPU_MUTANT_STATUS" -ne 1 ]; then
+            echo "  error: the npu_dma_gate mutant for $entry exited $NPU_MUTANT_STATUS; expected 1 (different)." >&2
+            exit 1
+        fi
+    done
+    echo "  ok: the npu_dma_gate anchor compares (module-level constant, twice-projected record field); both mutants are exit 1"
+else
+    echo "  note: $NPU_ANCHOR is absent; the npu_dma_gate anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
+fi
 # N13.4's ledger entry lives in `../australVM`, and its consumer script replays
 # the pinned report there (ports, both hashes, the witness pair list, the
 # not-lowered list) plus its own mutation controls. Run it from here so the

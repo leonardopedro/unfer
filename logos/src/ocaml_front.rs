@@ -36,17 +36,26 @@
 //!     is *not* general recursion — the reduction says
 //!     `Fold f i (Cons h t) → f h (Fold f i t)`, so the swapped/duplicated
 //!     shapes below are refused;
-//!   • linear names: every `fun`/`let` binder is used exactly once, because a
-//!     net has one wire per binder and the Austral side must say `clone`
-//!     explicitly when it duplicates one.
+//!   • **module-level constants** — `let max : int = 262144`. The definition is
+//!     a nullary term and every read of the name is inlined at link time, so
+//!     the two sides agree on the wire (the literal) without a constant table
+//!     and without the front end having to invent a global cell;
+//!   • **sharing** — OCaml may read a binder more than once, where a net has
+//!     one wire per binder. The front end inserts the duplicator for it: the
+//!     second and later reads get fresh names fed by nested `CoreIR::Clone`
+//!     agents, placed as deep as the uses allow (inside a following `Lam`/`Let`
+//!     chain), which is exactly where the Austral side's `clone …;` statement
+//!     sits. It is the same agent on both sides, so a duplicated value still
+//!     compares net-for-net instead of being a second, weaker mechanism.
 //!
 //! Refused, with the reason in the error: any `let rec` that is not the fold
 //! shape above (non-list recursion, two recursive calls, a recursive call with
 //! permuted arguments, mutual recursion), a `match` that is not exhaustive, a
-//! `match` that would bind one field twice, `fun`/`function`/`[| … |]`,
-//! `Z.t`/`string`/`Obj`, `bool list`/`float list`/nested lists, a type that
-//! was not declared earlier, module-level `;;` value declarations, mutation
-//! (`:=`, `ref`), exceptions and any float or string arithmetic.
+//! `match` that would bind one field twice, a binder nothing reads, a
+//! `fun`/`function`/`[| … |]`, `Z.t`/`string`/`Obj`, `bool list`/`float list`/
+//! nested lists, a type that was not declared earlier, module-level `;;` value
+//! declarations, mutation (`:=`, `ref`), exceptions and any float or string
+//! arithmetic.
 //!
 //! The by-product of the closed fragment is a `Signature`: the declared
 //! parameter types in order and the result type. [`Signature::compatible_with`]
@@ -739,9 +748,12 @@ impl Parser {
         }
         // Anything left over at this point is a construct the expression
         // grammar stopped before (`x / y`, `x 1`, …) — refused, never skipped.
-        if !self.at_end() && !self.at_keyword("let") {
+        // A following `let` or `type` is the next top-level item, not a tail.
+        if !self.at_end() && !self.at_keyword("let") && !self.at_keyword("type") {
             return Err(self.syntax(format!("trailing tokens in the definition of `{name}`")));
         }
+        let mut fresh = 0usize;
+        let term = share(term, &mut fresh);
         check_linear(&term)?;
         Ok(Function {
             name,
@@ -1668,6 +1680,17 @@ fn is_keyword(word: &str) -> bool {
             | "do"
             | "done"
             | "end"
+            // Declarations, not values: a module-level `let c = 1` followed by
+            // `type …` would otherwise read as `1` applied to `type` (the
+            // extraction of `npu_dma_gate.ml` puts a constant first).
+            | "type"
+            | "of"
+            | "and"
+            | "module"
+            | "open"
+            | "val"
+            | "external"
+            | "exception"
     )
 }
 
@@ -1742,17 +1765,207 @@ fn require_bool(term: &CoreIR, env: &Env, what: &str) -> Result<(), OcamlError> 
     }
 }
 
-/// A net has one wire per binder, so a binder used twice would put two edges
-/// on one principal port. The Austral side spells duplication `clone`; the
-/// OCaml side has no spelling for it here, so it is refused with the count.
+/// Insert the sharing a duplicated binder needs, as the nested `CoreIR::Clone`
+/// agents the Austral side spells `clone`. OCaml has no spelling for it, but a
+/// net has one wire per binder, so a value read twice is materialised as a
+/// duplicator instead of putting two edges on one principal port. The two
+/// sides still compare because it is the same agent on both.
+fn share(term: CoreIR, fresh: &mut usize) -> CoreIR {
+    match term {
+        CoreIR::Lam(id, body) => {
+            let body = share(*body, fresh);
+            let body = share_uses(&id, body, fresh);
+            CoreIR::Lam(id, Box::new(body))
+        }
+        CoreIR::Let(id, value, body) => {
+            let value = share(*value, fresh);
+            let body = share(*body, fresh);
+            let body = share_uses(&id, body, fresh);
+            CoreIR::Let(id, Box::new(value), Box::new(body))
+        }
+        CoreIR::Match(scrutinee, arms) => {
+            let scrutinee = share(*scrutinee, fresh);
+            let arms = arms
+                .into_iter()
+                .map(|(Pattern::Tag(tag, binders), body)| {
+                    let body = binders
+                        .iter()
+                        .fold(share(body, fresh), |body, binder| {
+                            share_uses(binder, body, fresh)
+                        });
+                    (Pattern::Tag(tag, binders), body)
+                })
+                .collect();
+            CoreIR::Match(Box::new(scrutinee), arms)
+        }
+        CoreIR::Con(tag, args) => CoreIR::Con(
+            tag,
+            args.into_iter().map(|a| share(a, fresh)).collect(),
+        ),
+        CoreIR::Prim(op, args) => CoreIR::Prim(
+            op,
+            args.into_iter().map(|a| share(a, fresh)).collect(),
+        ),
+        CoreIR::App(f, a) => CoreIR::App(Box::new(share(*f, fresh)), Box::new(share(*a, fresh))),
+        CoreIR::Fold(f, i, l) => CoreIR::Fold(
+            Box::new(share(*f, fresh)),
+            Box::new(share(*i, fresh)),
+            Box::new(share(*l, fresh)),
+        ),
+        CoreIR::Ite(c, y, n) => CoreIR::Ite(
+            Box::new(share(*c, fresh)),
+            Box::new(share(*y, fresh)),
+            Box::new(share(*n, fresh)),
+        ),
+        CoreIR::Drop(id, body) => CoreIR::Drop(id, Box::new(share(*body, fresh))),
+        // The parser never emits these; `share` is what introduces `Clone`.
+        CoreIR::Clone(..) | CoreIR::Var(_) | CoreIR::Lit(_) => term,
+    }
+}
+
+/// Give every use of `id` in `body` its own fresh name, fed by nested `Clone`s.
+/// The first `Clone` consumes the binder, so the enclosing scope still sees one
+/// use — which is what keeps a net one-wire-per-binder.
+///
+/// The duplicator goes as deep as the uses allow: when every use is inside a
+/// `Lam`/`Let` body, the `Clone` is pushed inside that binder. That is where the
+/// Austral side's `clone …;` statement sits — after the binders it reads — so
+/// the two nets of a comparison are the same shape, not merely bisimilar.
+fn share_uses(id: &str, body: CoreIR, fresh: &mut usize) -> CoreIR {
+    let uses = occurrences(&body, id);
+    if uses < 2 {
+        return body;
+    }
+    let body = match body {
+        CoreIR::Lam(inner, body) if occurrences(&body, id) == uses => {
+            return CoreIR::Lam(inner, Box::new(share_uses(id, *body, fresh)));
+        }
+        CoreIR::Let(inner, value, body) if occurrences(&body, id) == uses => {
+            return CoreIR::Let(inner, value, Box::new(share_uses(id, *body, fresh)));
+        }
+        body => body,
+    };
+    let names: Vec<Id> = (0..uses)
+        .map(|_| {
+            *fresh += 1;
+            // `#` cannot appear in a source identifier, so a copy never
+            // captures a name the module declared.
+            format!("{id}#{fresh}")
+        })
+        .collect();
+    let mut copies = names.iter().cloned();
+    let body = rename_uses(&body, id, &mut copies);
+    chain_clones(id, &names, body, fresh)
+}
+
+fn chain_clones(source: &str, names: &[Id], body: CoreIR, fresh: &mut usize) -> CoreIR {
+    match names {
+        [first, second] => CoreIR::Clone(
+            source.to_string(),
+            first.clone(),
+            second.clone(),
+            Box::new(body),
+        ),
+        [first, rest @ ..] => {
+            *fresh += 1;
+            let mid = format!("{source}#{fresh}");
+            let inner = chain_clones(&mid, rest, body, fresh);
+            CoreIR::Clone(
+                source.to_string(),
+                first.clone(),
+                mid,
+                Box::new(inner),
+            )
+        }
+        // `share_uses` only calls this with two or more copies.
+        [] => body,
+    }
+}
+
+/// Rename each free occurrence of `name` to the next of `copies`, honouring
+/// shadowing exactly as [`occurrences`] counts them — the two have to agree or
+/// a copy would be wired to a binder it does not belong to.
+fn rename_uses(term: &CoreIR, name: &str, copies: &mut impl Iterator<Item = Id>) -> CoreIR {
+    let next = |copies: &mut dyn Iterator<Item = Id>| {
+        copies
+            .next()
+            .expect("`share_uses` made exactly as many names as there are uses")
+    };
+    match term {
+        CoreIR::Var(n) if n == name => CoreIR::Var(next(copies)),
+        CoreIR::Var(_) | CoreIR::Lit(_) => term.clone(),
+        CoreIR::Con(tag, args) => CoreIR::Con(
+            *tag,
+            args.iter().map(|a| rename_uses(a, name, copies)).collect(),
+        ),
+        CoreIR::Prim(op, args) => CoreIR::Prim(
+            *op,
+            args.iter().map(|a| rename_uses(a, name, copies)).collect(),
+        ),
+        CoreIR::App(f, a) => CoreIR::App(
+            Box::new(rename_uses(f, name, copies)),
+            Box::new(rename_uses(a, name, copies)),
+        ),
+        CoreIR::Lam(id, body) => {
+            let body = if id == name {
+                body.as_ref().clone()
+            } else {
+                rename_uses(body, name, copies)
+            };
+            CoreIR::Lam(id.clone(), Box::new(body))
+        }
+        CoreIR::Let(id, value, body) => {
+            let value = rename_uses(value, name, copies);
+            let body = if id == name {
+                body.as_ref().clone()
+            } else {
+                rename_uses(body, name, copies)
+            };
+            CoreIR::Let(id.clone(), Box::new(value), Box::new(body))
+        }
+        CoreIR::Match(scrutinee, arms) => CoreIR::Match(
+            Box::new(rename_uses(scrutinee, name, copies)),
+            arms.iter()
+                .map(|(Pattern::Tag(tag, binders), body)| {
+                    let body = if binders.iter().any(|b| b == name) {
+                        body.clone()
+                    } else {
+                        rename_uses(body, name, copies)
+                    };
+                    (Pattern::Tag(*tag, binders.clone()), body)
+                })
+                .collect(),
+        ),
+        CoreIR::Fold(f, i, l) => CoreIR::Fold(
+            Box::new(rename_uses(f, name, copies)),
+            Box::new(rename_uses(i, name, copies)),
+            Box::new(rename_uses(l, name, copies)),
+        ),
+        CoreIR::Ite(c, y, n) => CoreIR::Ite(
+            Box::new(rename_uses(c, name, copies)),
+            Box::new(rename_uses(y, name, copies)),
+            Box::new(rename_uses(n, name, copies)),
+        ),
+        CoreIR::Drop(id, body) => {
+            CoreIR::Drop(id.clone(), Box::new(rename_uses(body, name, copies)))
+        }
+        // Not reachable from the parser, like `share`'s case above.
+        CoreIR::Clone(..) => term.clone(),
+    }
+}
+
+/// A net has one wire per binder, so every binder this front end emits has to
+/// be read exactly once — [`share`] is what turns the source's several reads
+/// into that shape. A `Lam`/`Let` binder read zero times is refused (a value
+/// nobody asked for), and a `Match` binder read zero times is an `Era`.
 fn check_linear(term: &CoreIR) -> Result<(), OcamlError> {
     match term {
         CoreIR::Lam(id, body) | CoreIR::Let(id, _, body) => {
             let uses = occurrences(body, id);
             if uses != 1 {
                 return Err(OcamlError::Unsupported(format!(
-                    "`{id}` is used {uses} time(s); the OCaml-DN fragment is linear (nets have \
-                     one wire per binder, and Austral spells duplication `clone`)"
+                    "`{id}` is bound and never used; the OCaml-DN fragment has one wire per \
+                     binder, so a definition nothing reads is refused rather than left dangling"
                 )));
             }
         }
@@ -1780,16 +1993,14 @@ fn check_linear(term: &CoreIR) -> Result<(), OcamlError> {
                 check_linear(body)?;
                 for binder in binders {
                     // Zero uses is a drop (the compiler wires it to an `Era`),
-                    // which is how a record projection ignores a field. Two
-                    // uses would be a duplication, which this fragment has no
-                    // spelling for.
-                    let uses = occurrences(body, binder);
-                    if uses > 1 {
-                        return Err(OcamlError::Unsupported(format!(
-                            "the field `{binder}` is used {uses} times in its arm; the OCaml-DN \
-                             fragment is linear (a net has one wire per binder)"
-                        )));
-                    }
+                    // which is how a record projection ignores a field.
+                    // Duplication is already materialised by `share`, so a
+                    // binder read more than once here would be a bug in that
+                    // pass rather than a property of the source.
+                    debug_assert!(
+                        occurrences(body, binder) <= 1,
+                        "`share` should have duplicated `{binder}`"
+                    );
                 }
             }
             Ok(())
@@ -2078,13 +2289,69 @@ mod tests {
     }
 
     #[test]
-    fn a_duplicated_binder_is_refused_with_its_count() {
-        let err = parse_function("let f (x: int) : int = x * x").unwrap_err();
-        assert!(err.message().contains("used 2 time(s)"), "{err}");
+    fn a_duplicated_binder_becomes_a_clone_of_the_value() {
+        // A net has one wire per binder, so the second read is fed by a
+        // duplicator — the same `Clone` agent the Austral side spells
+        // `clone`. The second name is fresh, and the binder itself is read
+        // once (as the duplicator's source), which is what keeps the net
+        // well-formed.
+        let f = parse_function("let f (x: int) : int = x * x").unwrap();
+        let CoreIR::Lam(x, body) = &f.term else {
+            panic!("a parameter is a lambda");
+        };
+        assert_eq!(x, "x");
+        let CoreIR::Clone(source, first, second, inner) = body.as_ref() else {
+            panic!("a duplicated binder is a clone, got {}", body);
+        };
+        assert_eq!(source, "x");
+        assert_ne!(first, second);
+        assert_eq!(
+            inner.as_ref(),
+            &CoreIR::Prim(
+                PrimOp::Mul64,
+                vec![CoreIR::Var(first.clone()), CoreIR::Var(second.clone())]
+            )
+        );
     }
 
     #[test]
-    fn a_let_binding_is_a_let_node_and_must_stay_linear() {
+    fn three_reads_nest_a_second_duplicator() {
+        let f = parse_function("let f (x: int) : int = x + x * x").unwrap();
+        let CoreIR::Lam(_, body) = &f.term else {
+            panic!("a parameter is a lambda");
+        };
+        let CoreIR::Clone(_, _, mid, inner) = body.as_ref() else {
+            panic!("three reads duplicate twice, got {}", body);
+        };
+        assert!(
+            matches!(inner.as_ref(), CoreIR::Clone(source, _, _, _) if source == mid),
+            "the second duplicator is fed by the first's copy, got {}",
+            inner
+        );
+    }
+
+    #[test]
+    fn a_projection_read_twice_duplicates_the_record() {
+        // `buf.offset` twice used to be a refusal (two matches on one wire).
+        // The record is a value like any other, so the front end clones it and
+        // each copy is projected once.
+        let functions = parse_module(
+            "type probe = { size: int; offset: int }\n\
+             let f (buf: probe) : bool = buf.offset <= 8 && buf.offset >= 0",
+        )
+        .unwrap();
+        let CoreIR::Lam(_, body) = &functions[0].term else {
+            panic!("a parameter is a lambda");
+        };
+        assert!(
+            matches!(body.as_ref(), CoreIR::Clone(source, _, _, _) if source == "buf"),
+            "the record is cloned, got {}",
+            body
+        );
+    }
+
+    #[test]
+    fn a_let_binding_is_a_let_node_and_an_unused_one_is_refused() {
         let f = parse_function("let f (x: int) : int = let y = x + 1 in y * 2").unwrap();
         let CoreIR::Lam(_, body) = &f.term else {
             panic!("lambda expected");

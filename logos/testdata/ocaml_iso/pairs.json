@@ -46,6 +46,32 @@
       "ocaml": "tag_gate.ml",
       "austral": "TagGate.aum",
       "entry": "verdict_code"
+    },
+    {
+      "name": "npu-dma-ok",
+      "ocaml": "npu_dma_gate.ml",
+      "austral": "NpuDmaGate.aum",
+      "entry": "dma_ok"
+    },
+    {
+      "name": "npu-dma-verdict",
+      "ocaml": "npu_dma_gate.ml",
+      "austral": "NpuDmaGate.aum",
+      "entry": "dma_verdict"
+    },
+    {
+      "name": "npu-dma-ok-mutant",
+      "ocaml": "npu_dma_gate.ml",
+      "austral": "NpuDmaGateMutant.aum",
+      "entry": "dma_ok",
+      "expect": "different"
+    },
+    {
+      "name": "npu-dma-verdict-mutant",
+      "ocaml": "npu_dma_gate.ml",
+      "austral": "NpuDmaGateMutant.aum",
+      "entry": "dma_verdict",
+      "expect": "different"
     }
   ]
 }
