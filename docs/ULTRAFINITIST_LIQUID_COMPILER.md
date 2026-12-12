@@ -109,15 +109,16 @@ growing a new common denominator per operation.
   and the translators' ledger entry (N13.4). **Not** implemented: the untrusted
   LLM synthesis-verify loop and its `avm-pkg` derivations keyed by the verified
   net digest (`UL7b.3`); the remaining anchor ports — `Tent2M`, `CrtFrame`,
-  `decideGram` and the PCNL witness checks — each of which needs constructs the
-  fragment still refuses (`if`, `Bool`-valued folds over `list int` are fine,
-  but a *conditional* agent does not exist, so a module whose entry branches is
-  still refused by name rather than approximated); and the linearity/`MemSpace`
-  claims `UL7b` explicitly does not make. The `npu_dma_gate.mlw` ⇄
-  `lib/npu_dma_gate.ml` pin is still a hand-hardened variant rather than an
-  extraction: `scripts/check-why3-a1-range` proves the *spec* sound under the
-  band, and nothing yet re-extracts that module and compares it byte for byte
-  the way `cps_gate.mlw` ⇄ `lib/Cps_gate.ml` is compared.
+  `decideGram` and the PCNL witness checks — which are not ported yet; and the
+  linearity/`MemSpace` claims `UL7b` explicitly does not make. (A module whose
+  entry branches is no longer among the reasons: the reducer's `Ite` agent
+  lowered the conditional, which is what makes `gate_verdict` a compared entry.)
+  The `npu_dma_gate.mlw` ⇄ `lib/npu_dma_gate.ml` pin is an **extraction**, not a
+  hand-hardened variant: `scripts/check-why3-a1-range` proves the *spec* sound
+  under the band, and `scripts/check-why3-extraction-pins` re-extracts the
+  module with `why3 extract -D unfer_ocaml.drv` and requires byte-identity with
+  the linked `.ml`, exactly as `cps_gate.mlw` ⇄ `lib/Cps_gate.ml` is compared
+  (measured 3/3 pins byte-identical, every goal `Valid`).
 - **UL5–UL7** — MM0 preservation proofs for `Tast + TRL-U → CoreIR/CPS`,
   the `clif`/`isa`/`mlir_pass`/`layout_certificate` transfer certificates,
   `trusted_edges.json`, and the Why3 self-extension round trip.   One UL5 clause
