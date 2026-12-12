@@ -270,6 +270,38 @@ if [ -f "$NPU_ANCHOR" ]; then
 else
     echo "  note: $NPU_ANCHOR is absent; the npu_dma_gate anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
 fi
+
+# The third `UL7b.4` anchor: the UL3b `CrtFrame` contract. It is the first port
+# whose body is a product rather than a subtraction, so the margin is the
+# cross-multiplied `2*S*q + den < P*den` and the duplicator is the single `den`
+# inside it. The mutant flattens the margin's right-hand product to a sum
+# (`range + den`) and swaps `crt_verdict`'s arms; both entries have to be
+# *different* (exit 1), not "could not compare" (exit 2).
+CRT_ANCHOR="../australVM/lib/crt_frame.ml"
+if [ -f "$CRT_ANCHOR" ]; then
+    if ! cmp -s "$CRT_ANCHOR" logos/testdata/ocaml_iso/crt_frame.ml; then
+        echo "  error: logos/testdata/ocaml_iso/crt_frame.ml is not the pinned extraction." >&2
+        exit 1
+    fi
+    for entry in crt_rounding_ok crt_verdict; do
+        "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$CRT_ANCHOR" \
+            logos/testdata/ocaml_iso/CrtFrame.aum --entry "$entry" >/dev/null
+    done
+    for entry in crt_rounding_ok crt_verdict; do
+        set +e
+        "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$CRT_ANCHOR" \
+            logos/testdata/ocaml_iso/CrtFrameMutant.aum --entry "$entry" >/dev/null 2>&1
+        CRT_MUTANT_STATUS=$?
+        set -e
+        if [ "$CRT_MUTANT_STATUS" -ne 1 ]; then
+            echo "  error: the crt_frame mutant for $entry exited $CRT_MUTANT_STATUS; expected 1 (different)." >&2
+            exit 1
+        fi
+    done
+    echo "  ok: the crt_frame anchor compares (cross-multiplied margin, one duplicator); both mutants are exit 1"
+else
+    echo "  note: $CRT_ANCHOR is absent; the crt_frame anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
+fi
 # N13.4's ledger entry lives in `../australVM`, and its consumer script replays
 # the pinned report there (ports, both hashes, the witness pair list, the
 # not-lowered list) plus its own mutation controls. Run it from here so the

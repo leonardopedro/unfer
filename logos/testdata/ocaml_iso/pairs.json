@@ -72,6 +72,32 @@
       "austral": "NpuDmaGateMutant.aum",
       "entry": "dma_verdict",
       "expect": "different"
+    },
+    {
+      "name": "crt-rounding-ok",
+      "ocaml": "crt_frame.ml",
+      "austral": "CrtFrame.aum",
+      "entry": "crt_rounding_ok"
+    },
+    {
+      "name": "crt-verdict",
+      "ocaml": "crt_frame.ml",
+      "austral": "CrtFrame.aum",
+      "entry": "crt_verdict"
+    },
+    {
+      "name": "crt-rounding-ok-mutant",
+      "ocaml": "crt_frame.ml",
+      "austral": "CrtFrameMutant.aum",
+      "entry": "crt_rounding_ok",
+      "expect": "different"
+    },
+    {
+      "name": "crt-verdict-mutant",
+      "ocaml": "crt_frame.ml",
+      "austral": "CrtFrameMutant.aum",
+      "entry": "crt_verdict",
+      "expect": "different"
     }
   ]
 }
