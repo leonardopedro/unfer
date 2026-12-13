@@ -77,6 +77,7 @@ pub mod dt_arm;
 pub mod dt_subspace;
 pub mod ensemble;
 pub mod ensemble_diag;
+pub mod evaluate;
 pub mod evidence_enclosure;
 pub mod experiment;
 pub mod linear_gaussian;

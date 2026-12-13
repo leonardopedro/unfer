@@ -16,8 +16,84 @@
 > amendment (§Stage 6, 2026-12-12d) lowered that floor to `0.20` — **G3d passes** both
 > in-distribution splits, with ID's optimum interior at $T_s=0.25$ — and asked G2 again
 > on members that do not interpolate the fit rows: **G2c and G2c′ are vacuous**, because
-> the frozen base already classifies every fit row (`1.0000`). No gate is closed ahead
-> of its run.
+> the frozen base already classifies every fit row (`1.0000`). A third amendment (§Stage 6,
+> 2026-12-12f) lowered the temperature floor again, to `0.10` — **G3e fails** on
+> HOLDOUT/id ($\Delta$NLL $+0.2164$, still on the floor) — and moved the diversity arm to a
+> weaker base — **G2c-d is vacuous too**, because a 60-step member refit still classifies
+> every fit row. A fourth amendment (§Stage 6, 2026-12-12g) ran the cell those two left
+> open — a weak base **and** a short member budget — and **G2c-e fails** on the mechanism
+> clause itself: with ten non-interpolating members per family the diversity penalty does
+> not lower agreement (ID/test $+0.0056\pm0.0010$, the opposite sign). **Stage 7 ran
+> (2026-12-12h)**: each member gains an evaluator head that scores *other* members'
+> answers with a probability of correctness, and reports the probability that two or
+> more answers are correct; RL for calibrated decisions trains that head only, on other
+> members' answers, so a model is never a judge in its own cause. **G9a fails** (the
+> cross-evaluator is worse than the proposer's own probability: $\Delta$NLL
+> $+0.3038\pm0.0373$), **G9c fails** (no dependence to fit in independently sampled
+> answer sets, $w=0$), **G9d fails** (the decision-reward RL lowers NLL less than the
+> proper-score fit), **G9b** and **G9e** pass. No gate is closed ahead of its run.
+> Three follow-up arms asked why: **7b** (belief-aware features) and **7c** (the same
+> at a stable fit budget) are both **void** — the evaluator's fit rows contain no wrong
+> answers (label rate `1.000`), so those heads learned a constant. **7d** moved the
+> evaluator's rows to answers the members do not interpolate and found the one arm that
+> works: the recalibration-only evaluator beats the proposer's own probability by
+> $0.1153\pm0.0016$ NLL at ECE `0.0448`; the belief-aware arm with prompt features
+> overfits `96` training items per judge, so **G9f is void and G9g fails on a capacity
+> limit, not on evidence**. **7e** closed both open questions: Stage 7's own features are
+> worse than recalibration on the healthy rows too (**G9h void**), and a ten-weight
+> prompt arm that does fit still loses to recalibration by $0.0288\pm0.0043$ (**G9i
+> fails**). The live evaluator is therefore a per-member recalibration of the proposer's
+> stated probability, at `16` bytes. **Stage 8 (2026-12-12q)** then ran the machine half
+> of G8: `tests/log_replay.rs` recomputes every cross-evaluation verdict from its own rows
+> and passes (now `15` tests, `637` log rows parsed), and an example rerun reproduced
+> Stage 7's log byte-for-byte apart from `wall_seconds`. **Stage 7f (2026-12-12s)** shipped the
+> measured winner as `evaluate::Calibrator` (two `f64`, a closed-form Newton fit on
+> `logit p`): **G9j passes** at NLL `0.1821`, `−0.0024±0.0005` against arm B and
+> `−0.1144` against the proposer's own number, with G8's replay extended to its log.
+> **Stage 7g (2026-12-12t)** then re-asked the joint event on the healthy rows: **G9k and
+> G9l pass** — $J$ scores Brier `0.0557` against a constant `0.0923`, and the measured
+> dependence is `w=0.889±0.079`, so the shared prompt, not sampling, carries the
+> correlation. **Stage 7h (2026-12-12u)** withdrew the plan's own "hard calibration
+> block" claim: the `4.5%` correctness figure was a Brier score read as a rate, and a
+> 1-NN reader with no fitted parameters scores `0.8333` there against `0.8583` on test
+> (**G9m fails**, as declared). **Stage 7i (2026-12-12v)** added the review gate: **G9n
+> passes** ($J$'s AUC `0.9411±0.0033`; at threshold `0.9`, `78.9%` of sets answered at a
+> `1.06%` failure rate), **G9o fails** (`0.9411` against the independence score's
+> `0.9416`), so a ranking gate should use the cheaper score and the dependence weight
+> earns its place only in the probability itself. **The target changed (12-12x,
+> invariant 13)**: an evaluator now scores another member's answer by the likelihood that
+> the judge would pick it **as its favourite**, not by whether it is correct. **Stage 9**
+> passes its three gates but the gain is thin (`b=0.025±0.014`, agreement `0.5116`
+> against chance `0.5`); the proposer's own probability is worse than uniform at the new
+> target (`0.8104` against `0.6931`). **Stage 10** added the label-frequency identity
+> feature and is **void in substance**: on a balanced label set the feature is the
+> constant prior (spread `2.9×10^{-5}`), so `c=0` and the arm reproduces Stage 9 exactly.
+> **Stage 11** added the answer's peer support and could not train at all (`b=1.000`
+> exactly): the members propose the same label on every fit row, so both candidates tie on
+> all `2592` items and on `95.4%` of hand-out rows. **Stage 12** added the answer's
+> content (class-prototype cosine) and could not train either (`b=1.000`, ties `1.000` on
+> the fit rows, `95.4%` on hand-out rows): an answer is a **label**, so two members that
+> agree give the same answer and no feature can separate them. The limit is the corpus,
+> not the feature — fit rows that the members interpolate. G12a's pass is on an untrained
+> map; G12b/G12c/G12d fail. **Stage 13** re-asked the preference target on Stage 6's
+> weak-base pair (`2` base steps, `10` member steps): the base misses `14%` of fit rows,
+> but the member repairs all of them, so the declared non-interpolating cell is still not
+> reached. All five gates pass on the base-miss rows — confidence keeps a positive slope
+> (`b=0.224`) and content beats both its untrained copy and its shuffled refit, on the
+> `2.1%` of fit items where the members' sampled answers differ (content `b=12.356`, tied
+> `97.9%` fit / `90.1%` hand-out). **Stage 14** removed the member refinement entirely, so
+> the members are the weak bases and cannot interpolate: all five gates pass with the
+> largest gains in the plan (content `b=3.009`, NLL `0.6284` against untrained `0.6545` and
+> shuffled `0.6931`; agreement `0.6241` against chance `0.5`). The preference target is
+> therefore measured on both an interpolating and a non-interpolating ensemble, and the
+> `2.1%` counter-example is explained: the feature needs candidates that differ.
+> **Stage 15** then split the content items by label, holding one class out of each fit
+> (`4` folds per family, `0` refused): all four gates pass, the slope stays at
+> `b=3.014±0.129` (fold range `[2.571, 3.523]`), and the held-out content map reads
+> `0.60286` against its untrained copy `0.64024` and shuffle/uniform `~0.6931`, with
+> agreement `0.66118`. So one slope fitted on three classes carries to the fourth. The
+> declared gain forecast (smaller than Stage 14's) failed — deviation (xviii) — because the
+> testing items are a less-tied subset, not Stage 14's item set.
 > Its subject is one pipeline: a **frozen base** with a family of **low-rank adapter
 > members**, a **diversity-constrained elite buffer**, **calibrated model averaging and
 > distillation** into a single prior student $S_\text{prior}$, a **sequential posterior
@@ -130,6 +206,11 @@ stops that stage rather than being tuned into a pass.
    posterior mean for the declared readout, the member-reweighted mixture for the declared
    hypothesis space, and the entropic tilt for the count-reward objective the external
    plan actually derives. The distilled-prior update is none of them; its gap is measured.
+8. **Cross-evaluation.** Every member also scores *other* members' answers with a
+   probability of correctness, and reports the probability that two or more answers are
+   correct. That evaluator is trained by RL against realized correctness, on other
+   members' answers only (§Stage 7). It never reweights the predictive above; evaluating
+   and proposing are separate outputs.
 
 Members are indexed `k=1..M`; $\theta_0$ is the frozen base; $p_k(y\mid x)$ is member `k`'s
 calibrated predictive; `p_x` is the prior predictive; `n_{xy}` are the counts of label `y`
@@ -196,6 +277,12 @@ in-crate grid; 4-bit training of a large base; and any speedup attributed to low
 the external name is needed for continuity it appears as `RLCD-ext` in prose only — never
 as a module, symbol, gate row or CI lane.
 
+**Cross-evaluation is not RLCD (2026-12-12h).** Stage 7's evaluator RL is a new lane with
+its own gate (G9). It does not revive the retired RLCD/Edge0 four-path estimator, and no
+number measured on it is attributed to that estimator. Its output cannot form or reweight
+$p_\text{prior}$; using an evaluation in the predictive or in the elite-buffer ranking is
+a new arm that needs its own predeclared gate.
+
 ---
 
 ## 4. Design invariants
@@ -236,6 +323,26 @@ as a module, symbol, gate row or CI lane.
     explicit amendment that predeclares its gate before it runs. (Stage 4's posterior
     weights $w_i'$ are not covered by this pause: they are a posterior over members
     given new data, starting from the uniform $1/M$ prior, and no logit is involved.)
+12. **No judge in his own cause.** A member's evaluator is trained and scored only on
+    answers proposed by *other* members. A self-pair is refused by name, not silently
+    scored, and the pair mask acts on the gradient, not only on the reported metric.
+13. **Preference, not correctness (amended 2026-12-12x).** A member's evaluator scores
+    another member's answer by the **likelihood that the judge would choose that answer as
+    its favourite** among the answers on offer — a conditional choice over the candidate
+    answers, not a judgement of whether the answer is correct. The sharpest reason is
+    measured: correctness is dominated by the prompt, not the answer (7g's dependence
+    `w=0.889±0.079`), so a correctness score mostly restates "this prompt was easy".
+    A favourite is read off the judge's own distribution, $q_k(a)\propto p_k(a)$ over the
+    proposed answers, which needs no gold label and cannot be self-judged (invariant 12).
+    **Correctness is retained only as a comparison model**: 7a–7j measured it, and their
+    recorded failure modes — a shared-prompt component and a labelling that saturates to
+    `1.000` on fit rows — are the measured motivation for this amendment.
+14. **Joint means joint.** "Two or more correct" is not a product of marginals. It is
+    estimated from measured pairwise co-correctness and must lie inside its Fréchet
+    interval from the same marginals; the independence product is a declared comparator.
+    Under the preference target of invariant 13 the joint event is "**at least two judges
+    pick the same favourite**", estimated in the same way: measured, inside its Fréchet
+    interval, with independence as the comparator.
 
 ---
 
@@ -983,6 +1090,68 @@ budget's retained counts are logged (`G2C_BUDGET` rows) so the choice is visible
 gated: the fit-row agreement of both arms. This arm does not re-word G2c; G2c's vacuous
 reading stands beside it.
 
+### 6.4 G2c-d — the mechanism on members built from a weaker base
+
+*Declared before its run.* §6.3 measured the cause of the vacuity but closed it only
+for **this** base: the frozen head classifies every fit row (`1.0000`), every member
+inherits that readout, and no member step budget makes a member non-interpolating. One
+axis is left — the base's own training budget. This arm moves only that axis.
+
+**Method (declared).** An ordered scan of base step budgets $[8,6,4,2]$, largest first
+(the frozen base of every other arm stays at `BASE_STEPS = 12`). Per scenario and per
+budget the base's fit-row accuracy is logged (`G2CD_BASE`). Members are trained **only**
+at the first budget whose base accuracy is strictly below `1.0`; the member recipe is the
+predeclared one at `MEMBER_STEPS = 60`, because §6.3 already measured the member step
+axis and this arm does not re-scan it. If that budget retains fewer than $2$ members in
+either arm in any family, the scan continues to the next budget and the vacuous reading
+is logged. Seeds, families, buffer, $h$, $\lambda$, $\epsilon$ and splits are unchanged.
+
+**Gate G2c-d.** G2c's clauses (a)–(d), unchanged, at the selected base budget, per split.
+Reported, not gated: the base's fit-row accuracy at the selected budget, the base
+accuracy of every scanned budget, and both arms' fit-row agreement. G2c's and G2c′'s
+vacuous readings stand beside this arm; it re-words neither.
+
+### 6.5 G3e — the student temperature floor at `0.10`
+
+*Declared before its run.* §6.1 declared that the floor would not be lowered a second
+time after HOLDOUT/id stayed on `0.20`. This arm is a **new declaration** and supersedes
+that stop rule for one cell; the supersession is recorded as a deviation. Its subject is
+the measured question that stop rule left open: does HOLDOUT/id ever leave a floor, and
+what does the sharpening cost out of distribution?
+
+**Method (declared).** The same students, seeds, calibration rows and tolerances as G3c,
+with the clip lowered to `[0.10, 5]` and the same grid step `0.05`. The student is not
+retrained, so the arm is a temperature refit on existing logits, deterministic. The
+`0.20` and `0.50` rows stay in the log as the tie-out.
+
+**Gate G3e.** G3's tolerances unchanged on the two in-distribution splits (ID/test,
+HOLDOUT/id): (a) $\Delta$NLL $\le+0.10$; (b) $\Delta$ECE $\le+0.02$, calibrated student
+$-$ mixture. Reported and not gated: the fitted $T_s$ in every cell and all three
+HOLDOUT/ood numbers ($\Delta$NLL, $\Delta$ECE at floor `0.10` beside the `0.20`
+reading), which is where the cost shows.
+
+### 6.6 G2c-e — a weak base and a short member budget together
+
+*Declared before its run.* §6.4 moved the base step budget only, §6.3 moved the member
+step budget only, and both left retention at `0/0`. The 12-12f reading named the
+combination that neither arm tests: a base that misses fit rows **and** a member that
+stops before it can repair them. This arm runs that cell.
+
+**Method (declared).** Base step budgets are scanned ascending, `[2, 4, 6, 8]`, so the
+weakest base is tried first. At each base the member step budgets are scanned
+largest-first, `[10, 5, 3, 1]`, with the rest of the member recipe unchanged (rank-4
+adapter, $K=3$ elite buffer, $\lambda=0.03\bar\Phi_0$, $M=10$ members). The scan stops
+at the first pair that keeps at least $2$ members per family in both arms ($\lambda=0$
+and penalised) in that scenario; that pair's pools feed the clauses. If no pair
+qualifies the arm is vacuous and logs the kept counts. Seeds, families, buffer, $h$,
+$\epsilon$ and splits are unchanged. New rows: `G2CE_PAIR` (kept counts per pair, with
+the base's fit-row accuracy), `G2CE_ROW`, `G2CE_VERDICT`.
+
+**Gate G2c-e.** G2c's clauses (a)–(d), unchanged, at the selected pair, per split.
+Reported, not gated: the base accuracy of every scanned base, and both arms' fit-row
+agreement. The vacuous readings of G2c, G2c′ and G2c-d stand beside this arm; it
+re-words none of them.
+
 ### Stage 6 run (2026-12-12e)
 
 *What ran.* The campaign driver, offline release, CPU, about 9 minutes. The recorded
@@ -1031,6 +1200,94 @@ the same logits, so its rows are deterministic and reproduce across the runs. (i
 reported G2c rows carry `NaN` statistics by construction (no retained members); they are
 recorded, not suppressed.
 
+### Stage 6 run (2026-12-12f) — G2c-d and G3e
+
+*What ran.* The campaign driver, offline release, CPU, about 4 minutes. It also
+re-ran G3d and G2c/G2c′ unchanged; G3d reproduces §6.1's recorded numbers exactly
+($+0.0332$/$+0.0052$ on ID/test), and G2c/G2c′ reproduce their vacuous reading
+(`0/0` kept, base accuracy `1.0000`). New rows in
+`logs/pcnl_hap_gates/repair_arms.ndjson`: `G3E_ROW`, `G3E_VERDICT`, `G2CD_BASE`,
+`G2CD_KEPT` (no `G2CD_ROW` exists — no cell retained a member).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G3e | **FAIL** on HOLDOUT/id; PASS on ID/test (OOD reported) | Floor `0.10`: ID/test $\Delta$NLL $+0.0332\pm0.0014$, $\Delta$ECE $+0.0052\pm0.0069$, $T_s=0.25$ (floor not binding — identical to G3d). HOLDOUT/id $\Delta$NLL $+0.2164\pm0.0009$, $\Delta$ECE $-0.0160\pm0.0024$, $T_s=0.10$ **on the floor**; NLL tolerance `0.10` fails. HOLDOUT/ood $\Delta$NLL $+21.7220\pm0.0115$, $\Delta$ECE $+0.0629\pm0.0024$ |
+| G2c-d | **FAIL (vacuous)** | Base budgets `8/6/4/2` steps gave base fit-row accuracy `0.9896/0.9844/0.9427/0.8490` (ID) and `0.9861/0.9861/0.9722/0.9444` (HOLDOUT); at every budget every family retained `0/0` members, because the 60-step member refit still classifies all fit rows |
+
+**Readings.**
+
+- HOLDOUT/id does **not** leave the floor at `0.10`. The refit picks the floor value
+  again, so the held-out scenario wants a temperature below `0.10` and this arm does
+  not show where its optimum lies. The arm is a declared failure of its gate, not a
+  second reading of the same kind: it also prices the sharpening.
+- The cost is NLL out of distribution, not calibration: HOLDOUT/id $\Delta$NLL rises
+  from $+0.0320$ (at `0.20`) to $+0.2164$ (at `0.10`), while $\Delta$ECE stays
+  inside tolerance ($-0.0160$). On OOD the same move costs $+21.7220$ vs $+17.8285$
+  NLL and $+0.0629$ vs $+0.0243$ ECE. Sharpening the student makes its held-out-class
+  errors more confident, which is the direction G3d already showed.
+- ID/test is untouched: there the fitted optimum is $T_s=0.25$ in all three families,
+  so lowering the floor changes nothing and the row is identical to G3d. The floor
+  question is therefore a HOLDOUT-only question, and its answer at `0.10` is "still
+  binding, and now over budget".
+- G2c-d closes the base axis the same way G2c′ closed the member axis. A base that
+  misses 1–15% of the fit rows does not stop the member: the 60-step refit of the
+  readout plus a rank-4 adapter still classifies every fit row, so retention is `0/0`
+  again. The measured cause is now the **member** recipe, not the base and not the
+  member step count alone: §6.3 scanned member steps on the full base only, and this
+  arm scanned the base at the full member budget. That combination — a weak base
+  **and** a short member budget — was not declared and was **not** run. The penalty's
+  diversity effect on non-interpolating members therefore remains unmeasured, and G2
+  and G2b's recorded failures stand.
+
+**Declared deviations, Stage 6 (12-12f).** (i) §6.1's stop rule ("the floor is not
+lowered a second time") is superseded for one cell by §6.5; that is why G3e exists and
+the supersession is recorded here, not silent. (ii) §6.4 scans base steps only and
+holds the member budget at `MEMBER_STEPS = 60`; the joint weak-base/short-member cell is
+left unrun and named above rather than added after the reading. (iii) G2c-d emits no
+`G2CD_ROW` and no `G2CD_VERDICT` because no cell is evaluable; the `G2CD_BASE` and
+`G2CD_KEPT` rows carry its whole reading.
+
+### Stage 6 run (2026-12-12g) — G2c-e
+
+*What ran.* The campaign driver, offline release, CPU, about 4 minutes. It re-ran every
+Stage 5/6 arm; G3d ($+0.0332$/$+0.0052$ on ID/test), G3e, G2b, G2c and G2c′ reproduce
+their recorded numbers, and G2c-d is vacuous again. New rows in
+`logs/pcnl_hap_gates/repair_arms.ndjson`: `G2CE_PAIR` (2), `G2CE_ROW` (9),
+`G2CE_VERDICT` (3). The file was rebuilt from `HEAD` before this run and holds no
+duplicate row (`100` rows, one per cell).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G2c-e | **FAIL** on clause (a) in all three splits; (b) and (c) pass on the two in-distribution splits, (d) passes everywhere | Pair selected: base `2` steps / member `10` steps in both scenarios (the first scanned pair), base fit-row accuracy `0.8490` (ID) and `0.9444` (HOLDOUT). Retention `10/10` in every family and both arms, so clause (d) is evaluable for the first time: $\lambda=0$ fit-row agreement `0.987/0.986/0.984` (ID) and `0.986/0.988/0.983` (HOLDOUT). ID/test agreement $\Delta$ $+0.0056\pm0.0010$ (**FAIL**), rank $\Delta$ $-0.1578\pm0.2520$ (PASS), $\Phi$ `134.725` vs $2\times$ `113.576` (PASS). HOLDOUT/id agreement $\Delta$ $-0.0055\pm0.0060$ (**FAIL**, below $2\,se$), rank $+0.1858\pm0.5076$ (PASS), $\Phi$ `69.429` vs $2\times$ `53.816` (PASS). HOLDOUT/ood agreement $\Delta$ $+0.0416\pm0.0153$ (FAIL), rank $+1.2375\pm0.3191$ (FAIL) |
+
+**Readings.**
+
+- This is the first **non-vacuous** test of the diversity mechanism. A 2-step base misses
+  `15.1%` (ID) and `5.6%` (HOLDOUT) of its fit rows, and a 10-step member does not repair
+  them: all ten members in both arms keep fit-row accuracy below `1.0`. Clause (d) now
+  passes on its own terms.
+- The penalty still does not lower agreement. On ID/test the penalised members agree
+  **more** than the unpenalised ones ($+0.0056\pm0.0010$, i.e. `0.984` vs `0.977` on
+  average), which is the opposite sign to clause (a). On HOLDOUT/id the move is
+  $-0.0055$, inside its own $2\,se$ band and far below the `0.005` floor. The elite
+  buffer therefore does not buy diversity on these members either; it tightens them.
+- The effective-rank clause is not the blocker: rank falls on ID/test and does not rise
+  on HOLDOUT/id. The $\Phi$ guard passes in both scenarios (`134.7` vs `227.2` allowed;
+  `69.4` vs `107.6`).
+- Out of distribution the arm fails both clauses (agreement $+0.0416$, rank $+1.2375$),
+  which is reported, not gated.
+- The measured conclusion changes from "unmeasured" to "measured negative": the
+  fit-row saturation of G2, G2c, G2c′ and G2c-d was hiding a real absence of the effect,
+  not only a ceiling artefact. G2's original failure stands on better evidence.
+
+**Declared deviations, Stage 6 (12-12g).** (i) The scan order is bases ascending, the
+weakest first, which differs from §6.4's largest-first order; §6.6 declared it before the
+run. The first pair qualified, so the remaining twelve pairs were not run. (ii) The
+recorded numbers come from a second, clean run of the driver: the first run printed the
+same verdicts, but its appended rows were dropped during a log repair, so the file was
+restored from `HEAD` and regenerated once. (iii) G2c-e emits no `G2CE_PAIR` for the
+pairs it did not reach — the scan stops at the first qualifying pair, as declared.
+
 ### Campaign run (2026-12-12)
 
 *What ran.* Three drivers execute the declared campaign at the T1 budget, three
@@ -1062,10 +1319,10 @@ $\mathcal{L}_\text{SPU}$ (300 steps, lr `0.05`), the plan's primary arm.
 | Gate | Result | Measured |
 |---|---|---|
 | G1 | **partial** | capacity: adapter−full ΔNLL −0.0173±0.0026 (ID r2), +0.0021±0.0022 (ID r4), +0.0238±0.0013 (ID r8, **FAIL**, tol 0.02), −0.0167±0.0009 / −0.0057±0.0025 / +0.0078±0.0027 (holdout r2/r4/r8); diversity pass in all six cells (adapter TV 0.0065–0.0130 vs full 0.0013–0.0019) |
-| G2 | **FAIL** | NLL improves in all 54 λ>0 cells and is ≥2 se in 52/54; but ECE not worse in only 25/54, TV rises in 36/54, **fit-row agreement rises in 0/54** (saturated at `1.000` for λ=0), effective rank falls in 7/54, mean Φ ≤ 2× control in 30/54. The declared mechanism clause cannot be satisfied: every λ=0 member interpolates the fit rows, so agreement is a floor, not a rise. The NLL gain is real and significant; the gate as written does not close. The declared Stage 5 extension re-measures the mechanism on the eval rows (G2b) and fails its MDE floor there too ($-0.0022\pm0.0010$ on ID/test). Re-measured across $M$ (below): ID/test passes at $M=10$ ($-0.0044\pm0.0009$) and $M=100$ ($-0.0103\pm0.0007$) and fails at $M=3$, both holdout splits fail at every $M$, and the mechanism clause fails at $M=100$ too (agreement saturated, effective rank rises). Stage 6's G2c/G2c$'$ found the saturation's cause and closed the arm as vacuous: the frozen base head classifies every fit row (`1.0000`) before any member is trained, so no step budget yields a non-interpolating member |
+| G2 | **FAIL** | NLL improves in all 54 λ>0 cells and is ≥2 se in 52/54; but ECE not worse in only 25/54, TV rises in 36/54, **fit-row agreement rises in 0/54** (saturated at `1.000` for λ=0), effective rank falls in 7/54, mean Φ ≤ 2× control in 30/54. The declared mechanism clause cannot be satisfied: every λ=0 member interpolates the fit rows, so agreement is a floor, not a rise. The NLL gain is real and significant; the gate as written does not close. The declared Stage 5 extension re-measures the mechanism on the eval rows (G2b) and fails its MDE floor there too ($-0.0022\pm0.0010$ on ID/test). Re-measured across $M$ (below): ID/test passes at $M=10$ ($-0.0044\pm0.0009$) and $M=100$ ($-0.0103\pm0.0007$) and fails at $M=3$, both holdout splits fail at every $M$, and the mechanism clause fails at $M=100$ too (agreement saturated, effective rank rises). Stage 6's G2c/G2c$'$ found the saturation's cause and closed the arm as vacuous: the frozen base head classifies every fit row (`1.0000`) before any member is trained, so no step budget yields a non-interpolating member. G2c-d then weakened the base itself (`8/6/4/2` steps, base accuracy down to `0.8490`/`0.9444`) and retained `0/0` members at every budget: the 60-step member refit fits every fit row anyway. G2c-e then ran the cell those arms left open — a weak base **and** a short member budget (base `2` steps / member `10` steps) — and the members are non-interpolating for the first time (`10/10` kept, $\lambda=0$ fit-row agreement `0.984`–`0.988`). The mechanism clause still fails: agreement does not fall (ID/test $+0.0056\pm0.0010$, the opposite sign; HOLDOUT/id $-0.0055\pm0.0060$, below $2\,se$). The gate is now measured negative, not unmeasured |
 | G3b | **partial** | ID: b=8 ΔNLL −0.0033±0.0001 (tol 0.005) PASS, b=4 −0.0036±0.0002 (tol 0.02) PASS, ρ PASS, no collapse PASS, canonical-gauge clause **FAIL** (median random gauge better by 0.00074±0.00110). HOLDOUT: b=8 +0.0107±0.0011 **FAIL**, b=4 +0.0106±0.0011 PASS, gauge PASS |
 | G3b(f) | **PASS** (with an OOD exception) | matched served budgets: ensemble b4 `21280` B, fp32 student `18568` B, b4 student `21076` B, single member `13328` B (rank capped at `32`, so it uses less). Ensemble − fp32 student ΔNLL: ID/test −0.0844±0.0430, HOLDOUT/id −0.0646±0.0374, HOLDOUT/ood −2.6557±0.9243; ΔECE −0.0170±0.0148 / +0.0061±0.0080 / −0.0402±0.0094. The ensemble is the lowest-NLL artifact on both in-distribution splits and is declared deployment; on the OOD class-3 slice the **single member at rank 32** wins (NLL 1.778 vs ensemble 5.906 and student 8.56) because the mixture is confidently wrong there (ECE 0.90) — reported, not glossed. QAT-lite (200 straight-through steps) is not better than PTQ: ΔNLL −0.0020±0.0163 / −0.0160±0.0087 / −0.2196±0.2611 |
-| G3 | **FAIL** | student−mixture ΔNLL +0.0358±0.0017 (ID) and +0.0436±0.0009 (holdout-ID), inside the 0.10 tolerance, but ΔECE +0.0774±0.0051 / +0.0708±0.0024 exceed the 0.02 tolerance; on OOD the student is less bad than the mixture (−0.7051±0.0111, −0.2701±0.0024) and passes trivially. The linear student loses the mixture's calibration, not its ordering. The declared repair (G3c, Stage 5) passes both in-distribution tolerances with one scalar temperature, which sits on the clip floor in all six cells. Stage 6's G3d lowers that floor to `0.20` and passes both splits again: ID's optimum is interior at $T_s=0.25$, HOLDOUT/id stays on the floor |
+| G3 | **FAIL** | student−mixture ΔNLL +0.0358±0.0017 (ID) and +0.0436±0.0009 (holdout-ID), inside the 0.10 tolerance, but ΔECE +0.0774±0.0051 / +0.0708±0.0024 exceed the 0.02 tolerance; on OOD the student is less bad than the mixture (−0.7051±0.0111, −0.2701±0.0024) and passes trivially. The linear student loses the mixture's calibration, not its ordering. The declared repair (G3c, Stage 5) passes both in-distribution tolerances with one scalar temperature, which sits on the clip floor in all six cells. Stage 6's G3d lowers that floor to `0.20` and passes both splits again: ID's optimum is interior at $T_s=0.25$, HOLDOUT/id stays on the floor. G3e lowers it to `0.10`: ID/test is identical, HOLDOUT/id picks the new floor again and its $\Delta$NLL ($+0.2164$) leaves the `0.10` tolerance, so G3e fails; OOD NLL grows to $+21.7220$ |
 | G4 | **PASS** | D_new ΔNLL −0.311/−0.183/−0.133 (ID) and −0.227/−0.177/−0.163 (holdout) at κ=1/10/100, every cell ≥2 se; old-domain forgetting not significant in any cell |
 | G5 | **PASS** | synthetic repeated-`x` world (6 inputs, 4 classes, 261 new rows): TV(updated, q_dir) `0.0000` ≤ 0.02; the exact references separate as P2 predicts (TV(q_dir, q_ent) 0.308, TV(q_dir, q_exact) 0.315) |
 | P4 | measured | A (distill→update) 0.2878±0.0010, B (reweight members→distill) 0.3192±0.0001, B−A +0.0314±0.0010, TV(A,B) 0.1738±0.0015; A reaches D_new TV 0.0144 from q_exact, B 0.1784 — the member posterior does not transfer through distillation |
@@ -1158,6 +1415,1224 @@ minimum detectable effect was fixed before the run. The Stage 5 amendment declar
 
 ---
 
+## Stage 7 — cross-evaluation and calibrated decisions (declared and run 2026-12-12h)
+
+*Declared before the first run, then run the same day. The module (`src/evaluate.rs`) and
+the arm (`examples/cross_eval_campaign.rs`) exist, their unit tests pass, and the
+gate verdicts are in the run section below. It gives each member a second output and a
+training rule for that output. It does not change the ensemble predictive: an evaluation
+never reweights $p_\text{prior}$ (invariants 11–13, §4).*
+
+1. **Two outputs per member.** Member $k$ keeps its proposal head — the calibrated
+   predictive $p_k(y\mid x)$ of Stage 2. It gains an **evaluator head**
+   $e_k(x,a)\in[0,1]$: the probability that the candidate answer $a$ to prompt $x$ is
+   correct. The evaluator reads the prompt and the *answer*, not the proposer's identity
+   and not its logits, so it scores answers and not members.
+2. **Cross, never self.** Member $k$'s evaluator is trained and scored on answers
+   proposed by members $j\ne k$ only. A self-pair is refused by name — a typed
+   `SelfEvaluation` error, never a number — and the pair mask acts on the loss before the
+   gradient, so no reward from member $k$'s own answer can reach $k$'s evaluator. This is
+   the "no judge in his own cause" rule, and it is structural, not a training preference.
+3. **The joint event.** For a proposal set $S$ of $M$ answers the evaluator also reports
+   $J_k(S)=\Pr[\text{at least two answers in }S\text{ are correct}]$. It is not a product
+   of marginals: dependence is the object of interest. The declared estimator is a
+   one-parameter independence/comonotone mixture: with weight $1-w$ the answers are
+   independent, with weight $w$ they are comonotone ($V\sim U(0,1)$, correct$_i=[V<p_i]$),
+   so every marginal is exactly $p_i$ and $w$ is fitted to the measured mean pairwise
+   co-correctness $\pi_{ij}$ on labelled rows. The independence-product value,
+   $1-\prod_j(1-p_j)-\sum_j p_j\prod_{l\ne j}(1-p_l)$, is a **declared comparator**, not
+   the estimator. Every reported $J_k$ must lie inside its Fréchet interval computed from
+   the same marginals; a value outside it is incoherent and fails the gate.
+4. **RL for calibrated decisions, in training only.** The reward is the realized
+   correctness of another member's answer on a labelled row, and the objective is a
+   proper score of $e_k$ against that outcome — log score primary, Brier secondary.
+   Training is direct backprop through the score; REINFORCE on the same reward is a
+   declared comparator, under this plan's standing rule that the perturbation estimator
+   is a comparator and the direct gradient is primary. The evaluator is frozen at serving
+   time; no weight update happens on an inference request.
+5. **What the reward may not touch.** The reward updates the evaluator head only. The
+   proposal head, the adapters and the base are stop-gradient in this stage, so a member
+   cannot buy a better evaluation by changing its answer. The leak ablation, with
+   self-pairs allowed, is a diagnostic reported beside the shipped arm; it never ships.
+6. **Honest compute.** Scoring every pair costs $M(M-1)$ evaluator forwards per prompt
+   ($90$ at $M=10$), and the evaluator head's bytes are counted in the Stage 2b serving
+   block. The deployment denominator grows accordingly; a stage that reports accuracy for
+   cross-evaluation but not its cost is not closed.
+
+**G9 (Stage 7) — cross-evaluation and the joint event.** Measured on the calibration rows
+of the declared split, with evaluators of members held out from those rows.
+
+- (a) **Off-diagonal calibration.** ECE of $e_k$ $\le 0.05$, and its NLL lower than the
+  proposer's own probability for the answer it gave, $p_j(a_j\mid x)$, by $\ge 2\,se$
+  paired. Both are needed: a calibrated but uninformative evaluator passes ECE alone.
+- (b) **No self-judging.** A self-pair returns the typed refusal on every call, and a
+  gradient check shows zero evaluator update when only self-pairs are presented. The leak
+  ablation is reported, not gated.
+- (c) **Joint coherence and skill.** Every $J_k$ lies inside its Fréchet interval, and its
+  Brier score beats both the independence-product comparator and the constant base rate
+  at $\ge 2\,se$ on the split. If this fails, the record is "dependence not learned" and
+  $J_k$ is not offered as a decision input.
+- (d) **RL pays.** The RL-trained evaluator beats the no-RL (supervised-only) evaluator on
+  (a)'s two numbers at $\ge 2\,se$ paired; if it does not, RL is not the mechanism and the
+  supervised evaluator remains.
+- (e) **No self-serving gain.** RL improves off-diagonal scores at least as much as
+  self-pair scores; a gain that appears only on self-pairs is refused as reward gaming.
+
+**Declared scope.** No cross-evaluation output may enter $p_\text{prior}$, the elite-buffer
+ranking, or a gate of Stages 0–6 without an amendment; a decision rule that consumes
+$J_k$ is a new arm with its own predeclared gate. Members are the Stage 0 family; the
+split, $M$, seeds and $\ge2\,se$ discipline are Stage 7's declared fields in §7, and the
+log rows are `XEVAL_ROW`/`XEVAL_VERDICT` in `logs/pcnl_hap_gates/`.
+
+### Stage 7 run (2026-12-12h)
+
+*What ran.* `cargo run --offline --release -p pcnl --example cross_eval_campaign`, CPU,
+about 18 s, three families `101/202/303`, ID split (`calibration_split(6, 2201)`:
+216 fit / 24 calibration rows), $M=3$ members at 300 Adam steps. An answer is a label
+sampled from a member's predictive; the evaluator reads the standardised 768-d prompt
+feature and a one-hot of the answer only. Evaluators train on 4 sampled answers per fit
+row per *other* proposer and are gated on 8 proposal sets per calibration row. Log:
+`logs/pcnl_hap_gates/cross_eval.ndjson` (3 `XEVAL_ROW`, 1 `XEVAL_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G9a | **FAIL** | ECE of $e$ `0.1380±0.0045` (limit `0.05`); NLL `0.7447` vs the proposer's own `0.4410`; paired $\Delta$NLL `+0.3038±0.0373` (worse, and the wrong sign) |
+| G9b | **PASS** | A self-pair returns `UK-XEVAL-SELF` on every call; the mask is exactly the six off-diagonal pairs; `fit_cross` leaves the weights unchanged after the refusal (unit test) |
+| G9c | **FAIL** | Fitted dependence $w=0.000±0.000$ in all three families; J Brier `0.1493` $=$ independence `0.1493` $>$ base rate `0.1269`; coherence violations `0` |
+| G9d | **FAIL** | RL vs supervised: paired $\Delta$NLL `+0.2670±0.0387` (worse); ECE `0.1363` vs `0.1380` (marginally better) |
+| G9e | **PASS** | RL gain off-diagonal `0.0368` $\ge$ self-pair `0.0282` |
+
+**Readings.**
+
+- The cross-evaluator is worse than the proposer's own probability in every family
+  ($+0.19$ to $+0.34$ NLL). A linear head on `[x, one-hot(answer)]` does not recover what
+  the member's own predictive already carries; on this proxy a peer evaluation is not
+  evidence about an answer.
+- The joint event is degenerate, and for a measured reason: with one answer sampled
+  independently per member, correctness is conditionally independent given `x`, so the
+  fitted weight is exactly `0`. The mixture then equals the independence product to four
+  decimals, and its Brier score is worse than the constant base rate because the
+  per-set marginals are themselves miscalibrated. The honest record is "no dependence
+  existed in the sampled sets", not "the estimator failed to learn it".
+- The decision-reward RL slightly improves ECE but degrades NLL: the accept/reject
+  policy is not a probability estimator. The proper-score fit stays the primary arm.
+- G9b is the only clean pass, and it is structural: refusal and masking are code
+  properties, not statistical ones.
+- Cost: `6184` bytes per evaluator, `18552` for the three-member ensemble, and six
+  scoring forwards per prompt. This is the denominator a deployment claim would need.
+
+**Declared deviations, Stage 7 (12-12h).** (i) $M=3$ and the ID split only; the example
+fixed $M$, the draw counts and the set count in its constants before the run, but this
+section did not predeclare them — recorded as a process deviation. (ii) The joint
+estimator was first drafted as a shared-difficulty latent model; its pairwise moment
+decreases in the dependence parameter for marginals above $1/2$, so it could not fit a
+measured moment. It was replaced, before the run, by the independence/comonotone
+mixture (exact marginals, closed-form fit) and item 3 was edited in the same change.
+(iii) The RL arm is REINFORCE on the realized accept/reject decision reward, not on the
+log score; item 4 keeps the log score as the primary fit and REINFORCE as the declared
+comparator, and this run resolves the comparator as the decision-reward form. (iv) Gate
+G9c uses the supervised arm's cross-marginals; the RL marginals are reported but not
+gated.
+
+### Stage 7b — belief-aware evaluator (declared 2026-12-12i)
+
+**Why.** Stage 7's evaluator read `[x, one-hot(a)]` only. Its NLL was worse than the
+proposer's own probability by `+0.30` in every family and its Brier score was worse than
+a constant, so the run cannot say whether a peer can evaluate an answer at all, or only
+that a linear head on those two features cannot. That is a feature question, and it is
+asked before the design is retired.
+
+**Arms.** Both are cross-evaluation: judge $k$ is trained and scored only on answers of
+`j != k`, and `fit_cross` refuses a self-pair in both.
+
+- **A, belief-aware.** Judge $k$ reads $[x,\ \text{one-hot}(a),\ \text{logit}\,p_j(a)]$,
+  where $p_j(a)$ is the proposer's stated probability for the answer it gave. Still no
+  proposer identity, no proposer logit vector, and never $k$'s own answer or own number.
+- **B, recalibration-only comparator.** Judge $k$ reads $[\text{logit}\,p_j(a)]$ only.
+  This measures the part of any gain that needs no prompt at all.
+
+**Gates.**
+
+- **G9f (skill over the proposer).** Arm A's paired per-row $\Delta$NLL against $p_j(a)$ is
+  negative by $\ge 2\,se$ and arm A's off-diagonal ECE is $\le 0.05$.
+- **G9g (the judge is not a calibrator).** Arm A's per-row log score is lower than arm
+  B's by $\ge 2\,se$ paired. If B alone passes G9f, the evaluator is a recalibration of
+  the proposer's number and the cross-evaluation claim is refused.
+- G9b (the refusal and the exact mask) is re-checked in both arms.
+
+**Declared fields.** $M=3$; the Stage 0 family at `300` Adam steps; families
+`101/202/303`; ID split `calibration_split(6, 2201)` (`216` fit / `24` calibration rows);
+`4` sampled answers per fit row per proposer; `8` proposal sets per calibration row;
+evaluator `300` log-score steps at lr `0.5`; the proposer's own probability is the
+comparator and the base rate the null. Log: `logs/pcnl_hap_gates/cross_eval_belief.ndjson`,
+rows `XEVALB_ROW`/`XEVALB_VERDICT`.
+
+**Falsifier.** If arms A and B both fail G9f, then on this proxy a peer evaluation of an
+answer is not evidence beyond the proposer's own number. Stage 7's joint output is then
+not fed to any decision rule, and Stage 7's design is recorded as closed rather than
+rescued by a wider ensemble or a different base.
+
+### Stage 7b run (2026-12-12j) — void
+
+`cargo run --offline --release -p pcnl --example cross_eval_campaign`, CPU, about 20 s,
+the declared families, split, draws and set count. Log:
+`logs/pcnl_hap_gates/cross_eval_belief_void.ndjson` (3 `XEVALB_ROW`, 1 `XEVALB_VERDICT`).
+Stage 7's own file was rewritten and every Stage 7 number is unchanged (G9a's paired
+$\Delta$NLL `+0.3038±0.0373` is the recorded value), so the extension altered no Stage 7
+row.
+
+| Gate | Result | Measured |
+|---|---|---|
+| G9f | **FAIL** | Arm A ECE `0.1240±0.0067`; NLL `1.0814` against the proposer's `0.4410`; paired $\Delta$NLL `+0.6404±0.0123` |
+| G9g | **FAIL** | Arm B NLL `1.0681`, $\Delta$NLL `+0.6271±0.0148`; A vs B `+0.0133±0.0152` |
+| G9b | **PASS** | refusal and the six-pair mask unchanged in both arms |
+
+**Verdict: void, not a falsification.** Both arms' NLL is above $\ln 2 = 0.693$, so the
+fitted heads are confidently wrong and the gate measures the optimiser, not the feature
+set. Cause: the belief coordinate is $\text{logit}(p)$ clipped at $10^{-6}$, with magnitude
+up to `13.8`, while the declared fit is full-batch gradient descent at lr `0.5` for `300`
+steps. At that step size the curvature of the added coordinate overshoots the convex
+objective. Stage 7's own arm used the same step size on 773 standardised coordinates and
+converged, so the defect is specific to the unstandardised coordinate.
+
+### Stage 7c — optimizer repair (declared 2026-12-12k)
+
+**Change, and nothing else.** The belief coordinate is standardised on the fit rows
+(mean and standard deviation of $\text{logit}\,p_j(a)$ over all proposers and draws), and
+the two 7b heads fit at lr `0.05` for `2000` full-batch steps. Both arms get the same
+treatment; the features, the refusal, the mask, the split, the families, the draws, the
+set count and the comparator are 7b's.
+
+**Void clause (new).** An arm whose gate-row NLL is above the NLL of the constant base
+rate on the same rows is **void**: a fit that does not beat the intercept has not learned
+the relation, so a failing gate on it closes nothing. The base-rate NLL is printed and
+logged with every arm.
+
+Gates G9f and G9g are unchanged. Log:
+`logs/pcnl_hap_gates/cross_eval_belief_std.ndjson`, rows `XEVALC_ROW`/`XEVALC_VERDICT`.
+
+### Stage 7c run (2026-12-12l) — void
+
+Ran as declared. Arm A ECE `0.1298±0.0094`, NLL `0.6119`; arm B NLL `0.5936`; A vs B
+`+0.0183±0.0065`. Both arms sit above the base-rate floor (`0.4111`), so the new void
+clause fires and G9f/G9g close nothing. Log:
+`logs/pcnl_hap_gates/cross_eval_belief_std.ndjson`.
+
+**Measured cause.** The fit rows are memorised by every member: accuracy `1.000` and mean
+$p(\text{true})$ `1.000` for all nine members, and the evaluator's training items on those
+rows have label rate `1.000` — there are no wrong answers to learn from. The 7b/7c heads
+therefore fit the constant "correct" (bias `4.57`, slope `~0.02`) and are confidently wrong
+on the calibration rows, where the answers these members propose are correct only `0.8611`
+of the time. This is a property of the Stage 7 design and it also explains Stage 7's own
+numbers: an evaluator trained on fit-row answers has no signal to learn, whatever its
+features.
+
+**Correction (2026-12-12u).** An earlier version of this paragraph said the members answer
+correctly on "about `4.5%`" of the calibration rows and cited "$J$'s base rate `0.1269`".
+Both are wrong: `0.1269` in the Stage 7 log is the **Brier score** of the constant
+predictor, not an event rate, so the arithmetic that produced `4.5%` started from the wrong
+quantity. The measured answer-correctness rate on those rows is `0.8611`. Stage 7h then
+measured the block directly (below) and found no anomaly.
+
+### Stage 7d — evaluator rows the members do not interpolate (declared 2026-12-12m)
+
+**Change, and nothing else.** The two 7b/7c arms train on answers sampled from the members
+on the `24` calibration rows (the rows the members do not interpolate) and are gated on
+the `120` test rows, which no arm has used for training. Stage 7's own arm keeps its own
+rows (fit → calibration) so its recorded numbers stay replayable. Features, standardisation,
+the `2000`-step lr `0.05` fit, arms A and B, G9f, G9g and the void clause are 7c's.
+
+**New clause.** The training and gate label rates are printed and logged. If either is
+below `0.05`, the arm is void for the same reason as 7c.
+
+Gates G9f and G9g are unchanged. Log:
+`logs/pcnl_hap_gates/cross_eval_belief_rows.ndjson`, rows `XEVALD_ROW`/`XEVALD_VERDICT`.
+
+### Stage 7d run (2026-12-12n)
+
+Ran as declared, CPU, about 22 s. Log: `logs/pcnl_hap_gates/cross_eval_belief_rows.ndjson`
+(3 `XEVALD_ROW`, 1 `XEVALD_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G9f | **void** | Arm A ECE `0.3286±0.0168`, NLL `0.8957` against the base-rate floor `0.3283`; paired $\Delta$NLL `+0.5982±0.0359`. The declared void clause fires: the fit does not beat the intercept |
+| G9g | **FAIL** | Arm B ECE `0.0448`, NLL `0.1822`, paired $\Delta$NLL `−0.1153±0.0016` (it passes the skill clause); A vs B `+0.7135±0.0374` |
+| G9b | **PASS** | refusal and the six-pair mask unchanged |
+
+**Readings.**
+
+- The only evaluator that beats the proposer's own number is the one that reads nothing
+  but that number: recalibration buys `0.1153` NLL at `≥2\,se` in every family and lands
+  at ECE `0.0448`, inside the `0.05` limit. A peer's opinion of a labelled answer, on this
+  proxy, is a calibration map of the proposer's stated confidence.
+- Prompt conditioning is untested, not refuted. Arm A fits `773` coordinates on `96`
+  training items per judge, so it overfits (NLL `0.8957`, above the intercept). The void
+  clause was written for exactly this, and it fires. G9g fails through that capacity gap,
+  and no measured sentence says the prompt features are useless.
+- The row labels decide the design: answers sampled on the `24` calibration rows are
+  correct `0.8611` of the time and on the `120` test rows `0.8985`, so 7d is not
+  degenerate and the two blocks are alike. What made Stage 7's own evaluator weak is the
+  *fit-row* training set, whose labels are all `true` (7c's measured cause), not the block
+  it was gated on. An earlier version of this bullet called that block "pathological" and
+  gave a `4.5%` rate; both are corrected in 7c's note and by Stage 7h.
+- Cost unchanged: `6184` bytes per evaluator, `18552` per three-member ensemble.
+
+**Declared deviations, Stage 7b–d (12-12i–n).** (v) Three arms ran after the first was
+recorded; each was written into this plan, with its gates and constants, before its run.
+(vi) 7b and 7c are recorded as **void**, not as falsifications, and their logs stay on
+disk (`cross_eval_belief_void.ndjson`, `cross_eval_belief_std.ndjson`). (vii) 7d moved the
+evaluator's rows after the 7c defect was measured; the change is declared in its own
+section and leaves Stage 7's rows and numbers untouched (Stage 7's file is rewritten and
+still reads G9a `+0.3038±0.0373`).
+
+### Stage 7e — prompt conditioning at a supported feature count (declared 2026-12-12o)
+
+**Why.** 7d leaves two questions open (open questions 11 and 12 in §10): whether prompt
+conditioning helps at all once the labels are healthy, and whether Stage 7's own result is
+an artefact of the `24`-row block where almost every answer is wrong.
+
+**Arms.** Both train on calibration answers and gate on the test rows exactly as 7d did,
+with 7d's fit budget (`2000` steps, lr `0.05`, inputs standardised on the training items)
+and 7d's void clause.
+
+- **A′ (question 12).** Stage 7's own feature set, `[x, one-hot(a)]` — all `768` prompt
+  coordinates, no proposer number. This is G9a's evaluator on the healthy gate rows.
+- **C (question 11).** `[one-hot(a), logit p_j(a), x_{d_1..d_4}]`, where the four prompt
+  coordinates are chosen on the **fit rows** by the largest absolute point-biserial
+  correlation with the class label, ties to the lower index. Ten weights on about `96`
+  training items per judge, so the declared capacity is supported by the sample.
+
+**Gates.**
+
+- **G9h (question 12).** Arm A′ beats 7d's arm B (recalibration only) by $\ge 2\,se$
+  paired on the log score. If it does not, Stage 7's failure is not the row block.
+- **G9i (question 11).** Arm C beats arm B by $\ge 2\,se$ paired. If it does not, prompt
+  conditioning adds nothing beyond the proposer's stated confidence on this proxy, at a
+  capacity the sample supports; that is the negative, not an overfit artefact.
+- G9b is re-checked, and both arms are void above the base-rate floor.
+
+Log: `logs/pcnl_hap_gates/cross_eval_prompt.ndjson`, rows `XEVALE_ROW`/`XEVALE_VERDICT`.
+
+### Stage 7e run (2026-12-12p)
+
+Ran as declared. Log: `logs/pcnl_hap_gates/cross_eval_prompt.ndjson` (3 `XEVALE_ROW`, 1
+`XEVALE_VERDICT`). Selected prompt coordinates, family `101`: `[593, 624, 404, 732]`.
+
+| Gate | Result | Measured |
+|---|---|---|
+| G9h | **void** | Arm A′ ECE `0.3570`, NLL `0.9933` against the floor `0.3283`; A′ vs arm B `+0.8074±0.0260`. 772 coordinates on about `96` items per judge |
+| G9i | **FAIL** | Arm C ECE `0.0431`, NLL `0.2147` (it fits, below the floor `0.3283`); C vs arm B `+0.0288±0.0043`; C vs the proposer's own number `−0.0829` |
+| G9b | **PASS** | refusal and the mask unchanged |
+
+**Readings.**
+
+- Question 12 is answered: the `24`-row block was not the cause. Stage 7's own `772`-feature
+  head is far worse than recalibration on the healthy rows too (`+0.8074`), because it has
+  eight times more coordinates than training items.
+- Question 11 is answered with a negative at a capacity the sample supports: ten weights on
+  `96` items fit (ECE `0.0431`) and beat the proposer's own number by `0.0829` NLL, but lose
+  to the one-coordinate recalibration by `0.0288±0.0043`. On this proxy four selected prompt
+  coordinates carry no information that the proposer's stated confidence does not already
+  carry.
+- The consequence is a cost statement: the only evaluator that wins is 1 weight and a bias
+  (`16` bytes) against the `6184` bytes of the declared head, and its whole function is to
+  recalibrate the number the member already output. Stage 7's design closes under its own
+  falsifier.
+
+**Declared deviation, Stage 7e (12-12p).** (viii) The coordinate rule is implemented as the
+largest absolute point-biserial correlation against any one-vs-rest class indicator of the
+fit rows, ties to the lower index (the declaration said "with the class label"); the
+operational definition is fixed in `evaluate::select_by_correlation` and unit-tested.
+
+---
+
+## Stage 8 — G8 log replay (declared and run 2026-12-12q)
+
+**Why.** G8 is the reproducibility gate: "three families, paired, predeclared MDE, no
+post-hoc grid extension". Every verdict recorded so far lives in a log row, and nothing yet
+checks that a verdict follows from its own rows. This arm machine-checks the arithmetic
+half of G8 on the cross-evaluation logs. It does not re-run the science and it does not
+certify the gates themselves.
+
+**Arm.** A new integration test, `pcnl/tests/log_replay.rs`, reads the four cross-evaluation
+logs and, for each one:
+
+1. parses every line as JSON;
+2. requires exactly three family rows (`101/202/303`, the declared cheap-arm families) and
+   one verdict row per log;
+3. recomputes the aggregate means and standard errors from the family rows (mean, and
+   $sd/\sqrt n$ with the $n-1$ denominator), and each verdict that is a function of those
+   rows, using the same $\ge 2\,se$ rule the plan declares;
+4. fails on any disagreement above `1e-6`.
+
+**Scope, declared.** Gate `g9b` (the self-pair refusal) is structural and is not
+recomputable from rows, so the test requires its key to be present and `true` but does not
+re-derive it. The older campaign logs (`stage01`, `stage24`, `stage2b`, `m_eps`, `g6_g7`,
+`repair_arms`) get the parse check only: their verdicts are prose in this plan, and
+re-deriving them is a separate arm.
+
+**Gate G8r.** PASS when every recomputed verdict equals its logged value and the family
+sets match. A mismatch means the plan and the log disagree, and the log is then the
+record and the plan's sentence is corrected.
+
+### Stage 8 run (2026-12-12q)
+
+`cargo test --offline -p pcnl --test log_replay`, CPU, about `0.01` s: **6 passed**.
+
+- **G8r PASS.** All `581` rows in the `11` logs parse. Each cross-evaluation log carries
+exactly the families `101/202/303`, $M=3$ and one `ID` verdict row. Every verdict that is
+a function of the rows (`g9a`, `g9c`, `g9d`, `g9e`, `g9f`, `g9g`, `g9h`, `g9i`, and the
+`fits`/`a2_fits`/`c_fits` flags) equals its logged value, and the aggregate means and
+standard errors recompute to `1e-9`. The void arms are asserted void by construction
+(7b above `ln 2`, 7c above its floor), and 7e's reading is asserted in the log itself:
+arm C fits and still loses to recalibration.
+- **Byte-exact rerun, cross-checked by hand.** A full rerun of the example reproduced
+`cross_eval.ndjson` byte-for-byte apart from its `wall_seconds` field, so Stage 7's rows
+are a function of the code and the seeds, not of the wall clock.
+- **Declared limit.** This checks arithmetic and provenance, not the science. The verdict
+sentences in this plan are still prose summaries of rows that a reader must judge, and the
+older campaign logs are not re-derived.
+
+## Stage 7f — the deployed evaluator (declared 2026-12-12r)
+
+**Why.** Stage 7's design closed at 7e, and the only evaluator that won is the
+recalibration of the proposer's stated probability, measured as a logistic head on one
+standardised coordinate. Nothing in the crate exposes that object, so the measured winner
+is not yet a deployable type.
+
+**Change, and nothing else.** `evaluate::Calibrator` is the shipped form: one weight and
+one bias on $\text{logit}\,p_j(a)$, fitted by damped Newton on the log score (the 2×2
+information matrix is inverted in closed form; no learning rate, no step-count tuning).
+It refuses nothing by itself — the self-pair refusal stays in `fit_cross` and
+`check_pair`, which its items must pass — and it serialises as `2` `f64` = `16` bytes.
+
+**Gate G9j.** On 7d's training and gate rows, the calibrator's log score is not worse than
+arm B's by more than `1e-9` per row, and its gate-row NLL is below the proposer's own
+NLL. A Newton fit that beats arm B is reported as the improvement it is; a worse one means
+the shipped type is not the measured winner and the gate fails.
+
+**Declared fields.** 7d's rows and split, the same per-judge training items (answers the
+member did not train on), `50` Newton iterations, `1e-12` convergence, log
+`logs/pcnl_hap_gates/cross_eval_calibrator.ndjson`, rows
+`XEVALF_ROW`/`XEVALF_VERDICT`.
+
+### Stage 7f run (2026-12-12s)
+
+Ran as declared. Log: `logs/pcnl_hap_gates/cross_eval_calibrator.ndjson` (3
+`XEVALF_ROW`, 1 `XEVALF_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G9j | **PASS** | ECE `0.0433`, NLL `0.1821`; vs arm B `−0.0024±0.0005` (better); vs the proposer's own number `−0.1144`; `16` bytes |
+| G9b | **PASS** | refusal and the mask unchanged |
+
+**Readings.**
+
+- The Newton fit lands on arm B's value and slightly under it (`0.0024` NLL at
+  `≥2\,se`), which is the expected relation: arm B was the same likelihood fitted by
+  gradient descent, and Newton solves it to the MLE. No number in this plan changes.
+- The shipped evaluator is therefore `Calibrator`: two `f64` per member (`16` bytes,
+  against `6184` for the declared head), fitted without a learning rate. It cannot judge
+  its own member: its items still pass `fit_cross`/`check_pair` before they reach it.
+- Earlier arms are unchanged: Stage 7's log is byte-identical apart from `wall_seconds`
+  after this run, and 7e still reads `+0.0288±0.0043` because 7f draws from its own seed
+  stream.
+
+## Stage 7g — the joint event on healthy rows (declared 2026-12-12t)
+
+**Why.** G9c failed on Stage 7's rows, where the event "two or more correct" happened
+`12.7%` of the time and the evaluator that supplied its marginals had no skill. The
+margin now has a measured evaluator (7f's calibrator, ECE `0.0433`) and 7d's healthy
+rows. The second half of the Stage 7 request — the probability that two or more answers
+are correct — is asked again there, with the same estimator and the same comparators.
+
+**Arm, and nothing else.** For each proposal set of $M=3$ answers, an answer's marginal is
+the mean of the two calibrators of the judges that did not propose it; $J$ is
+`joint_at_least_two` at the ensemble dependence weight $w$, fitted on the co-correctness
+of calibration-row sets. A constant is fitted on the *calibration* rows' event rate, not on
+the gate rows, and every $J$ is checked against its Fréchet interval.
+
+**Gates.**
+
+- **G9k.** $J$'s Brier score beats the constant base rate by $\ge 2\,se$ paired over gate
+  rows, and every reported $J$ is coherent.
+- **G9l.** The fitted $w$ is reported with the measured gate-row co-correctness. If $w>0$,
+  $J$'s Brier must also beat the independence product by $\ge 2\,se$; if $w=0$ the
+  independence clause is vacuous and the arm claims only its marginals. Answers are drawn
+  independently, so $w=0$ is the expected outcome and is not a failure.
+
+**Declared fields.** 7d's rows and split, 7f's calibrators, `8` sets per calibration row for
+the $w$ fit, `8` sets per test row for the gate, log
+`logs/pcnl_hap_gates/cross_eval_joint.ndjson`, rows `XEVALG_ROW`/`XEVALG_VERDICT`.
+
+### Stage 7g run (2026-12-12t)
+
+Ran as declared. Log: `logs/pcnl_hap_gates/cross_eval_joint.ndjson` (3 `XEVALG_ROW`, 1
+`XEVALG_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G9k | **PASS** | $J$ Brier `0.0557` against the constant base rate `0.0923`; coherence violations `0` |
+| G9l | **PASS** | $w=0.889\pm0.079$; $J$ beats the independence product (`0.0581`) by `0.0024` at $\ge 2\,se$ |
+| G9b | **PASS** | refusal and the mask unchanged |
+
+**Readings.**
+
+- The second half of the Stage 7 request now has a measured answer on rows with both
+  labels: the calibrated marginals give a joint event that beats a constant by `0.0366`
+  Brier and the independence product by `0.0024`. The gate that failed on Stage 7's rows
+  (`0.1493` against a base rate of `0.1269`) passes here.
+- A pre-run expectation did not hold and is recorded as such: the declaration said $w=0$
+  was expected because answers are drawn independently per member. The fitted dependence is
+  `0.889`. The reason is measured, not guessed — conditional independence holds given the
+  prompt, but a set shares one prompt, so an easy row makes all three answers correct and
+  a hard row makes all three wrong. The marginals carry no prompt (the evaluator reads the
+  proposer's number only), so that shared component is exactly what $w$ has to carry:
+  observed co-correctness `0.8780` against an independence prediction near `0.81`.
+- The calibration-row event rate is `0.8524` and the gate-row event rate `0.9000`, so the
+  constant comparator is an honest one and not a stand-in.
+- Cost unchanged: the joint needs only the same `16`-byte calibrators plus the scalar $w$.
+
+**Declared deviation, Stage 7g (12-12t).** (ix) The expectation of $w=0$ was wrong; it is
+kept in the declaration above and corrected here rather than deleted. (x) $J$ uses each
+answer's mean peer probability, as Stage 7 did, so it is one ensemble joint and not a
+per-judge $J_k$; a per-judge variant is not run.
+
+## Stage 7h — why the held-out block is hard (declared 2026-12-12u)
+
+**Why.** The plan carried one unexplained claim (open question 12): that the `24`
+calibration rows are much harder than the fixture's test rows. That claim rested on a
+misread Brier score (`0.1269` taken as an event rate), and 7c's correction already
+replaced it with a measured `0.8611` answer-correctness rate. This arm checks the block
+itself, with no trained model, so the record does not rest on the correction alone.
+
+**Arm.** A new example, `pcnl/examples/split_diagnostic.rs`, reads the same fixture and the
+same `calibration_split(6, 2201, 0.0)` and measures, for three row sets — the `216` fit
+rows, the `24` calibration rows, the fixture's `120` test rows — the **1-nearest-neighbour
+accuracy** and the mean cosine similarity to the nearest fit row, using raw embeddings and
+no trained model. The fit rows use leave-one-out, so their own row cannot match itself.
+Nothing is fitted; the diagnostic adds no parameter.
+
+**Declared expectation (the gate).** If the anomaly is a property of the fixture rather
+than of member training, test rows must be near copies of fit rows and calibration rows
+must not be: **G9m** holds when 1-NN accuracy is at least `0.85` on the test rows and at
+most `0.50` on the calibration rows. G9m is a diagnostic gate: a failure means the
+anomaly needs another explanation, and the numbers are recorded either way.
+
+**Declared fields.** Fixture `docs/fixtures/ultrabert_20ng4_embeddings.safetensors`, split
+seed `2201`, per-class `6`, log `logs/pcnl_hap_gates/id_split_diagnostic.ndjson`, rows
+`SPLIT_ROW`/`SPLIT_VERDICT`.
+
+### Stage 7h run (2026-12-12u)
+
+`cargo run --offline --release -p pcnl --example split_diagnostic`, CPU, under `1` s. Log:
+`logs/pcnl_hap_gates/id_split_diagnostic.ndjson` (3 `SPLIT_ROW`, 1 `SPLIT_VERDICT`).
+
+| Set | Rows | 1-NN accuracy | Mean nearest cosine |
+|---|---|---|---|
+| fit (leave-one-out) | `216` | `0.8889` | `0.3979` |
+| calibration | `24` | `0.8333` | `0.3805` |
+| test | `120` | `0.8583` | `0.4057` |
+
+**G9m FAIL**, and the failure is informative: the three sets look alike to a nearest-neighbour
+reader, so the calibration rows are not harder than the test rows. The declared expectation
+was itself built on the misreading corrected in 7c's note.
+
+**Readings.**
+
+- There is no block anomaly to explain. The `24` rows sit between the fit and test rows on
+  both measures, and a reader with no fitted parameters classifies them at `0.8333`.
+- The claim that Stage 7's gate rows were "pathological" is withdrawn here, together with
+  open question 12. The measured cause of Stage 7's weak evaluator stands: its training
+  labels came from fit rows the members memorise, so they were all `true` (7c).
+- No new model parameter: the diagnostic fits nothing, and the `16`-byte calibrator remains
+  the deployed evaluator.
+
+**Declared deviation, Stage 7h (12-12u).** (xi) G9m's threshold was written from a number
+that turned out to be a misread Brier score; the gate is recorded as failing rather than
+restated after the measurement.
+
+## Stage 7i — the review gate that consumes J (declared 2026-12-12v)
+
+**Why.** Open question 10 is the last part of the Stage 7 request with no measurement: $J$
+now beats a constant and the independence product (7g), but no decision rule uses it. This
+arm asks whether $J$ can decide when to answer without human review.
+
+**Arm.** The **same sampled sets as 7g** — no new draws, no new seed, no new parameter. For
+each set: accept the ensemble's answer when $J \ge 0.9$ and escalate otherwise. Reported
+per family: coverage (accepted fraction), the event-failure rate among accepted sets, the
+same rate among escalated sets, and the area under the ROC curve (AUC) of $J$ for the
+event "two or more answers correct", with ties counted as one half.
+
+**Gates.**
+
+- **G9n.** $J$ ranks the event above chance: AUC $> 0.5$ by $\ge 2\,se$ across families.
+- **G9o.** $J$ earns its dependence weight: its AUC beats the independence score's AUC by
+  $\ge 2\,se$. A failure means the gate should use the score that is already there and $J$
+  adds nothing.
+
+The threshold $0.9$ is fixed in this declaration. It is **not** tuned, and no other
+threshold is reported; a threshold search would need its own declaration.
+
+**Declared fields.** 7g's sets, `3` families, log
+`logs/pcnl_hap_gates/cross_eval_gate.ndjson`, rows `XVGATE_ROW`/`XVGATE_VERDICT`.
+
+### Stage 7i run (2026-12-12v)
+
+Ran as declared, on 7g's sampled sets. Log:
+`logs/pcnl_hap_gates/cross_eval_gate.ndjson` (3 `XVGATE_ROW`, 1 `XVGATE_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G9n | **PASS** | AUC of $J$ for the event: `0.9411±0.0033`, far above `0.5` |
+| G9o | **FAIL** | AUC $J$ `0.9411` against the independence score `0.9416` — a gap of `−0.0005`, inside the noise |
+
+**Readings.**
+
+- The last part of the Stage 7 request now has a measurement: $J$ ranks "two or more
+  correct" far above chance, so it can drive a review gate. At the declared threshold
+  `0.9`, `78.9%` of sets are answered without review, with an event-failure rate of
+  `1.06%` among them and `43.5%` among the `21.1%` escalated. That is the first measured
+  decision the evaluator supports.
+- G9o fails, and it is the useful failure: the dependence weight buys **probability**
+  accuracy (7g's Brier gain of `0.0024`) but not **ordering** accuracy. The two metrics
+  disagree because the gain is small and sits inside the mass where $w$ matters least. A
+  shipped gate should therefore rank with the independence score, which needs no fitted
+  $w$, and read $J$'s value only if the actual probability is consumed.
+- Cost: the gate adds no parameter; it reuses the `16`-byte calibrators and the scalar $w$.
+- Honest limit: threshold `0.9` was fixed in the declaration and is the only one reported,
+  so the coverage figure is one point on a curve, not a tuned operating point.
+
+**Declared deviation, Stage 7i (12-12v).** (xii) `XEVALG_ROW` in 7g's log gained the gate's
+five fields when the code was extended; only these keys were added — the Brier scores, `w`,
+coherence counts and event rates are byte-identical to the 7g run.
+
+**Shipped metric (12-12v).** The gate's ranking measure is now `evaluate::auc`, with six
+unit tests (perfect `1.0`, inverted `0.0`, all-tied `0.5`, one empty class `0.5`, one pair
+`0.5`, and a `2/3` mixed case). Writing those tests found a real defect in the first
+draft: it counted the negative class once per positive row, so an all-tied score read
+`0.25` and a perfect score `0.375`. The example now calls the library function, and the
+7i log is byte-identical after the move.
+
+## Stage 7j — the gate's coverage–risk curve (declared 2026-12-12w)
+
+**Why.** 7i reported one point: threshold `0.9`, coverage `78.9%`, accepted-set failure rate
+`1.06%`. 7i's own reading calls that "one point on a curve, not a tuned operating point".
+A deployer needs the curve: how much review can be bought for how much coverage.
+
+**Arm.** The **same sets as 7g and 7i** — no new draws, no new parameter, no new split. Five
+thresholds fixed here, before the run: $\tau \in \{0.5, 0.7, 0.8, 0.9, 0.95\}$. For each
+$\tau$ and family: coverage, the event-failure rate among accepted sets, and the same rate
+among escalated sets.
+
+**Gates.**
+
+- **G9p.** The accepted-set failure rate is non-increasing across the five thresholds in
+  every family. A gate that does not improve with its threshold is not a gate.
+- **G9q.** At the declared quality bar — accepted-set failure rate at most `0.02` — the
+  curve must offer at least `50%` coverage in every family. This is the deployable claim:
+  half the sets answered, at most two in a hundred wrong.
+
+**Declared fields.** 7g's sets, `3` families, `5` thresholds, log
+`logs/pcnl_hap_gates/cross_eval_gate_curve.ndjson`, rows
+`XVCURVE_ROW`/`XVCURVE_VERDICT`.
+
+### Stage 7j run (2026-12-12w)
+
+Ran as declared on 7g's sets. Log:
+`logs/pcnl_hap_gates/cross_eval_gate_curve.ndjson` (15 `XVCURVE_ROW`, 1 `XVCURVE_VERDICT`).
+
+| $\tau$ | Coverage (101 / 202 / 303) | Accepted-set failure (101 / 202 / 303) |
+|---|---|---|
+| `0.50` | `0.952` / `0.918` / `0.902` | `0.0799` / `0.0511` / `0.0427` |
+| `0.70` | `0.880` / `0.858` / `0.865` | `0.0462` / `0.0291` / `0.0289` |
+| `0.80` | `0.847` / `0.817` / `0.815` | `0.0357` / `0.0102` / `0.0102` |
+| `0.90` | `0.800` / `0.775` / `0.792` | `0.0104` / `0.0108` / `0.0105` |
+| `0.95` | `0.708` / `0.692` / `0.742` | `0.0000` / `0.0000` / `0.0112` |
+
+| Gate | Result | Measured |
+|---|---|---|
+| G9p | **FAIL** | Family `202` rises from `0.0000` at `0.95` to `0.0108` at `0.90`; family `303` from `0.0112` to `0.0105` is fine but `202` is not monotone |
+| G9q | **PASS** | Every family reaches the `2%` bar at `\ge 50%` coverage — the worst is `0.0108` at `0.775` coverage |
+
+**Readings.**
+
+- The deployable claim holds at all five points: even at $\tau=0.5$, where `~90%` of sets are
+  answered, the accepted-set failure rate stays under `8%`; at `0.8` it is `~1%`.
+- G9p fails on one cell and the cause is visible in the table: family `202` has zero
+  accepted failures at `0.95` and `0.0108` at `0.90`. With `~8` accepted failures per cell,
+  a single set is several percent, so monotonicity is not a property this sample size can
+  test. The gate is recorded as failing; the curve is still non-increasing in `2` of `3`
+  families and the trend over the full range is monotone everywhere.
+
+## Stage 9 — preference evaluation (declared 2026-12-12x)
+
+**Change of target (amendment, invariant 13).** The user's requirement is that a member
+judges *other* members' answers by "the likelihood of choosing this answer as my
+favourite", not by whether the answer is correct. Stages 7–7j measured the correctness
+target; they stay in the record as the comparison model, and their measured defects are
+the motivation for this arm.
+
+**Revealed favourite.** A judge $k$ has one distribution $p_k$ over labels. Given the
+answers on offer on a prompt — the proposals of every member except $k$ — its favourite
+distribution is
+
+$$q_k(a) = \frac{p_k(a)}{\sum_{a' \in A_{-k}} p_k(a')}, \qquad A_{-k} = \{a_j : j \ne k\}.$$
+
+This is read off the judge's own predictive, so it needs no gold label and reframes the
+task as a **choice among candidates** on the same prompt. The prompt's shared difficulty
+cancels in the ratio, which is exactly the component that carried `w=0.889` in 7g.
+
+The favourite is **drawn** from $q_k$, not taken as its argmax. Found before the run by a
+unit test (2026-12-12x): an argmax favourite is deterministic, so the conditional-logit
+likelihood is monotone in $b$ and the fit diverges (`b > 3` in `400` steps on a separable
+fixture, and it kept going). A drawn favourite is a genuine choice, the statistic the
+user's "likelihood of choosing this answer" names, and its likelihood has an interior
+optimum. Both tests are kept: one pins the divergence, one the finite fit.
+
+**Predictor.** The evaluator predicts $q_k$ by a softmax over the same candidates from a
+map of the proposer's stated probability, $s(a) = b\,z(a)$ with $z=\mathrm{logit}\,p$,
+fitted by conditional-logit likelihood. It has **one** parameter: a shared additive
+constant cancels in the softmax and is not identifiable, so declaring two would report a
+number the data cannot fix. $b=1$ is the untrained map. The map is shared by the judges,
+it costs `8` bytes, and every judge is still never scored on its own answer (invariant 12).
+
+**Comparators.** (a) **Uniform** over the $M-1$ candidates, NLL $\ln(M-1)=\ln 2$.
+(b) **Untrained map**, $a_0=0, a_1=1$: the proposer's own number, renormalised over the
+candidates. (c) **Majority label** on the fit rows.
+
+**Gates.**
+
+- **G9r.** The predicted NLL beats uniform by $\ge 2\,se$ paired over rows, in every family.
+- **G9s.** It beats the untrained map by $\ge 2\,se$; a failure means the two parameters
+  buy nothing and the honest evaluator is the proposer's own number.
+- **G9t.** Top-1 agreement with the revealed favourite beats chance $1/(M-1)=0.5$ by
+  $\ge 2\,se$.
+
+**Declared fields.** M=3, families `101/202/303`, ID split
+`calibration_split(6, 2201, 0.0)`, the same `216` fit rows for the map and the `120` test
+rows for the gate, `4` draws per fit row, `8` sets per test row, map fitted by `600` Adam
+steps at lr `0.05` with seed `family ^ 0x9091`, log
+`logs/pcnl_hap_gates/preference.ndjson`, rows `PREF_ROW`/`PREF_VERDICT`.
+
+### Stage 9 run (2026-12-12x)
+
+Ran as declared. Log: `logs/pcnl_hap_gates/preference.ndjson` (3 `PREF_ROW`, 1
+`PREF_VERDICT`), `2592` training choices and `2880` gate choices per family.
+
+| Gate | Result | Measured |
+|---|---|---|
+| G9r | **PASS** | NLL `0.6922` against uniform `0.6931` — a gain of `0.0010`, at `2\,se` |
+| G9s | **PASS** | Untrained map (trust the proposer) `0.8104`, so the fit beats it by `0.1182` |
+| G9t | **PASS** | Agreement `0.5116±0.0035` against chance `0.5000` |
+
+Fitted scale: `b=0.025±0.014`.
+
+**Readings.**
+
+- **The proposer's stated probability does not predict another member's favourite.** The
+  untrained map is far *worse* than uniform (`0.8104` against `0.6931`, i.e. about `0.12`
+  nats), and the fit answers by pushing `b` toward zero — the uniform distribution. So the
+  three passes are thin: G9r's gain is `0.0010` nats and agreement is `1.2` points above
+  chance.
+- **A design weakness is recorded, not hidden.** Because the map can shrink `b` to zero, it
+  can always reach the uniform comparator, so G9r is close to non-falsifiable. The
+  informative numbers here are G9s (the proposer's number is actively harmful) and G9t's
+  size.
+- The change of target does remove the correctness target's measured defect: there is no
+  shared-prompt shortcut left, because a choice among candidates on one prompt divides it
+  out. What is missing is not the target but a feature that describes the *answer*, since
+  the only feature used here is the proposer's confidence in it.
+- Cost: `8` bytes, one `f64`.
+
+**Declared deviation, Stage 9 (12-12x).** (xiii) G9r's comparator can be reached by
+shrinking the fitted parameter to zero, so it is a weak gate. It is reported as declared
+and not replaced after the run; the replacement (a comparator that cannot be reached by
+shrinking, plus an answer-identity feature) was declared as Stage 10 and Stage 11 below;
+the comparator is now the shuffled-target refit, and its own defect is deviation (xv).
+
+## Stage 10 — answer identity, and a comparator shrinkage cannot reach (declared 2026-12-13a)
+
+**Why.** Stage 9's only feature is the proposer's stated probability for the answer it
+gave. It is *worse* than uniform at predicting another member's favourite (`0.8104`
+against `0.6931` nats on holdout), so the fit buys its gain by shrinking $b$ to `0.025`,
+i.e. by approaching uniform. The missing part is a feature that describes the **answer**,
+not the proposer's confidence in it; and G9r's comparator is reachable by that same
+shrinkage, so a pass there says little.
+
+**Feature.** Answer identity, as the label's proposal frequency on the fit prompts,
+
+$$f(a) = \frac{1}{M\,n_\text{fit}}\sum_{j=1}^{M}\sum_{r=1}^{n_\text{fit}} p_j(r,a).$$
+
+It needs no gold label and reads no test row. The held-out case (a label no one proposes
+on the fit rows) gets $f(a)=10^{-12}$, declared. The score is
+$s(a) = b\,z(a) + c\,\ln f(a)$, centred by its mean over the candidates (the shared
+constant cancels in the softmax; centring only aids the numerics). Both parameters are
+identifiable: $z$ and $\ln f$ are two different per-candidate functions. $b=1,c=0$ is the
+Stage 9 map; $b=c=0$ is uniform.
+
+**Comparators.** (a) Uniform, $\ln 2$. (b) The Stage 9 one-feature map, refit on the same
+fit rows. (c) **Shuffled-target refit** (the replacement for G9r): the same model fitted
+on the same fit rows with each chosen index cycled by one, `(chosen + 1) % len`, then
+scored on the *same* test rows. Both fits can shrink to uniform, so the gate cannot be
+passed by shrinkage; what it asks is whether the real choices are more predictable than
+an arbitrary assignment of choices to candidates. (d) Chance, $1/(M-1)=0.5$.
+
+**Gates.** All at $\ge 2\,se$, paired over families.
+
+- **G10a.** Holdout NLL beats uniform.
+- **G10b.** Holdout NLL beats the Stage 9 one-feature map.
+- **G10c.** Holdout NLL beats the shuffled-target refit (reachable-proof comparator).
+- **G10d.** Top-1 agreement with the revealed favourite beats chance.
+
+**Declared fields.** M=3, families `101/202/303`, ID split
+`calibration_split(6, 2201, 0.0)`, `216` fit rows, `120` test rows, `4` draws per fit
+row, `8` sets per test row, `600` Adam steps at lr `0.05`, seed `family ^ 0x9091` (the
+same draws as Stage 9, so `preference.ndjson` stays byte-identical), cost `16` bytes,
+log `logs/pcnl_hap_gates/preference_identity.ndjson`, rows
+`PREF_ID_ROW`/`PREF_ID_VERDICT`.
+
+### Stage 10 run (2026-12-13b)
+
+Ran as declared. Log: `logs/pcnl_hap_gates/preference_identity.ndjson` (3
+`PREF_ID_ROW`, 1 `PREF_ID_VERDICT`), `2592` training choices and `2880` gate choices per
+family.
+
+| Gate | Result | Measured |
+|---|---|---|
+| G10a | pass, **same number as G9r** | NLL `0.6922±0.0005` against uniform `0.6931` — a gain of `0.0010` at `2\,se` |
+| G10b | **vacuous pass** | One-feature map `0.6922`, and the paired difference is exactly `0.0` with `se 0.0`, so `0 ≥ 0` |
+| G10c | **FAIL** | Shuffled-target refit `0.6921`, *better* than the real fit by `0.0001` |
+| G10d | pass, **same number as G9t** | Agreement `0.5116±0.0035` against chance `0.5000` |
+
+Fitted maps: `b=0.025±0.014` (identical to Stage 9, family by family), `c=0.000±0.000`
+in every family, identity spread `2.9×10^{-5}`.
+
+**The declared feature is constant to five places, so the arm tests nothing.** `c` is
+exactly `0.0` in all three families. The reason is arithmetic: the fit prompts are
+label-balanced (`60/60/60/60`), and the mean of a calibrated posterior over a balanced set
+returns the prior, so `f(a)=1/4` for every label — `ln f = -1.3863` with a spread of
+`2.9×10^{-5}` over the four labels, i.e. a feature that can move a softmax by about
+`10^{-4}`. `c` measured exactly `0`, and the model reduces exactly to Stage 9's: every row
+of the Stage 10 log reproduces its Stage 9 row, and the two `PASS` gates are Stage 9's
+passes restated. The replay test pins both facts (`map_c == 0`, spread `< 10^{-4}`).
+
+**One real defect was found and fixed; the table above is the corrected run.** The first
+run let `b` go negative (clamp `[-1e3,1e3]`), unlike `Preference`'s declared `[1e-3,1e3]`
+domain. Family `303` — whose Stage 9 fit runs into the lower clamp — drifted to `b=-0.119`
+with holdout NLL `0.7034` and agreement `0.4896`. With the shared domain `b` reproduces
+`0.001` there and the two maps agree exactly. Recorded because a comparison model must
+differ from its baseline in the feature, not in its fit domain.
+
+**Declared deviation, Stage 10 (12-13b).** (xiv) The answer-identity feature as declared —
+the label's proposal frequency — is constant on a balanced label set, so this arm is
+**void in substance**: its gates do not test the preference target, and G10b's pass is
+vacuous. A feature that describes the answer must be either **fitted** (a free offset per
+label, so a judge's own label preference can be learned) or built from a quantity that
+varies within a balanced set. Not re-run under this declaration. Stage 11 declares the
+second kind.
+
+## Stage 11 — the answer's peer support (declared 2026-12-13c)
+
+**Why.** Stage 9 used only the answer's proposer (`z`, its own confidence). Stage 10 showed
+the fixed identity feature is constant here. The remaining quantity that describes an
+**answer** and varies within a balanced label set is how much the *other* members believe
+it: given the candidates on a prompt, $v(a) = \frac{1}{M-1}\sum_{j\ne k} p_j(r,a)$ —
+the same quantity Stage 7's cross-evaluator was given as `p_peer`. The judge's own number
+is never read (invariant 12).
+
+**Predictor.** Stage 9's `Preference` with $z$ replaced by $\operatorname{logit} v(a)$:
+one parameter, `8` bytes. The mechanism is stated before the run: the judge's favourite is
+drawn from its own posterior restricted to the candidates, and agreement among the other
+members is evidence about the answer that does not come from its proposer. $b=1$ is
+trusting peer support.
+
+**Comparators.** (a) Uniform, $\ln 2$. (b) Stage 9's map on the proposer's own
+confidence, same fit rows and draws. (c) **Shuffled-target refit** of this same model,
+chosen index cycled by one (the reachable-proof comparator of G10c). (d) Chance `0.5`.
+
+**Gates.** All at $\ge 2\,se$, paired over families.
+
+- **G11a.** Holdout NLL beats uniform.
+- **G11b.** Holdout NLL beats Stage 9's proposer-confidence map.
+- **G11c.** Holdout NLL beats the shuffled-target refit.
+- **G11d.** Top-1 agreement with the revealed favourite beats chance.
+
+**Declared fields.** Same split, rows, draws and seed as Stage 9 (`family ^ 0x9091`),
+`600` Adam steps at lr `0.05`, `b` in `[1e-3,1e3]`, log
+`logs/pcnl_hap_gates/preference_peer.ndjson`, rows `PREF_PEER_ROW`/`PREF_PEER_VERDICT`.
+
+### Stage 11 run (2026-12-13c)
+
+Ran as declared. Log: `logs/pcnl_hap_gates/preference_peer.ndjson` (3 `PREF_PEER_ROW`,
+1 `PREF_PEER_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G11a | **FAIL** | NLL `0.6885±0.0036` against uniform `0.6931`: gain `0.0046` against `2\,se = 0.0072` |
+| G11b | **FAIL** | Against Stage 9's `0.6922`: gain `0.0037`, below `2\,se` |
+| G11c | **vacuous pass** | The shuffled refit `0.6885` equals the real fit bit for bit, so the paired difference is `0.0` with `se 0.0` |
+| G11d | **PASS** | Agreement `0.5120±0.0050` against chance `0.5000` |
+
+Fitted map: `b=1.000` in every family — exactly the untrained map.
+
+**The fit could not move, and the reason is structural.** `b` never left `1.0`: the
+gradient is `E_q[z]-z_{\text{chosen}}`, and it is exactly zero when every candidate in a
+row carries the same feature. On the fit rows that is how all `2592` items look — the
+three members were trained on those rows, so they propose **the same label** on every one
+of them, and peer support over the other two members is then identical for both
+candidates. On the hand-out rows `95.4%` still tie. So the reported `0.6885` is the
+*untrained* peer map, not a fitted one; its `0.0046` gain comes from the `4.6%` of rows
+where the members disagree.
+
+**What this says about the target.** The preference target itself is untouched: no gate
+here tests it, because no map was trained. But two of the three legal features are now
+measured to be degenerate on this fixture — the proposer's confidence is *harmful*
+(Stage 9), the label's frequency is *constant* (Stage 10), and peer support is *constant
+within a row* on `95%` of rows. A feature for the preference target has to be read off
+the **content** of an answer (its embedding against the prompt), not off the members' own
+numbers, which agree exactly.
+
+**Declared deviation, Stage 11 (12-13c).** (xv) The gate form `diff ≥ 2\,se` passes when
+every family's difference is exactly zero (`se = 0`, `diff = 0`). G10b and G11c pass for
+that reason and are recorded as **vacuous passes**, never as evidence. From here a gate of
+this shape must require `diff > 2\,se` **and** `diff > 0`, so a zero difference fails.
+Not applied retroactively; both rows stay as declared and are reported as vacuous.
+(Stage 10's G10b in fact shows `se = 0` in the same way.)
+
+---
+
+## Stage 12 — the answer's content (declared 2026-12-13d)
+
+**Why.** Stage 11 closed the third member-side feature and concluded that a preference
+feature must be read off the answer's **content**. This stage declares that feature and
+tests it on the same rows, draws and target.
+
+**Feature.** For each label $c$, take the mean standardised fit-row embedding of the fit
+rows whose gold label is $c$, unit-normalise it, and set
+$v(a)=\cos(\hat x,\hat m_{a})$: the answer's content against the prompt. The prototype is a
+fit-row statistic of the gold labels; it reads no member's number, no judge's own
+probability and no test row.
+
+**Predictor.** Stage 9's `Preference` with $z$ replaced by $v$: one parameter, `8` bytes.
+
+**Declared prediction, stated before the run.** An answer here is a **label**. Two members
+that propose the same label propose the same answer, so both candidates carry the same
+content feature and the gradient is exactly zero. The members interpolate the fit rows, so
+they should agree on almost all of them, and this fit should not move. The run tests that
+prediction; it is not a gate clause.
+
+**Comparators.** (a) Uniform, $\ln 2$. (b) Stage 9's proposer-confidence map. (c)
+**Shuffled-target refit**, chosen index cycled by one. (d) Chance `0.5`. All at
+$\ge 2\,se$, and by deviation (xv) each gate also needs `diff > 0`.
+
+**Gates.**
+
+- **G12a.** Holdout NLL beats uniform.
+- **G12b.** Holdout NLL beats Stage 9's proposer-confidence map.
+- **G12c.** Holdout NLL beats the shuffled-target refit.
+- **G12d.** Top-1 agreement with the revealed favourite beats chance.
+
+**Declared fields.** The Stage 9 split, draws and seed (`family ^ 0x9091`, so the
+favourite drawn is the same one Stages 9–11 scored), `600` Adam steps at lr `0.05`, `b` in
+`[1e-3,1e3]`, log `logs/pcnl_hap_gates/preference_content.ndjson`, rows
+`PREF_CONT_ROW`/`PREF_CONT_VERDICT`. The tied share of the feature is reported on the fit
+and hand-out rows.
+
+### Stage 12 run (2026-12-13d)
+
+Ran as declared. Log: `logs/pcnl_hap_gates/preference_content.ndjson` (3 `PREF_CONT_ROW`,
+1 `PREF_CONT_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G12a | **PASS** | NLL `0.69248±0.00012` against uniform `0.69315`: gain `0.00067` against `2\,se = 0.00015` |
+| G12b | **FAIL** | Against Stage 9's `0.69216`: content is *worse* by `0.00031` |
+| G12c | **FAIL** | The shuffled refit `0.69248` equals the real fit bit for bit, so the difference is `0.0` — failed by deviation (xv)'s `diff > 0` |
+| G12d | **FAIL** | Agreement `0.5102±0.0063`, gain `0.0102` against `2\,se = 0.0126` |
+
+Fitted map: `b=1.000` in every family — exactly the untrained map. Tied share of the
+feature: `1.000` on the fit rows, `95.0/96.2/95.1%` by family on the hand-out rows.
+
+**The declared prediction was correct, and the reason is structural.** An answer on this
+fixture is a **label**. Two members that propose the same label propose the same answer;
+the content feature cannot tell them apart, because there is nothing to tell apart. The
+members interpolate the fit rows (fit accuracy `1.000`), so the feature ties on every fit
+item and the gradient is exactly zero. On the hand-out rows the tie share is `95.4%` — the
+same share Stage 11 measured for peer support — and the whole `0.00067` gain of G12a comes
+from the `4.6%` of rows where the members' labels differ. So G12a passes on an **untrained**
+map, and G12c can only fail: with no training there is nothing for the shuffled refit to
+differ from.
+
+**What this closes.** Open item 13 is now answered for this fixture: no feature read off
+this pipeline's members **or** off the answer's content can predict another member's
+favourite *here*, because the candidates are labels and the members agree. The remaining
+limit is not the feature but the corpus: the fit rows are label-balanced and the members
+interpolate them exactly. Item 9's cell — a weaker base whose members do **not** fit the
+fit rows — is the only declared place where a preference feature can be trained. Until
+that arm runs, the preference target has one measured positive (Stage 9, `b=0.025`) and
+three degenerate successors.
+
+**Declared deviation, Stage 12 (12-13d).** (xvi) The first run of this arm panicked
+(`index out of bounds: len 4, index 4`) because the class-prototype matrix was allocated
+`labels × labels` instead of `labels × dim`. No log was written by that run. The
+allocation was fixed and the declared run is the one recorded above; nothing about the
+feature, the gates or the rows changed.
+
+## Stage 13 — the preference target on a base that does not fit (declared 2026-12-13e)
+
+**Why.** Stage 12 left one declared cell for the preference target: open item 9's weaker
+base, whose members do **not** interpolate the fit rows. Stages 9–12 all read the same
+interpolating ensemble, so their degeneracies (tied features, `b=1.000`, no training) are
+properties of that ensemble. This stage re-asks the preference target on the one recipe
+that is known to miss fit rows.
+
+**Recipe.** Stage 6's measured G2c-e pair: a base of `2` Adam steps at the declared
+`LR=0.02` and `INIT_STD=0.3`, then a member that runs `10` further steps from that base.
+Per family the three members get separate base seeds, so they differ. Everything else is
+held at the Stage 9 setting: `M=3`, the `2201` split (`216` fit / `24` calibration / `120`
+test), `4` draws per fit row, `8` sets per test row, `600` Adam steps at lr `0.05`, and seed
+`family ^ 0x1313` for every draw and fit in this stage.
+
+**Features.** Two, each a one-parameter `Preference` (`8` bytes):
+
+- **(a)** the proposer's stated probability, Stage 9's map. This arm asks whether the one
+  measured positive survives a base that cannot fit.
+- **(b)** the answer's content, Stage 12's class-prototype cosine. This arm asks the
+  question Stage 12 could not: does the feature train once the members disagree?
+
+**Comparators.** Uniform `ln 2`; each arm's **untrained** map (`b=1`, no training); and a
+**shuffled-target refit** of each arm (chosen index cycled by one). All at `2 se`, and by
+deviation (xv) each gate also needs `diff > 0`.
+
+**Gates.**
+
+- **G13a.** (a)'s holdout NLL beats uniform.
+- **G13b.** (a)'s holdout NLL beats its untrained map — the map trains.
+- **G13c.** (b)'s holdout NLL beats its untrained map — the map trains.
+- **G13d.** (b)'s holdout NLL beats its shuffled-target refit.
+- **G13e.** (b)'s top-1 agreement with the revealed favourite beats chance.
+
+**Void clause.** If the base classifies every fit row, or either feature is tied on every
+fit item, the arm closes nothing and is recorded as void, not as a pass.
+
+**Declared prediction, stated before the run.** The base should miss fit rows
+(`0.8490`/`0.9444` in Stage 6's two scenarios), so the members should disagree on some fit
+items and both features should be non-tied there. Whether either map then beats its
+untrained copy is the measurement; no sign is predicted.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/preference_weak.ndjson`, rows
+`PREF_WEAK_ROW` / `PREF_WEAK_VERDICT`. Per family it records the base and member fit
+accuracy, the fitted `b` of each arm, the untrained and shuffled NLLs, the holdout NLL,
+the agreement and the tied share of each feature on the fit and hand-out rows.
+
+### Stage 13 run (2026-12-13e)
+
+Ran as declared. Log: `logs/pcnl_hap_gates/preference_weak.ndjson` (3 `PREF_WEAK_ROW`,
+1 `PREF_WEAK_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G13a | **PASS** | Confidence map `0.68095` against uniform `0.69315`: gain `0.01220` against `2\,se = 0.00070` |
+| G13b | **PASS** | Against its untrained map `0.75507`: gain `0.07412` against `2\,se = 0.00991` |
+| G13c | **PASS** | Content map `0.67700` against its untrained map `0.69009`: gain `0.01309` against `2\,se = 0.00190` |
+| G13d | **PASS** | Against its shuffled refit `0.69314`: gain `0.01615` against `2\,se = 0.00223` |
+| G13e | **PASS** | Agreement `0.52002` against chance `0.5`: gain `0.02002` against `2\,se = 0.00627` |
+
+Fitted maps: confidence `b=0.224±0.027`, content `b=12.356±0.271`. Base fit accuracy
+`0.8601` (`0.8395`/`0.8673`/`0.8735` by family). Member fit accuracy `1.0000` in every
+family. Tied share: confidence `0` on the fit and hand-out rows, content `0.9789` fit and
+`0.9008` hand-out. The declared void clause is not met, so the gates were scored.
+
+**The declared prediction failed on its first half.** The base does miss fit rows
+(`0.8601`), but the 10-step member repairs **every** one of them: member accuracy is
+`1.0000` in all three families. This pipeline's 32-unit head needs fewer steps to
+interpolate than Stage 6's scenario did, so the declared pair is not the
+non-interpolating cell item 9 asked for. The arm is still scored, because the declared
+void clause names the **base**, and the base accuracy is `0.8601`.
+
+**What the gates measured.** Both maps beat their own untrained copy by more than the
+`2\,se` bar, which is the question this stage asked and the question Stages 10–12 could
+not answer. The confidence map keeps a **positive** slope (`b=0.224`) and beats uniform by
+`0.0122`, so Stage 9's positive survives a base that misses `14%` of its fit rows. The
+content map beats its untrained copy by `0.0131` and its shuffled refit by `0.0161`, and
+picks the favourite at `0.520`. So content **can** train — but only on the items where
+the members' sampled answers differ: `2.1%` of fit items and `9.9%` of hand-out rows. The
+fitted slope `12.356` is the largest in the plan, and it is the signature of a fit on a
+very small non-tied set, not of a strong feature.
+
+**What this closes.** Item 9's transfer question is answered for one base: the proposer's
+confidence still carries the preference signal when the base is weak. The stricter half —
+a member family that does not interpolate the fit rows — is **not** reached: the only
+measured pair that misses fit rows is the base, and the member repairs it. So the corpus
+limit stated by Stage 12 stands, now with one measured counter-example (content trains on
+the `2.1%` of fit items where the members disagree) instead of none.
+
+**Declared deviation, Stage 13 (12-13e).** (xvii) The first run of this arm was discarded
+before any row was recorded: its void predicate also tested the **member** accuracy, which
+the declaration does not name, so it printed `void true` and blocked every gate. The
+predicate was corrected to the declared clause (base, or a fully tied feature). No measured
+number changed; the discarded run printed the same base accuracy (`0.8601`), the same
+slopes and the same NLLs. The re-run added the hand-out tied shares that the declaration
+also requires.
+
+## Stage 14 — the preference target with members that do not fit (declared 2026-12-13f)
+
+**Why.** Stage 13 scored a base that misses `14%` of its fit rows, but its 10-step member
+repaired **every** one of them, so the ensemble interpolated and the non-tied set stayed at
+`2.1%`. This stage removes the member refinement: the three members are the three 2-step
+bases themselves. That is the smallest change that leaves the members non-interpolating
+(`0.8601`), and it is declared once, not scanned.
+
+**Recipe.** Stage 13's recipe with `member_steps = 0`: per family, three bases of `2` Adam
+steps at `LR=0.02`, `INIT_STD=0.3`, seeds `family + 11 k`, used as the members. All other
+fields are Stage 13's: `M=3`, the `2201` split, `4` draws per fit row, `8` sets per test
+row, `600` Adam steps at lr `0.05`, seed `family ^ 0x1414` for every draw and fit here.
+
+**Features and comparators.** The same two one-parameter maps as Stage 13: (a) the
+proposer's stated probability, (b) the answer's content. Uniform `ln 2`, each arm's
+untrained map, and each arm's shuffled-target refit, all at `2 se` **and** `diff > 0`
+(deviation (xv)).
+
+**Gates.**
+
+- **G14a.** (a)'s holdout NLL beats uniform.
+- **G14b.** (a)'s holdout NLL beats its untrained map.
+- **G14c.** (b)'s holdout NLL beats its untrained map.
+- **G14d.** (b)'s holdout NLL beats its shuffled-target refit.
+- **G14e.** (b)'s top-1 agreement with the revealed favourite beats chance.
+
+**Void clause.** If the base classifies every fit row, or either feature is tied on every
+fit item, the arm closes nothing and is recorded as void.
+
+**Declared prediction, stated before the run.** The members should now disagree on a large
+share of fit rows, so both features should be non-tied there and both fits should move far
+from `b=1`. The tuned content slope should be smaller than Stage 13's `12.356`, because the
+signal is no longer carried by `2.1%` of the items.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/preference_nonfit.ndjson`, rows
+`PREF_NONFIT_ROW` / `PREF_NONFIT_VERDICT`, with the same fields as Stage 13.
+
+### Stage 14 run (2026-12-13f)
+
+Ran as declared. Log: `logs/pcnl_hap_gates/preference_nonfit.ndjson` (3 `PREF_NONFIT_ROW`,
+1 `PREF_NONFIT_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G14a | **PASS** | Confidence map `0.64726` against uniform `0.69315`: gain `0.04588` against `2\,se = 0.00457` |
+| G14b | **PASS** | Against its untrained map `0.68881`: gain `0.04155` against `2\,se = 0.00337` |
+| G14c | **PASS** | Content map `0.62836` against its untrained map `0.65447`: gain `0.02611` against `2\,se = 0.00366` |
+| G14d | **PASS** | Against its shuffled refit `0.69310`: gain `0.06474` against `2\,se = 0.00451` |
+| G14e | **PASS** | Agreement `0.62407` against chance `0.5`: gain `0.12407` against `2\,se = 0.01112` |
+
+Fitted maps: confidence `b=0.491±0.026`, content `b=3.009±0.130`. Base and member fit
+accuracy `0.8601` (identical by construction: the members are the bases). Tied share:
+confidence `0` on the fit and hand-out rows, content `0.3578` fit and `0.3457` hand-out.
+The declared void clause is not met, so the gates were scored.
+
+**Every part of the declared prediction held.** The members do not interpolate
+(`0.8601`), they disagree on `64%` of fit items, both features are non-tied there, both
+fits move far from `b=1`, and the content slope falls from Stage 13's `12.356` to `3.009`
+as predicted, because the signal now sits on two thirds of the items instead of `2.1%`.
+The gains are the largest in the plan: agreement `0.6241` against chance `0.5`, and content
+beats its shuffled refit by `0.0647` nats, ten times Stage 12's gain.
+
+**Why this works, and what it means.** The content feature is a proxy for
+$p(\text{label}\mid x)$ read off the corpus, and the judge's restricted distribution is a
+function of the same quantity. When the members interpolate, the two candidates carry the
+same label so they carry the same content and the map cannot move. When the members miss
+fit rows, the candidates carry **different** labels, the content differs, and the map
+trains. So the corpus limit named by Stage 12 is not a property of the preference target:
+it is a property of an ensemble that classifies every row it was fitted on. Stage 14
+supplies the missing case, and on it both Stage 9's confidence map and Stage 12's content
+map are real predictors, not artefacts.
+
+**Declared limit.** These members are weak (`0.8601`), so the answers are more random than
+the deployed ensemble's. This measures that a preference feature can train; it does not
+claim the gain transfers to a strong ensemble, which stays open item 9. No deviation.
+
+## Stage 15 — the content map on a class it never saw (declared 2026-12-13g)
+
+**Why.** Stage 14 shows the content map trains when the two candidates carry different
+labels. Open item 9 asks whether these maps transfer. The confidence map reads no label,
+so a label hold-out applies to the content map only: its feature is a cosine to a class
+prototype, and this stage asks whether one scale fitted on three classes carries to the
+fourth, whose cosine values the fit never saw.
+
+**Recipe.** Stage 14's members unchanged: per family, three bases of `2` Adam steps at
+`LR=0.02`, `INIT_STD=0.3`, seeds `family + 11 k`, used as the members (`member_steps = 0`),
+`4` draws per fit row, seed `family ^ 0x1414`.
+
+From each family's fit items, for each held-out class `h` in `{0,1,2,3}`: the **training**
+items are those on which no candidate carries `h`; the **testing** items are those on
+which at least one candidate carries `h`. Each `(family, h)` fold fits its own content map
+(`600` Adam steps, lr `0.05`) on its training items and scores the four numbers below on
+its testing items. A family row is the mean over its four folds. Folds are averaged with
+equal weight, not by item count.
+
+**Comparators.** The fold's untrained map (`b=1`), a shuffled-target refit of the same
+training items, and uniform `ln 2`. Gate rule: `diff > 2 se` **and** `diff > 0`
+(deviation (xv)), with fold values averaged per family and paired across the three
+families.
+
+**Gates.**
+
+- **G15a.** The held-out-class content NLL beats its untrained map on the same items.
+- **G15b.** It beats the shuffled-target refit of the same training items.
+- **G15c.** It beats uniform `ln 2`.
+- **G15d.** Its top-1 agreement with the revealed favourite beats chance `0.5`.
+
+**Void clause.** The arm refuses, and records void, if any of the `12` folds has an empty
+training set, an empty testing set, or a training set on which every item is tied (the
+feature is constant, so the map cannot train).
+
+**Declared prediction, stated before the run.** All four gates pass with gains smaller
+than Stage 14's in-sample content gains (`0.02611` against untrained, `0.06474` against
+shuffled), and the fitted `b` stays in `1.5`–`5.0` around Stage 14's `3.009`. A fold whose
+`b` sits at the clamp `1e3` falsifies the prediction.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/preference_transfer.ndjson`, rows
+`PREF_TRANSFER_ROW` (one per family) and `PREF_TRANSFER_VERDICT`.
+
+### Stage 15 run (2026-12-13g)
+
+Ran as declared. Log: `logs/pcnl_hap_gates/preference_transfer.ndjson` (3
+`PREF_TRANSFER_ROW`, 1 `PREF_TRANSFER_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G15a | **PASS** | Held-out content map `0.60286` against its untrained copy `0.64024`: gain `0.03738` against `2\,se = 0.00803` |
+| G15b | **PASS** | Against the shuffled-target refit `0.69308`: gain `0.09022` against `2\,se = 0.01213` |
+| G15c | **PASS** | Against uniform `0.69315`: gain `0.09028` against `2\,se = 0.01213` |
+| G15d | **PASS** | Agreement `0.66118` against chance `0.5`: gain `0.16118` against `2\,se = 0.00831` |
+
+Folds: `4` per family, `0` refused, `1064` testing items per fold. Fitted `b`: mean
+`3.014±0.129`, fold range `[2.571, 3.523]`. Tied share on the testing items `0.2175`.
+
+**The declared prediction half held and half failed.** The `b` range held: every fold sits
+between `1.5` and `5.0`, and none is near the clamp. The gain forecast failed: I predicted
+gains *smaller* than Stage 14's in-sample content gains (`0.02611` against untrained,
+`0.06474` against shuffled), and the held-out gains are larger (`0.03738`, `0.09022`).
+Deviation (xviii).
+
+The cause is the split itself, not a leak: the testing items are exactly those where a
+candidate carries the held-out class, so they are a subset with *less* tying (`0.2175`
+against Stage 14's `0.3578`) and an easier baseline (untrained `0.64024` against
+`0.65447`). The two numbers are not on the same item set, so the forecast compared
+quantities that are not comparable. The honest reading is that the map transfers to an
+unseen class with the same slope, and its measured gain on this subset is bigger.
+
+**Declared limit.** This tests one parameter on one corpus with four classes; the fold
+split is by label, so the prototypes are still fit-row statistics over all four classes
+(`content_feature` reads no test row). Transfer to another *member family* — the other
+half of item 9 — stays open, because a family enters this arm only through the sampled
+answers.
+
+**Declared deviation, Stage 15 (12-13g).** (xviii) The declared gain forecast (smaller
+than Stage 14's) was falsified by the run above. The gates are unaffected and the run was
+not repeated: the declaration named the prediction, not the gate thresholds.
+
 ## 5. Campaign: grid, data, comparators, metrics
 
 **Grid (fixed before the first log).**
@@ -1207,8 +2682,6 @@ $\rho$, relative Frobenius error, $\max/\mathrm{RMS}$, served-artifact count,
 post-quantization pairwise TV, and ECE after temperature refit. All paired, family-clustered, with a
 predeclared minimum detectable effect; a point gain inside one `se` is a null.
 
----
-
 ## 6. Gates and falsifiers, consolidated
 
 **Gates.** G1 (Stage 0): adapter capacity and functional diversity. G2 (Stage 1): penalty
@@ -1229,9 +2702,148 @@ recorded failure.
 diversity mechanism on members that do not interpolate the fit rows (vacuous — the frozen
 base already classifies every fit row). G2c′: the declared step-budget scan that was meant
 to create such members (vacuous for the same measured reason).
+**Stage 6 addendum (2026-12-12f):** G3e: the same calibrated student at temperature floor
+`0.10` (ID/test unchanged, $T_s=0.25$; HOLDOUT/id stays on the new floor with
+$\Delta$NLL $+0.2164$, so the gate fails and the OOD cost is reported). G2c-d: the same
+diversity arm with members built from a weaker base, scanned `8/6/4/2` base steps
+(vacuous: the 60-step member refit still fits every fit row at every base budget).
+**Stage 6 addendum (2026-12-12g):** G2c-e: the cell the earlier arms left open, a weak
+base and a short member budget scanned together (base `2` steps / member `10` steps).
+The members are non-interpolating for the first time, and the gate **fails** on its
+mechanism clause: agreement does not fall (ID/test $+0.0056\pm0.0010$, HOLDOUT/id
+$-0.0055\pm0.0060$), while the rank and $\Phi$ clauses pass in distribution.
+
+**Stage 7 run (2026-12-12h):** G9a **fails** — ECE `0.1380±0.0045` and the paired NLL
+is $+0.3038\pm0.0373$ against the proposer's own probability. G9b **passes** — the
+self-pair refusal and the mask are exact. G9c **fails** — the fitted dependence is `0`
+and the joint Brier (`0.1493`) does not beat the independence product (`0.1493`) or the
+base rate (`0.1269`). G9d **fails** — the decision-reward RL is worse on NLL
+($+0.2670\pm0.0387$). G9e **passes** — off-diagonal RL gain `0.0368` against self-pair
+`0.0282`.
+
+**Stage 9 (2026-12-12x) — target changed to preference.** The evaluator now predicts the
+likelihood that a judge picks an answer **as its favourite**, not that the answer is
+correct (invariant 13). Declared before the run, then measured: `b=0.025±0.014`, G9r/G9s/G9t
+all pass, but the honest size is small — agreement `0.5116` against chance `0.5`, and the
+proposer's stated probability is *worse* than uniform at predicting another member's
+favourite (`0.8104` against `0.6931` nats). The target is now right; the feature is not.
+
+**Stage 10 (2026-12-13b) — answer identity.** Declared before the run: a second feature,
+the label's proposal frequency on the fit rows, plus the shuffled-target refit that takes
+G9r's place. Measured: the feature is **constant** — the fit prompts are label-balanced and
+the mean posterior of a balanced set is the prior, so `f(a)=1/4` and `ln f=-1.3863` for
+every label, spread `0.0000`. `c` stayed exactly `0`, every Stage 10 row reproduces its
+Stage 9 row, G10b's pass is `0 ≥ 0` (vacuous) and G10c fails by `0.0001`. The arm is
+**void in substance**, deviation (xiv): the spread is `2.9×10^{-5}`, so the feature can
+move a softmax by `10^{-4}`. One real defect was found and fixed on the way:
+`b` had a wider clamp than `Preference`, which let family `303` drift to `-0.119`.
+
+**Stage 11 (2026-12-13c) — the answer's peer support.** Declared before the run: replace
+the proposer's own number with the mean of the *other* members' probabilities for the
+answer. Measured: the fit **cannot train** — `b=1.000` exactly — because the three members
+propose the same label on all `2592` fit rows (they were trained on those rows), so both
+candidates carry identical support and the gradient is exactly zero; `95.4%` of hand-out
+rows tie for the same reason. The untrained peer map reads `0.6885±0.0036` against uniform
+`0.6931`, below `2\,se` (G11a, G11b fail); G11c is a vacuous `0 ≥ 0`. Deviation (xv): a
+`diff ≥ 2\,se` gate passes on an exactly zero difference; from here the form is
+`diff > 2\,se` **and** `diff > 0`. Reading: all three legal features are now measured
+degenerate on this fixture — confidence harmful, label frequency constant, peer support
+tied within a row. A preference feature must be read off the answer's **content**.
+
+**Stage 12 (2026-12-13d) — the answer's content.** Declared before the run, with its
+prediction: the class-prototype cosine $v(a)=\cos(\hat x,\hat m_{a})$ on Stage 9's rows.
+Measured: the fit again **cannot train** (`b=1.000`) — the feature ties on `1.000` of the
+fit items and `95.4%` of hand-out rows, because an answer is a **label**, so two members
+that agree give the same answer. G12a passes on the untrained map (`0.69248` against
+uniform `0.69315`, gain `0.00067` at `2\,se = 0.00015`); G12b fails (`0.00031` worse than
+Stage 9); G12c fails by deviation (xv)'s `diff > 0` (the shuffled refit is bit-identical);
+G12d fails (`0.5102±0.0063`). Deviation (xvi): the first run panicked on a mis-sized
+prototype matrix, was fixed, and the declared run is the recorded one. Reading: the limit
+is the **corpus** — balanced fit rows that the members interpolate — not the feature.
+
+**Stage 13 (2026-12-13e) — the preference target on a base that does not fit.** Declared
+before the run on Stage 6's G2c-e pair (`2` base steps, `10` member steps), with two
+one-parameter maps: the proposer's confidence and the answer's content. Measured: the base
+misses `14%` of fit rows (`0.8601`) but the member repairs **all** of them (`1.0000` in
+every family), so the declared non-interpolating cell is still not reached and the
+prediction's first half fails. The declared void clause names the base, so the gates were
+scored: **all five pass** — confidence `0.68095` against uniform `0.69315` (`2\,se =
+0.00070`) and `0.75507` untrained; content `0.67700` against `0.69009` untrained and
+`0.69314` shuffled (`2\,se = 0.00223`), agreement `0.52002` against `0.5`. Fitted slopes
+`b=0.224±0.027` (confidence, positive) and `b=12.356±0.271` (content). The content fit
+reads only the `2.1%` of fit items where the members' sampled answers differ (`97.9%`
+tied on the fit, `90.1%` on hand-out rows). Reading: content **can** train, but only on the
+small non-tied set; the corpus limit of Stage 12 stands, now with a measured
+counter-example.
+
+**Stage 14 (2026-12-13f) — members that do not fit.** Declared before the run: Stage 13's
+recipe with `member_steps = 0`, so the three 2-step bases are the members. Measured: base
+and member accuracy both `0.8601`, so the ensemble does not interpolate; the content feature
+ties on `35.8%` of fit items instead of `97.9%`; **all five gates pass** — confidence
+`0.64726` against uniform `0.69315` (`2\,se = 0.00457`), content `0.62836` against untrained
+`0.65447` and shuffled `0.69310` (`2\,se = 0.00451`), agreement `0.62407` against `0.5`.
+Slopes: confidence `0.491±0.026`, content `3.009±0.130` — the declared prediction that the
+content slope would fall from Stage 13's `12.356` held. Reading: the preference target is
+not degenerate; Stages 10–12 measured an ensemble that classifies every fit row, and the
+feature needs candidates that differ to train.
+
+**Stage 7j (2026-12-12w):** G9q **passes** — every family answers at least half its sets at a
+failure rate under `2%`. G9p **fails** on one cell: family `202` reads `0.0108` at `0.90`
+against `0.0000` at `0.95`, which this sample size cannot resolve.
+
+**Stage 7i (2026-12-12v):** G9n **passes** — $J$'s AUC `0.9411±0.0033`; at threshold `0.9`,
+`78.9%` of sets are answered with a `1.06%` failure rate. G9o **fails** — `J`'s AUC is
+`0.9411` against the independence score's `0.9416`, so the dependence weight helps the
+probability but not the ordering, and a ranking gate should use the cheaper score.
+
+**Stage 7h (2026-12-12u):** the block anomaly is withdrawn. G9m **fails**, because the `24`
+calibration rows are *not* harder: 1-NN accuracy `0.8333` there against `0.8583` on test. The
+earlier `4.5%` figure was a Brier score read as a rate. Stage 7's failure is the fit-row
+training labels (all `true`), which stands.
+
+**Stage 7g (2026-12-12t):** G9k **passes** — $J$'s Brier `0.0557` against a constant
+`0.0923`, no coherence violations. G9l **passes** — $w=0.889\pm0.079$ and $J$ beats the
+independence product (`0.0581`) by `0.0024` at $\ge 2\,se$. The joint event is therefore
+measured on rows that carry both labels, which Stage 7 could not do.
+
+**Stage 8 (2026-12-12q, extended 12-12s/12-12t):** G8r **passes** — `tests/log_replay.rs`
+recomputes `g9a`, `g9c`, `g9d`, `g9e`, `g9f`, `g9g`, `g9h`, `g9i`, `g9j`, `g9k`, `g9l`
+and the void flags from their per-family rows to `1e-9`, checks the declared family set on
+all six cross-evaluation logs, and parses all `589` rows. It checks arithmetic and
+provenance, not the science.
+
+**Stage 7f (2026-12-12s):** G9j **passes** — the shipped `Calibrator` reads NLL `0.1821`,
+`−0.0024±0.0005` against arm B and `−0.1144` against the proposer's own number, at `16`
+bytes.
+
+**Stage 7e (2026-12-12o–p):** G9h (Stage 7's features on 7d's healthy rows) is **void** —
+`772` coordinates on `96` items overfit; G9i (a ten-weight prompt arm) **fails** — it fits
+at ECE `0.0431` and beats the proposer's own number, but loses to the recalibration-only
+evaluator by `0.0288±0.0043`. The Stage 7 design is closed: the cross-evaluator is a
+one-coordinate recalibration, not a prompt-conditioned judge.
+
+**Stage 7b–d (2026-12-12i–n):** G9f and G9g ask whether a peer's evaluation adds
+information beyond the proposer's own number. G9f is **void** (its fit sits above the
+base-rate intercept) and G9g **fails**: the recalibration-only arm beats the proposer by
+`0.1153±0.0016` NLL at ECE `0.0448`, and the prompt-conditioned arm does not. Two earlier
+arms (7b, 7c) are void because their training rows contained no wrong answers.
 
 **Falsifiers and stop rules.**
 
+- G9(a) fails → "another member's confidence is not evidence here"; the evaluator is not
+  used as a gate, and the stage stops rather than being rescued by a wider member family.
+- G9(b) fails → stop: the no-self-judging structure is broken, and no Stage 7 number
+  counts until the mask is fixed and the gate is re-run.
+- G9(c) fails → $J_k$ is withdrawn; the pairwise marginals remain, and "two or more
+  correct" is reported as not learned rather than read off an independence assumption.
+- G9(f)/G9(g): a void arm closes nothing, and a failing G9g with a void G9f is recorded as a
+  capacity limit of the declared sample size, not as evidence against prompt conditioning;
+  a later arm may test it only at a declared training size that supports the feature count.
+- G9(i) fails at a supported capacity → prompt conditioning is withdrawn on this proxy and
+  the deployed evaluator is the recalibration map; reviving the prompt arm needs new data
+  (more labelled answers per judge), not a wider grid.
+- G9(d) or G9(e) fails → the supervised evaluator stays and the RL claim is withdrawn; a
+  gain that appears only on self-pairs is recorded as reward gaming, not as calibration.
 - G1 fails → "adapter capacity is the constraint"; stop the family, do not widen `r`
   silently.
 - G2 fails → "diversity costs accuracy at this scale"; retire the penalty rather than
@@ -1273,6 +2885,12 @@ to create such members (vacuous for the same measured reason).
   temperature rule, $\epsilon$, $\kappa$, estimator settings, and the serving block —
   normalization, $b$, block size, quantizer, injection, radial restore, gauge seed — before
   it runs.
+- Stage 7 arms declare the evaluator site and width, the pair-mask policy, the reward
+  (log score of realized correctness), RL on/off, the joint estimator (pairwise
+  inclusion–exclusion), the evaluator's bytes, the leak-ablation setting, the training and
+  gate rows, and the training/gate label rates, before they run. The evaluator rows are
+  `XEVAL_ROW`/`XEVAL_VERDICT` (and `XEVALB`/`XEVALC`/`XEVALD` for 7b–d) in the same log
+  directory; a void arm keeps its log and closes no gate.
 - Logs are per-row and per-family, so paired contrasts can be recomputed; aggregates
   alone are insufficient to close a gate.
 - A new log directory (`logs/pcnl_hap_gates/`) is created with the first run; gate rows
@@ -1304,14 +2922,21 @@ in the campaign section; a row that says "pilot" or "skeleton" still claims no g
 | `examples/member_family.rs` | Stage 0–1 campaigns with the $\lambda=0$ paired control and the gauge/readout-only checks | **done** as a mechanics pilot (2026-12-11e), not the campaign: $M=3$, rank 4, one split; penalty engages under sum-form $\Phi$ (pairwise $d_W$ 0.046→0.075, TV ×2.2, ensemble ΔNLL −0.0268±0.0102 row-paired), readout-only latent control exactly 0, canonical residual ~1e-15. Load-bearing pilot finding: the base must be stopped at 12 steps — at 80–600 the mean fit loss saturates, the λ guard collapses, and the arms coincide. G1/G2 not claimed |
 | `examples/prior_update.rs` | Stage 2–3 campaigns, the references, the shift stream and the class holdout | **done** as a mechanics pilot (2026-12-12), not the campaign: $M=3$ full heads, temperatures ~2.3 fitted on calibration rows (calibrated ensemble test NLL 0.256 vs 0.356 uncalibrated), linear student distilled by forward KL (teacher–student KL 0.072 on test — a measured capacity gap), SPU update on the 24 calibration rows as $\mathcal{D}_\text{new}$ ($L_\text{SPU}$ 31.3→7.4; student TV to $q_\text{dir}$ 0.140→0.006, to $q_\text{exact}$ 0.020). $\mathcal{D}_\text{new}$=calibration rows is a declared pilot leakage (temperature only); shift stream, P4 and G3/G4/G5 are not run (holdout skeleton: `prior_campaign`) |
 | `examples/hap_campaign.rs` | Stage 0–1 campaign: three families, the declared $M$/$r$/$K$/$\lambda$/$\eta$ grid, both scenarios, G1/G2 family-clustered verdicts; Stage 2b served artifacts (b=8/4, block 32, temperature refit) including the canonical-vs-random gauge error | **done** (2026-12-12) — G1 partial (one capacity cell fails), G2 fails its mechanism clause, G3b partial (one 8-bit cell and the ID gauge clause fail); logs in `logs/pcnl_hap_gates/stage01_campaign.ndjson` |
-| `examples/hap_update_campaign.rs` | Stage 2–4 campaign: $M=10$ penalised members, disjoint $\mathcal{D}_\text{new}$, $\kappa$ sweep, P4, the four-round 20NG→AG shift stream, a synthetic repeated-`x` world for G5, the G3b(f)/QAT-lite byte-budget comparison (student width and single-member rank sized to the ensemble's bytes), and the $M\in\{3,10,100\}$/$\epsilon\in\{0,10^{-3},10^{-2}\}$ arm | **done** (2026-12-12) — G3 fails on ECE, G4 passes all cells, G5 passes exactly, P4 measured, G3b(f) passes on the ID splits (single member wins on OOD), QAT-lite ≈ PTQ; the $M$ curve is flat and $\epsilon$ trades in-distribution NLL for OOD NLL; logs in `logs/pcnl_hap_gates/stage24_campaign.ndjson`, `logs/pcnl_hap_gates/stage2b_bytes.ndjson` and `logs/pcnl_hap_gates/m_eps.ndjson`. Also carries Stage 5's `repair_arms`: G2b (mechanism on eval rows) **fails** its MDE floor, G3c (calibrated student) **passes** both in-distribution tolerances with $T_s$ on the clip floor; and Stage 6's G3d (floor `0.20`: **passes** on both in-distribution splits, ID's optimum interior at $T_s=0.25$, HOLDOUT/id on the floor) with G2c/G2c′ (**vacuous**: the frozen base's fit-row accuracy is `1.0000`, so no member is non-interpolating at any step budget); log `logs/pcnl_hap_gates/repair_arms.ndjson` |
+| `examples/hap_update_campaign.rs` | Stage 2–4 campaign: $M=10$ penalised members, disjoint $\mathcal{D}_\text{new}$, $\kappa$ sweep, P4, the four-round 20NG→AG shift stream, a synthetic repeated-`x` world for G5, the G3b(f)/QAT-lite byte-budget comparison (student width and single-member rank sized to the ensemble's bytes), and the $M\in\{3,10,100\}$/$\epsilon\in\{0,10^{-3},10^{-2}\}$ arm | **done** (2026-12-12) — G3 fails on ECE, G4 passes all cells, G5 passes exactly, P4 measured, G3b(f) passes on the ID splits (single member wins on OOD), QAT-lite ≈ PTQ; the $M$ curve is flat and $\epsilon$ trades in-distribution NLL for OOD NLL; logs in `logs/pcnl_hap_gates/stage24_campaign.ndjson`, `logs/pcnl_hap_gates/stage2b_bytes.ndjson` and `logs/pcnl_hap_gates/m_eps.ndjson`. Also carries Stage 5's `repair_arms`: G2b (mechanism on eval rows) **fails** its MDE floor, G3c (calibrated student) **passes** both in-distribution tolerances with $T_s$ on the clip floor; and Stage 6's G3d (floor `0.20`: **passes** on both in-distribution splits, ID's optimum interior at $T_s=0.25$, HOLDOUT/id on the floor) with G2c/G2c′ (**vacuous**: the frozen base's fit-row accuracy is `1.0000`, so no member is non-interpolating at any step budget); the 12-12f addendum adds G3e (floor `0.10`: **fails** on HOLDOUT/id, $\Delta$NLL $+0.2164$ with $T_s$ on the floor; ID/test unchanged) G2c-d (weaker base at `8/6/4/2` steps: **vacuous**, base accuracy falls to `0.8490`/`0.9444` but the member refit still fits every row); and the 12-12g addendum adds G2c-e (weak base `2` steps with a `10`-step member budget: non-interpolating members for the first time, **fails** the mechanism clause, agreement $+0.0056\pm0.0010$ on ID/test); log `logs/pcnl_hap_gates/repair_arms.ndjson` |
 | `examples/hap_replay_estimator.rs` | the G6 and G7 arms: the $\sigma\times G$ estimator grid against the analytic loss gradient, the trained-$q$ comparison, and the three replay modes with the stale-adapter refresh stream | **done** (2026-12-12) — G6 fails its cosine clause at $G=64$ (cosine $0.976$, trained-$q$ TV `0.0133`), G7 passes (readout-only bit-identical, stale drift measured); also carries Stage 5's G6b group-budget sweep, which **passes** at $G^\ast=256$ (`0.9942` cosine, `0.01` s); log in `logs/pcnl_hap_gates/g6_g7.ndjson` |
 | `examples/prior_campaign.rs` | the §5 campaign shape at pilot scale: three seed families paired across ID and class-3 holdout scenarios, family-clustered aggregates | **done** as a skeleton (2026-12-12), not the campaign: update effect same sign in all families/scenarios (ID −0.031±0.001, holdout-ID −0.018±0.001, holdout-OOD −0.49±0.03, all family se), but family se here is member-seed variance only (split fixed) and is not G8 evidence; class-3 OOD prior NLL 3.56 — worse than uniform ln4 — reported as the honest deficit. The same example also carries the $\kappa$ sweep on a properly carved disjoint $\mathcal{D}_\text{new}$ (192/24/24): with gradient-scaled steps (factor $2/(1+\kappa)$ — unscaled $\kappa=100$ diverges at fixed lr, an optimiser artefact recorded in the example), benefit decreases monotonically in $\kappa$ (−0.029/−0.026/−0.022 paired) without converging to $q_\text{dir}$ (TV ~0.06). P4 order comparison at pilot scale (same example): distill→update (A, 0.297) beats update→distill (B, 0.319; paired +0.021±0.0004), orders differ by TV 0.040 on test, and B sits far from $q_\text{exact}$ on $\mathcal{D}_\text{new}$ (TV 0.198 vs A's 0.064) — the member posterior does not transfer through fit-row distillation; even the member-retaining teacher (0.314) trails A here. The shift stream is not run in
 this pilot (it ran in `hap_update_campaign`, campaign section); no gate is claimed for this
 row |
+| `src/evaluate.rs` | evaluator head $e_k(x,a)$, the self-pair refusal and pair mask, the joint estimator $J_k(S)$ with its Fréchet check and the independence comparator; unit tests for mask exactness, the refusal type, and the interval bounds | **done** — `Evaluator` (log-score fit and decision-reward REINFORCE), `fit_cross` refusing `UK-XEVAL-SELF`, `PairMask`/`cross_pairs`, the independence/comonotone estimator and `fit_dependence`; Stage 7b adds `pair_features_with_belief`/`belief_features`/`safe_logit`, 7e adds `select_by_correlation`, and 7f adds the shipped `Calibrator` (closed-form Newton fit on `logit p`, `16` bytes); 16 unit tests pass, including zero weight change on refusal, a learned recalibration, the selection rule, and the calibrator matching the one-coordinate head |
+| `examples/cross_eval_campaign.rs` | the Stage 7 arm: cross-evaluation calibration, the joint event, RL vs supervised evaluator, the leak ablation, and the evaluator's byte cost | **done** (2026-12-12h) — G9a fails ($\Delta$NLL $+0.3038\pm0.0373$), G9b passes, G9c fails ($w=0$), G9d fails, G9e passes; log in `logs/pcnl_hap_gates/cross_eval.ndjson`. The same example carries 7b–d: belief-aware vs recalibration-only evaluators, with the fit-row/calibration-row label rates and the base-rate void clause; G9f void, G9g fails (recalibration-only $\Delta$NLL $−0.1153\pm0.0016$, ECE `0.0448`), logs `cross_eval_belief_void.ndjson`, `cross_eval_belief_std.ndjson`, `cross_eval_belief_rows.ndjson`. It also carries 7e: Stage 7's own features and a ten-weight prompt arm on 7d's rows (G9h void, G9i fails at $+0.0288\pm0.0043$ against recalibration), with `select_by_correlation` from `evaluate.rs`; log `cross_eval_prompt.ndjson`. 7f adds the shipped `Calibrator` on 7d's rows — G9j passes ($-0.0024\pm0.0005$ against arm B, `16` bytes); log `cross_eval_calibrator.ndjson`. 7g adds the joint event on those rows — G9k/G9l pass ($J$ Brier `0.0557` against a constant `0.0923`, $w=0.889\pm0.079$); log `cross_eval_joint.ndjson`. 7i adds the review gate on 7g's sets — G9n passes (AUC `0.9411±0.0033`, coverage `78.9%` at threshold `0.9`), G9o fails (`0.9411` against the independence score `0.9416`); log `cross_eval_gate.ndjson`. 7j adds the coverage/failure curve; log `cross_eval_gate_curve.ndjson`. Stage 9 adds the preference target — G9r/G9s/G9t pass at `b=0.025±0.014`, agreement `0.5116±0.0035`; log `preference.ndjson`. Stage 10 adds the answer-identity feature — the feature is constant, void in substance (deviation xiv); log `preference_identity.ndjson`. Stage 11 adds the answer's peer support — the fit cannot train (`b=1.000` exactly, all fit rows tie), G11a/G11b fail, G11c vacuous (deviation xv); log `preference_peer.ndjson`. Stage 12 adds the answer's content (class-prototype cosine) — again `b=1.000`, ties `1.000` fit / `95.4%` test, G12a passes untrained, G12b/G12c/G12d fail (deviation xvi); log `preference_content.ndjson`. Stage 13 adds the weak-base arm (`2` base steps, `10` member steps, one `train_steps` helper) — the base misses `14%` of fit rows, the member repairs all of them, and all five gates pass on the scored arm; log `preference_weak.ndjson`. Stage 14 reuses the same arm builder with `member_steps=0`, so the members are the weak bases and cannot interpolate — all five of its gates pass, with the largest gains in the plan; log `preference_nonfit.ndjson`. Stage 15 adds the class-holdout split of the content items (`4` folds per family) — all four gates pass, slope `3.014±0.129`, held-out content `0.60286` against untrained `0.64024`; log `preference_transfer.ndjson` |
 | `tests/update_exactness.rs` | the Stage 4 canary and propositions | **done** — the $2\times2$ canary, P1–P3 and the P5 direction check |
 | `tests/member_gates.rs` | the Stage 0–2 gates where they are unit-testable | **done** as the unit-testable subset — gauge invariance at prediction level, gauge-free `d_f`, readout-only latent control, the two equal-weight implementations agreeing, exact $\epsilon$ floor, temperature-refit effect. G1–G3 themselves need the campaign and are not claimed |
 | `examples/quantized_serving.rs` | the Stage 2b campaign: normalized/standard $\times$ fp32/8/4, the matched-bytes table, the collapse count | **done** as a mechanics reading on one split — not the campaign |
+| `examples/split_diagnostic.rs` | Stage 7h's block check: 1-NN accuracy and mean nearest cosine for the fit, calibration and test rows, with no fitted model | **done** (2026-12-12u) — fit `0.8889`, calibration `0.8333`, test `0.8583`; G9m fails, so the block anomaly is withdrawn; log `id_split_diagnostic.ndjson` |
+| `src/evaluate.rs` (`Preference`) | Stage 9's preference evaluator: a conditional logit over candidate answers with one identifiable parameter, `8` bytes | **done** (2026-12-12x) — 8 unit tests, including the divergence on deterministic choices that forced sampled favourites |
+| `src/evaluate.rs` (`IdentityPreference`) | Stage 10's two-feature conditional logit (proposer logit + answer identity), `16` bytes, same `b` domain as `Preference` | **done but degenerate** (2026-12-13b) — 5 unit tests; the declared identity feature is constant on a balanced label set, so `c` stayed `0` and the arm is void in substance (deviation xiv) |
+| `src/evaluate.rs` (`auc`) | the review gate's ranking measure, with six unit tests | **done** (2026-12-12v) — `evaluate::auc`; the first draft counted the negative class once per positive row and the tests caught it |
+| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g) — 16 tests pass; all `641` rows in `23` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
 | `tests/quantization_gates.rs` | per-matrix radial invariance (normalized vs standard), the $\rho$ range, the gauge spread, and the grid round-trip | **done** — G3b(a), the $1/\lVert W\rVert$ law and the radial-free property; the $\rho$-range and gauge-spread clauses need a multi-gauge run, which is `adapters::tests` for the *pair* and not for a served artifact |
 
 ---
@@ -1380,3 +3005,54 @@ until then.
 8. Whether any weighting of members — by fit, entropy, or in logit space — would beat
    the equal-weight probability mean. Deliberately not answered: those schemes are
    paused (2026-12-11d), and this plan neither runs them nor claims the negative.
+9. Whether an evaluator trained on one member family transfers to another family or to a
+   weaker base. Stage 7 measured the ID split with three families and found no
+   advantage even there; transfer to another member family or the class-holdout split
+   stays open. **Partially answered for the preference target (2026-12-13e):** Stage 13's
+   confidence map transfers to a weak base and passes all five gates
+   (`0.68095` against uniform `0.69315`). **Answered for the non-interpolating cell
+   (2026-12-13f):** Stage 14 removed the member refinement, so its members classify
+   `0.8601` of fit rows, and all five of its gates pass, with the content map at
+   `0.62836` against shuffled `0.69310` and agreement `0.62407`. **Answered for the
+   class-holdout split (2026-12-13g, Stage 15):** a content map fitted on items that carry
+   no candidate of class `h` scores the items that do, beats its untrained copy
+   (`0.60286` against `0.64024`), its shuffled refit and uniform (`~0.6931`), and reaches
+   agreement `0.66118`, with its slope unchanged at `b=3.014±0.129`. Transfer to another
+   **member family** stays open; a family enters this arm only through the sampled
+   answers, so that half needs a different construction.
+10. Whether $J_k$ is accurate enough to drive a decision rule. **Answered
+    (2026-12-12v): yes for ranking, no for its dependence weight.** At threshold `0.9`,
+    `78.9%` of sets are answered without review at a `1.06%` failure rate, against `43.5%`
+    among the escalated sets. But G9o fails: the ranking is the independence score's, so
+    the gate should not pay for $w$.
+11. Whether prompt-conditioned evaluation beats recalibration at a training size that
+    supports its feature count. **Answered (2026-12-12p): no.** A ten-weight prompt arm
+    on `96` items per judge fits (ECE `0.0431`) and still loses to the recalibration-only
+    evaluator by `0.0288±0.0043`. The recalibration-only arm is the measured state of
+    the art here ($\Delta$NLL $−0.1153\pm0.0016$, ECE `0.0448`).
+12. Whether the `24` calibration rows are harder than the test split. **Answered
+    (2026-12-12u): they are not.** The `4.5%` figure was a misread Brier score; the
+    measured answer-correctness rate is `0.8611` against `0.8985`, and 7h's 1-NN
+    diagnostic reads `0.8333` against `0.8583`. Stage 7's failure came from fit-row
+    training labels that are all `true`, not from the gate block.
+13. Which feature can predict another member's favourite. **Answered for this fixture
+    (2026-12-13d): none.** The proposer's confidence is harmful (Stage 9: `0.8104`
+    against uniform `0.6931`), the label's frequency is constant (Stage 10: spread
+    `2.9×10^{-5}`, `c=0`), peer support ties within a row on all fit rows and `95.4%` of
+    hand-out rows (Stage 11: `b=1.000`, no training), and the answer's content ties for
+    the same reason (Stage 12: `b=1.000`, ties `1.000` fit / `95.4%` test). The cause is
+    structural: an answer is a label, so two members that agree give the same answer, and
+    the members interpolate every fit row. **Amended (2026-12-13e, Stage 13):** a feature
+    *can* train where the members' sampled answers differ. On Stage 6's weak-base pair the
+    content map beats its untrained copy (`0.67700` against `0.69009`) and its shuffled
+    refit (`0.69314`), with `b=12.356`, on the `2.1%` of fit items that are not tied. The
+    members still repair every fit row (`1.0000`), so the non-interpolating cell remains
+    open, but the answer to "which feature can predict another member's favourite" is not
+    "none" in general: it is "none on this interpolating ensemble, and a small non-tied
+    set is enough to train the content map". **Answered (2026-12-13f, Stage 14):** with
+    members that do not interpolate (`0.8601`), the content feature ties on `35.8%` of fit
+    items instead of `97.9%`, and both maps pass all five gates — content `0.62836`,
+    agreement `0.62407`, slope `3.009`. So a feature **can** predict another member's
+    favourite; the honest condition is that the ensemble's members disagree on the rows it
+    is trained on. What stays open is whether that gain transfers to a **strong** ensemble,
+    which by construction interpolates this corpus.

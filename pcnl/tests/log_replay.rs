@@ -1,0 +1,721 @@
+//! Stage 8 of [`RESEARCH_PLAN.md`](../RESEARCH_PLAN.md), declared 2026-12-12q: the
+//! machine half of gate G8, "three families, paired, predeclared MDE, no post-hoc grid
+//! extension".
+//!
+//! The test reads the four cross-evaluation logs, parses every line, requires the
+//! declared family set and one verdict row, recomputes the aggregate means and standard
+//! errors from the family rows, and recomputes every gate that is a function of those
+//! rows under the plan's `>= 2 se` rule. A disagreement means the plan and its log have
+//! drifted apart.
+//!
+//! Scope: `g9b` is structural (the self-pair refusal) and is only required to be present
+//! and `true`. The older campaign logs get the parse check only.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+const FAMILIES: [u64; 3] = [101, 202, 303];
+const TOL: f64 = 1e-9;
+
+fn log_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../logs/pcnl_hap_gates")
+}
+
+fn rows(name: &str) -> Vec<Value> {
+    let path = log_dir().join(name);
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    text.lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{name}: bad line: {e}")))
+        .collect()
+}
+
+fn kind(v: &Value) -> &str {
+    v.get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or_else(|| panic!("row without kind: {v}"))
+}
+
+fn num(v: &Value, key: &str) -> f64 {
+    v.get(key)
+        .and_then(Value::as_f64)
+        .unwrap_or_else(|| panic!("missing number {key} in {v}"))
+}
+
+fn boolean(v: &Value, key: &str) -> bool {
+    v.get(key)
+        .and_then(Value::as_bool)
+        .unwrap_or_else(|| panic!("missing bool {key} in {v}"))
+}
+
+/// Mean and standard error over families; the standard error uses the `n-1` denominator
+/// like the examples' own `mean_se`.
+fn mean_se(v: &[f64]) -> (f64, f64) {
+    let n = v.len() as f64;
+    let m = v.iter().sum::<f64>() / n;
+    let var = v.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / (n - 1.0);
+    (m, (var / n).sqrt())
+}
+
+fn column(rows: &[Value], key: &str) -> Vec<f64> {
+    rows.iter().map(|r| num(r, key)).collect()
+}
+
+/// Split a log into its family rows and its single verdict row, and check the declared
+/// family set.
+fn split(name: &str, all: &[Value], row_kind: &str, verdict_kind: &str) -> (Vec<Value>, Value) {
+    let fams: Vec<&Value> = all.iter().filter(|v| kind(v) == row_kind).collect();
+    let verdicts: Vec<&Value> = all.iter().filter(|v| kind(v) == verdict_kind).collect();
+    assert_eq!(fams.len(), 3, "{name}: expected three family rows");
+    assert_eq!(verdicts.len(), 1, "{name}: expected one verdict row");
+    let mut got: Vec<u64> = fams
+        .iter()
+        .map(|v| v.get("family").and_then(Value::as_u64).expect("family"))
+        .collect();
+    got.sort_unstable();
+    assert_eq!(got, FAMILIES.to_vec(), "{name}: undeclared family set");
+    assert_eq!(
+        verdicts[0].get("splits").and_then(Value::as_array).map(Vec::len),
+        Some(1),
+        "{name}: one split per verdict"
+    );
+    for v in &fams {
+        assert_eq!(v.get("members").and_then(Value::as_u64), Some(3), "{name}: M=3");
+    }
+    (
+        fams.into_iter().cloned().collect(),
+        verdicts[0].clone(),
+    )
+}
+
+fn close(name: &str, what: &str, logged: f64, recomputed: f64) {
+    assert!(
+        (logged - recomputed).abs() <= TOL * logged.abs().max(1.0),
+        "{name}: {what} logged {logged} recomputed {recomputed}"
+    );
+}
+
+#[test]
+fn every_gate_log_line_parses() {
+    let dir = log_dir();
+    let mut seen = 0usize;
+    for entry in std::fs::read_dir(&dir).expect("log dir") {
+        let path = entry.expect("entry").path();
+        if path.extension().and_then(|e| e.to_str()) != Some("ndjson") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("read log");
+        for line in text.lines().filter(|l| !l.trim().is_empty()) {
+            let v: Value = serde_json::from_str(line)
+                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            assert!(v.is_object(), "{}: row is not an object", path.display());
+            seen += 1;
+        }
+    }
+    assert!(seen > 50, "only {seen} rows found under {}", dir.display());
+}
+
+#[test]
+fn stage_7_verdicts_replay_from_their_rows() {
+    let name = "cross_eval.ndjson";
+    let all = rows(name);
+    let (fam, v) = split(name, &all, "XEVAL_ROW", "XEVAL_VERDICT");
+    assert!(boolean(&v, "g9b"), "{name}: g9b");
+
+    let ece = mean_se(&column(&fam, "ece_cross"));
+    let d = mean_se(&column(&fam, "d_nll"));
+    let d_rl = mean_se(&column(&fam, "d_nll_rl"));
+    close(name, "ece_cross mean", num(&v, "ece_cross"), ece.0);
+    close(name, "ece_cross se", num(&v, "ece_cross_se"), ece.1);
+    close(name, "d_nll mean", num(&v, "d_nll"), d.0);
+    close(name, "d_nll se", num(&v, "d_nll_se"), d.1);
+    close(name, "d_nll_rl mean", num(&v, "d_nll_rl"), d_rl.0);
+    close(name, "d_nll_rl se", num(&v, "d_nll_rl_se"), d_rl.1);
+
+    let g9a = ece.0 <= 0.05 && d.0 < 0.0 && d.0.abs() >= 2.0 * d.1;
+    assert_eq!(boolean(&v, "g9a"), g9a, "{name}: g9a");
+
+    let model = column(&fam, "j_brier_model");
+    let indep = column(&fam, "j_brier_indep");
+    let base = column(&fam, "j_brier_base");
+    let paired = |a: &[f64], b: &[f64]| -> (f64, f64) {
+        let diff: Vec<f64> = a.iter().zip(b).map(|(x, y)| x - y).collect();
+        let m = diff.iter().sum::<f64>() / diff.len() as f64;
+        (m, mean_se(&diff).1)
+    };
+    let (vi, vi_se) = paired(&indep, &model);
+    let (vb, vb_se) = paired(&base, &model);
+    let violations: u64 = fam.iter().map(|r| num(r, "coherence_violations") as u64).sum();
+    let g9c = violations == 0 && vi >= 2.0 * vi_se && vb >= 2.0 * vb_se;
+    assert_eq!(boolean(&v, "g9c"), g9c, "{name}: g9c");
+
+    let ece_rl = mean_se(&column(&fam, "ece_cross_rl"));
+    let g9d = d_rl.0 < 0.0 && d_rl.0.abs() >= 2.0 * d_rl.1 && ece_rl.0 < ece.0;
+    assert_eq!(boolean(&v, "g9d"), g9d, "{name}: g9d");
+
+    let off = mean_se(
+        &fam
+            .iter()
+            .map(|r| num(r, "nll_cross") - num(r, "nll_cross_rl"))
+            .collect::<Vec<_>>(),
+    );
+    let selfg = mean_se(
+        &fam
+            .iter()
+            .map(|r| num(r, "self_nll_sup") - num(r, "self_nll_rl"))
+            .collect::<Vec<_>>(),
+    );
+    let g9e = off.0 >= selfg.0 - 1e-6;
+    assert_eq!(boolean(&v, "g9e"), g9e, "{name}: g9e");
+    close(name, "rl_off_gain", num(&v, "rl_off_gain"), off.0);
+    close(name, "rl_self_gain", num(&v, "rl_self_gain"), selfg.0);
+}
+
+#[test]
+fn stage_7b_void_verdicts_replay() {
+    let name = "cross_eval_belief_void.ndjson";
+    let all = rows(name);
+    let (fam, v) = split(name, &all, "XEVALB_ROW", "XEVALB_VERDICT");
+    assert!(boolean(&v, "g9b"), "{name}: g9b");
+    let d = mean_se(&column(&fam, "d_nll_bel"));
+    let ab = mean_se(&column(&fam, "d_nll_ab"));
+    let ece = mean_se(&column(&fam, "bel_ece"));
+    close(name, "bel_ece mean", num(&v, "bel_ece"), ece.0);
+    close(name, "d_nll_bel mean", num(&v, "d_nll_bel"), d.0);
+    close(name, "d_nll_ab mean", num(&v, "d_nll_ab"), ab.0);
+    let g9f = d.0 < 0.0 && d.0.abs() >= 2.0 * d.1 && ece.0 <= 0.05;
+    let g9g = ab.0 < 0.0 && ab.0.abs() >= 2.0 * ab.1;
+    assert_eq!(boolean(&v, "g9f"), g9f, "{name}: g9f");
+    assert_eq!(boolean(&v, "g9g"), g9g, "{name}: g9g");
+    // The void arm must stay above its base rate: that is why it closes nothing.
+    assert!(mean_se(&column(&fam, "bel_nll")).0 > 0.693, "{name}: not the void run");
+}
+
+#[test]
+fn stage_7c_void_verdicts_replay() {
+    let name = "cross_eval_belief_std.ndjson";
+    let all = rows(name);
+    let (fam, v) = split(name, &all, "XEVALC_ROW", "XEVALC_VERDICT");
+    let floor = mean_se(&column(&fam, "base_rate_nll")).0;
+    let bel = mean_se(&column(&fam, "bel_nll"));
+    let bonly = mean_se(&column(&fam, "bonly_nll"));
+    let fits = bel.0 <= floor + 1e-9 && bonly.0 <= floor + 1e-9;
+    assert_eq!(boolean(&v, "fits"), fits, "{name}: fits");
+    assert!(!fits, "{name}: the 7c run is recorded as void");
+    let d = mean_se(&column(&fam, "d_nll_bel"));
+    let ab = mean_se(&column(&fam, "d_nll_ab"));
+    let ece = mean_se(&column(&fam, "bel_ece"));
+    let g9f = fits && d.0 < 0.0 && d.0.abs() >= 2.0 * d.1 && ece.0 <= 0.05;
+    let g9g = fits && ab.0 < 0.0 && ab.0.abs() >= 2.0 * ab.1;
+    assert_eq!(boolean(&v, "g9f"), g9f, "{name}: g9f");
+    assert_eq!(boolean(&v, "g9g"), g9g, "{name}: g9g");
+    close(name, "base_rate_nll", num(&v, "base_rate_nll"), floor);
+}
+
+#[test]
+fn stage_7d_verdicts_replay() {
+    let name = "cross_eval_belief_rows.ndjson";
+    let all = rows(name);
+    let (fam, v) = split(name, &all, "XEVALD_ROW", "XEVALD_VERDICT");
+    assert!(boolean(&v, "g9b"), "{name}: g9b");
+    let floor = mean_se(&column(&fam, "base_rate_nll")).0;
+    let bel = mean_se(&column(&fam, "bel_nll"));
+    let bonly = mean_se(&column(&fam, "bonly_nll"));
+    let train = mean_se(&column(&fam, "train_rate")).0;
+    let gate = mean_se(&column(&fam, "gate_rate")).0;
+    let present = train >= 0.05 && gate >= 0.05;
+    let fits = present && bel.0 <= floor + 1e-9 && bonly.0 <= floor + 1e-9;
+    assert_eq!(boolean(&v, "fits"), fits, "{name}: fits");
+    assert!(present, "{name}: the 7d rows must carry both labels");
+    let d = mean_se(&column(&fam, "d_nll_bel"));
+    let ab = mean_se(&column(&fam, "d_nll_ab"));
+    let ece = mean_se(&column(&fam, "bel_ece"));
+    let g9f = fits && d.0 < 0.0 && d.0.abs() >= 2.0 * d.1 && ece.0 <= 0.05;
+    let g9g = fits && ab.0 < 0.0 && ab.0.abs() >= 2.0 * ab.1;
+    assert_eq!(boolean(&v, "g9f"), g9f, "{name}: g9f");
+    assert_eq!(boolean(&v, "g9g"), g9g, "{name}: g9g");
+    close(name, "base_rate_nll", num(&v, "base_rate_nll"), floor);
+}
+
+#[test]
+fn stage_7g_verdicts_replay() {
+    let name = "cross_eval_joint.ndjson";
+    let all = rows(name);
+    let (fam, v) = split(name, &all, "XEVALG_ROW", "XEVALG_VERDICT");
+    assert!(boolean(&v, "g9b"), "{name}: g9b");
+    let model = mean_se(&column(&fam, "j_brier_model"));
+    let indep = mean_se(&column(&fam, "j_brier_indep"));
+    let base = mean_se(&column(&fam, "j_brier_base"));
+    let w = mean_se(&column(&fam, "w_joint"));
+    close(name, "j_brier_model", num(&v, "j_brier_model"), model.0);
+    close(name, "j_brier_indep", num(&v, "j_brier_indep"), indep.0);
+    close(name, "j_brier_base", num(&v, "j_brier_base"), base.0);
+    close(name, "w_joint", num(&v, "w_joint"), w.0);
+    let violations: u64 = fam
+        .iter()
+        .map(|r| num(r, "coherence_violations") as u64)
+        .sum();
+    assert_eq!(violations, 0, "{name}: every J must stay coherent");
+    let paired_se = |a: &[f64], b: &[f64]| -> f64 {
+        let diff: Vec<f64> = a.iter().zip(b).map(|(x, y)| x - y).collect();
+        mean_se(&diff).1
+    };
+    let fb = column(&fam, "j_brier_base");
+    let fi = column(&fam, "j_brier_indep");
+    let fm = column(&fam, "j_brier_model");
+    let g9k = base.0 - model.0 >= 2.0 * paired_se(&fb, &fm);
+    let g9l = w.0 <= 1e-9 || indep.0 - model.0 >= 2.0 * paired_se(&fi, &fm);
+    assert_eq!(boolean(&v, "g9k"), g9k, "{name}: g9k");
+    assert_eq!(boolean(&v, "g9l"), g9l, "{name}: g9l");
+    // The recorded reading: on healthy rows the joint beats a constant and the
+    // measured dependence is positive, because a set shares one prompt.
+    assert!(model.0 < base.0, "{name}: J must beat the base rate");
+    assert!(w.0 > 0.5, "{name}: the shared prompt must show as dependence");
+}
+
+#[test]
+fn stage_9_preference_verdicts_replay() {
+    let name = "preference.ndjson";
+    let all = rows(name);
+    let (fam, v) = split(name, &all, "PREF_ROW", "PREF_VERDICT");
+    let hold = mean_se(&column(&fam, "holdout_nll"));
+    let untrained = mean_se(&column(&fam, "untrained_nll"));
+    let uniform = mean_se(&column(&fam, "uniform_nll"));
+    let b = mean_se(&column(&fam, "map_b"));
+    close(name, "holdout_nll", num(&v, "holdout_nll"), hold.0);
+    close(name, "untrained_nll", num(&v, "untrained_nll"), untrained.0);
+    close(name, "map_b", num(&v, "map_b"), b.0);
+    assert_eq!(num(&v, "bytes"), 8.0, "{name}: the map is one f64");
+    let paired = |a: &[f64], c: &[f64]| -> f64 {
+        let diff: Vec<f64> = a.iter().zip(c).map(|(x, y)| x - y).collect();
+        mean_se(&diff).1
+    };
+    let fh = column(&fam, "holdout_nll");
+    let fu = column(&fam, "untrained_nll");
+    let ff = column(&fam, "uniform_nll");
+    let g9r = uniform.0 - hold.0 >= 2.0 * paired(&ff, &fh);
+    let g9s = untrained.0 - hold.0 >= 2.0 * paired(&fu, &fh);
+    assert_eq!(boolean(&v, "g9r"), g9r, "{name}: g9r");
+    assert_eq!(boolean(&v, "g9s"), g9s, "{name}: g9s");
+    // The recorded reading: trusting the proposer's number is far worse than uniform,
+    // and the fit answers by shrinking toward uniform. The gain is real but tiny.
+    assert!(untrained.0 > uniform.0 + 0.05, "{name}: untrained must lose badly");
+    assert!(b.0 < 0.1, "{name}: the fit must switch the proposer's number off");
+    assert!(uniform.0 - hold.0 < 0.01, "{name}: the gain must be small");
+}
+
+#[test]
+fn stage_10_answer_identity_is_void_by_construction() {
+    // Deviation (xiv): the declared feature is constant, so the two-feature map is the
+    // one-feature map and the arm closes nothing. The log must say so, not the prose.
+    let name = "preference_identity.ndjson";
+    let all = rows(name);
+    let (fam, v) = split(name, &all, "PREF_ID_ROW", "PREF_ID_VERDICT");
+    for r in &fam {
+        assert_eq!(num(r, "map_c"), 0.0, "{name}: c must not move");
+        assert!(
+            num(r, "identity_span") < 1e-4,
+            "{name}: f(a) is 1/4 for every a to five places"
+        );
+        assert_eq!(
+            num(r, "holdout_nll"),
+            num(r, "one_feature_nll"),
+            "{name}: the arm reduces to Stage 9 exactly"
+        );
+    }
+    let hold = mean_se(&column(&fam, "holdout_nll"));
+    let uniform = mean_se(&column(&fam, "uniform_nll"));
+    close(name, "holdout_nll", num(&v, "holdout_nll"), hold.0);
+    assert_eq!(num(&v, "map_c"), 0.0, "{name}: c");
+    assert_eq!(num(&v, "bytes"), 16.0, "{name}: two f64");
+    let paired = |a: &[f64], c: &[f64]| -> f64 {
+        let diff: Vec<f64> = a.iter().zip(c).map(|(x, y)| x - y).collect();
+        mean_se(&diff).1
+    };
+    let fh = column(&fam, "holdout_nll");
+    let ff = column(&fam, "uniform_nll");
+    let g10a = uniform.0 - hold.0 >= 2.0 * paired(&ff, &fh);
+    assert_eq!(boolean(&v, "g10a"), g10a, "{name}: g10a");
+    // G10b passes on a zero difference with zero spread: recorded as vacuous, so the
+    // gate must be exactly the declared `>=` form and not a real margin.
+    let one = mean_se(&column(&fam, "one_feature_nll"));
+    let f1 = column(&fam, "one_feature_nll");
+    let g10b = one.0 - hold.0 >= 2.0 * paired(&f1, &fh);
+    assert_eq!(boolean(&v, "g10b"), g10b, "{name}: g10b");
+    assert!(paired(&f1, &fh) == 0.0, "{name}: g10b's pass is vacuous");
+}
+
+#[test]
+fn stage_11_peer_support_cannot_train() {
+    // Deviation (xv): `b` stays at the declared untrained 1.0, because every fit row's
+    // candidates carry the same peer support, and 95% of the hand-out rows do too.
+    let name = "preference_peer.ndjson";
+    let all = rows(name);
+    let (fam, v) = split(name, &all, "PREF_PEER_ROW", "PREF_PEER_VERDICT");
+    let hold = mean_se(&column(&fam, "holdout_nll"));
+    let uniform = mean_se(&column(&fam, "uniform_nll"));
+    let one = mean_se(&column(&fam, "one_feature_nll"));
+    let shuf = mean_se(&column(&fam, "shuffled_nll"));
+    close(name, "holdout_nll", num(&v, "holdout_nll"), hold.0);
+    close(name, "one_feature_nll", num(&v, "one_feature_nll"), one.0);
+    for r in &fam {
+        assert_eq!(num(r, "map_b"), 1.0, "{name}: the fit never moved");
+        assert_eq!(
+            num(r, "holdout_nll"),
+            num(r, "shuffled_nll"),
+            "{name}: the comparator is the same untrained map"
+        );
+        assert!(
+            num(r, "tied_share") > 0.9,
+            "{name}: most hand-out rows tie"
+        );
+    }
+    let paired = |a: &[f64], c: &[f64]| -> f64 {
+        let diff: Vec<f64> = a.iter().zip(c).map(|(x, y)| x - y).collect();
+        mean_se(&diff).1
+    };
+    let fh = column(&fam, "holdout_nll");
+    let ff = column(&fam, "uniform_nll");
+    let g11a = uniform.0 - hold.0 >= 2.0 * paired(&ff, &fh);
+    let g11b = one.0 - hold.0 >= 2.0 * paired(&column(&fam, "one_feature_nll"), &fh);
+    let g11c = shuf.0 - hold.0 >= 2.0 * paired(&column(&fam, "shuffled_nll"), &fh);
+    assert_eq!(boolean(&v, "g11a"), g11a, "{name}: g11a");
+    assert_eq!(boolean(&v, "g11b"), g11b, "{name}: g11b");
+    assert_eq!(boolean(&v, "g11c"), g11c, "{name}: g11c");
+    assert!(g11a == false && g11b == false, "{name}: both NLL gates fail");
+    assert!(g11c, "{name}: g11c is the declared vacuous `0 >= 0` pass");
+}
+
+#[test]
+fn stage_12_content_feature_cannot_separate_equal_answers() {
+    // The answer on this fixture is a label: two members that agree give the same
+    // answer, so the content feature ties on every fit item and the fit cannot move.
+    let name = "preference_content.ndjson";
+    let all = rows(name);
+    let (fam, v) = split(name, &all, "PREF_CONT_ROW", "PREF_CONT_VERDICT");
+    let hold = mean_se(&column(&fam, "holdout_nll"));
+    let uniform = mean_se(&column(&fam, "uniform_nll"));
+    let one = mean_se(&column(&fam, "one_feature_nll"));
+    let shuf = mean_se(&column(&fam, "shuffled_nll"));
+    close(name, "holdout_nll", num(&v, "holdout_nll"), hold.0);
+    close(name, "uniform_nll", num(&v, "uniform_nll"), uniform.0);
+    close(name, "one_feature_nll", num(&v, "one_feature_nll"), one.0);
+    close(name, "shuffled_nll", num(&v, "shuffled_nll"), shuf.0);
+    for r in &fam {
+        assert_eq!(num(r, "map_b"), 1.0, "{name}: the fit never moved");
+        assert_eq!(
+            num(r, "tied_share_fit"),
+            1.0,
+            "{name}: every fit item ties"
+        );
+        assert!(
+            num(r, "tied_share_test") > 0.9,
+            "{name}: most hand-out rows tie"
+        );
+        assert_eq!(
+            num(r, "holdout_nll"),
+            num(r, "shuffled_nll"),
+            "{name}: the shuffled refit is the same untrained map"
+        );
+    }
+    let paired = |a: &[f64], c: &[f64]| -> f64 {
+        let diff: Vec<f64> = a.iter().zip(c).map(|(x, y)| x - y).collect();
+        mean_se(&diff).1
+    };
+    let fh = column(&fam, "holdout_nll");
+    let fu = column(&fam, "uniform_nll");
+    let fs = column(&fam, "shuffled_nll");
+    // Deviation (xv): `diff > 2 se` and `diff > 0`.
+    let d_uniform = uniform.0 - hold.0;
+    let d_shuf = shuf.0 - hold.0;
+    let g12a = d_uniform > 0.0 && d_uniform > 2.0 * paired(&fu, &fh);
+    let g12c = d_shuf > 0.0 && d_shuf > 2.0 * paired(&fs, &fh);
+    assert_eq!(boolean(&v, "g12a"), g12a, "{name}: g12a");
+    assert_eq!(boolean(&v, "g12c"), g12c, "{name}: g12c");
+    assert!(g12a, "{name}: the untrained map beats uniform");
+    assert!(!g12c, "{name}: a zero difference must fail");
+    assert!(!boolean(&v, "g12b") && !boolean(&v, "g12d"), "{name}");
+}
+
+#[test]
+fn stage_13_weak_base_verdicts_replay() {
+    // Stage 13 repeats the preference target on Stage 6's weak-base pair. The declared
+    // premise was that the 10-step member does not repair the 2-step base; the log
+    // records that it does (accuracy `1.000`), and the gates are scored anyway because
+    // the declared void clause names the base, not the members.
+    let name = "preference_weak.ndjson";
+    let all = rows(name);
+    let (fam, v) = split(name, &all, "PREF_WEAK_ROW", "PREF_WEAK_VERDICT");
+    close(
+        name,
+        "base_fit_accuracy",
+        num(&v, "base_fit_accuracy"),
+        mean_se(&column(&fam, "base_fit_accuracy")).0,
+    );
+    for r in &fam {
+        assert_eq!(
+            num(r, "member_fit_accuracy"),
+            1.0,
+            "{name}: the declared premise is falsified by the log"
+        );
+        assert!(
+            num(r, "cont_tied_share") > 0.97,
+            "{name}: the content feature ties on almost every fit item"
+        );
+        assert!(
+            num(r, "cont_b") > 1.0,
+            "{name}: the content fit still moves"
+        );
+    }
+    assert!(!boolean(&v, "void"), "{name}: the declared void clause");
+    let paired = |a: &[f64], c: &[f64]| -> f64 {
+        let diff: Vec<f64> = a.iter().zip(c).map(|(x, y)| x - y).collect();
+        mean_se(&diff).1
+    };
+    let fu = column(&fam, "uniform_nll");
+    let fc = column(&fam, "conf_holdout_nll");
+    let fcu = column(&fam, "conf_untrained_nll");
+    let ft = column(&fam, "cont_holdout_nll");
+    let ftu = column(&fam, "cont_untrained_nll");
+    let fts = column(&fam, "cont_shuffled_nll");
+    let fa = column(&fam, "cont_agreement");
+    let fch = column(&fam, "chance");
+    let d13a = mean_se(&fu).0 - mean_se(&fc).0;
+    let d13b = mean_se(&fcu).0 - mean_se(&fc).0;
+    let d13c = mean_se(&ftu).0 - mean_se(&ft).0;
+    let d13d = mean_se(&fts).0 - mean_se(&ft).0;
+    let d13e = mean_se(&fa).0 - mean_se(&fch).0;
+    // Deviation (xv): `diff > 2 se` and `diff > 0`.
+    let g13a = d13a > 0.0 && d13a > 2.0 * paired(&fu, &fc);
+    let g13b = d13b > 0.0 && d13b > 2.0 * paired(&fcu, &fc);
+    let g13c = d13c > 0.0 && d13c > 2.0 * paired(&ftu, &ft);
+    let g13d = d13d > 0.0 && d13d > 2.0 * paired(&fts, &ft);
+    let g13e = d13e > 0.0 && d13e > 2.0 * paired(&fa, &fch);
+    assert_eq!(boolean(&v, "g13a"), g13a, "{name}: g13a");
+    assert_eq!(boolean(&v, "g13b"), g13b, "{name}: g13b");
+    assert_eq!(boolean(&v, "g13c"), g13c, "{name}: g13c");
+    assert_eq!(boolean(&v, "g13d"), g13d, "{name}: g13d");
+    assert_eq!(boolean(&v, "g13e"), g13e, "{name}: g13e");
+    // Both arms beat their own untrained copy, which is what this stage asked.
+    assert!(g13a, "{name}: the confidence map beats uniform");
+    assert!(g13b && g13c, "{name}: both fits move away from `b=1`");
+    assert!(g13e, "{name}: content picks the favourite above chance");
+}
+
+#[test]
+fn stage_14_nonfitting_members_verdicts_replay() {
+    // Stage 14 removes the member refinement, so the members are the weak bases. The log
+    // must show that they do not interpolate — the point of the arm — and the content
+    // feature must train on a much larger non-tied set than Stage 13's `2.1%`.
+    let name = "preference_nonfit.ndjson";
+    let all = rows(name);
+    let (fam, v) = split(name, &all, "PREF_NONFIT_ROW", "PREF_NONFIT_VERDICT");
+    assert!(!boolean(&v, "void"), "{name}: the declared void clause");
+    assert_eq!(num(&v, "member_steps"), 0.0, "{name}: no refinement");
+    for r in &fam {
+        assert!(
+            num(r, "member_fit_accuracy") < 1.0,
+            "{name}: the members must not interpolate"
+        );
+        assert_eq!(
+            num(r, "member_fit_accuracy"),
+            num(r, "base_fit_accuracy"),
+            "{name}: with no refinement the member is the base"
+        );
+        assert!(
+            num(r, "cont_tied_share") < 0.5,
+            "{name}: most fit items carry two different labels"
+        );
+        assert!(
+            num(r, "cont_b") < 12.0,
+            "{name}: the slope is not Stage 13's tiny-set fit"
+        );
+    }
+    let paired = |a: &[f64], c: &[f64]| -> f64 {
+        let diff: Vec<f64> = a.iter().zip(c).map(|(x, y)| x - y).collect();
+        mean_se(&diff).1
+    };
+    let fu = column(&fam, "uniform_nll");
+    let fc = column(&fam, "conf_holdout_nll");
+    let fcu = column(&fam, "conf_untrained_nll");
+    let ft = column(&fam, "cont_holdout_nll");
+    let ftu = column(&fam, "cont_untrained_nll");
+    let fts = column(&fam, "cont_shuffled_nll");
+    let fa = column(&fam, "cont_agreement");
+    let fch = column(&fam, "chance");
+    let d14a = mean_se(&fu).0 - mean_se(&fc).0;
+    let d14b = mean_se(&fcu).0 - mean_se(&fc).0;
+    let d14c = mean_se(&ftu).0 - mean_se(&ft).0;
+    let d14d = mean_se(&fts).0 - mean_se(&ft).0;
+    let d14e = mean_se(&fa).0 - mean_se(&fch).0;
+    // Deviation (xv): `diff > 2 se` and `diff > 0`.
+    let g14a = d14a > 0.0 && d14a > 2.0 * paired(&fu, &fc);
+    let g14b = d14b > 0.0 && d14b > 2.0 * paired(&fcu, &fc);
+    let g14c = d14c > 0.0 && d14c > 2.0 * paired(&ftu, &ft);
+    let g14d = d14d > 0.0 && d14d > 2.0 * paired(&fts, &ft);
+    let g14e = d14e > 0.0 && d14e > 2.0 * paired(&fa, &fch);
+    assert_eq!(boolean(&v, "g14a"), g14a, "{name}: g14a");
+    assert_eq!(boolean(&v, "g14b"), g14b, "{name}: g14b");
+    assert_eq!(boolean(&v, "g14c"), g14c, "{name}: g14c");
+    assert_eq!(boolean(&v, "g14d"), g14d, "{name}: g14d");
+    assert_eq!(boolean(&v, "g14e"), g14e, "{name}: g14e");
+    assert!(
+        g14a && g14b && g14c && g14d && g14e,
+        "{name}: the non-interpolating arm passes every gate"
+    );
+}
+
+#[test]
+fn stage_15_class_holdout_verdicts_replay() {
+    // Stage 15 fits one content map per held-out class, on the items that carry no
+    // candidate of that class, and scores the items that do. The log must show that all
+    // four folds of every family were scored, that the slope stayed near Stage 14's, and
+    // that the declared gates follow from the rows.
+    let name = "preference_transfer.ndjson";
+    let all = rows(name);
+    let (fam, v) = split(name, &all, "PREF_TRANSFER_ROW", "PREF_TRANSFER_VERDICT");
+    assert!(!boolean(&v, "void"), "{name}: the declared void clause");
+    assert_eq!(num(&v, "member_steps"), 0.0, "{name}: Stage 14's members");
+    assert_eq!(num(&v, "refused_folds"), 0.0, "{name}: no fold is refused");
+    for r in &fam {
+        assert_eq!(num(r, "folds"), 4.0, "{name}: one fold per class");
+        assert_eq!(num(r, "refused_folds"), 0.0, "{name}: no refused fold");
+        assert!(
+            num(r, "hold_b_min") <= num(r, "hold_b") && num(r, "hold_b") <= num(r, "hold_b_max"),
+            "{name}: the mean slope lies inside its fold range"
+        );
+        assert!(
+            num(r, "hold_b_min") >= 1.5 && num(r, "hold_b_max") <= 5.0,
+            "{name}: every fold slope stays in the declared range"
+        );
+        assert!(
+            num(r, "hold_nll") < num(r, "hold_untrained_nll")
+                && num(r, "hold_nll") < num(r, "hold_shuffled_nll"),
+            "{name}: the held-out map beats both comparators"
+        );
+        assert!(
+            num(r, "hold_agreement") > num(r, "chance"),
+            "{name}: the held-out map picks the favourite above chance"
+        );
+        assert!(
+            num(r, "items_per_fold") > 100.0,
+            "{name}: the fold scores a useful number of items"
+        );
+    }
+    let paired = |a: &[f64], c: &[f64]| -> f64 {
+        let diff: Vec<f64> = a.iter().zip(c).map(|(x, y)| x - y).collect();
+        mean_se(&diff).1
+    };
+    let fu = column(&fam, "uniform_nll");
+    let fh = column(&fam, "hold_nll");
+    let fhu = column(&fam, "hold_untrained_nll");
+    let fhs = column(&fam, "hold_shuffled_nll");
+    let fa = column(&fam, "hold_agreement");
+    let fch = column(&fam, "chance");
+    let d15a = mean_se(&fhu).0 - mean_se(&fh).0;
+    let d15b = mean_se(&fhs).0 - mean_se(&fh).0;
+    let d15c = mean_se(&fu).0 - mean_se(&fh).0;
+    let d15d = mean_se(&fa).0 - mean_se(&fch).0;
+    // Deviation (xv): `diff > 2 se` and `diff > 0`.
+    let g15a = d15a > 0.0 && d15a > 2.0 * paired(&fhu, &fh);
+    let g15b = d15b > 0.0 && d15b > 2.0 * paired(&fhs, &fh);
+    let g15c = d15c > 0.0 && d15c > 2.0 * paired(&fu, &fh);
+    let g15d = d15d > 0.0 && d15d > 2.0 * paired(&fa, &fch);
+    assert_eq!(boolean(&v, "g15a"), g15a, "{name}: g15a");
+    assert_eq!(boolean(&v, "g15b"), g15b, "{name}: g15b");
+    assert_eq!(boolean(&v, "g15c"), g15c, "{name}: g15c");
+    assert_eq!(boolean(&v, "g15d"), g15d, "{name}: g15d");
+    assert!(
+        g15a && g15b && g15c && g15d,
+        "{name}: the class-holdout arm passes every gate"
+    );
+    // The recorded reading: the slope is Stage 14's, so the scale transfers to a class the
+    // fit never saw.
+    assert!(
+        (mean_se(&column(&fam, "hold_b")).0 - 3.009).abs() < 0.5,
+        "{name}: the held-out slope stays near Stage 14's"
+    );
+}
+
+#[test]
+fn stage_7i_verdicts_replay() {
+    let name = "cross_eval_gate.ndjson";
+    let all = rows(name);
+    let (fam, v) = split(name, &all, "XVGATE_ROW", "XVGATE_VERDICT");
+    assert_eq!(num(&v, "tau"), 0.9, "{name}: the threshold is declared");
+    let aj = mean_se(&column(&fam, "auc_j"));
+    let ai = mean_se(&column(&fam, "auc_indep"));
+    close(name, "auc_j", num(&v, "auc_j"), aj.0);
+    close(name, "auc_indep", num(&v, "auc_indep"), ai.0);
+    close(
+        name,
+        "tau_coverage",
+        num(&v, "tau_coverage"),
+        mean_se(&column(&fam, "tau_coverage")).0,
+    );
+    let diff: Vec<f64> = column(&fam, "auc_j")
+        .iter()
+        .zip(column(&fam, "auc_indep"))
+        .map(|(a, b)| a - b)
+        .collect();
+    let g9n = aj.0 - 0.5 >= 2.0 * aj.1;
+    let g9o = aj.0 - ai.0 >= 2.0 * mean_se(&diff).1;
+    assert_eq!(boolean(&v, "g9n"), g9n, "{name}: g9n");
+    assert_eq!(boolean(&v, "g9o"), g9o, "{name}: g9o");
+    // The recorded reading: J ranks the event well above chance, but no better than the
+    // independence score, so the gate does not need the dependence weight.
+    assert!(aj.0 > 0.9, "{name}: J must rank well above chance");
+    assert!(aj.0 - ai.0 < 2.0 * mean_se(&diff).1, "{name}: the tie with independence");
+}
+
+#[test]
+fn stage_7f_verdicts_replay() {
+    let name = "cross_eval_calibrator.ndjson";
+    let all = rows(name);
+    let (fam, v) = split(name, &all, "XEVALF_ROW", "XEVALF_VERDICT");
+    assert!(boolean(&v, "g9b"), "{name}: g9b");
+    let cal = mean_se(&column(&fam, "cal_nll"));
+    let ece = mean_se(&column(&fam, "cal_ece"));
+    let db = mean_se(&column(&fam, "d_nll_cal_b"));
+    let down = mean_se(&column(&fam, "d_nll_cal_own"));
+    close(name, "cal_nll", num(&v, "cal_nll"), cal.0);
+    close(name, "cal_ece", num(&v, "cal_ece"), ece.0);
+    close(name, "d_nll_cal_b", num(&v, "d_nll_cal_b"), db.0);
+    close(name, "d_nll_cal_b_se", num(&v, "d_nll_cal_b_se"), db.1);
+    close(name, "d_nll_cal_own", num(&v, "d_nll_cal_own"), down.0);
+    let bytes = num(&v, "cal_bytes") as usize;
+    assert_eq!(bytes, 16, "{name}: the shipped calibrator is two f64");
+    let g9j = db.0 <= 1e-9 && down.0 < 0.0 && bytes == 16;
+    assert_eq!(boolean(&v, "g9j"), g9j, "{name}: g9j");
+    // The recorded reading: never worse than arm B, and better than the proposer.
+    assert!(db.0 <= 1e-9, "{name}: the calibrator is worse than arm B");
+    assert!(down.0 < -0.05, "{name}: too small a gain to be the 7d arm B");
+}
+
+#[test]
+fn stage_7e_verdicts_replay() {
+    let name = "cross_eval_prompt.ndjson";
+    let all = rows(name);
+    let (fam, v) = split(name, &all, "XEVALE_ROW", "XEVALE_VERDICT");
+    assert!(boolean(&v, "g9b"), "{name}: g9b");
+    let floor = mean_se(&column(&fam, "base_rate_nll")).0;
+    let a2 = mean_se(&column(&fam, "a2_nll"));
+    let cap = mean_se(&column(&fam, "c_nll"));
+    let a2_fits = a2.0 <= floor + 1e-9;
+    let c_fits = cap.0 <= floor + 1e-9;
+    assert_eq!(boolean(&v, "a2_fits"), a2_fits, "{name}: a2_fits");
+    assert_eq!(boolean(&v, "c_fits"), c_fits, "{name}: c_fits");
+    let ab = mean_se(&column(&fam, "d_nll_a2b"));
+    let cb = mean_se(&column(&fam, "d_nll_cb"));
+    let g9h = a2_fits && ab.0 <= -2.0 * ab.1;
+    let g9i = c_fits && cb.0 <= -2.0 * cb.1;
+    assert_eq!(boolean(&v, "g9h"), g9h, "{name}: g9h");
+    assert_eq!(boolean(&v, "g9i"), g9i, "{name}: g9i");
+    // The recorded reading: the capacity-controlled arm fits but loses to recalibration.
+    assert!(c_fits, "{name}: arm C is the arm that fits");
+    assert!(cb.0 > 0.0, "{name}: arm C must lose to arm B on this proxy");
+    close(name, "a2_nll", num(&v, "a2_nll"), a2.0);
+    close(name, "c_nll", num(&v, "c_nll"), cap.0);
+}

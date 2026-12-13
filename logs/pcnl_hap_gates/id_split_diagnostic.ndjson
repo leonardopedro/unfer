@@ -1,0 +1,4 @@
+{"dim":768,"kind":"SPLIT_ROW","knn1_accuracy":0.8888888888888888,"mean_nearest_cosine":0.3979262675779093,"rows":216,"set":"fit"}
+{"dim":768,"kind":"SPLIT_ROW","knn1_accuracy":0.8333333333333334,"mean_nearest_cosine":0.38045526532714957,"rows":24,"set":"calibration"}
+{"dim":768,"kind":"SPLIT_ROW","knn1_accuracy":0.8583333333333333,"mean_nearest_cosine":0.40568857133967867,"rows":120,"set":"test"}
+{"cal_accuracy":0.8333333333333334,"cal_cos":0.38045526532714957,"fit_accuracy":0.8888888888888888,"fit_cos":0.3979262675779093,"flipped":0,"g9m":false,"kind":"SPLIT_VERDICT","test_accuracy":0.8583333333333333,"test_cos":0.40568857133967867}

@@ -1,0 +1,2715 @@
+//! Stage 7 of `pcnl/RESEARCH_PLAN.md` — cross-evaluation and calibrated
+//! decisions, declared 2026-12-12h.
+//!
+//! Each of the three members is an MLP head trained on the fit rows (the Stage 0
+//! family). An answer is a class label sampled from a member's predictive, so
+//! "correct" is a random event and the proposer's own probability for the answer
+//! it gave is the self-signal the evaluator must beat. The evaluator reads only
+//! `[x, one_hot(answer)]` — never the proposer's identity or logits — and is
+//! trained on answers proposed by the **other** members. `Evaluator::fit_cross`
+//! refuses a self-pair by name, which is clause G9b.
+//!
+//! Reported per family: off-diagonal ECE and NLL of the cross-evaluator against
+//! the proposer's own probability, the paired per-row $\Delta$NLL, the joint
+//! "two or more correct" Brier score against the independence product and the
+//! base rate, the fitted dependence weight and the coherence violations. The RL
+//! arm (REINFORCE on the realized decision reward) is the declared comparator
+//! against the proper-score fit (G9d), and the leak ablation (self-pairs
+//! allowed) is a diagnostic (G9e), never a shipped arm.
+//!
+//! ```text
+//! cargo run --offline --release -p pcnl --example cross_eval_campaign
+//! ```
+
+use std::fs::File;
+use std::io::Write;
+
+use candle_core::{Device, Tensor};
+use pcnl::ensemble_diag::reliability;
+use pcnl::evaluate::{
+    Calibrator, Evaluator, IdentityItem, IdentityPreference, PairMask, Preference,
+    PreferenceItem, auc, check_pair, coherent,
+    fit_dependence, joint_at_least_two, measured_pair_moment, pair_features, safe_logit,
+    select_by_correlation,
+};
+/// Stage 7j's five declared thresholds; nothing outside this table is reported.
+const TAUS: [f64; 5] = [0.5, 0.7, 0.8, 0.9, 0.95];
+
+use pcnl::normalize::NormGrad;
+use pcnl::target::Potential;
+use pcnl::text_head::{EmbeddingTable, LossKind, MlpHeadPotential, Split};
+
+const HIDDEN: [usize; 1] = [32];
+const MEMBER_STEPS: usize = 300;
+const LR: f64 = 0.02;
+const INIT_STD: f64 = 0.3;
+const FAMILIES: [u64; 3] = [101, 202, 303];
+const MEMBERS: usize = 3;
+const SPLIT_SEED: u64 = 2201;
+const FIT_DRAWS: usize = 4;
+const GATE_SETS: usize = 8;
+const EVAL_STEPS: usize = 300;
+const EVAL_LR: f64 = 0.5;
+const RL_STEPS: usize = 300;
+const RL_LR: f64 = 0.2;
+// Stage 7c: the 7b arms' own fit budget, after the unstandardised coordinate
+// overshot the convex objective at lr 0.5 (recorded as void in the plan).
+const BELIEF_STEPS: usize = 2000;
+const BELIEF_LR: f64 = 0.05;
+// Stage 13 (declared 2026-12-13e): Stage 6's measured weak-base pair — a base that
+// misses fit rows, and a member that does not repair them.
+const WEAK_BASE_STEPS: usize = 2;
+const WEAK_MEMBER_STEPS: usize = 10;
+// Stage 14 (declared 2026-12-13f): no member refinement — the three 2-step bases are
+// the members, so they cannot interpolate the fit rows.
+const NONFIT_MEMBER_STEPS: usize = 0;
+
+fn dev() -> Device {
+    Device::Cpu
+}
+
+fn init_flat(n: usize, std: f64, seed: u64) -> Vec<f32> {
+    use rand::SeedableRng;
+    use rand_distr::{Distribution, StandardNormal};
+    let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
+    let normal = StandardNormal;
+    (0..n)
+        .map(|_| (std * <StandardNormal as Distribution<f64>>::sample(&normal, &mut rng)) as f32)
+        .collect()
+}
+
+fn train_member(head: &MlpHeadPotential, n: usize, seed: u64) -> Vec<f32> {
+    train_steps(head, n, seed, MEMBER_STEPS, None)
+}
+
+/// Stage 13: the same Adam loop with an explicit step budget and an optional
+/// starting point. `None` starts from `INIT_STD` noise as before.
+fn train_steps(
+    head: &MlpHeadPotential,
+    n: usize,
+    seed: u64,
+    steps: usize,
+    start: Option<&[f32]>,
+) -> Vec<f32> {
+    let (b1, b2, eps) = (0.9f64, 0.999f64, 1e-8f64);
+    let mut theta = match start {
+        Some(s) => s.to_vec(),
+        None => init_flat(n, INIT_STD, seed),
+    };
+    let (mut m, mut v) = (vec![0.0f64; n], vec![0.0f64; n]);
+    for t in 1..=steps {
+        let t_theta = Tensor::from_vec(theta.clone(), n, &dev()).expect("theta");
+        let Some(grad) = head.mean_grad_with(&t_theta, NormGrad::Exact) else {
+            break;
+        };
+        let g = grad.to_vec1::<f32>().expect("grad");
+        let bc1 = 1.0 - b1.powi(t as i32);
+        let bc2 = 1.0 - b2.powi(t as i32);
+        for i in 0..n {
+            let gi = f64::from(g[i]);
+            m[i] = b1 * m[i] + (1.0 - b1) * gi;
+            v[i] = b2 * v[i] + (1.0 - b2) * gi * gi;
+            theta[i] =
+                (f64::from(theta[i]) - LR * (m[i] / bc1) / ((v[i] / bc2).sqrt() + eps)) as f32;
+        }
+    }
+    theta
+}
+
+fn sample(rng: &mut impl rand::Rng, p: &[f64]) -> usize {
+    let u: f64 = rng.random::<f64>();
+    let mut acc = 0.0;
+    for (i, &q) in p.iter().enumerate() {
+        acc += q.max(0.0);
+        if u <= acc {
+            return i;
+        }
+    }
+    p.len().saturating_sub(1)
+}
+
+/// Stage 11's feature: the mean probability that the members other than the judge
+/// give an answer, as a logit. The judge's own number is never read.
+fn peer_support(probs: &[Vec<Vec<f64>>], judge: usize, row: usize, answer: usize) -> f64 {
+    let mut acc = 0.0;
+    let mut n = 0usize;
+    for (j, p) in probs.iter().enumerate() {
+        if j != judge {
+            acc += p[row][answer];
+            n += 1;
+        }
+    }
+    safe_logit(acc / n.max(1) as f64)
+}
+
+fn loss(p: f64, y: bool) -> f64 {
+    let e = p.clamp(1e-12, 1.0 - 1e-12);
+    if y { -e.ln() } else { -(1.0 - e).ln() }
+}
+
+fn mean_se(v: &[f64]) -> (f64, f64) {
+    if v.is_empty() {
+        return (f64::NAN, f64::NAN);
+    }
+    let m = v.iter().sum::<f64>() / v.len() as f64;
+    if v.len() < 2 {
+        return (m, f64::NAN);
+    }
+    let var = v.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / (v.len() - 1) as f64;
+    (m, (var / v.len() as f64).sqrt())
+}
+
+fn lmean(v: &[f64]) -> f64 {
+    v.iter().sum::<f64>() / v.len().max(1) as f64
+}
+
+/// One preference arm on a weak base: every number Stage 13 and Stage 14 report.
+struct PrefArm {
+    base_acc: f64,
+    member_acc: f64,
+    conf_b: f64,
+    conf_train: f64,
+    conf_hold: f64,
+    conf_untrained: f64,
+    conf_shuf: f64,
+    conf_agree: f64,
+    cont_b: f64,
+    cont_hold: f64,
+    cont_untrained: f64,
+    cont_shuf: f64,
+    cont_agree: f64,
+    conf_tied: f64,
+    cont_tied: f64,
+    conf_test_tied: f64,
+    cont_test_tied: f64,
+    hold_b: f64,
+    hold_b_min: f64,
+    hold_b_max: f64,
+    hold_nll: f64,
+    hold_untrained: f64,
+    hold_shuf: f64,
+    hold_agree: f64,
+    hold_tied: f64,
+    hold_items: f64,
+    hold_bad: f64,
+    hold_folds: f64,
+}
+
+struct FamilyReading {
+    family: u64,
+    ece_cross: f64,
+    ece_own: f64,
+    nll_cross: f64,
+    nll_own: f64,
+    d_nll: f64,
+    d_nll_se: f64,
+    j_brier_model: f64,
+    j_brier_indep: f64,
+    j_brier_base: f64,
+    w_fit: f64,
+    violations: usize,
+    ece_cross_rl: f64,
+    nll_cross_rl: f64,
+    d_nll_rl: f64,
+    self_nll_sup: f64,
+    self_nll_rl: f64,
+    cross_nll_leak_sup: f64,
+    cross_nll_leak_rl: f64,
+    evaluator_bytes: usize,
+    bel_ece: f64,
+    bel_nll: f64,
+    bel_floor: f64,
+    train_rate: f64,
+    gate_rate: f64,
+    a2_nll: f64,
+    a2_ece: f64,
+    d_nll_a2b: f64,
+    d_nll_a2b_se: f64,
+    c_nll: f64,
+    c_ece: f64,
+    d_nll_cb: f64,
+    d_nll_cb_se: f64,
+    d_nll_cown: f64,
+    selected: Vec<usize>,
+    d_nll_bel: f64,
+    d_nll_bel_se: f64,
+    bonly_ece: f64,
+    bonly_nll: f64,
+    d_nll_bonly: f64,
+    d_nll_ab: f64,
+    d_nll_ab_se: f64,
+    cal_nll: f64,
+    cal_ece: f64,
+    d_cal_b: f64,
+    d_cal_b_se: f64,
+    d_cal_own: f64,
+    cal_bytes: usize,
+    w_joint: f64,
+    jg_model: f64,
+    jg_indep: f64,
+    jg_base: f64,
+    viol_joint: usize,
+    cal_event: f64,
+    gate_event: f64,
+    observed_co: f64,
+    auc_j: f64,
+    auc_i: f64,
+    tau_cov: f64,
+    tau_err_acc: f64,
+    tau_err_esc: f64,
+    curve: Vec<(f64, f64, f64, f64)>,
+    pref_b: f64,
+    pref_train_nll: f64,
+    pref_hold_nll: f64,
+    pref_untrained_nll: f64,
+    pref_uniform_nll: f64,
+    pref_agree: f64,
+    pref_chance: f64,
+    pref_items_train: usize,
+    pref_items_test: usize,
+    pref_bytes: usize,
+    pref_id_b: f64,
+    pref_id_c: f64,
+    pref_id_train_nll: f64,
+    pref_id_hold_nll: f64,
+    pref_id_shuf_nll: f64,
+    pref_id_agree: f64,
+    pref_id_bytes: usize,
+    pref_id_span: f64,
+    pref_peer_b: f64,
+    pref_peer_tied: f64,
+    pref_peer_hold_nll: f64,
+    pref_peer_shuf_nll: f64,
+    pref_peer_agree: f64,
+    pref_cont_b: f64,
+    pref_cont_hold_nll: f64,
+    pref_cont_shuf_nll: f64,
+    pref_cont_agree: f64,
+    pref_cont_fit_tied: f64,
+    pref_cont_tied: f64,
+    weak: PrefArm,
+    nonfit: PrefArm,
+}
+
+fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> {
+    let table = EmbeddingTable::load(std::path::Path::new(
+        "docs/fixtures/ultrabert_20ng4_embeddings.safetensors",
+    ))?;
+    let (fit, cal, _) = table.calibration_split(6, SPLIT_SEED, 0.0)?;
+    let classes = fit.classes();
+    let dim = fit.dim();
+    let head = MlpHeadPotential::new_with_loss(&fit, &HIDDEN, LossKind::Nll)?;
+    let thetas: Vec<Vec<f32>> = (0..MEMBERS)
+        .map(|k| train_member(&head, head.flat_size(), family + 11 * k as u64))
+        .collect();
+
+    let x_fit = fit.x(Split::Train);
+    let y_fit = fit.y(Split::Train);
+    let n_fit = y_fit.len();
+    let x_cal = cal.x(Split::Train);
+    let y_cal = cal.y(Split::Train);
+    let n_cal = y_cal.len();
+
+    // Standardise prompt features on the fit rows.
+    let mut mean = vec![0.0f64; dim];
+    for r in 0..n_fit {
+        for d in 0..dim {
+            mean[d] += f64::from(x_fit[r * dim + d]);
+        }
+    }
+    for m in mean.iter_mut() {
+        *m /= n_fit as f64;
+    }
+    let mut var = vec![0.0f64; dim];
+    for r in 0..n_fit {
+        for d in 0..dim {
+            let z = f64::from(x_fit[r * dim + d]) - mean[d];
+            var[d] += z * z;
+        }
+    }
+    let std: Vec<f64> = var
+        .iter()
+        .map(|v| (v / n_fit as f64).sqrt().max(1e-8))
+        .collect();
+    let std_row = |x: &[f32], r: usize| -> Vec<f64> {
+        (0..dim)
+            .map(|d| (f64::from(x[r * dim + d]) - mean[d]) / std[d])
+            .collect()
+    };
+    let feats = |x: &[f32], r: usize, a: usize| {
+        let mut z = std_row(x, r);
+        z.extend(pair_features(&[], a, classes));
+        z
+    };
+    // Stage 7b arm A: the same row plus the proposer's stated probability.
+    // Stage 7c feeds that coordinate standardised on the fit rows.
+    let z_belief = |x: &[f32], r: usize, a: usize, z: f64| {
+        let mut v = std_row(x, r);
+        v.extend(pair_features(&[], a, classes));
+        v.push(z);
+        v
+    };
+
+    let probs_fit: Vec<Vec<Vec<f64>>> = thetas
+        .iter()
+        .map(|t| head.proba_rows(t, x_fit, n_fit).expect("fit probs"))
+        .collect();
+    let probs_cal: Vec<Vec<Vec<f64>>> = thetas
+        .iter()
+        .map(|t| head.proba_rows(t, x_cal, n_cal).expect("cal probs"))
+        .collect();
+
+    for (k, p) in probs_fit.iter().enumerate() {
+        let hits = p
+            .iter()
+            .enumerate()
+            .filter(|(r, row)| {
+                let mut best = 0usize;
+                for c in 1..row.len() {
+                    if row[c] > row[best] {
+                        best = c;
+                    }
+                }
+                best as u32 == y_fit[*r]
+            })
+            .count();
+        let mean_p = p
+            .iter()
+            .enumerate()
+            .map(|(r, row)| row[y_fit[r] as usize])
+            .sum::<f64>()
+            / n_fit as f64;
+        println!(
+            "  [diag] family {family} member {k}: fit accuracy {:.3}, mean p(true) {:.3}",
+            hits as f64 / n_fit as f64,
+            mean_p
+        );
+    }
+
+    use rand::SeedableRng;
+    let mut rng = rand::rngs::StdRng::seed_from_u64(family ^ 0x5eed);
+
+    // Evaluator training items on the fit rows: judge k never sees k's answers.
+    let mut items: Vec<Vec<(usize, Vec<f64>, bool)>> = vec![Vec::new(); MEMBERS];
+    let mut leak_items: Vec<(usize, Vec<f64>, bool)> = Vec::new();
+    // Draw once (the rng stream is Stage 7's, in the same order), then build
+    // every arm's items from the same draws.
+    let mut raw_fit: Vec<(usize, usize, usize, f64, bool)> = Vec::new();
+    for r in 0..n_fit {
+        let y = y_fit[r];
+        for j in 0..MEMBERS {
+            for _ in 0..FIT_DRAWS {
+                let a = sample(&mut rng, &probs_fit[j][r]);
+                let pj = probs_fit[j][r][a];
+                raw_fit.push((j, r, a, pj, a as u32 == y));
+            }
+        }
+    }
+    for &(j, r, a, _pj, ok) in &raw_fit {
+        let z = feats(x_fit, r, a);
+        for k in 0..MEMBERS {
+            if k != j {
+                items[k].push((j, z.clone(), ok));
+            }
+        }
+        leak_items.push((j, z, ok));
+    }
+
+    let fdim = dim + classes;
+    let mut sup: Vec<Evaluator> = Vec::with_capacity(MEMBERS);
+    let mut rl: Vec<Evaluator> = Vec::with_capacity(MEMBERS);
+    for k in 0..MEMBERS {
+        let flat: Vec<(Vec<f64>, bool)> =
+            items[k].iter().map(|(_, z, y)| (z.clone(), *y)).collect();
+        let mut e = Evaluator::new(fdim, family + 7 * k as u64);
+        e.fit_cross(k, &items[k], EVAL_STEPS, EVAL_LR, family + k as u64)?;
+        let mut e_rl = Evaluator::new(fdim, family + 13 * k as u64);
+        e_rl.fit_cross(k, &items[k], 0, 0.0, 0)?;
+        e_rl.fit_decision(&flat, RL_STEPS, RL_LR, family + 31 * k as u64);
+        sup.push(e);
+        rl.push(e_rl);
+    }
+
+    let flat_leak: Vec<(Vec<f64>, bool)> =
+        leak_items.iter().map(|(_, z, y)| (z.clone(), *y)).collect();
+    let mut leak_sup = Evaluator::new(fdim, family + 101);
+    leak_sup.fit_log_score(&flat_leak, EVAL_STEPS, EVAL_LR, family);
+    let mut leak_rl = Evaluator::new(fdim, family + 103);
+    leak_rl.fit_decision(&flat_leak, RL_STEPS, RL_LR, family + 5);
+
+    // Gate rows: proposal sets on calibration rows.
+    let mut p_sets: Vec<Vec<f64>> = Vec::new();
+    let mut y_sets: Vec<Vec<bool>> = Vec::new();
+    let mut sup_items: Vec<(usize, bool, f64, f64)> = Vec::new();
+    let mut rl_items: Vec<(usize, bool, f64, f64)> = Vec::new();
+    let mut self_sup: Vec<(Vec<f64>, bool)> = Vec::new();
+    let mut self_rl: Vec<(Vec<f64>, bool)> = Vec::new();
+    let mut leak_cross_sup: Vec<(Vec<f64>, bool)> = Vec::new();
+    let mut leak_cross_rl: Vec<(Vec<f64>, bool)> = Vec::new();
+    for r in 0..n_cal {
+        let y = y_cal[r];
+        for _ in 0..GATE_SETS {
+            let answers: Vec<usize> = (0..MEMBERS)
+                .map(|j| sample(&mut rng, &probs_cal[j][r]))
+                .collect();
+            let z: Vec<Vec<f64>> = (0..MEMBERS).map(|j| feats(x_cal, r, answers[j])).collect();
+            let mut pc_row = Vec::with_capacity(MEMBERS);
+            let mut ok_row = Vec::with_capacity(MEMBERS);
+            for j in 0..MEMBERS {
+                let po = probs_cal[j][r][answers[j]];
+                let mut acc = 0.0;
+                let mut acc_rl = 0.0;
+                let mut n = 0usize;
+                for k in 0..MEMBERS {
+                    if k != j {
+                        check_pair(k, j)?;
+                        acc += sup[k].prob(&z[j]);
+                        acc_rl += rl[k].prob(&z[j]);
+                        n += 1;
+                    }
+                }
+                let pc = acc / n as f64;
+                let pc_rl = acc_rl / n as f64;
+                let ok = answers[j] as u32 == y;
+                pc_row.push(pc);
+                ok_row.push(ok);
+                sup_items.push((r, ok, pc, po));
+                rl_items.push((r, ok, pc_rl, po));
+                if j == 0 {
+                    self_sup.push((z[j].clone(), ok));
+                    self_rl.push((z[j].clone(), ok));
+                } else {
+                    leak_cross_sup.push((z[j].clone(), ok));
+                    leak_cross_rl.push((z[j].clone(), ok));
+                }
+            }
+            p_sets.push(pc_row);
+            y_sets.push(ok_row);
+        }
+    }
+
+    // Stage 7d (declared 2026-12-12m): evaluator rows the members do not
+    // interpolate. Train on calibration answers, gate on the test rows.
+    let x_test = fit.x(Split::Test);
+    let y_test = fit.y(Split::Test);
+    let n_test = y_test.len();
+    let probs_test: Vec<Vec<Vec<f64>>> = thetas
+        .iter()
+        .map(|t| head.proba_rows(t, x_test, n_test).expect("test probs"))
+        .collect();
+    let mut rng_ev = rand::rngs::StdRng::seed_from_u64(family ^ 0x7d7d);
+    let mut raw_eval: Vec<(usize, usize, usize, f64, bool)> = Vec::new();
+    for r in 0..n_cal {
+        let y = y_cal[r];
+        for j in 0..MEMBERS {
+            for _ in 0..FIT_DRAWS {
+                let a = sample(&mut rng_ev, &probs_cal[j][r]);
+                let pj = probs_cal[j][r][a];
+                raw_eval.push((j, r, a, pj, a as u32 == y));
+            }
+        }
+    }
+    let train_rate = raw_eval.iter().filter(|(_, _, _, _, ok)| *ok).count() as f64
+        / raw_eval.len().max(1) as f64;
+    let (bel_mu, bel_sd) = {
+        let logits: Vec<f64> = raw_eval
+            .iter()
+            .map(|(_, _, _, p, _)| safe_logit(*p))
+            .collect();
+        let m = logits.iter().sum::<f64>() / logits.len().max(1) as f64;
+        let var = logits.iter().map(|z| (z - m) * (z - m)).sum::<f64>()
+            / logits.len().max(1) as f64;
+        (m, var.sqrt().max(1e-8))
+    };
+    let zstd = |p: f64| (safe_logit(p) - bel_mu) / bel_sd;
+    let mut items_belief: Vec<Vec<(usize, Vec<f64>, bool)>> = vec![Vec::new(); MEMBERS];
+    let mut items_bonly: Vec<Vec<(usize, Vec<f64>, bool)>> = vec![Vec::new(); MEMBERS];
+    for &(j, r, a, pj, ok) in &raw_eval {
+        let zb = z_belief(x_cal, r, a, zstd(pj));
+        let zbo = vec![zstd(pj)];
+        for k in 0..MEMBERS {
+            if k != j {
+                items_belief[k].push((j, zb.clone(), ok));
+                items_bonly[k].push((j, zbo.clone(), ok));
+            }
+        }
+    }
+    let mut bel: Vec<Evaluator> = Vec::with_capacity(MEMBERS);
+    let mut bonly: Vec<Evaluator> = Vec::with_capacity(MEMBERS);
+    for k in 0..MEMBERS {
+        let mut eb = Evaluator::new(fdim + 1, family + 17 * k as u64);
+        eb.fit_cross(k, &items_belief[k], BELIEF_STEPS, BELIEF_LR, family + k as u64)?;
+        let mut eo = Evaluator::new(1, family + 19 * k as u64);
+        eo.fit_cross(k, &items_bonly[k], BELIEF_STEPS, BELIEF_LR, family + k as u64)?;
+        bel.push(eb);
+        bonly.push(eo);
+    }
+    let mut bel_items: Vec<(usize, bool, f64, f64)> = Vec::new();
+    let mut bonly_items: Vec<(usize, bool, f64, f64)> = Vec::new();
+    for r in 0..n_test {
+        let y = y_test[r];
+        for _ in 0..GATE_SETS {
+            let answers: Vec<usize> = (0..MEMBERS)
+                .map(|j| sample(&mut rng_ev, &probs_test[j][r]))
+                .collect();
+            for j in 0..MEMBERS {
+                let po = probs_test[j][r][answers[j]];
+                let zb = z_belief(x_test, r, answers[j], zstd(po));
+                let zbo = vec![zstd(po)];
+                let mut acc_b = 0.0;
+                let mut acc_bo = 0.0;
+                let mut n = 0usize;
+                for k in 0..MEMBERS {
+                    if k != j {
+                        check_pair(k, j)?;
+                        acc_b += bel[k].prob(&zb);
+                        acc_bo += bonly[k].prob(&zbo);
+                        n += 1;
+                    }
+                }
+                let ok = answers[j] as u32 == y;
+                bel_items.push((r, ok, acc_b / n as f64, po));
+                bonly_items.push((r, ok, acc_bo / n as f64, po));
+            }
+        }
+    }
+    let gate_rate = bel_items.iter().filter(|(_, ok, _, _)| *ok).count() as f64
+        / bel_items.len().max(1) as f64;
+
+    // Stage 7f (declared 2026-12-12r): the shipped calibrator, same rows and split.
+    let mut cal: Vec<Calibrator> = Vec::with_capacity(MEMBERS);
+    for k in 0..MEMBERS {
+        let items: Vec<(f64, bool)> = raw_eval
+            .iter()
+            .filter(|(j, _, _, _, _)| *j != k)
+            .map(|(_, _, _, p, ok)| (*p, *ok))
+            .collect();
+        let mut c = Calibrator::identity();
+        c.fit(&items, 50, 1e-12);
+        cal.push(c);
+    }
+    // Its own draw stream, so the earlier arms' rows stay byte-identical.
+    let mut rng_cal = rand::rngs::StdRng::seed_from_u64(family ^ 0x7f7f);
+    let mut cal_items: Vec<(usize, bool, f64, f64)> = Vec::new();
+    for r in 0..n_test {
+        let y = y_test[r];
+        for _ in 0..GATE_SETS {
+            let answers: Vec<usize> = (0..MEMBERS)
+                .map(|j| sample(&mut rng_cal, &probs_test[j][r]))
+                .collect();
+            for j in 0..MEMBERS {
+                let po = probs_test[j][r][answers[j]];
+                let mut acc = 0.0;
+                let mut n = 0usize;
+                for k in 0..MEMBERS {
+                    if k != j {
+                        check_pair(k, j)?;
+                        acc += cal[k].prob(po);
+                        n += 1;
+                    }
+                }
+                let ok = answers[j] as u32 == y;
+                cal_items.push((r, ok, acc / n as f64, po));
+            }
+        }
+    }
+    // Stage 9 (declared 2026-12-12x): preference evaluation. A judge's favourite is
+    // drawn from its own distribution restricted to the answers it is judging; the
+    // evaluator predicts that choice from the proposer's stated probability.
+    let mut rng_pref = rand::rngs::StdRng::seed_from_u64(family ^ 0x9091);
+    // Stage 10 (declared 2026-12-13a): the answer-identity feature, the label's
+    // proposal frequency on the fit prompts. It reads no gold label and no test row.
+    let labels = probs_fit[0][0].len();
+    let mut freq = vec![0.0f64; labels];
+    for j in 0..MEMBERS {
+        for r in 0..n_fit {
+            for a in 0..labels {
+                freq[a] += probs_fit[j][r][a];
+            }
+        }
+    }
+    let denom = (MEMBERS * n_fit) as f64;
+    let lnf: Vec<f64> = freq.iter().map(|f| (f / denom).max(1e-12).ln()).collect();
+    // The spread of the identity feature over the label set: zero means it is a
+    // constant and cannot change a softmax.
+    let pref_id_span = lnf.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+        - lnf.iter().cloned().fold(f64::INFINITY, f64::min);
+    // Centred per row; a shared constant cancels in the softmax.
+    let identity_feature = |ans: &[usize], cands: &[usize]| -> Vec<f64> {
+        let m = cands.iter().map(|&j| lnf[ans[j]]).sum::<f64>() / cands.len().max(1) as f64;
+        cands.iter().map(|&j| lnf[ans[j]] - m).collect()
+    };
+    // Stage 12 (declared 2026-12-13d): the answer's content — the cosine between the
+    // prompt's standardised embedding and the class prototype of the answer's label.
+    // The prototype is a fit-row statistic of the gold labels; it reads no member's
+    // number and no test row.
+    let mut proto = vec![vec![0.0f64; dim]; labels];
+    let mut counts = vec![0.0f64; labels];
+    for r in 0..n_fit {
+        let row = std_row(x_fit, r);
+        let c = y_fit[r] as usize;
+        for d in 0..dim {
+            proto[c][d] += row[d];
+        }
+        counts[c] += 1.0;
+    }
+    let norm = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-12);
+    for c in 0..labels {
+        for d in 0..dim {
+            proto[c][d] /= counts[c].max(1.0);
+        }
+        let n = norm(&proto[c]);
+        for d in 0..dim {
+            proto[c][d] /= n;
+        }
+    }
+    let content_feature = |x: &[f32], r: usize, a: usize| -> f64 {
+        let row = std_row(x, r);
+        let n = norm(&row);
+        (0..dim).map(|d| row[d] / n * proto[a][d]).sum()
+    };
+    let mut content_items: Vec<PreferenceItem> = Vec::new();
+    let mut ident_items: Vec<IdentityItem> = Vec::new();
+    // Stage 11 (declared 2026-12-13b): the answer's peer support — the mean of the
+    // other members' probabilities for it, never the judge's own.
+    let mut peer_items: Vec<PreferenceItem> = Vec::new();
+    let mut pref_items: Vec<PreferenceItem> = Vec::new();
+    for r in 0..n_fit {
+        for _ in 0..FIT_DRAWS {
+            let answers: Vec<usize> = (0..MEMBERS)
+                .map(|j| sample(&mut rng_pref, &probs_fit[j][r]))
+                .collect();
+            for k in 0..MEMBERS {
+                let cands: Vec<usize> = (0..MEMBERS).filter(|j| *j != k).collect();
+                let z: Vec<f64> = cands
+                    .iter()
+                    .map(|j| safe_logit(probs_fit[*j][r][answers[*j]]))
+                    .collect();
+                let w: Vec<f64> = cands
+                    .iter()
+                    .map(|j| probs_fit[k][r][answers[*j]].max(0.0))
+                    .collect();
+                let total: f64 = w.iter().sum();
+                if total <= 0.0 {
+                    continue;
+                }
+                let q: Vec<f64> = w.iter().map(|v| v / total).collect();
+                let chosen = sample(&mut rng_pref, &q);
+                let r_id = identity_feature(&answers, &cands);
+                let x: Vec<[f64; 2]> = (0..cands.len()).map(|i| [z[i], r_id[i]]).collect();
+                let v: Vec<f64> = cands
+                    .iter()
+                    .map(|j| peer_support(&probs_fit, k, r, answers[*j]))
+                    .collect();
+                let cv: Vec<f64> = cands
+                    .iter()
+                    .map(|j| content_feature(x_fit, r, answers[*j]))
+                    .collect();
+                pref_items.push((z, chosen));
+                ident_items.push((x, chosen));
+                peer_items.push((v, chosen));
+                content_items.push((cv, chosen));
+            }
+        }
+    }
+    let mut pref = Preference::new();
+    let pref_train = pref.fit(&pref_items, 600, 0.05);
+    let mut pref_id = IdentityPreference::new();
+    let pref_id_train = pref_id.fit(&ident_items, 600, 0.05);
+    // The shuffled-target refit (G10c): the same model on the same rows with each
+    // chosen index cycled by one. Shrinking to uniform reaches both fits at once,
+    // so this comparator cannot be passed by shrinkage.
+    let shuffled: Vec<IdentityItem> = ident_items
+        .iter()
+        .map(|(x, chosen)| (x.clone(), (chosen + 1) % x.len()))
+        .collect();
+    let mut pref_shuf = IdentityPreference::new();
+    pref_shuf.fit(&shuffled, 600, 0.05);
+    let mut pref_peer = Preference::new();
+    pref_peer.fit(&peer_items, 600, 0.05);
+    let peer_shuffled: Vec<PreferenceItem> = peer_items
+        .iter()
+        .map(|(z, chosen)| (z.clone(), (chosen + 1) % z.len()))
+        .collect();
+    let mut pref_peer_shuf = Preference::new();
+    pref_peer_shuf.fit(&peer_shuffled, 600, 0.05);
+    // Stage 12: the content feature on the same rows and draws.
+    let mut pref_cont = Preference::new();
+    pref_cont.fit(&content_items, 600, 0.05);
+    let cont_shuffled: Vec<PreferenceItem> = content_items
+        .iter()
+        .map(|(z, chosen)| (z.clone(), (chosen + 1) % z.len()))
+        .collect();
+    let mut pref_cont_shuf = Preference::new();
+    pref_cont_shuf.fit(&cont_shuffled, 600, 0.05);
+    let mut pref_test: Vec<PreferenceItem> = Vec::new();
+    let mut ident_test: Vec<IdentityItem> = Vec::new();
+    let mut peer_test: Vec<PreferenceItem> = Vec::new();
+    let mut content_test: Vec<PreferenceItem> = Vec::new();
+    for r in 0..n_test {
+        for _ in 0..GATE_SETS {
+            let answers: Vec<usize> = (0..MEMBERS)
+                .map(|j| sample(&mut rng_pref, &probs_test[j][r]))
+                .collect();
+            for k in 0..MEMBERS {
+                let cands: Vec<usize> = (0..MEMBERS).filter(|j| *j != k).collect();
+                let z: Vec<f64> = cands
+                    .iter()
+                    .map(|j| safe_logit(probs_test[*j][r][answers[*j]]))
+                    .collect();
+                let w: Vec<f64> = cands
+                    .iter()
+                    .map(|j| probs_test[k][r][answers[*j]].max(0.0))
+                    .collect();
+                let total: f64 = w.iter().sum();
+                if total <= 0.0 {
+                    continue;
+                }
+                let q: Vec<f64> = w.iter().map(|v| v / total).collect();
+                let chosen = sample(&mut rng_pref, &q);
+                let r_id = identity_feature(&answers, &cands);
+                let x: Vec<[f64; 2]> = (0..cands.len()).map(|i| [z[i], r_id[i]]).collect();
+                let v: Vec<f64> = cands
+                    .iter()
+                    .map(|j| peer_support(&probs_test, k, r, answers[*j]))
+                    .collect();
+                let cv: Vec<f64> = cands
+                    .iter()
+                    .map(|j| content_feature(x_test, r, answers[*j]))
+                    .collect();
+                pref_test.push((z, chosen));
+                ident_test.push((x, chosen));
+                peer_test.push((v, chosen));
+                content_test.push((cv, chosen));
+            }
+        }
+    }
+    let pref_hold = pref.nll(&pref_test);
+    let pref_untrained = Preference::new().nll(&pref_test);
+    let pref_uniform = (MEMBERS as f64 - 1.0).ln();
+    let pref_agree = pref.agreement(&pref_test);
+    let pref_chance = 1.0 / (MEMBERS as f64 - 1.0);
+    let pref_bytes = pref.bytes();
+    let pref_id_hold = pref_id.nll(&ident_test);
+    let pref_id_shuf = pref_shuf.nll(&ident_test);
+    let pref_id_agree = pref_id.agreement(&ident_test);
+    let pref_peer_hold = pref_peer.nll(&peer_test);
+    let pref_peer_shuf = pref_peer_shuf.nll(&peer_test);
+    let pref_peer_agree = pref_peer.agreement(&peer_test);
+    // The share of hand-out rows on which the two candidates carry identical peer
+    // support, i.e. the rows on which the feature can say nothing.
+    let pref_peer_tied = peer_test
+        .iter()
+        .filter(|(z, _)| z.iter().all(|v| (v - z[0]).abs() < 1e-12))
+        .count() as f64
+        / peer_test.len().max(1) as f64;
+    let pref_cont_hold = pref_cont.nll(&content_test);
+    let pref_cont_shuf = pref_cont_shuf.nll(&content_test);
+    let pref_cont_agree = pref_cont.agreement(&content_test);
+    let tie_share = |items: &[PreferenceItem]| -> f64 {
+        items
+            .iter()
+            .filter(|(z, _)| z.iter().all(|v| (v - z[0]).abs() < 1e-12))
+            .count() as f64
+            / items.len().max(1) as f64
+    };
+    let pref_cont_fit_tied = tie_share(&content_items);
+    let pref_cont_tied = tie_share(&content_test);
+
+    // Stage 13 (declared 2026-12-13e): the preference target on a base whose members do
+    // not fit the fit rows. Stage 6's G2c-e pair: 2 base steps, 10 member steps.
+    let acc_of = |probs: &[Vec<f64>], y: &[u32]| -> f64 {
+        let hits = probs
+            .iter()
+            .enumerate()
+            .filter(|(r, row)| {
+                let best = (0..row.len())
+                    .max_by(|a, b| row[*a].total_cmp(&row[*b]))
+                    .unwrap_or(0);
+                best as u32 == y[*r]
+            })
+            .count();
+        hits as f64 / y.len().max(1) as f64
+    };
+    let draw_items = |probs: &Vec<Vec<Vec<f64>>>,
+                      x: &[f32],
+                      rows: usize,
+                      draws: usize,
+                      rng: &mut rand::rngs::StdRng|
+     -> (Vec<PreferenceItem>, Vec<PreferenceItem>, Vec<Vec<usize>>) {
+        let mut conf: Vec<PreferenceItem> = Vec::new();
+        let mut cont: Vec<PreferenceItem> = Vec::new();
+        // The label each candidate answer carries, parallel to `cont`. Stage 15 splits the
+        // content items by this label; no other arm reads it.
+        let mut cont_labels: Vec<Vec<usize>> = Vec::new();
+        for r in 0..rows {
+            for _ in 0..draws {
+                let answers: Vec<usize> = (0..MEMBERS).map(|j| sample(rng, &probs[j][r])).collect();
+                for k in 0..MEMBERS {
+                    let cands: Vec<usize> = (0..MEMBERS).filter(|j| *j != k).collect();
+                    let z: Vec<f64> = cands
+                        .iter()
+                        .map(|j| safe_logit(probs[*j][r][answers[*j]]))
+                        .collect();
+                    let w: Vec<f64> = cands
+                        .iter()
+                        .map(|j| probs[k][r][answers[*j]].max(0.0))
+                        .collect();
+                    let total: f64 = w.iter().sum();
+                    if total <= 0.0 {
+                        continue;
+                    }
+                    let q: Vec<f64> = w.iter().map(|v| v / total).collect();
+                    let chosen = sample(rng, &q);
+                    let cv: Vec<f64> = cands
+                        .iter()
+                        .map(|j| content_feature(x, r, answers[*j]))
+                        .collect();
+                    conf.push((z, chosen));
+                    cont.push((cv, chosen));
+                    cont_labels.push(cands.iter().map(|j| answers[*j]).collect());
+                }
+            }
+        }
+        (conf, cont, cont_labels)
+    };
+    // Stage 13 (declared 2026-12-13e) and Stage 14 (declared 2026-12-13f) share one arm
+    // builder and differ only in the member budget: 10 refinement steps in Stage 13,
+    // none in Stage 14, so Stage 14's members are the weak bases themselves.
+    let pref_arm = |member_steps: usize, seed: u64| -> PrefArm {
+        let bases: Vec<Vec<f32>> = (0..MEMBERS)
+            .map(|k| {
+                train_steps(
+                    &head,
+                    head.flat_size(),
+                    family + 11 * k as u64,
+                    WEAK_BASE_STEPS,
+                    None,
+                )
+            })
+            .collect();
+        let thetas: Vec<Vec<f32>> = bases
+            .iter()
+            .enumerate()
+            .map(|(k, b)| {
+                train_steps(
+                    &head,
+                    head.flat_size(),
+                    family + 11 * k as u64,
+                    member_steps,
+                    Some(b),
+                )
+            })
+            .collect();
+        let p_fit: Vec<Vec<Vec<f64>>> = thetas
+            .iter()
+            .map(|t| head.proba_rows(t, x_fit, n_fit).expect("weak fit probs"))
+            .collect();
+        let p_test: Vec<Vec<Vec<f64>>> = thetas
+            .iter()
+            .map(|t| head.proba_rows(t, x_test, n_test).expect("weak test probs"))
+            .collect();
+        let base_acc = lmean(
+            &bases
+                .iter()
+                .map(|t| {
+                    let p = head.proba_rows(t, x_fit, n_fit).expect("weak base probs");
+                    acc_of(&p, y_fit)
+                })
+                .collect::<Vec<f64>>(),
+        );
+        let member_acc = lmean(&p_fit.iter().map(|p| acc_of(p, y_fit)).collect::<Vec<f64>>());
+        let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
+        let (conf_items, cont_items, cont_labels) =
+            draw_items(&p_fit, x_fit, n_fit, FIT_DRAWS, &mut rng);
+        let (conf_test, cont_test, _) = draw_items(&p_test, x_test, n_test, GATE_SETS, &mut rng);
+        let mut conf = Preference::new();
+        let conf_train = conf.fit(&conf_items, 600, 0.05);
+        let conf_untrained = Preference::new().nll(&conf_test);
+        let conf_hold = conf.nll(&conf_test);
+        let conf_agree = conf.agreement(&conf_test);
+        let conf_shuf_items: Vec<PreferenceItem> = conf_items
+            .iter()
+            .map(|(z, chosen)| (z.clone(), (chosen + 1) % z.len()))
+            .collect();
+        let mut conf_shuf = Preference::new();
+        conf_shuf.fit(&conf_shuf_items, 600, 0.05);
+        let mut cont = Preference::new();
+        cont.fit(&cont_items, 600, 0.05);
+        let cont_untrained = Preference::new().nll(&cont_test);
+        let cont_hold = cont.nll(&cont_test);
+        let cont_agree = cont.agreement(&cont_test);
+        let cont_shuf_items: Vec<PreferenceItem> = cont_items
+            .iter()
+            .map(|(z, chosen)| (z.clone(), (chosen + 1) % z.len()))
+            .collect();
+        let mut cont_shuf = Preference::new();
+        cont_shuf.fit(&cont_shuf_items, 600, 0.05);
+        // Stage 15 (declared 2026-12-13g): one content map per held-out class. The
+        // training items carry no candidate of that class; the testing items carry at
+        // least one. A fold the declared void clause refuses is counted, not scored.
+        let mut hold_b = 0.0;
+        let mut hold_b_min = f64::INFINITY;
+        let mut hold_b_max = f64::NEG_INFINITY;
+        let mut hold_nll = 0.0;
+        let mut hold_untrained = 0.0;
+        let mut hold_shuf = 0.0;
+        let mut hold_agree = 0.0;
+        let mut hold_tied = 0.0;
+        let mut hold_items = 0usize;
+        let mut hold_bad = 0usize;
+        let mut hold_folds = 0usize;
+        for h in 0..labels {
+            let train: Vec<PreferenceItem> = cont_items
+                .iter()
+                .zip(&cont_labels)
+                .filter(|(_, l)| l.iter().all(|c| *c != h))
+                .map(|(it, _)| it.clone())
+                .collect();
+            let test: Vec<PreferenceItem> = cont_items
+                .iter()
+                .zip(&cont_labels)
+                .filter(|(_, l)| l.iter().any(|c| *c == h))
+                .map(|(it, _)| it.clone())
+                .collect();
+            if train.is_empty() || test.is_empty() || tie_share(&train) >= 1.0 {
+                hold_bad += 1;
+                continue;
+            }
+            hold_folds += 1;
+            let mut fold = Preference::new();
+            fold.fit(&train, 600, 0.05);
+            let fold_shuf_items: Vec<PreferenceItem> = train
+                .iter()
+                .map(|(z, chosen)| (z.clone(), (chosen + 1) % z.len()))
+                .collect();
+            let mut fold_shuf = Preference::new();
+            fold_shuf.fit(&fold_shuf_items, 600, 0.05);
+            hold_b += fold.b;
+            hold_b_min = hold_b_min.min(fold.b);
+            hold_b_max = hold_b_max.max(fold.b);
+            hold_nll += fold.nll(&test);
+            hold_untrained += Preference::new().nll(&test);
+            hold_shuf += fold_shuf.nll(&test);
+            hold_agree += fold.agreement(&test);
+            hold_tied += tie_share(&test);
+            hold_items += test.len();
+        }
+        let nf = hold_folds.max(1) as f64;
+        PrefArm {
+            base_acc,
+            member_acc,
+            conf_b: conf.b,
+            conf_train,
+            conf_hold,
+            conf_untrained,
+            conf_shuf: conf_shuf.nll(&conf_test),
+            conf_agree,
+            cont_b: cont.b,
+            cont_hold,
+            cont_untrained,
+            cont_shuf: cont_shuf.nll(&cont_test),
+            cont_agree,
+            conf_tied: tie_share(&conf_items),
+            cont_tied: tie_share(&cont_items),
+            conf_test_tied: tie_share(&conf_test),
+            cont_test_tied: tie_share(&cont_test),
+            hold_b: hold_b / nf,
+            hold_b_min: if hold_b_min.is_finite() { hold_b_min } else { 0.0 },
+            hold_b_max: if hold_b_max.is_finite() { hold_b_max } else { 0.0 },
+            hold_nll: hold_nll / nf,
+            hold_untrained: hold_untrained / nf,
+            hold_shuf: hold_shuf / nf,
+            hold_agree: hold_agree / nf,
+            hold_tied: hold_tied / nf,
+            hold_items: hold_items as f64 / nf,
+            hold_bad: hold_bad as f64,
+            hold_folds: hold_folds as f64,
+        }
+    };
+    let weak = pref_arm(WEAK_MEMBER_STEPS, family ^ 0x1313);
+    let nonfit = pref_arm(NONFIT_MEMBER_STEPS, family ^ 0x1414);
+
+    // Stage 7g (declared 2026-12-12t): the joint "two or more correct" event from the
+    // calibrated marginals, with the dependence weight fitted on calibration-row sets.
+    let mut rng_joint = rand::rngs::StdRng::seed_from_u64(family ^ 0x9090);
+    let peer = |probs: &Vec<Vec<Vec<f64>>>, j: usize, r: usize, a: usize| -> f64 {
+        let mut acc = 0.0;
+        let mut n = 0usize;
+        for (k, c) in cal.iter().enumerate() {
+            if k != j {
+                acc += c.prob(probs[j][r][a]);
+                n += 1;
+            }
+        }
+        acc / n.max(1) as f64
+    };
+    let mut cal_sets: Vec<Vec<f64>> = Vec::new();
+    let mut cal_ok: Vec<Vec<bool>> = Vec::new();
+    for r in 0..n_cal {
+        let y = y_cal[r];
+        for _ in 0..GATE_SETS {
+            let answers: Vec<usize> = (0..MEMBERS)
+                .map(|j| sample(&mut rng_joint, &probs_cal[j][r]))
+                .collect();
+            cal_sets.push(
+                (0..MEMBERS)
+                    .map(|j| peer(&probs_cal, j, r, answers[j]))
+                    .collect(),
+            );
+            cal_ok.push((0..MEMBERS).map(|j| answers[j] as u32 == y).collect());
+        }
+    }
+    let w_joint = fit_dependence(&cal_sets, measured_pair_moment(&cal_ok));
+    let cal_event = cal_ok
+        .iter()
+        .map(|s| f64::from((s.iter().filter(|&&b| b).count() >= 2) as u8))
+        .sum::<f64>()
+        / cal_ok.len().max(1) as f64;
+    let mut j_model: Vec<f64> = Vec::new();
+    let mut j_indep: Vec<f64> = Vec::new();
+    let mut event: Vec<f64> = Vec::new();
+    let mut observed: Vec<Vec<bool>> = Vec::new();
+    let mut viol_joint = 0usize;
+    for r in 0..n_test {
+        let y = y_test[r];
+        for _ in 0..GATE_SETS {
+            let answers: Vec<usize> = (0..MEMBERS)
+                .map(|j| sample(&mut rng_joint, &probs_test[j][r]))
+                .collect();
+            let p: Vec<f64> = (0..MEMBERS)
+                .map(|j| peer(&probs_test, j, r, answers[j]))
+                .collect();
+            let ok: Vec<bool> = (0..MEMBERS).map(|j| answers[j] as u32 == y).collect();
+            let jm = joint_at_least_two(&p, w_joint);
+            if !coherent(&p, jm) {
+                viol_joint += 1;
+            }
+            j_model.push(jm);
+            j_indep.push(joint_at_least_two(&p, 0.0));
+            event.push(f64::from((ok.iter().filter(|&&b| b).count() >= 2) as u8));
+            observed.push(ok);
+        }
+    }
+    // Stage 7i (declared 2026-12-12v): the review gate, on these same sets.
+    const TAU: f64 = 0.9;
+    let auc_j = auc(&j_model, &event);
+    let auc_i = auc(&j_indep, &event);
+    let mut acc_n = 0usize;
+    let mut acc_bad = 0usize;
+    let mut esc_n = 0usize;
+    let mut esc_bad = 0usize;
+    for (jm, e) in j_model.iter().zip(&event) {
+        if *jm >= TAU {
+            acc_n += 1;
+            if *e <= 0.5 {
+                acc_bad += 1;
+            }
+        } else {
+            esc_n += 1;
+            if *e <= 0.5 {
+                esc_bad += 1;
+            }
+        }
+    }
+    let tau_cov = acc_n as f64 / j_model.len().max(1) as f64;
+    let tau_err_acc = acc_bad as f64 / acc_n.max(1) as f64;
+    let tau_err_esc = esc_bad as f64 / esc_n.max(1) as f64;
+
+    // Stage 7j (declared 2026-12-12w): the coverage-risk curve at five fixed thresholds.
+    let mut curve: Vec<(f64, f64, f64, f64)> = Vec::new();
+    for tau in TAUS {
+        let mut cn = 0usize;
+        let mut cbad = 0usize;
+        let mut en = 0usize;
+        let mut ebad = 0usize;
+        for (jm, e) in j_model.iter().zip(&event) {
+            if *jm >= tau {
+                cn += 1;
+                if *e <= 0.5 {
+                    cbad += 1;
+                }
+            } else {
+                en += 1;
+                if *e <= 0.5 {
+                    ebad += 1;
+                }
+            }
+        }
+        curve.push((
+            tau,
+            cn as f64 / j_model.len().max(1) as f64,
+            if cn == 0 { 0.0 } else { cbad as f64 / cn as f64 },
+            if en == 0 { 0.0 } else { ebad as f64 / en as f64 },
+        ));
+    }
+
+    let jb = |v: &[f64]| -> f64 {
+        v.iter()
+            .zip(&event)
+            .map(|(j, e)| (j - e) * (j - e))
+            .sum::<f64>()
+            / v.len().max(1) as f64
+    };
+    let j_base_vec = vec![cal_event; event.len()];
+    let jg_model = jb(&j_model);
+    let jg_indep = jb(&j_indep);
+    let jg_base = jb(&j_base_vec);
+    let observed_co = measured_pair_moment(&observed);
+    let gate_event = event.iter().sum::<f64>() / event.len().max(1) as f64;
+
+    let mut d_row_cal_b: Vec<Vec<f64>> = vec![Vec::new(); n_test];
+    let mut d_row_cal_own: Vec<Vec<f64>> = vec![Vec::new(); n_test];
+    for ((r, ok, pc, po), (_, _, pb, _)) in cal_items.iter().zip(&bonly_items) {
+        d_row_cal_b[*r].push(loss(*pc, *ok) - loss(*pb, *ok));
+        d_row_cal_own[*r].push(loss(*pc, *ok) - loss(*po, *ok));
+    }
+    let (d_cal_b, d_cal_b_se) = mean_se(&d_row_cal_b.iter().map(|v| lmean(v)).collect::<Vec<_>>());
+    let (d_cal_own, _) = mean_se(&d_row_cal_own.iter().map(|v| lmean(v)).collect::<Vec<_>>());
+
+    // Stage 7e (declared 2026-12-12o): Stage 7's own features and a
+    // capacity-controlled prompt arm, on the same rows as 7d.
+    let sel = {
+        let rows: Vec<Vec<f64>> = (0..n_fit).map(|r| std_row(x_fit, r)).collect();
+        let labels: Vec<usize> = y_fit.iter().map(|&y| y as usize).collect();
+        select_by_correlation(&rows, &labels, 4)
+    };
+    let feats_c = |x: &[f32], r: usize, a: usize, z: f64| {
+        let mut v = pair_features(&[], a, classes);
+        v.push(z);
+        for &d in &sel {
+            v.push((f64::from(x[r * dim + d]) - mean[d]) / std[d]);
+        }
+        v
+    };
+    let mut items_a2: Vec<Vec<(usize, Vec<f64>, bool)>> = vec![Vec::new(); MEMBERS];
+    let mut items_c: Vec<Vec<(usize, Vec<f64>, bool)>> = vec![Vec::new(); MEMBERS];
+    for &(j, r, a, pj, ok) in &raw_eval {
+        let za = feats(x_cal, r, a);
+        let zc = feats_c(x_cal, r, a, zstd(pj));
+        for k in 0..MEMBERS {
+            if k != j {
+                items_a2[k].push((j, za.clone(), ok));
+                items_c[k].push((j, zc.clone(), ok));
+            }
+        }
+    }
+    let mut a2: Vec<Evaluator> = Vec::with_capacity(MEMBERS);
+    let mut cap: Vec<Evaluator> = Vec::with_capacity(MEMBERS);
+    for k in 0..MEMBERS {
+        let mut e = Evaluator::new(fdim, family + 23 * k as u64);
+        e.fit_cross(k, &items_a2[k], BELIEF_STEPS, BELIEF_LR, family + k as u64)?;
+        let mut f = Evaluator::new(classes + 1 + sel.len(), family + 29 * k as u64);
+        f.fit_cross(k, &items_c[k], BELIEF_STEPS, BELIEF_LR, family + k as u64)?;
+        a2.push(e);
+        cap.push(f);
+    }
+    let mut a2_items: Vec<(usize, bool, f64, f64)> = Vec::new();
+    let mut c_items: Vec<(usize, bool, f64, f64)> = Vec::new();
+    for r in 0..n_test {
+        let y = y_test[r];
+        for _ in 0..GATE_SETS {
+            let answers: Vec<usize> = (0..MEMBERS)
+                .map(|j| sample(&mut rng_ev, &probs_test[j][r]))
+                .collect();
+            for j in 0..MEMBERS {
+                let po = probs_test[j][r][answers[j]];
+                let za = feats(x_test, r, answers[j]);
+                let zc = feats_c(x_test, r, answers[j], zstd(po));
+                let mut acc_a = 0.0;
+                let mut acc_c = 0.0;
+                let mut n = 0usize;
+                for k in 0..MEMBERS {
+                    if k != j {
+                        check_pair(k, j)?;
+                        acc_a += a2[k].prob(&za);
+                        acc_c += cap[k].prob(&zc);
+                        n += 1;
+                    }
+                }
+                let ok = answers[j] as u32 == y;
+                a2_items.push((r, ok, acc_a / n as f64, po));
+                c_items.push((r, ok, acc_c / n as f64, po));
+            }
+        }
+    }
+
+    let mut d_row: Vec<Vec<f64>> = vec![Vec::new(); n_cal];
+    let mut d_row_rl: Vec<Vec<f64>> = vec![Vec::new(); n_cal];
+    for ((r, ok, pc, po), (_, _, pc_rl, _)) in sup_items.iter().zip(&rl_items) {
+        d_row[*r].push(loss(*pc, *ok) - loss(*po, *ok));
+        d_row_rl[*r].push(loss(*pc_rl, *ok) - loss(*po, *ok));
+    }
+    let (d_nll, d_nll_se) = mean_se(&d_row.iter().map(|v| lmean(v)).collect::<Vec<_>>());
+    let (d_nll_rl, _) = mean_se(&d_row_rl.iter().map(|v| lmean(v)).collect::<Vec<_>>());
+
+    // Stage 7b/7d paired rows: arm A and arm B against the proposer's own
+    // number, and A against B.
+    let mut d_row_b: Vec<Vec<f64>> = vec![Vec::new(); n_test];
+    let mut d_row_bo: Vec<Vec<f64>> = vec![Vec::new(); n_test];
+    let mut d_row_ab: Vec<Vec<f64>> = vec![Vec::new(); n_test];
+    for ((r, ok, pc_b, po), (_, _, pc_bo, _)) in bel_items.iter().zip(&bonly_items) {
+        d_row_b[*r].push(loss(*pc_b, *ok) - loss(*po, *ok));
+        d_row_bo[*r].push(loss(*pc_bo, *ok) - loss(*po, *ok));
+        d_row_ab[*r].push(loss(*pc_b, *ok) - loss(*pc_bo, *ok));
+    }
+    let (d_nll_bel, d_nll_bel_se) = mean_se(&d_row_b.iter().map(|v| lmean(v)).collect::<Vec<_>>());
+    let (d_nll_bonly, _) = mean_se(&d_row_bo.iter().map(|v| lmean(v)).collect::<Vec<_>>());
+    let (d_nll_ab, d_nll_ab_se) = mean_se(&d_row_ab.iter().map(|v| lmean(v)).collect::<Vec<_>>());
+
+    // Stage 7e paired rows: A′ against arm B, arm C against arm B and against
+    // the proposer's own number.
+    let mut d_row_a2b: Vec<Vec<f64>> = vec![Vec::new(); n_test];
+    let mut d_row_cb: Vec<Vec<f64>> = vec![Vec::new(); n_test];
+    let mut d_row_cown: Vec<Vec<f64>> = vec![Vec::new(); n_test];
+    for (((r, ok, pa, po), (_, _, pc_, _)), (_, _, pb, _)) in a2_items
+        .iter()
+        .zip(&c_items)
+        .zip(&bonly_items)
+    {
+        d_row_a2b[*r].push(loss(*pa, *ok) - loss(*pb, *ok));
+        d_row_cb[*r].push(loss(*pc_, *ok) - loss(*pb, *ok));
+        d_row_cown[*r].push(loss(*pc_, *ok) - loss(*po, *ok));
+    }
+    let (d_nll_a2b, d_nll_a2b_se) =
+        mean_se(&d_row_a2b.iter().map(|v| lmean(v)).collect::<Vec<_>>());
+    let (d_nll_cb, d_nll_cb_se) = mean_se(&d_row_cb.iter().map(|v| lmean(v)).collect::<Vec<_>>());
+    let (d_nll_cown, _) = mean_se(&d_row_cown.iter().map(|v| lmean(v)).collect::<Vec<_>>());
+
+    // Stage 7c void clause: NLL of the constant base rate on the same rows.
+    let rate = bel_items.iter().filter(|(_, ok, _, _)| *ok).count() as f64
+        / bel_items.len().max(1) as f64;
+    let bel_floor = bel_items.iter().map(|(_, ok, _, _)| loss(rate, *ok)).sum::<f64>()
+        / bel_items.len().max(1) as f64;
+
+    let ece_of = |items: &[(usize, bool, f64, f64)], idx: usize| {
+        let conf: Vec<f64> = items.iter().map(|it| if idx == 2 { it.2 } else { it.3 }).collect();
+        let ok: Vec<bool> = items.iter().map(|it| it.1).collect();
+        reliability(&conf, &ok).1
+    };
+
+    let w_fit = fit_dependence(&p_sets, measured_pair_moment(&y_sets));
+    let mut model = Vec::with_capacity(p_sets.len());
+    let mut indep = Vec::with_capacity(p_sets.len());
+    let mut event = Vec::with_capacity(p_sets.len());
+    let mut violations = 0usize;
+    for (p, y) in p_sets.iter().zip(&y_sets) {
+        let jm = joint_at_least_two(p, w_fit);
+        let ji = joint_at_least_two(p, 0.0);
+        if !coherent(p, jm) {
+            violations += 1;
+        }
+        model.push(jm);
+        indep.push(ji);
+        event.push(f64::from((y.iter().filter(|&&b| b).count() >= 2) as u8));
+    }
+    let base = lmean(&event);
+    let brier = |v: &[f64]| -> f64 {
+        v.iter()
+            .zip(&event)
+            .map(|(j, e)| (j - e) * (j - e))
+            .sum::<f64>()
+            / v.len().max(1) as f64
+    };
+    let base_vec = vec![base; event.len()];
+
+    Ok(FamilyReading {
+        family,
+        ece_cross: ece_of(&sup_items, 2),
+        ece_own: ece_of(&sup_items, 3),
+        nll_cross: sup_items.iter().map(|(_, y, pc, _)| loss(*pc, *y)).sum::<f64>()
+            / sup_items.len() as f64,
+        nll_own: sup_items.iter().map(|(_, y, _, po)| loss(*po, *y)).sum::<f64>()
+            / sup_items.len() as f64,
+        d_nll,
+        d_nll_se,
+        j_brier_model: brier(&model),
+        j_brier_indep: brier(&indep),
+        j_brier_base: brier(&base_vec),
+        w_fit,
+        violations,
+        ece_cross_rl: ece_of(&rl_items, 2),
+        nll_cross_rl: rl_items.iter().map(|(_, y, pc, _)| loss(*pc, *y)).sum::<f64>()
+            / rl_items.len() as f64,
+        d_nll_rl,
+        self_nll_sup: leak_sup.log_score(&self_sup),
+        self_nll_rl: leak_rl.log_score(&self_rl),
+        cross_nll_leak_sup: leak_sup.log_score(&leak_cross_sup),
+        cross_nll_leak_rl: leak_rl.log_score(&leak_cross_rl),
+        evaluator_bytes: fdim * 8 + 8,
+        bel_ece: ece_of(&bel_items, 2),
+        bel_nll: bel_items.iter().map(|(_, y, pc, _)| loss(*pc, *y)).sum::<f64>()
+            / bel_items.len() as f64,
+        bel_floor,
+        train_rate,
+        gate_rate,
+        a2_nll: a2_items.iter().map(|(_, y, p, _)| loss(*p, *y)).sum::<f64>()
+            / a2_items.len() as f64,
+        a2_ece: ece_of(&a2_items, 2),
+        d_nll_a2b,
+        d_nll_a2b_se,
+        c_nll: c_items.iter().map(|(_, y, p, _)| loss(*p, *y)).sum::<f64>()
+            / c_items.len() as f64,
+        c_ece: ece_of(&c_items, 2),
+        d_nll_cb,
+        d_nll_cb_se,
+        d_nll_cown,
+        selected: sel.clone(),
+        cal_nll: cal_items.iter().map(|(_, y, p, _)| loss(*p, *y)).sum::<f64>()
+            / cal_items.len() as f64,
+        cal_ece: ece_of(&cal_items, 2),
+        d_cal_b,
+        d_cal_b_se,
+        d_cal_own,
+        cal_bytes: cal.first().map(|c| c.bytes()).unwrap_or(0),
+        w_joint,
+        jg_model,
+        jg_indep,
+        jg_base,
+        viol_joint,
+        cal_event,
+        gate_event,
+        observed_co,
+        auc_j,
+        auc_i,
+        tau_cov,
+        tau_err_acc,
+        tau_err_esc,
+        curve,
+        pref_b: pref.b,
+        pref_train_nll: pref_train,
+        pref_hold_nll: pref_hold,
+        pref_untrained_nll: pref_untrained,
+        pref_uniform_nll: pref_uniform,
+        pref_agree: pref_agree,
+        pref_chance: pref_chance,
+        pref_items_train: pref_items.len(),
+        pref_items_test: pref_test.len(),
+        pref_bytes,
+        pref_id_b: pref_id.b,
+        pref_id_c: pref_id.c,
+        pref_id_train_nll: pref_id_train,
+        pref_id_hold_nll: pref_id_hold,
+        pref_id_shuf_nll: pref_id_shuf,
+        pref_id_agree: pref_id_agree,
+        pref_id_bytes: pref_id.bytes(),
+        pref_id_span,
+        pref_peer_tied,
+        pref_peer_b: pref_peer.b,
+        pref_peer_hold_nll: pref_peer_hold,
+        pref_peer_shuf_nll: pref_peer_shuf,
+        pref_peer_agree: pref_peer_agree,
+        pref_cont_b: pref_cont.b,
+        pref_cont_hold_nll: pref_cont_hold,
+        pref_cont_shuf_nll: pref_cont_shuf,
+        pref_cont_agree: pref_cont_agree,
+        pref_cont_fit_tied: pref_cont_fit_tied,
+        pref_cont_tied: pref_cont_tied,
+        weak,
+        nonfit,
+
+        d_nll_bel,
+        d_nll_bel_se,
+        bonly_ece: ece_of(&bonly_items, 2),
+        bonly_nll: bonly_items.iter().map(|(_, y, pc, _)| loss(*pc, *y)).sum::<f64>()
+            / bonly_items.len() as f64,
+        d_nll_bonly,
+        d_nll_ab,
+        d_nll_ab_se,
+    })
+}
+
+/// A weak-base preference arm's aggregate row: every mean and every paired
+/// difference a gate reads. `which = 0` is Stage 13's arm, `1` is Stage 14's.
+struct ArmStats {
+    base_acc: (f64, f64),
+    member_acc: (f64, f64),
+    conf_b: (f64, f64),
+    conf_train: (f64, f64),
+    conf_hold: (f64, f64),
+    conf_untrained: (f64, f64),
+    conf_shuf: (f64, f64),
+    conf_agree: (f64, f64),
+    cont_b: (f64, f64),
+    cont_hold: (f64, f64),
+    cont_untrained: (f64, f64),
+    cont_shuf: (f64, f64),
+    cont_agree: (f64, f64),
+    conf_tied: (f64, f64),
+    cont_tied: (f64, f64),
+    conf_test_tied: (f64, f64),
+    cont_test_tied: (f64, f64),
+    hold_b: (f64, f64),
+    hold_b_min: (f64, f64),
+    hold_b_max: (f64, f64),
+    hold_nll: (f64, f64),
+    hold_untrained: (f64, f64),
+    hold_shuf: (f64, f64),
+    hold_agree: (f64, f64),
+    hold_tied: (f64, f64),
+    hold_items: (f64, f64),
+    hold_bad: (f64, f64),
+    hold_folds: (f64, f64),
+    d_a: (f64, f64),
+    d_b: (f64, f64),
+    d_c: (f64, f64),
+    d_d: (f64, f64),
+    d_e: (f64, f64),
+    d_f: (f64, f64),
+    d_g: (f64, f64),
+    d_h: (f64, f64),
+    d_i: (f64, f64),
+}
+
+fn arm_ref(r: &FamilyReading, which: usize) -> &PrefArm {
+    if which == 0 {
+        &r.weak
+    } else {
+        &r.nonfit
+    }
+}
+
+fn arm_stats(readings: &[FamilyReading], which: usize) -> ArmStats {
+    let col =
+        |f: &dyn Fn(&PrefArm) -> f64| -> Vec<f64> { readings.iter().map(|r| f(arm_ref(r, which))).collect() };
+    let m = |v: &Vec<f64>| mean_se(v);
+    let diff = |a: &Vec<f64>, b: &Vec<f64>| -> (f64, f64) {
+        let d: Vec<f64> = a.iter().zip(b).map(|(x, y)| x - y).collect();
+        mean_se(&d)
+    };
+    let uni = readings.iter().map(|r| r.pref_uniform_nll).collect::<Vec<f64>>();
+    let ch = readings.iter().map(|r| r.pref_chance).collect::<Vec<f64>>();
+    let conf_hold = col(&|a| a.conf_hold);
+    let conf_untrained = col(&|a| a.conf_untrained);
+    let cont_hold = col(&|a| a.cont_hold);
+    let cont_untrained = col(&|a| a.cont_untrained);
+    let cont_shuf = col(&|a| a.cont_shuf);
+    let cont_agree = col(&|a| a.cont_agree);
+    let hold_nll = col(&|a| a.hold_nll);
+    let hold_untrained = col(&|a| a.hold_untrained);
+    let hold_shuf = col(&|a| a.hold_shuf);
+    let hold_agree = col(&|a| a.hold_agree);
+    ArmStats {
+        base_acc: m(&col(&|a| a.base_acc)),
+        member_acc: m(&col(&|a| a.member_acc)),
+        conf_b: m(&col(&|a| a.conf_b)),
+        conf_train: m(&col(&|a| a.conf_train)),
+        conf_hold: m(&conf_hold),
+        conf_untrained: m(&conf_untrained),
+        conf_shuf: m(&col(&|a| a.conf_shuf)),
+        conf_agree: m(&col(&|a| a.conf_agree)),
+        cont_b: m(&col(&|a| a.cont_b)),
+        cont_hold: m(&cont_hold),
+        cont_untrained: m(&cont_untrained),
+        cont_shuf: m(&cont_shuf),
+        cont_agree: m(&cont_agree),
+        conf_tied: m(&col(&|a| a.conf_tied)),
+        cont_tied: m(&col(&|a| a.cont_tied)),
+        conf_test_tied: m(&col(&|a| a.conf_test_tied)),
+        cont_test_tied: m(&col(&|a| a.cont_test_tied)),
+        hold_b: m(&col(&|a| a.hold_b)),
+        hold_b_min: m(&col(&|a| a.hold_b_min)),
+        hold_b_max: m(&col(&|a| a.hold_b_max)),
+        hold_nll: m(&hold_nll),
+        hold_untrained: m(&hold_untrained),
+        hold_shuf: m(&hold_shuf),
+        hold_agree: m(&hold_agree),
+        hold_tied: m(&col(&|a| a.hold_tied)),
+        hold_items: m(&col(&|a| a.hold_items)),
+        hold_bad: m(&col(&|a| a.hold_bad)),
+        hold_folds: m(&col(&|a| a.hold_folds)),
+        d_a: diff(&uni, &conf_hold),
+        d_b: diff(&conf_untrained, &conf_hold),
+        d_c: diff(&cont_untrained, &cont_hold),
+        d_d: diff(&cont_shuf, &cont_hold),
+        d_e: diff(&cont_agree, &ch),
+        d_f: diff(&hold_untrained, &hold_nll),
+        d_g: diff(&hold_shuf, &hold_nll),
+        d_h: diff(&uni, &hold_nll),
+        d_i: diff(&hold_agree, &ch),
+    }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let started = std::time::Instant::now();
+    let mask = PairMask::new(MEMBERS);
+    let refusal = check_pair(0, 0);
+    println!(
+        "Stage 7 — M={MEMBERS}, mask pairs={}, self-pair refusal: {}",
+        mask.pairs().len(),
+        match &refusal {
+            Ok(()) => "ok".to_string(),
+            Err(e) => e.to_string(),
+        }
+    );
+
+    let mut readings = Vec::new();
+    for &family in &FAMILIES {
+        readings.push(run_family(family)?);
+    }
+    for r in &readings {
+        println!(
+            "family {}: ECE cross {:.4} own {:.4} | NLL cross {:.4} own {:.4} | dNLL {:.4}±{:.4} | J Brier model {:.4} indep {:.4} base {:.4} | w {:.3} | viol {} | RL ECE {:.4} NLL {:.4} dNLL {:.4} | leak self {:.4}/{:.4} cross {:.4}/{:.4}",
+            r.family,
+            r.ece_cross,
+            r.ece_own,
+            r.nll_cross,
+            r.nll_own,
+            r.d_nll,
+            r.d_nll_se,
+            r.j_brier_model,
+            r.j_brier_indep,
+            r.j_brier_base,
+            r.w_fit,
+            r.violations,
+            r.ece_cross_rl,
+            r.nll_cross_rl,
+            r.d_nll_rl,
+            r.self_nll_sup,
+            r.self_nll_rl,
+            r.cross_nll_leak_sup,
+            r.cross_nll_leak_rl
+        );
+        println!(
+            "  stage 7b: belief ECE {:.4} NLL {:.4} dNLL {:.4}±{:.4} | recal-only ECE {:.4} NLL {:.4} dNLL {:.4} | A vs B {:.4}±{:.4}",
+            r.bel_ece,
+            r.bel_nll,
+            r.d_nll_bel,
+            r.d_nll_bel_se,
+            r.bonly_ece,
+            r.bonly_nll,
+            r.d_nll_bonly,
+            r.d_nll_ab,
+            r.d_nll_ab_se
+        );
+    }
+
+    let agg = |f: &dyn Fn(&FamilyReading) -> f64| {
+        let v: Vec<f64> = readings.iter().map(f).collect();
+        mean_se(&v)
+    };
+    let ece_cross = agg(&|r| r.ece_cross);
+    let nll_cross = agg(&|r| r.nll_cross);
+    let nll_own = agg(&|r| r.nll_own);
+    let d_nll = agg(&|r| r.d_nll);
+    let j_model = agg(&|r| r.j_brier_model);
+    let j_indep = agg(&|r| r.j_brier_indep);
+    let j_base = agg(&|r| r.j_brier_base);
+    let ece_rl = agg(&|r| r.ece_cross_rl);
+    let d_nll_rl = agg(&|r| r.d_nll_rl);
+    let w_fit = agg(&|r| r.w_fit);
+    let violations: usize = readings.iter().map(|r| r.violations).sum();
+    let bytes = readings.first().map(|r| r.evaluator_bytes).unwrap_or(0);
+
+    let g9a = ece_cross.0 <= 0.05 && d_nll.0 < 0.0 && d_nll.0.abs() >= 2.0 * d_nll.1;
+    let g9b = refusal.is_err() && mask.pairs().iter().all(|(j, p)| j != p);
+    let paired_se = |a: &dyn Fn(&FamilyReading) -> f64, b: &dyn Fn(&FamilyReading) -> f64| {
+        let d: Vec<f64> = readings.iter().map(|r| a(r) - b(r)).collect();
+        mean_se(&d).1
+    };
+    let g9c = violations == 0
+        && j_indep.0 - j_model.0
+            >= 2.0 * paired_se(&|r| r.j_brier_indep, &|r| r.j_brier_model)
+        && j_base.0 - j_model.0 >= 2.0 * paired_se(&|r| r.j_brier_base, &|r| r.j_brier_model);
+    let g9d = d_nll_rl.0 < 0.0 && d_nll_rl.0.abs() >= 2.0 * d_nll_rl.1 && ece_rl.0 < ece_cross.0;
+    let rl_off_gain = agg(&|r| r.nll_cross - r.nll_cross_rl).0;
+    let rl_self_gain = agg(&|r| r.self_nll_sup - r.self_nll_rl).0;
+    let g9e = rl_off_gain >= rl_self_gain - 1e-6;
+
+    // Stage 7b (declared 2026-12-12i): belief-aware evaluator vs the
+    // recalibration-only comparator.
+    let bel_ece = agg(&|r| r.bel_ece);
+    let bel_nll = agg(&|r| r.bel_nll);
+    let d_nll_bel = agg(&|r| r.d_nll_bel);
+    let bonly_ece = agg(&|r| r.bonly_ece);
+    let bonly_nll = agg(&|r| r.bonly_nll);
+    let d_nll_bonly = agg(&|r| r.d_nll_bonly);
+    let d_nll_ab = agg(&|r| r.d_nll_ab);
+    let bel_floor = agg(&|r| r.bel_floor);
+    let train_rate = agg(&|r| r.train_rate);
+    let gate_rate = agg(&|r| r.gate_rate);
+    let classes_present = train_rate.0 >= 0.05 && gate_rate.0 >= 0.05;
+    let fits = classes_present
+        && bel_nll.0 <= bel_floor.0 + 1e-9
+        && bonly_nll.0 <= bel_floor.0 + 1e-9;
+    let g9f = fits
+        && d_nll_bel.0 < 0.0
+        && d_nll_bel.0.abs() >= 2.0 * d_nll_bel.1
+        && bel_ece.0 <= 0.05;
+    let g9g = fits && d_nll_ab.0 < 0.0 && d_nll_ab.0.abs() >= 2.0 * d_nll_ab.1;
+
+    // Stage 7e: both arms on 7d's rows, gated against arm B.
+    let a2_nll = agg(&|r| r.a2_nll);
+    let a2_ece = agg(&|r| r.a2_ece);
+    let d_a2b = agg(&|r| r.d_nll_a2b);
+    let c_nll = agg(&|r| r.c_nll);
+    let c_ece = agg(&|r| r.c_ece);
+    let d_cb = agg(&|r| r.d_nll_cb);
+    let d_cown = agg(&|r| r.d_nll_cown);
+    let a2_fits = a2_nll.0 <= bel_floor.0 + 1e-9;
+    let c_fits = c_nll.0 <= bel_floor.0 + 1e-9;
+    let g9h = a2_fits && d_a2b.0 <= -2.0 * d_a2b.1;
+    let g9i = c_fits && d_cb.0 <= -2.0 * d_cb.1;
+
+    // Stage 7f: the shipped calibrator must not be worse than the measured arm B.
+    let cal_nll = agg(&|r| r.cal_nll);
+    let cal_ece = agg(&|r| r.cal_ece);
+    let d_cal_b = agg(&|r| r.d_cal_b);
+    let d_cal_own = agg(&|r| r.d_cal_own);
+    let cal_bytes = readings.first().map(|r| r.cal_bytes).unwrap_or(0);
+    let g9j = d_cal_b.0 <= 1e-9 && d_cal_own.0 < 0.0 && cal_bytes == 16;
+
+    // Stage 7g: the joint event on the healthy rows.
+    let jg_model = agg(&|r| r.jg_model);
+    let jg_indep = agg(&|r| r.jg_indep);
+    let jg_base = agg(&|r| r.jg_base);
+    let w_joint = agg(&|r| r.w_joint);
+    let viol_joint: usize = readings.iter().map(|r| r.viol_joint).sum();
+    let cal_event = agg(&|r| r.cal_event);
+    let gate_event = agg(&|r| r.gate_event);
+    let observed_co = agg(&|r| r.observed_co);
+    let g9k = viol_joint == 0
+        && jg_base.0 - jg_model.0
+            >= 2.0 * paired_se(&|r| r.jg_base, &|r| r.jg_model);
+    let g9l = w_joint.0 <= 1e-9
+        || jg_indep.0 - jg_model.0 >= 2.0 * paired_se(&|r| r.jg_indep, &|r| r.jg_model);
+
+    // Stage 7i: the review gate.
+    let auc_j = agg(&|r| r.auc_j);
+    let auc_i = agg(&|r| r.auc_i);
+    let tau_cov = agg(&|r| r.tau_cov);
+    let tau_err_acc = agg(&|r| r.tau_err_acc);
+    let tau_err_esc = agg(&|r| r.tau_err_esc);
+    let g9n = auc_j.0 - 0.5 >= 2.0 * auc_j.1;
+    let g9o = auc_j.0 - auc_i.0 >= 2.0 * paired_se(&|r| r.auc_j, &|r| r.auc_i);
+
+    println!("\nAggregate (mean ± se over 3 families):");
+    println!(
+        "  G9a ECE cross {:.4}±{:.4} (<= 0.05), NLL cross {:.4} own {:.4}, dNLL {:.4}±{:.4}",
+        ece_cross.0, ece_cross.1, nll_cross.0, nll_own.0, d_nll.0, d_nll.1
+    );
+    println!("  G9b self-pair refused {refusal:?}, mask pairs {}", mask.pairs().len());
+    println!(
+        "  G9c J Brier model {:.4} indep {:.4} base {:.4}, violations {violations}, w {:.3}±{:.3}",
+        j_model.0, j_indep.0, j_base.0, w_fit.0, w_fit.1
+    );
+    println!(
+        "  G9d RL vs supervised: dNLL {:.4}±{:.4}, ECE {:.4} vs {:.4}",
+        d_nll_rl.0, d_nll_rl.1, ece_rl.0, ece_cross.0
+    );
+    println!("  G9e RL off-diagonal gain {rl_off_gain:.4} vs self-pair gain {rl_self_gain:.4}");
+    println!(
+        "  G9f belief-aware: ECE {:.4}±{:.4} (<= 0.05), NLL {:.4}, dNLL {:.4}±{:.4}, base-rate floor {:.4} (fits: {fits})",
+        bel_ece.0, bel_ece.1, bel_nll.0, d_nll_bel.0, d_nll_bel.1, bel_floor.0
+    );
+    println!(
+        "  G9g recalibration-only: ECE {:.4}, NLL {:.4}, dNLL {:.4}±{:.4}; arm A vs arm B {:.4}±{:.4}",
+        bonly_ece.0, bonly_nll.0, d_nll_bonly.0, d_nll_bonly.1, d_nll_ab.0, d_nll_ab.1
+    );
+    println!(
+        "  row label rates: train {:.4} (cal rows), gate {:.4} (test rows); fits: {fits}",
+        train_rate.0, gate_rate.0
+    );
+    println!(
+        "  G9h stage-7 features on 7d rows: ECE {:.4}, NLL {:.4}, fits {a2_fits}, A' vs B {:.4}±{:.4}",
+        a2_ece.0, a2_nll.0, d_a2b.0, d_a2b.1
+    );
+    println!(
+        "  G9i capacity-controlled prompt arm: ECE {:.4}, NLL {:.4}, fits {c_fits}, C vs B {:.4}±{:.4}, C vs own {:.4}",
+        c_ece.0, c_nll.0, d_cb.0, d_cb.1, d_cown.0
+    );
+    println!("  selected prompt coordinates: {:?}", readings[0].selected);
+    println!(
+        "  G9j calibrator: ECE {:.4}, NLL {:.4}, vs arm B {:.4}±{:.4}, vs own {:.4}, bytes {cal_bytes}",
+        cal_ece.0, cal_nll.0, d_cal_b.0, d_cal_b.1, d_cal_own.0
+    );
+    println!(
+        "  G9k/G9l joint event: Brier model {:.4} indep {:.4} base {:.4}, w {:.3}±{:.3}, violations {viol_joint}",
+        jg_model.0, jg_indep.0, jg_base.0, w_joint.0, w_joint.1
+    );
+    println!(
+        "  events: calibration {:.4}, gate {:.4}, observed co-correctness {:.4}",
+        cal_event.0, gate_event.0, observed_co.0
+    );
+    println!(
+        "  G9n/G9o review gate: AUC J {:.4}±{:.4} indep {:.4}, coverage@0.9 {:.4}, error accepted {:.4} escalated {:.4}",
+        auc_j.0, auc_j.1, auc_i.0, tau_cov.0, tau_err_acc.0, tau_err_esc.0
+    );
+    println!("  evaluator bytes per member {bytes}, ensemble {}", bytes * MEMBERS);
+    println!(
+        "  verdict: G9a {} G9b {} G9c {} G9d {} G9e {}",
+        pass(g9a),
+        pass(g9b),
+        pass(g9c),
+        pass(g9d),
+        pass(g9e)
+    );
+    println!(
+        "  stage 7b verdict: G9f {} G9g {} G9h {} G9i {} G9j {} G9k {} G9l {} G9n {} G9o {}",
+        pass(g9f),
+        pass(g9g),
+        pass(g9h),
+        pass(g9i),
+        pass(g9j),
+        pass(g9k),
+        pass(g9l),
+        pass(g9n),
+        pass(g9o)
+    );
+
+    std::fs::create_dir_all("logs/pcnl_hap_gates")?;
+    let mut f = File::create("logs/pcnl_hap_gates/cross_eval.ndjson")?;
+    for r in &readings {
+        let row = serde_json::json!({
+            "kind": "XEVAL_ROW",
+            "family": r.family,
+            "members": MEMBERS,
+            "ece_cross": r.ece_cross,
+            "ece_own": r.ece_own,
+            "nll_cross": r.nll_cross,
+            "nll_own": r.nll_own,
+            "d_nll": r.d_nll,
+            "d_nll_se": r.d_nll_se,
+            "j_brier_model": r.j_brier_model,
+            "j_brier_indep": r.j_brier_indep,
+            "j_brier_base": r.j_brier_base,
+            "w_fit": r.w_fit,
+            "coherence_violations": r.violations,
+            "ece_cross_rl": r.ece_cross_rl,
+            "nll_cross_rl": r.nll_cross_rl,
+            "d_nll_rl": r.d_nll_rl,
+            "self_nll_sup": r.self_nll_sup,
+            "self_nll_rl": r.self_nll_rl,
+            "cross_nll_leak_sup": r.cross_nll_leak_sup,
+            "cross_nll_leak_rl": r.cross_nll_leak_rl,
+            "evaluator_bytes": r.evaluator_bytes,
+        });
+        writeln!(f, "{row}")?;
+    }
+    let verdict = serde_json::json!({
+        "kind": "XEVAL_VERDICT",
+        "members": MEMBERS,
+        "splits": ["ID"],
+        "g9a": g9a,
+        "g9b": g9b,
+        "g9c": g9c,
+        "g9d": g9d,
+        "g9e": g9e,
+        "ece_cross": ece_cross.0,
+        "ece_cross_se": ece_cross.1,
+        "d_nll": d_nll.0,
+        "d_nll_se": d_nll.1,
+        "j_brier_model": j_model.0,
+        "j_brier_indep": j_indep.0,
+        "j_brier_base": j_base.0,
+        "coherence_violations": violations,
+        "w_fit": w_fit.0,
+        "d_nll_rl": d_nll_rl.0,
+        "d_nll_rl_se": d_nll_rl.1,
+        "rl_off_gain": rl_off_gain,
+        "rl_self_gain": rl_self_gain,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(f, "{verdict}")?;
+    println!("\nwrote logs/pcnl_hap_gates/cross_eval.ndjson");
+
+    // Stage 7b keeps its own log so Stage 7's rows stay replayed, not edited.
+    let mut fb = File::create("logs/pcnl_hap_gates/cross_eval_belief_rows.ndjson")?;
+    for r in &readings {
+        let row = serde_json::json!({
+            "kind": "XEVALD_ROW",
+            "family": r.family,
+            "members": MEMBERS,
+            "arm": "belief_aware",
+            "nll_own": r.nll_own,
+            "bel_ece": r.bel_ece,
+            "bel_nll": r.bel_nll,
+            "base_rate_nll": r.bel_floor,
+            "train_rate": r.train_rate,
+            "gate_rate": r.gate_rate,
+            "d_nll_bel": r.d_nll_bel,
+            "d_nll_bel_se": r.d_nll_bel_se,
+            "bonly_ece": r.bonly_ece,
+            "bonly_nll": r.bonly_nll,
+            "d_nll_bonly": r.d_nll_bonly,
+            "d_nll_ab": r.d_nll_ab,
+            "d_nll_ab_se": r.d_nll_ab_se,
+        });
+        writeln!(fb, "{row}")?;
+    }
+    let verdict_b = serde_json::json!({
+        "kind": "XEVALD_VERDICT",
+        "members": MEMBERS,
+        "splits": ["ID"],
+        "g9b": g9b,
+        "g9f": g9f,
+        "g9g": g9g,
+        "bel_ece": bel_ece.0,
+        "bel_ece_se": bel_ece.1,
+        "bel_nll": bel_nll.0,
+        "base_rate_nll": bel_floor.0,
+        "train_rate": train_rate.0,
+        "gate_rate": gate_rate.0,
+        "fits": fits,
+        "d_nll_bel": d_nll_bel.0,
+        "d_nll_bel_se": d_nll_bel.1,
+        "bonly_ece": bonly_ece.0,
+        "bonly_nll": bonly_nll.0,
+        "d_nll_bonly": d_nll_bonly.0,
+        "d_nll_ab": d_nll_ab.0,
+        "d_nll_ab_se": d_nll_ab.1,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fb, "{verdict_b}")?;
+    println!("wrote logs/pcnl_hap_gates/cross_eval_belief_rows.ndjson");
+
+    // Stage 7e keeps its own log.
+    let mut fp = File::create("logs/pcnl_hap_gates/cross_eval_prompt.ndjson")?;
+    for r in &readings {
+        let row = serde_json::json!({
+            "kind": "XEVALE_ROW",
+            "family": r.family,
+            "members": MEMBERS,
+            "selected": r.selected,
+            "base_rate_nll": r.bel_floor,
+            "nll_own": r.nll_own,
+            "bonly_nll": r.bonly_nll,
+            "a2_nll": r.a2_nll,
+            "a2_ece": r.a2_ece,
+            "d_nll_a2b": r.d_nll_a2b,
+            "d_nll_a2b_se": r.d_nll_a2b_se,
+            "c_nll": r.c_nll,
+            "c_ece": r.c_ece,
+            "d_nll_cb": r.d_nll_cb,
+            "d_nll_cb_se": r.d_nll_cb_se,
+            "d_nll_cown": r.d_nll_cown,
+        });
+        writeln!(fp, "{row}")?;
+    }
+    let verdict_e = serde_json::json!({
+        "kind": "XEVALE_VERDICT",
+        "members": MEMBERS,
+        "splits": ["ID"],
+        "g9b": g9b,
+        "g9h": g9h,
+        "g9i": g9i,
+        "base_rate_nll": bel_floor.0,
+        "a2_nll": a2_nll.0,
+        "a2_ece": a2_ece.0,
+        "a2_fits": a2_fits,
+        "d_nll_a2b": d_a2b.0,
+        "d_nll_a2b_se": d_a2b.1,
+        "c_nll": c_nll.0,
+        "c_ece": c_ece.0,
+        "c_fits": c_fits,
+        "d_nll_cb": d_cb.0,
+        "d_nll_cb_se": d_cb.1,
+        "d_nll_cown": d_cown.0,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fp, "{verdict_e}")?;
+    println!("wrote logs/pcnl_hap_gates/cross_eval_prompt.ndjson");
+
+    // Stage 7f keeps its own log.
+    let mut fc = File::create("logs/pcnl_hap_gates/cross_eval_calibrator.ndjson")?;
+    for r in &readings {
+        let row = serde_json::json!({
+            "kind": "XEVALF_ROW",
+            "family": r.family,
+            "members": MEMBERS,
+            "base_rate_nll": r.bel_floor,
+            "nll_own": r.nll_own,
+            "bonly_nll": r.bonly_nll,
+            "cal_nll": r.cal_nll,
+            "cal_ece": r.cal_ece,
+            "d_nll_cal_b": r.d_cal_b,
+            "d_nll_cal_b_se": r.d_cal_b_se,
+            "d_nll_cal_own": r.d_cal_own,
+            "cal_bytes": r.cal_bytes,
+        });
+        writeln!(fc, "{row}")?;
+    }
+    let verdict_f = serde_json::json!({
+        "kind": "XEVALF_VERDICT",
+        "members": MEMBERS,
+        "splits": ["ID"],
+        "g9b": g9b,
+        "g9j": g9j,
+        "cal_nll": cal_nll.0,
+        "cal_ece": cal_ece.0,
+        "d_nll_cal_b": d_cal_b.0,
+        "d_nll_cal_b_se": d_cal_b.1,
+        "d_nll_cal_own": d_cal_own.0,
+        "cal_bytes": cal_bytes,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fc, "{verdict_f}")?;
+    println!("wrote logs/pcnl_hap_gates/cross_eval_calibrator.ndjson");
+
+    // Stage 7g keeps its own log.
+    let mut fg = File::create("logs/pcnl_hap_gates/cross_eval_joint.ndjson")?;
+    for r in &readings {
+        let row = serde_json::json!({
+            "kind": "XEVALG_ROW",
+            "family": r.family,
+            "members": MEMBERS,
+            "j_brier_model": r.jg_model,
+            "j_brier_indep": r.jg_indep,
+            "j_brier_base": r.jg_base,
+            "w_joint": r.w_joint,
+            "coherence_violations": r.viol_joint,
+            "cal_event": r.cal_event,
+            "gate_event": r.gate_event,
+            "observed_co": r.observed_co,
+            "auc_j": r.auc_j,
+            "auc_indep": r.auc_i,
+            "tau_coverage": r.tau_cov,
+            "tau_error_accepted": r.tau_err_acc,
+            "tau_error_escalated": r.tau_err_esc,
+        });
+        writeln!(fg, "{row}")?;
+    }
+    let verdict_g = serde_json::json!({
+        "kind": "XEVALG_VERDICT",
+        "members": MEMBERS,
+        "splits": ["ID"],
+        "g9b": g9b,
+        "g9k": g9k,
+        "g9l": g9l,
+        "j_brier_model": jg_model.0,
+        "j_brier_indep": jg_indep.0,
+        "j_brier_base": jg_base.0,
+        "w_joint": w_joint.0,
+        "coherence_violations": viol_joint,
+        "cal_event": cal_event.0,
+        "gate_event": gate_event.0,
+        "observed_co": observed_co.0,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fg, "{verdict_g}")?;
+    println!("wrote logs/pcnl_hap_gates/cross_eval_joint.ndjson");
+
+    // Stage 7i keeps its own log; the sets are 7g's, so no new draws.
+    let mut fgt = File::create("logs/pcnl_hap_gates/cross_eval_gate.ndjson")?;
+    for r in &readings {
+        let row = serde_json::json!({
+            "kind": "XVGATE_ROW",
+            "family": r.family,
+            "members": MEMBERS,
+            "auc_j": r.auc_j,
+            "auc_indep": r.auc_i,
+            "tau": 0.9,
+            "tau_coverage": r.tau_cov,
+            "tau_error_accepted": r.tau_err_acc,
+            "tau_error_escalated": r.tau_err_esc,
+            "w_joint": r.w_joint,
+        });
+        writeln!(fgt, "{row}")?;
+    }
+    let verdict_gt = serde_json::json!({
+        "kind": "XVGATE_VERDICT",
+        "members": MEMBERS,
+        "splits": ["ID"],
+        "g9n": g9n,
+        "g9o": g9o,
+        "auc_j": auc_j.0,
+        "auc_indep": auc_i.0,
+        "tau": 0.9,
+        "tau_coverage": tau_cov.0,
+        "tau_error_accepted": tau_err_acc.0,
+        "tau_error_escalated": tau_err_esc.0,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fgt, "{verdict_gt}")?;
+    println!("wrote logs/pcnl_hap_gates/cross_eval_gate.ndjson");
+
+    // Stage 9: preference evaluation. G9r/G9s compare the fitted map with uniform and
+    // with the untrained map; G9t asks whether it picks the judge's favourite more often
+    // than chance.
+    let pref_hold = agg(&|r| r.pref_hold_nll);
+    let pref_untrained = agg(&|r| r.pref_untrained_nll);
+    let pref_uniform = agg(&|r| r.pref_uniform_nll);
+    let pref_b = agg(&|r| r.pref_b);
+    let pref_agree = agg(&|r| r.pref_agree);
+    let pref_chance = agg(&|r| r.pref_chance);
+    let g9r = pref_uniform.0 - pref_hold.0
+        >= 2.0 * paired_se(&|r| r.pref_uniform_nll, &|r| r.pref_hold_nll);
+    let g9s = pref_untrained.0 - pref_hold.0
+        >= 2.0 * paired_se(&|r| r.pref_untrained_nll, &|r| r.pref_hold_nll);
+    let g9t = pref_agree.0 - pref_chance.0
+        >= 2.0 * paired_se(&|r| r.pref_agree, &|r| r.pref_chance);
+    println!(
+        "  Stage 9 preference: b {:.3}±{:.3}, NLL {:.4}±{:.4} untrained {:.4} uniform {:.4}, agree {:.4}±{:.4} chance {:.4}",
+        pref_b.0, pref_b.1, pref_hold.0, pref_hold.1, pref_untrained.0, pref_uniform.0,
+        pref_agree.0, pref_agree.1, pref_chance.0
+    );
+    println!(
+        "  Stage 9 verdict: G9r {} G9s {} G9t {}",
+        pass(g9r),
+        pass(g9s),
+        pass(g9t)
+    );
+
+    // Stage 10: the answer-identity feature, and the shuffled-target refit that takes
+    // G9r's place. G10a uniform, G10b Stage 9's one-feature map, G10c the refit,
+    // G10d top-1 agreement.
+    let pref_id_hold = agg(&|r| r.pref_id_hold_nll);
+    let pref_id_train = agg(&|r| r.pref_id_train_nll);
+    let pref_id_shuf = agg(&|r| r.pref_id_shuf_nll);
+    let pref_id_agree = agg(&|r| r.pref_id_agree);
+    let pref_id_b = agg(&|r| r.pref_id_b);
+    let pref_id_c = agg(&|r| r.pref_id_c);
+    let g10a = pref_uniform.0 - pref_id_hold.0
+        >= 2.0 * paired_se(&|r| r.pref_uniform_nll, &|r| r.pref_id_hold_nll);
+    let g10b = pref_hold.0 - pref_id_hold.0
+        >= 2.0 * paired_se(&|r| r.pref_hold_nll, &|r| r.pref_id_hold_nll);
+    let g10c = pref_id_shuf.0 - pref_id_hold.0
+        >= 2.0 * paired_se(&|r| r.pref_id_shuf_nll, &|r| r.pref_id_hold_nll);
+    let g10d = pref_id_agree.0 - pref_chance.0
+        >= 2.0 * paired_se(&|r| r.pref_id_agree, &|r| r.pref_chance);
+    println!(
+        "  Stage 10 identity: b {:.3}±{:.3} c {:.3}±{:.3}, NLL {:.4}±{:.4} (train {:.4}) one-feature {:.4} shuffled {:.4} uniform {:.4}, agree {:.4}±{:.4}",
+        pref_id_b.0,
+        pref_id_b.1,
+        pref_id_c.0,
+        pref_id_c.1,
+        pref_id_hold.0,
+        pref_id_hold.1,
+        pref_id_train.0,
+        pref_hold.0,
+        pref_id_shuf.0,
+        pref_uniform.0,
+        pref_id_agree.0,
+        pref_id_agree.1
+    );
+    println!(
+        "  Stage 10 verdict: G10a {} G10b {} G10c {} G10d {}",
+        pass(g10a),
+        pass(g10b),
+        pass(g10c),
+        pass(g10d)
+    );
+
+    // Stage 11: the answer's peer support. G11a uniform, G11b Stage 9's proposer
+    // confidence, G11c the shuffled-target refit, G11d top-1 agreement.
+    let pref_peer_hold = agg(&|r| r.pref_peer_hold_nll);
+    let pref_peer_shuf = agg(&|r| r.pref_peer_shuf_nll);
+    let pref_peer_agree = agg(&|r| r.pref_peer_agree);
+    let pref_peer_b = agg(&|r| r.pref_peer_b);
+    let g11a = pref_uniform.0 - pref_peer_hold.0
+        >= 2.0 * paired_se(&|r| r.pref_uniform_nll, &|r| r.pref_peer_hold_nll);
+    let g11b = pref_hold.0 - pref_peer_hold.0
+        >= 2.0 * paired_se(&|r| r.pref_hold_nll, &|r| r.pref_peer_hold_nll);
+    let g11c = pref_peer_shuf.0 - pref_peer_hold.0
+        >= 2.0 * paired_se(&|r| r.pref_peer_shuf_nll, &|r| r.pref_peer_hold_nll);
+    let g11d = pref_peer_agree.0 - pref_chance.0
+        >= 2.0 * paired_se(&|r| r.pref_peer_agree, &|r| r.pref_chance);
+    println!(
+        "  Stage 11 peer: b {:.3}±{:.3}, NLL {:.4}±{:.4} one-feature {:.4} shuffled {:.4} uniform {:.4}, agree {:.4}±{:.4}, tied {:.3}",
+        pref_peer_b.0,
+        pref_peer_b.1,
+        pref_peer_hold.0,
+        pref_peer_hold.1,
+        pref_hold.0,
+        pref_peer_shuf.0,
+        pref_uniform.0,
+        pref_peer_agree.0,
+        pref_peer_agree.1,
+        agg(&|r| r.pref_peer_tied).0
+    );
+    println!(
+        "  Stage 11 verdict: G11a {} G11b {} G11c {} G11d {}",
+        pass(g11a),
+        pass(g11b),
+        pass(g11c),
+        pass(g11d)
+    );
+
+    // Stage 12: the answer's content — G12a uniform, G12b Stage 9's proposer
+    // confidence, G12c the shuffled-target refit, G12d top-1 agreement. Deviation
+    // (xv) applies: a gate needs `diff > 2 se` and `diff > 0`.
+    let pref_cont_hold = agg(&|r| r.pref_cont_hold_nll);
+    let pref_cont_shuf = agg(&|r| r.pref_cont_shuf_nll);
+    let pref_cont_agree = agg(&|r| r.pref_cont_agree);
+    let pref_cont_b = agg(&|r| r.pref_cont_b);
+    let d12a = pref_uniform.0 - pref_cont_hold.0;
+    let d12b = pref_hold.0 - pref_cont_hold.0;
+    let d12c = pref_cont_shuf.0 - pref_cont_hold.0;
+    let d12d = pref_cont_agree.0 - pref_chance.0;
+    let g12a = d12a > 0.0
+        && d12a > 2.0 * paired_se(&|r| r.pref_uniform_nll, &|r| r.pref_cont_hold_nll);
+    let g12b = d12b > 0.0
+        && d12b > 2.0 * paired_se(&|r| r.pref_hold_nll, &|r| r.pref_cont_hold_nll);
+    let g12c = d12c > 0.0
+        && d12c > 2.0 * paired_se(&|r| r.pref_cont_shuf_nll, &|r| r.pref_cont_hold_nll);
+    let g12d = d12d > 0.0
+        && d12d > 2.0 * paired_se(&|r| r.pref_cont_agree, &|r| r.pref_chance);
+    println!(
+        "  Stage 12 content: b {:.3}±{:.3}, NLL {:.4}±{:.4} one-feature {:.4} shuffled {:.4} uniform {:.4}, agree {:.4}±{:.4}, tied fit {:.3} test {:.3}",
+        pref_cont_b.0,
+        pref_cont_b.1,
+        pref_cont_hold.0,
+        pref_cont_hold.1,
+        pref_hold.0,
+        pref_cont_shuf.0,
+        pref_uniform.0,
+        pref_cont_agree.0,
+        pref_cont_agree.1,
+        agg(&|r| r.pref_cont_fit_tied).0,
+        agg(&|r| r.pref_cont_tied).0
+    );
+    println!(
+        "  Stage 12 verdict: G12a {} G12b {} G12c {} G12d {}",
+        pass(g12a),
+        pass(g12b),
+        pass(g12c),
+        pass(g12d)
+    );
+
+    // Stage 13 and Stage 14: the preference target on a base that does not fit the fit
+    // rows. The void clause is checked before any gate. Deviation (xv) applies.
+    let weak = arm_stats(&readings, 0);
+    let nonfit = arm_stats(&readings, 1);
+    let gate = |d: (f64, f64), void: bool| !void && d.0 > 0.0 && d.0 > 2.0 * d.1;
+    // The declared clause is exact: the *base* or a fully tied feature makes the arm
+    // void. Member accuracy is recorded but is not a void condition.
+    let weak_void = weak.base_acc.0 >= 1.0 || weak.conf_tied.0 >= 1.0 || weak.cont_tied.0 >= 1.0;
+    let nonfit_void =
+        nonfit.base_acc.0 >= 1.0 || nonfit.conf_tied.0 >= 1.0 || nonfit.cont_tied.0 >= 1.0;
+    let g13a = gate(weak.d_a, weak_void);
+    let g13b = gate(weak.d_b, weak_void);
+    let g13c = gate(weak.d_c, weak_void);
+    let g13d = gate(weak.d_d, weak_void);
+    let g13e = gate(weak.d_e, weak_void);
+    println!(
+        "  Stage 13 weak base: base acc {:.4} member acc {:.4}, void {}",
+        weak.base_acc.0, weak.member_acc.0, weak_void
+    );
+    println!(
+        "  Stage 13 confidence: b {:.3}±{:.3}, NLL {:.4}±{:.4} train {:.4} untrained {:.4} shuffled {:.4} uniform {:.4}, agree {:.4}±{:.4}, tied {:.3}",
+        weak.conf_b.0,
+        weak.conf_b.1,
+        weak.conf_hold.0,
+        weak.conf_hold.1,
+        weak.conf_train.0,
+        weak.conf_untrained.0,
+        weak.conf_shuf.0,
+        pref_uniform.0,
+        weak.conf_agree.0,
+        weak.conf_agree.1,
+        weak.conf_tied.0
+    );
+    println!(
+        "  Stage 13 content: b {:.3}±{:.3}, NLL {:.4}±{:.4} untrained {:.4} shuffled {:.4}, agree {:.4}±{:.4}, tied {:.3}",
+        weak.cont_b.0,
+        weak.cont_b.1,
+        weak.cont_hold.0,
+        weak.cont_hold.1,
+        weak.cont_untrained.0,
+        weak.cont_shuf.0,
+        weak.cont_agree.0,
+        weak.cont_agree.1,
+        weak.cont_tied.0
+    );
+    println!(
+        "  Stage 13 verdict: G13a {} G13b {} G13c {} G13d {} G13e {}",
+        pass(g13a),
+        pass(g13b),
+        pass(g13c),
+        pass(g13d),
+        pass(g13e)
+    );
+    let g14a = gate(nonfit.d_a, nonfit_void);
+    let g14b = gate(nonfit.d_b, nonfit_void);
+    let g14c = gate(nonfit.d_c, nonfit_void);
+    let g14d = gate(nonfit.d_d, nonfit_void);
+    let g14e = gate(nonfit.d_e, nonfit_void);
+    println!(
+        "  Stage 14 non-fitting members: base acc {:.4} member acc {:.4}, void {}",
+        nonfit.base_acc.0, nonfit.member_acc.0, nonfit_void
+    );
+    println!(
+        "  Stage 14 confidence: b {:.3}±{:.3}, NLL {:.4}±{:.4} train {:.4} untrained {:.4} shuffled {:.4} uniform {:.4}, agree {:.4}±{:.4}, tied {:.3} test {:.3}",
+        nonfit.conf_b.0,
+        nonfit.conf_b.1,
+        nonfit.conf_hold.0,
+        nonfit.conf_hold.1,
+        nonfit.conf_train.0,
+        nonfit.conf_untrained.0,
+        nonfit.conf_shuf.0,
+        pref_uniform.0,
+        nonfit.conf_agree.0,
+        nonfit.conf_agree.1,
+        nonfit.conf_tied.0,
+        nonfit.conf_test_tied.0
+    );
+    println!(
+        "  Stage 14 content: b {:.3}±{:.3}, NLL {:.4}±{:.4} untrained {:.4} shuffled {:.4}, agree {:.4}±{:.4}, tied {:.3} test {:.3}",
+        nonfit.cont_b.0,
+        nonfit.cont_b.1,
+        nonfit.cont_hold.0,
+        nonfit.cont_hold.1,
+        nonfit.cont_untrained.0,
+        nonfit.cont_shuf.0,
+        nonfit.cont_agree.0,
+        nonfit.cont_agree.1,
+        nonfit.cont_tied.0,
+        nonfit.cont_test_tied.0
+    );
+    println!(
+        "  Stage 14 verdict: G14a {} G14b {} G14c {} G14d {} G14e {}",
+        pass(g14a),
+        pass(g14b),
+        pass(g14c),
+        pass(g14d),
+        pass(g14e)
+    );
+
+    // Stage 15 (declared 2026-12-13g): the content map on a class it never saw.
+    let hold_void = nonfit.hold_bad.0 > 0.0 || nonfit.hold_items.0 <= 0.0;
+    let g15a = gate(nonfit.d_f, hold_void);
+    let g15b = gate(nonfit.d_g, hold_void);
+    let g15c = gate(nonfit.d_h, hold_void);
+    let g15d = gate(nonfit.d_i, hold_void);
+    println!(
+        "  Stage 15 class hold-out: folds {:.0}, items/fold {:.0}, refused {:.0}, void {}",
+        nonfit.hold_folds.0, nonfit.hold_items.0, nonfit.hold_bad.0, hold_void
+    );
+    println!(
+        "  Stage 15 content: b {:.3}±{:.3} range [{:.3}, {:.3}], NLL {:.4}±{:.4} untrained {:.4} shuffled {:.4} uniform {:.4}, agree {:.4}±{:.4}, tied {:.3}",
+        nonfit.hold_b.0,
+        nonfit.hold_b.1,
+        nonfit.hold_b_min.0,
+        nonfit.hold_b_max.0,
+        nonfit.hold_nll.0,
+        nonfit.hold_nll.1,
+        nonfit.hold_untrained.0,
+        nonfit.hold_shuf.0,
+        pref_uniform.0,
+        nonfit.hold_agree.0,
+        nonfit.hold_agree.1,
+        nonfit.hold_tied.0
+    );
+    println!(
+        "  Stage 15 verdict: G15a {} G15b {} G15c {} G15d {}",
+        pass(g15a),
+        pass(g15b),
+        pass(g15c),
+        pass(g15d)
+    );
+
+    // Stage 7j: the curve, with its two gates recomputed from the per-family rows.
+    let mut g9p = true;
+    let mut g9q = true;
+    for r in &readings {
+        let mut prev = f64::INFINITY;
+        for (_, _, err, _) in &r.curve {
+            if *err > prev + 1e-12 {
+                g9p = false;
+            }
+            prev = *err;
+        }
+        let bar = r
+            .curve
+            .iter()
+            .filter(|(_, _, err, _)| *err <= 0.02)
+            .map(|(_, cov, _, _)| *cov)
+            .fold(0.0f64, f64::max);
+        if bar < 0.5 {
+            g9q = false;
+        }
+        print!("  family {} curve:", r.family);
+        for (tau, cov, err, _) in &r.curve {
+            print!(" tau {tau:.2} cov {cov:.3} err {err:.4}");
+        }
+        println!();
+    }
+    println!(
+        "  G9p/G9q curve: non-increasing error {} bar 2% at >=50% coverage {}",
+        pass(g9p),
+        pass(g9q)
+    );
+    let mut fc = File::create("logs/pcnl_hap_gates/cross_eval_gate_curve.ndjson")?;
+    for r in &readings {
+        for (tau, cov, err, esc) in &r.curve {
+            let row = serde_json::json!({
+                "kind": "XVCURVE_ROW",
+                "family": r.family,
+                "members": MEMBERS,
+                "tau": tau,
+                "coverage": cov,
+                "error_accepted": err,
+                "error_escalated": esc,
+            });
+            writeln!(fc, "{row}")?;
+        }
+    }
+    let verdict_curve = serde_json::json!({
+        "kind": "XVCURVE_VERDICT",
+        "members": MEMBERS,
+        "splits": ["ID"],
+        "taus": TAUS,
+        "g9p": g9p,
+        "g9q": g9q,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fc, "{verdict_curve}")?;
+    println!("wrote logs/pcnl_hap_gates/cross_eval_gate_curve.ndjson");
+
+    // Stage 9 keeps its own log.
+    let mut fp = File::create("logs/pcnl_hap_gates/preference.ndjson")?;
+    for r in &readings {
+        let row = serde_json::json!({
+            "kind": "PREF_ROW",
+            "family": r.family,
+            "members": MEMBERS,
+            "map_b": r.pref_b,
+            "train_nll": r.pref_train_nll,
+            "holdout_nll": r.pref_hold_nll,
+            "untrained_nll": r.pref_untrained_nll,
+            "uniform_nll": r.pref_uniform_nll,
+            "agreement": r.pref_agree,
+            "chance": r.pref_chance,
+            "items_train": r.pref_items_train,
+            "items_test": r.pref_items_test,
+        });
+        writeln!(fp, "{row}")?;
+    }
+    let verdict_pref = serde_json::json!({
+        "kind": "PREF_VERDICT",
+        "members": MEMBERS,
+        "splits": ["ID"],
+        "g9r": g9r,
+        "g9s": g9s,
+        "g9t": g9t,
+        "map_b": pref_b.0,
+        "holdout_nll": pref_hold.0,
+        "untrained_nll": pref_untrained.0,
+        "uniform_nll": pref_uniform.0,
+        "agreement": pref_agree.0,
+        "chance": pref_chance.0,
+        "bytes": readings.first().map(|r| r.pref_bytes).unwrap_or(0),
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fp, "{verdict_pref}")?;
+    println!("wrote logs/pcnl_hap_gates/preference.ndjson");
+
+    // Stage 10 keeps its own log, so Stage 9's stays byte-identical.
+    let mut fi = File::create("logs/pcnl_hap_gates/preference_identity.ndjson")?;
+    for r in &readings {
+        let row = serde_json::json!({
+            "kind": "PREF_ID_ROW",
+            "family": r.family,
+            "members": MEMBERS,
+            "map_b": r.pref_id_b,
+            "map_c": r.pref_id_c,
+            "train_nll": r.pref_id_train_nll,
+            "holdout_nll": r.pref_id_hold_nll,
+            "one_feature_nll": r.pref_hold_nll,
+            "shuffled_nll": r.pref_id_shuf_nll,
+            "uniform_nll": r.pref_uniform_nll,
+            "agreement": r.pref_id_agree,
+            "chance": r.pref_chance,
+            "identity_span": r.pref_id_span,
+        });
+        writeln!(fi, "{row}")?;
+    }
+    let verdict_id = serde_json::json!({
+        "kind": "PREF_ID_VERDICT",
+        "members": MEMBERS,
+        "splits": ["ID"],
+        "g10a": g10a,
+        "g10b": g10b,
+        "g10c": g10c,
+        "g10d": g10d,
+        "map_b": pref_id_b.0,
+        "map_c": pref_id_c.0,
+        "holdout_nll": pref_id_hold.0,
+        "one_feature_nll": pref_hold.0,
+        "shuffled_nll": pref_id_shuf.0,
+        "uniform_nll": pref_uniform.0,
+        "agreement": pref_id_agree.0,
+        "chance": pref_chance.0,
+        "identity_span": agg(&|r| r.pref_id_span).0,
+        "bytes": readings.first().map(|r| r.pref_id_bytes).unwrap_or(0),
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fi, "{verdict_id}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_identity.ndjson");
+
+    // Stage 11 keeps its own log.
+    let mut fq = File::create("logs/pcnl_hap_gates/preference_peer.ndjson")?;
+    for r in &readings {
+        let row = serde_json::json!({
+            "kind": "PREF_PEER_ROW",
+            "family": r.family,
+            "members": MEMBERS,
+            "map_b": r.pref_peer_b,
+            "holdout_nll": r.pref_peer_hold_nll,
+            "one_feature_nll": r.pref_hold_nll,
+            "shuffled_nll": r.pref_peer_shuf_nll,
+            "uniform_nll": r.pref_uniform_nll,
+            "agreement": r.pref_peer_agree,
+            "chance": r.pref_chance,
+            "tied_share": r.pref_peer_tied,
+        });
+        writeln!(fq, "{row}")?;
+    }
+    let verdict_peer = serde_json::json!({
+        "kind": "PREF_PEER_VERDICT",
+        "members": MEMBERS,
+        "splits": ["ID"],
+        "g11a": g11a,
+        "g11b": g11b,
+        "g11c": g11c,
+        "g11d": g11d,
+        "map_b": pref_peer_b.0,
+        "holdout_nll": pref_peer_hold.0,
+        "one_feature_nll": pref_hold.0,
+        "shuffled_nll": pref_peer_shuf.0,
+        "uniform_nll": pref_uniform.0,
+        "agreement": pref_peer_agree.0,
+        "chance": pref_chance.0,
+        "tied_share": agg(&|r| r.pref_peer_tied).0,
+        "bytes": 8,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fq, "{verdict_peer}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_peer.ndjson");
+
+    // Stage 12 keeps its own log.
+    let mut fc = File::create("logs/pcnl_hap_gates/preference_content.ndjson")?;
+    for r in &readings {
+        let row = serde_json::json!({
+            "kind": "PREF_CONT_ROW",
+            "family": r.family,
+            "members": MEMBERS,
+            "map_b": r.pref_cont_b,
+            "holdout_nll": r.pref_cont_hold_nll,
+            "one_feature_nll": r.pref_hold_nll,
+            "shuffled_nll": r.pref_cont_shuf_nll,
+            "uniform_nll": r.pref_uniform_nll,
+            "agreement": r.pref_cont_agree,
+            "chance": r.pref_chance,
+            "tied_share_fit": r.pref_cont_fit_tied,
+            "tied_share_test": r.pref_cont_tied,
+        });
+        writeln!(fc, "{row}")?;
+    }
+    let verdict_cont = serde_json::json!({
+        "kind": "PREF_CONT_VERDICT",
+        "members": MEMBERS,
+        "splits": ["ID"],
+        "g12a": g12a,
+        "g12b": g12b,
+        "g12c": g12c,
+        "g12d": g12d,
+        "map_b": pref_cont_b.0,
+        "holdout_nll": pref_cont_hold.0,
+        "one_feature_nll": pref_hold.0,
+        "shuffled_nll": pref_cont_shuf.0,
+        "uniform_nll": pref_uniform.0,
+        "agreement": pref_cont_agree.0,
+        "chance": pref_chance.0,
+        "tied_share_fit": agg(&|r| r.pref_cont_fit_tied).0,
+        "tied_share_test": agg(&|r| r.pref_cont_tied).0,
+        "bytes": 8,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fc, "{verdict_cont}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_content.ndjson");
+
+    // Stage 13 keeps its own log.
+    let mut fw = File::create("logs/pcnl_hap_gates/preference_weak.ndjson")?;
+    for r in &readings {
+        let row = serde_json::json!({
+            "kind": "PREF_WEAK_ROW",
+            "family": r.family,
+            "members": MEMBERS,
+            "base_steps": WEAK_BASE_STEPS,
+            "member_steps": WEAK_MEMBER_STEPS,
+            "base_fit_accuracy": r.weak.base_acc,
+            "member_fit_accuracy": r.weak.member_acc,
+            "conf_b": r.weak.conf_b,
+            "conf_train_nll": r.weak.conf_train,
+            "conf_holdout_nll": r.weak.conf_hold,
+            "conf_untrained_nll": r.weak.conf_untrained,
+            "conf_shuffled_nll": r.weak.conf_shuf,
+            "conf_agreement": r.weak.conf_agree,
+            "conf_tied_share": r.weak.conf_tied,
+            "conf_test_tied_share": r.weak.conf_test_tied,
+            "cont_b": r.weak.cont_b,
+            "cont_holdout_nll": r.weak.cont_hold,
+            "cont_untrained_nll": r.weak.cont_untrained,
+            "cont_shuffled_nll": r.weak.cont_shuf,
+            "cont_agreement": r.weak.cont_agree,
+            "cont_tied_share": r.weak.cont_tied,
+            "cont_test_tied_share": r.weak.cont_test_tied,
+            "uniform_nll": r.pref_uniform_nll,
+            "chance": r.pref_chance,
+        });
+        writeln!(fw, "{row}")?;
+    }
+    let verdict_weak = serde_json::json!({
+        "kind": "PREF_WEAK_VERDICT",
+        "members": MEMBERS,
+        "splits": ["ID"],
+        "base_steps": WEAK_BASE_STEPS,
+        "member_steps": WEAK_MEMBER_STEPS,
+        "void": weak_void,
+        "g13a": g13a,
+        "g13b": g13b,
+        "g13c": g13c,
+        "g13d": g13d,
+        "g13e": g13e,
+        "base_fit_accuracy": weak.base_acc.0,
+        "member_fit_accuracy": weak.member_acc.0,
+        "conf_b": weak.conf_b.0,
+        "conf_holdout_nll": weak.conf_hold.0,
+        "conf_untrained_nll": weak.conf_untrained.0,
+        "conf_shuffled_nll": weak.conf_shuf.0,
+        "conf_agreement": weak.conf_agree.0,
+        "cont_b": weak.cont_b.0,
+        "cont_holdout_nll": weak.cont_hold.0,
+        "cont_untrained_nll": weak.cont_untrained.0,
+        "cont_shuffled_nll": weak.cont_shuf.0,
+        "cont_agreement": weak.cont_agree.0,
+        "conf_tied_share": weak.conf_tied.0,
+        "cont_tied_share": weak.cont_tied.0,
+        "conf_test_tied_share": weak.conf_test_tied.0,
+        "cont_test_tied_share": weak.cont_test_tied.0,
+        "uniform_nll": pref_uniform.0,
+        "chance": pref_chance.0,
+        "bytes": 8,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fw, "{verdict_weak}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_weak.ndjson");
+
+    // Stage 14 keeps its own log.
+    let mut fnf = File::create("logs/pcnl_hap_gates/preference_nonfit.ndjson")?;
+    for r in &readings {
+        let row = serde_json::json!({
+            "kind": "PREF_NONFIT_ROW",
+            "family": r.family,
+            "members": MEMBERS,
+            "base_steps": WEAK_BASE_STEPS,
+            "member_steps": NONFIT_MEMBER_STEPS,
+            "base_fit_accuracy": r.nonfit.base_acc,
+            "member_fit_accuracy": r.nonfit.member_acc,
+            "conf_b": r.nonfit.conf_b,
+            "conf_train_nll": r.nonfit.conf_train,
+            "conf_holdout_nll": r.nonfit.conf_hold,
+            "conf_untrained_nll": r.nonfit.conf_untrained,
+            "conf_shuffled_nll": r.nonfit.conf_shuf,
+            "conf_agreement": r.nonfit.conf_agree,
+            "conf_tied_share": r.nonfit.conf_tied,
+            "conf_test_tied_share": r.nonfit.conf_test_tied,
+            "cont_b": r.nonfit.cont_b,
+            "cont_holdout_nll": r.nonfit.cont_hold,
+            "cont_untrained_nll": r.nonfit.cont_untrained,
+            "cont_shuffled_nll": r.nonfit.cont_shuf,
+            "cont_agreement": r.nonfit.cont_agree,
+            "cont_tied_share": r.nonfit.cont_tied,
+            "cont_test_tied_share": r.nonfit.cont_test_tied,
+            "uniform_nll": r.pref_uniform_nll,
+            "chance": r.pref_chance,
+        });
+        writeln!(fnf, "{row}")?;
+    }
+    let verdict_nonfit = serde_json::json!({
+        "kind": "PREF_NONFIT_VERDICT",
+        "members": MEMBERS,
+        "splits": ["ID"],
+        "base_steps": WEAK_BASE_STEPS,
+        "member_steps": NONFIT_MEMBER_STEPS,
+        "void": nonfit_void,
+        "g14a": g14a,
+        "g14b": g14b,
+        "g14c": g14c,
+        "g14d": g14d,
+        "g14e": g14e,
+        "base_fit_accuracy": nonfit.base_acc.0,
+        "member_fit_accuracy": nonfit.member_acc.0,
+        "conf_b": nonfit.conf_b.0,
+        "conf_holdout_nll": nonfit.conf_hold.0,
+        "conf_untrained_nll": nonfit.conf_untrained.0,
+        "conf_shuffled_nll": nonfit.conf_shuf.0,
+        "conf_agreement": nonfit.conf_agree.0,
+        "cont_b": nonfit.cont_b.0,
+        "cont_holdout_nll": nonfit.cont_hold.0,
+        "cont_untrained_nll": nonfit.cont_untrained.0,
+        "cont_shuffled_nll": nonfit.cont_shuf.0,
+        "cont_agreement": nonfit.cont_agree.0,
+        "conf_tied_share": nonfit.conf_tied.0,
+        "cont_tied_share": nonfit.cont_tied.0,
+        "conf_test_tied_share": nonfit.conf_test_tied.0,
+        "cont_test_tied_share": nonfit.cont_test_tied.0,
+        "uniform_nll": pref_uniform.0,
+        "chance": pref_chance.0,
+        "bytes": 8,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fnf, "{verdict_nonfit}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_nonfit.ndjson");
+
+    // Stage 15 keeps its own log.
+    let mut ft = File::create("logs/pcnl_hap_gates/preference_transfer.ndjson")?;
+    for r in &readings {
+        let row = serde_json::json!({
+            "kind": "PREF_TRANSFER_ROW",
+            "family": r.family,
+            "members": MEMBERS,
+            "base_steps": WEAK_BASE_STEPS,
+            "member_steps": NONFIT_MEMBER_STEPS,
+            "folds": r.nonfit.hold_folds,
+            "refused_folds": r.nonfit.hold_bad,
+            "items_per_fold": r.nonfit.hold_items,
+            "hold_b": r.nonfit.hold_b,
+            "hold_b_min": r.nonfit.hold_b_min,
+            "hold_b_max": r.nonfit.hold_b_max,
+            "hold_nll": r.nonfit.hold_nll,
+            "hold_untrained_nll": r.nonfit.hold_untrained,
+            "hold_shuffled_nll": r.nonfit.hold_shuf,
+            "hold_agreement": r.nonfit.hold_agree,
+            "hold_tied_share": r.nonfit.hold_tied,
+            "uniform_nll": r.pref_uniform_nll,
+            "chance": r.pref_chance,
+        });
+        writeln!(ft, "{row}")?;
+    }
+    let verdict_transfer = serde_json::json!({
+        "kind": "PREF_TRANSFER_VERDICT",
+        "members": MEMBERS,
+        "splits": ["class-holdout"],
+        "base_steps": WEAK_BASE_STEPS,
+        "member_steps": NONFIT_MEMBER_STEPS,
+        "void": hold_void,
+        "g15a": g15a,
+        "g15b": g15b,
+        "g15c": g15c,
+        "g15d": g15d,
+        "folds": nonfit.hold_folds.0,
+        "refused_folds": nonfit.hold_bad.0,
+        "items_per_fold": nonfit.hold_items.0,
+        "hold_b": nonfit.hold_b.0,
+        "hold_b_min": nonfit.hold_b_min.0,
+        "hold_b_max": nonfit.hold_b_max.0,
+        "hold_nll": nonfit.hold_nll.0,
+        "hold_untrained_nll": nonfit.hold_untrained.0,
+        "hold_shuffled_nll": nonfit.hold_shuf.0,
+        "hold_agreement": nonfit.hold_agree.0,
+        "hold_tied_share": nonfit.hold_tied.0,
+        "uniform_nll": pref_uniform.0,
+        "chance": pref_chance.0,
+        "bytes": 8,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(ft, "{verdict_transfer}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_transfer.ndjson");
+    Ok(())
+}
+
+fn pass(b: bool) -> &'static str {
+    if b { "PASS" } else { "FAIL" }
+}

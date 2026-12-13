@@ -1,0 +1,16 @@
+{"coverage":0.9520833333333333,"error_accepted":0.07986870897155361,"error_escalated":0.45652173913043476,"family":101,"kind":"XVCURVE_ROW","members":3,"tau":0.5}
+{"coverage":0.8802083333333334,"error_accepted":0.046153846153846156,"error_escalated":0.4782608695652174,"family":101,"kind":"XVCURVE_ROW","members":3,"tau":0.7}
+{"coverage":0.846875,"error_accepted":0.03567035670356704,"error_escalated":0.4421768707482993,"family":101,"kind":"XVCURVE_ROW","members":3,"tau":0.8}
+{"coverage":0.8,"error_accepted":0.010416666666666666,"error_escalated":0.4479166666666667,"family":101,"kind":"XVCURVE_ROW","members":3,"tau":0.9}
+{"coverage":0.7083333333333334,"error_accepted":0.0,"error_escalated":0.3357142857142857,"family":101,"kind":"XVCURVE_ROW","members":3,"tau":0.95}
+{"coverage":0.9177083333333333,"error_accepted":0.0510783200908059,"error_escalated":0.6582278481012658,"family":202,"kind":"XVCURVE_ROW","members":3,"tau":0.5}
+{"coverage":0.8583333333333333,"error_accepted":0.02912621359223301,"error_escalated":0.5367647058823529,"family":202,"kind":"XVCURVE_ROW","members":3,"tau":0.7}
+{"coverage":0.8166666666666667,"error_accepted":0.01020408163265306,"error_escalated":0.5056818181818182,"family":202,"kind":"XVCURVE_ROW","members":3,"tau":0.8}
+{"coverage":0.775,"error_accepted":0.010752688172043012,"error_escalated":0.41203703703703703,"family":202,"kind":"XVCURVE_ROW","members":3,"tau":0.9}
+{"coverage":0.6916666666666667,"error_accepted":0.0,"error_escalated":0.3277027027027027,"family":202,"kind":"XVCURVE_ROW","members":3,"tau":0.95}
+{"coverage":0.9020833333333333,"error_accepted":0.042725173210161664,"error_escalated":0.6382978723404256,"family":303,"kind":"XVCURVE_ROW","members":3,"tau":0.5}
+{"coverage":0.8645833333333334,"error_accepted":0.02891566265060241,"error_escalated":0.5615384615384615,"family":303,"kind":"XVCURVE_ROW","members":3,"tau":0.7}
+{"coverage":0.8145833333333333,"error_accepted":0.010230179028132993,"error_escalated":0.5,"family":303,"kind":"XVCURVE_ROW","members":3,"tau":0.8}
+{"coverage":0.7916666666666666,"error_accepted":0.010526315789473684,"error_escalated":0.445,"family":303,"kind":"XVCURVE_ROW","members":3,"tau":0.9}
+{"coverage":0.7416666666666667,"error_accepted":0.011235955056179775,"error_escalated":0.3588709677419355,"family":303,"kind":"XVCURVE_ROW","members":3,"tau":0.95}
+{"g9p":false,"g9q":true,"kind":"XVCURVE_VERDICT","members":3,"splits":["ID"],"taus":[0.5,0.7,0.8,0.9,0.95],"wall_seconds":32.057493397}
