@@ -124,6 +124,32 @@
    "austral": "GramDecideMutant.aum",
    "entry": "gram_decide",
    "expect": "different"
+  },
+  {
+   "name": "pcnl-simplex",
+   "ocaml": "pcnl_witness.ml",
+   "austral": "PcnlWitness.aum",
+   "entry": "simplex_ok"
+  },
+  {
+   "name": "pcnl-pinsker",
+   "ocaml": "pcnl_witness.ml",
+   "austral": "PcnlWitness.aum",
+   "entry": "pinsker_gate"
+  },
+  {
+   "name": "pcnl-simplex-mutant",
+   "ocaml": "pcnl_witness.ml",
+   "austral": "PcnlWitnessMutant.aum",
+   "entry": "simplex_ok",
+   "expect": "different"
+  },
+  {
+   "name": "pcnl-pinsker-mutant",
+   "ocaml": "pcnl_witness.ml",
+   "austral": "PcnlWitnessMutant.aum",
+   "entry": "pinsker_gate",
+   "expect": "different"
   }
  ]
 }

@@ -1017,7 +1017,7 @@ mod iso_ocaml_tests {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/ocaml_iso");
         let (line, code) = iso_ocaml_manifest(&format!("{dir}/pairs.json"), false).unwrap();
         assert_eq!(code, 0, "{line}");
-        assert!(line.starts_with("20 pair(s): 12 equivalent, 8 different, 0 error(s)"), "{line}");
+        assert!(line.starts_with("24 pair(s): 14 equivalent, 10 different, 0 error(s)"), "{line}");
         assert!(line.contains("sub-swapped\tdifferent\tdifferent\tok"), "{line}");
         assert!(line.contains("authorize-gate-anchor\tequivalent\tequivalent\tok"), "{line}");
         assert!(
@@ -1077,11 +1077,27 @@ mod iso_ocaml_tests {
             line.contains("gram-decide-mutant\tdifferent\tdifferent\tok"),
             "{line}"
         );
+        assert!(
+            line.contains("pcnl-simplex\tequivalent\tequivalent\tok"),
+            "{line}"
+        );
+        assert!(
+            line.contains("pcnl-pinsker\tequivalent\tequivalent\tok"),
+            "{line}"
+        );
+        assert!(
+            line.contains("pcnl-simplex-mutant\tdifferent\tdifferent\tok"),
+            "{line}"
+        );
+        assert!(
+            line.contains("pcnl-pinsker-mutant\tdifferent\tdifferent\tok"),
+            "{line}"
+        );
         let (json, code) = iso_ocaml_manifest(&format!("{dir}/pairs.json"), true).unwrap();
         assert_eq!(code, 0);
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["expectations_met"], true);
-        assert_eq!(v["pairs"].as_array().unwrap().len(), 20);
+        assert_eq!(v["pairs"].as_array().unwrap().len(), 24);
     }
 
     /// The UL7b.4 anchor: the real pinned extraction (`authorize_gate.ml`,

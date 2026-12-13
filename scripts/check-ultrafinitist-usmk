@@ -362,6 +362,39 @@ if [ -f "$GRAM_ANCHOR" ]; then
 else
     echo "  note: $GRAM_ANCHOR is absent; the gram_decide anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
 fi
+
+# The sixth `UL7b.4` anchor: the PCNL witness checker, `usmk`'s probability layer
+# (`ProbVec::new`'s simplex test and `ProbVec::pinsker_holds`'s `2·TV² <= KL`
+# decision), on the two-point instance where `TV²` is a square, so the bound is
+# the cross-multiplied `kl_den·2·(a−a')² <= d²·kl_num` — nothing divides and the
+# KL enclosure's lower endpoint enters as a rational witness argument, since the
+# fragment has no logarithm. Both entries are compared; the mutant drops a
+# boundary point of the simplex in one function and weakens the Pinsker factor
+# `2` to `1` in the other, and has to be *different* (exit 1), not "could not
+# compare" (exit 2).
+PCNL_ANCHOR="../australVM/lib/pcnl_witness.ml"
+if [ -f "$PCNL_ANCHOR" ]; then
+    if ! cmp -s "$PCNL_ANCHOR" logos/testdata/ocaml_iso/pcnl_witness.ml; then
+        echo "  error: logos/testdata/ocaml_iso/pcnl_witness.ml is not the pinned extraction." >&2
+        exit 1
+    fi
+    for entry in simplex_ok pinsker_gate; do
+        "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$PCNL_ANCHOR" \
+            logos/testdata/ocaml_iso/PcnlWitness.aum --entry "$entry" >/dev/null
+        set +e
+        "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$PCNL_ANCHOR" \
+            logos/testdata/ocaml_iso/PcnlWitnessMutant.aum --entry "$entry" >/dev/null 2>&1
+        PCNL_MUTANT_STATUS=$?
+        set -e
+        if [ "$PCNL_MUTANT_STATUS" -ne 1 ]; then
+            echo "  error: the pcnl mutant on '$entry' exited $PCNL_MUTANT_STATUS; expected 1 (different)." >&2
+            exit 1
+        fi
+    done
+    echo "  ok: the pcnl_witness anchor compares (simplex test + cross-multiplied Pinsker bound, 4 and 17 read copies); both mutants are exit 1"
+else
+    echo "  note: $PCNL_ANCHOR is absent; the pcnl_witness anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
+fi
 # N13.4's ledger entry lives in `../australVM`, and its consumer script replays
 # the pinned report there (ports, both hashes, the witness pair list, the
 # not-lowered list) plus its own mutation controls. Run it from here so the

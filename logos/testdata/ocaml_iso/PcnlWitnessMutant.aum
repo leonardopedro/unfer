@@ -1,0 +1,22 @@
+module body PcnlWitness is
+    function simplex_ok(d: Int64, a: Int64): Bool is
+        clone d -> d1, d2;
+        clone a -> p1, p2;
+        return (((0 < d1) and (0 <= p1)) and (p2 < d2));
+    end;
+    function pinsker_gate(d: Int64, a: Int64, a2: Int64, kl_num: Int64, kl_den: Int64): Bool is
+        clone d -> d1, sd2;
+        clone sd2 -> d2, sd3;
+        clone sd3 -> d3, sd4;
+        clone sd4 -> d4, d5;
+        clone a -> p1, sp2;
+        clone sp2 -> p2, sp3;
+        clone sp3 -> p3, p4;
+        clone a2 -> q1, sq2;
+        clone sq2 -> q2, sq3;
+        clone sq3 -> q3, q4;
+        clone kl_num -> kn1, kn2;
+        clone kl_den -> kd1, kd2;
+        return ((((((0 < d1) and ((0 <= p1) and (p2 <= d2))) and (0 <= q1)) and (q2 <= d3)) and ((0 < kn1) and (0 < kd1))) and ((kd2 * (1 * ((p3 - q3) * (p4 - q4)))) <= ((d4 * d5) * kn2)));
+    end;
+end module body.
