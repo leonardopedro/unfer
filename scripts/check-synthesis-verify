@@ -293,24 +293,91 @@ def stub_selftest(exec_image, prefix=(), host=""):
        % (host, computed, trapped))
 
 
-def stub_selftest_x86(work):
-    """The other host's stub page, executed under emulation when that is possible.
+# --- the other host ---------------------------------------------------------
+
+# Neither the emulator nor a cross std is assumed to be installed: both are
+# provisioned into the crate's own `target/synth-tools`, so the coverage of this
+# check does not depend on what a particular machine happens to have in `/tmp`.
+
+def ensure_qemu():
+    """`qemu-x86_64` for this host, installing the distro package locally if needed.
+
+    Order: `AVM_SYNTH_QEMU`, then `PATH`, then a `qemu-user` package unpacked into
+    `target/synth-tools` (`apt-get download` + `dpkg-deb -x` — no root, no system
+    install, and the same bytes `apt-get install` would place). Returns
+    `(path, None)` or `(None, why-not)`; a caller prints the reason and reports the
+    dependent measurement as a gap rather than skipping it silently.
+    """
+    override = os.environ.get("AVM_SYNTH_QEMU")
+    if override:
+        return override, None
+    found = shutil.which("qemu-x86_64")
+    if found:
+        return found, None
+    root = os.path.join(UNFER, "target", "synth-tools", "qemu-user")
+    qemu = os.path.join(root, "usr", "bin", "qemu-x86_64")
+    if os.access(qemu, os.X_OK):
+        return qemu, None
+    os.makedirs(root, exist_ok=True)
+    if not shutil.which("apt-get") or not shutil.which("dpkg-deb"):
+        return None, "no qemu-x86_64, and no apt-get/dpkg-deb to provision one"
+    code, out, err = run(["apt-get", "download", "qemu-user"], cwd=root)
+    debs = [n for n in os.listdir(root) if n.endswith(".deb")]
+    if code != 0 or not debs:
+        return None, "no qemu-x86_64, and `apt-get download qemu-user` failed (%s)" % (
+            (err or out).strip().splitlines()[-1][:120] if (err or out).strip() else "no package")
+    code, out, err = run(["dpkg-deb", "-x", os.path.join(root, debs[0]), root])
+    if code != 0 or not os.access(qemu, os.X_OK):
+        return None, "no qemu-x86_64, and unpacking %s failed (%s)" % (
+            debs[0], (err or out).strip()[:120])
+    return qemu, None
+
+
+def ensure_musl_std():
+    """The `x86_64-unknown-linux-musl` std, via rustup, so a static build is possible.
+
+    A static link is what makes the x86_64 executor runnable on a host without an
+    x86_64 libc. Returns `(None)` when the std is already there, else a reason.
+    """
+    target = "x86_64-unknown-linux-musl"
+    libdir = None
+    code, out, _ = run(["rustc", "--print", "target-libdir", "--target", target])
+    if code == 0 and os.path.isdir(out.strip()) and any(
+            n.startswith("libstd-") for n in os.listdir(out.strip())):
+        return None
+    if not shutil.which("rustup"):
+        return "the %s std is missing and there is no rustup to add it" % target
+    code, out, err = run(["rustup", "target", "add", target])
+    if code != 0:
+        return "`rustup target add %s` failed (%s)" % (
+            target, (err or out).strip().splitlines()[-1][:140] if (err or out).strip() else "")
+    code, out, _ = run(["rustc", "--print", "target-libdir", "--target", target])
+    libdir = out.strip()
+    if code != 0 or not os.path.isdir(libdir) or not any(
+            n.startswith("libstd-") for n in os.listdir(libdir)):
+        return "the %s std is still missing after rustup" % target
+    return None
+
+
+def x86_toolchain(work):
+    """`(qemu, image, None)` for an x86_64 executor on this host, else `(None, None, why)`.
 
     The AArch64 host cannot run x86_64 code natively, and a page nobody runs is a
     page nobody has checked: the comparison bodies here shipped correct-looking
-    bytes that never loaded their operands, which only execution exposed. So this
-    runs the same 21 cases against `exec-image.rs` whenever it can, and says so
-    when it cannot rather than letting silence read as a pass.
+    bytes that never loaded their operands, which only execution exposed.
     """
-    qemu = shutil.which("qemu-x86_64")
-    if os.uname().machine == "x86_64" or not qemu:
-        print("  note: x86_64 stub page not executed on this host (%s); its traps are "
-              "unmeasured here." % ("no qemu-x86_64" if not qemu else "this is x86_64"))
-        return
+    if os.uname().machine == "x86_64":
+        return None, None, "this host is x86_64, so the x86 page is the native one"
+    qemu, why = ensure_qemu()
+    if qemu is None:
+        return None, None, why
     image = os.path.join(work, "exec-image-x86_64")
     if not os.access(image, os.X_OK):
+        why = ensure_musl_std()
+        if why:
+            print("  note: %s" % why)
+            return None, None, None
         source = os.path.join(AUSTRALVM, "examples", "nix-pkg", "exec-image.rs")
-        # A static musl build: the host has no x86_64 libc to link or load.
         code, _, err = run([
             "rustc", "--target", "x86_64-unknown-linux-musl", "-O",
             "-C", "linker=rust-lld", "-C", "link-self-contained=yes",
@@ -318,10 +385,179 @@ def stub_selftest_x86(work):
         ])
         if code != 0:
             first = err.strip().splitlines()[0] if err.strip() else "rustc failed"
-            print("  note: could not build the x86_64 executor (%s); its traps are "
-                  "unmeasured here." % first[:160])
-            return
+            return None, None, "could not build the x86_64 executor (%s)" % first[:160]
+    return qemu, image, None
+
+
+def stub_selftest_x86(work):
+    """The other host's stub page, run under emulation (see `x86_toolchain`)."""
+    qemu, image, why = x86_toolchain(work)
+    if qemu is None:
+        print("  note: x86_64 stub page not executed on this host (%s); its traps are "
+              "unmeasured here." % (why or "no usable x86_64 executor"))
+        return
     stub_selftest(image, prefix=(qemu,), host="x86_64 via qemu: ")
+
+
+def one_word(stdout):
+    """`(word, f64_bits)` from an executor's `rax=`/`x0=` (or `--selftest`) line."""
+    word = bits = None
+    for token in stdout.split():
+        key, _, value = token.partition("=")
+        if key in ("x0", "rax", "result"):
+            word = int(value, 0)
+        elif key == "f64_bits":
+            bits = int(value, 16) if value.startswith("0x") else f64_bits(float(value))
+    return word, bits
+
+
+def cross_host_exec(austral, cps2cell, pkg, store, env, qemu, image, cand, digest, work):
+    """The same admitted cell, captured for x86_64 and executed there.
+
+    `cps2cell` takes a target triple, so the cell is captured on this host with
+    Cranelift's x86 backend and only the *execution* is emulated: this measures a
+    whole cell's text, relocations and stub link on x86_64, not just the page.
+    """
+    name = cand["name"]
+    cps = os.path.join(work, name + ".x86_64.cps")
+    code, out, err = run([austral, "compile", os.path.join(FIXTURES, cand["austral"]),
+                          "--target-type=c", "--no-entrypoint",
+                          "--output=" + os.path.join(work, name + ".x86_64.c"),
+                          "--use-cps-jit", "--allow-all", "--emit-cps=" + cps], env=env)
+    if code != 0 or not os.path.exists(cps):
+        fail("%s: austral emitted no CPS for the x86_64 cell: %s"
+             % (name, (err or out).strip()[-300:]))
+        return
+    avce = os.path.join(work, name + ".x86_64.avce")
+    code, out, err = run([cps2cell, cps, avce, "x86_64-unknown-linux-gnu"], env=env)
+    if code != 0:
+        print("  note: cps2cell cannot capture x86_64 here (%s); the cross-host cell is "
+              "unmeasured. Build the bridge with cranelift-codegen's `x86` feature."
+              % (err or out).strip()[-160:])
+        return
+    cell = os.path.join(work, name + ".x86_64.avm")
+    code, out, err = run([pkg, "--store", store, "build", avce, "--drv", digest,
+                          "--name", name, "--version", "1.0.0", "--sign", SEED,
+                          "-o", cell], env=env)
+    if code != 0:
+        fail("%s: the x86_64 pack refused: %s" % (name, (out + err).strip()[-300:]))
+        return
+    built = json.loads(out)
+    if built.get("arch") != "x86_64":
+        fail("%s: the cell's arch is %r, not x86_64" % (name, built.get("arch")))
+        return
+    code, out, _ = run([image, "--stubs"], prefix=(qemu,))
+    if code != 0:
+        fail("%s: the x86_64 executor printed no stub table" % name)
+        return
+    resolves = []
+    for line in out.splitlines():
+        line = line.strip()
+        if re.match(r"^[^=]+=0x[0-9a-f]+$", line):
+            resolves += ["--resolve", line]
+    # The loader spawns the program it is given, so the wrapper is what puts the
+    # emulator in front of the x86_64 executor.
+    wrapper = os.path.join(work, "exec-x86_64.sh")
+    with open(wrapper, "w", encoding="utf-8") as fh:
+        fh.write("#!/bin/sh\nexec %s %s \"$@\"\n" % (qemu, image))
+    os.chmod(wrapper, 0o755)
+    code, out, err = run([pkg, "--store", store, "load", cell,
+                          "--policy", os.path.join(AUSTRALVM, "safestos", "pkg",
+                                                  "policies", "allow.cedar"),
+                          "--base", "0x10000000"] + resolves +
+                         ["--exec", wrapper], env=env)
+    if code != 0:
+        fail("%s: x86_64 load --exec refused: %s" % (name, (out + err).strip()[-400:]))
+        return
+    report = json.loads(out)
+    resolved = {spec.split("=", 1)[0] for spec in resolves[1::2]}
+    unclear = [c for c in (report.get("calls") or []) if c not in resolved]
+    word, bits = one_word(report.get("stdout", ""))
+    want_bits = cand.get("exec_f64_bits")
+    if unclear:
+        fail("%s: the x86_64 loader recorded calls to %s, which the stub table does not "
+             "name" % (name, unclear))
+    elif word != cand["exec_value"]:
+        fail("%s: the x86_64 cell executed to %r, the manifest says %d"
+             % (name, word, cand["exec_value"]))
+    elif want_bits is not None and bits != int(want_bits, 16):
+        fail("%s: the x86_64 cell reported f64_bits=%r, the manifest says %s"
+             % (name, None if bits is None else "0x%016x" % bits, want_bits))
+    else:
+        ok("%s: an x86_64 cell (arch %s, %d bytes) executed under qemu to rax=%d%s%s"
+           % (name, built["arch"], built["cell_bytes"], word,
+              " (f64_bits %s)" % want_bits if want_bits is not None else "",
+              ", imports " + ", ".join(report.get("calls") or [])
+              if report.get("calls") else ""))
+
+
+# --- the negative control ---------------------------------------------------
+
+COMPARE_LOAD = ("        0x66, 0x48, 0x0f, 0x6e, 0xc7, // movq xmm0, rdi\n"
+                "        0x66, 0x48, 0x0f, 0x6e, 0xce, // movq xmm1, rsi\n")
+
+
+def stub_negative_control(work, qemu):
+    """Re-run one case against a page with the operand load removed.
+
+    The point is not that the bug existed; it is that this check can see that
+    class of bug at all. A comparison body that reads whatever is in
+    `xmm0`/`xmm1` still compiles and still returns *a* Bool, so only a case whose
+    answer is not the register default separates the two — the `lt` pair does.
+
+    The executor is x86_64-only (it refuses to run elsewhere), so the mutant is
+    built for that arch and run under `qemu` when the host is not x86_64.
+    """
+    native = os.uname().machine == "x86_64"
+    if not native and qemu is None:
+        print("  note: the mutated page needs an x86_64 host or qemu-x86_64; this "
+              "control is unmeasured here.")
+        return
+    prefix = () if native else (qemu,)
+    source_path = os.path.join(AUSTRALVM, "examples", "nix-pkg", "exec-image.rs")
+    with open(source_path, encoding="utf-8") as fh:
+        source = fh.read()
+    start = source.find("const fn compare_stub(set: u8) -> [u8; 27] {")
+    end = source.find("const fn compare_ne_stub", start)
+    if start < 0 or end < 0 or COMPARE_LOAD not in source[start:end]:
+        print("  note: the comparison bodies no longer begin with the operand load, so "
+              "this control does not apply; review it rather than deleting it.")
+        return
+    # The ten `nop`s (the two `movq`s are five bytes each) keep the array at its
+    # declared length, so the only change is the missing load: the mutant has to
+    # be a defect the check could plausibly miss, not a compile error the compiler
+    # would catch for us anyway.
+    body = (source[start:end].replace(COMPARE_LOAD, "").replace(
+        "        0xc3, // ret\n    ]",
+        "        0xc3, // ret\n        0x90, 0x90, 0x90, 0x90, 0x90, // padding past the `ret`\n"
+        "        0x90, 0x90, 0x90, 0x90, 0x90,\n    ]"))
+    broken = source[:start] + body + source[end:]
+    path = os.path.join(work, "exec-image-broken.rs")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(broken)
+    image = os.path.join(work, "exec-image-broken")
+    build = ["rustc", "-O", "-o", image, path]
+    if not native:
+        build = ["rustc", "--target", "x86_64-unknown-linux-musl", "-O",
+                 "-C", "linker=rust-lld", "-C", "link-self-contained=yes",
+                 "-o", image, path]
+    code, _, err = run(build)
+    if code != 0:
+        fail("negative control: the mutated executor did not compile: %s"
+             % err.strip()[-300:])
+        return
+    args = [str(f64_bits(1.5)), str(f64_bits(2.5))]
+    code, out, err = run([image, "--selftest", "au_f64_lt"] + args, prefix=prefix)
+    word, _ = one_word(out)
+    if word is None:
+        fail("negative control: the mutated executor printed no result (%s)"
+             % (out + err).strip()[:200])
+    elif word != 1:
+        ok("negative control: with the operand load removed, au_f64_lt(1.5, 2.5) answers "
+           "%d instead of 1 — so the stub selftest discriminates" % word)
+    else:
+        fail("negative control: au_f64_lt still answered 1 without its operand load, so "
+             "the stub selftest cannot see that defect")
 
 
 # --- the generator ----------------------------------------------------------
@@ -666,6 +902,20 @@ def main():
                   " (f64_bits %s)" % want_bits if want_bits is not None else "",
                   "" if not calls else ", imports " + ", ".join(calls)))
 
+    print("== cross-host execution (the same cell captured for x86_64, run there)")
+    qemu, x86_image, why = x86_toolchain(work)
+    f64_candidates = [(c, d) for c, d, _ in admitted if c.get("exec_f64_bits")]
+    if not f64_candidates:
+        print("  note: no admitted candidate declares Float64 bits, so no cell is "
+              "executed on the other host.")
+    elif qemu is None:
+        print("  note: %s; a whole x86_64 cell is unmeasured here."
+              % (why or "no usable x86_64 executor"))
+    else:
+        for cand, digest in f64_candidates:
+            cross_host_exec(austral, cps2cell, pkg, store, env, qemu, x86_image,
+                            cand, digest, work)
+
     print("== controls (the digest is load-bearing, and drift is caught)")
     # (1) A post-admission edit must change the digest, so a loop that
     #     re-derives it at packaging time cannot package the edited bytes.
@@ -711,6 +961,9 @@ def main():
     else:
         fail("plan-tamper control: a tampered plan resolved the same id (%s, %s)"
              % (good_id, bad_id))
+
+    print("== negative control (the stub selftest has to be able to fail)")
+    stub_negative_control(work, qemu)
 
     generated = None
     if "--generate" in argv:

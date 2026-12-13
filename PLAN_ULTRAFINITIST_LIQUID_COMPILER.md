@@ -1072,10 +1072,31 @@ recognizer have **landed** (`UL4b`).
        so `lt(1.5, 2.5)` returned `0` while `le`/`ge`/`eq`/`ne` matched their expected answers only
        because the registers happened to be zero; the bodies now begin `movq xmm0, rdi; movq xmm1, rsi`
        (as `exec-image-aarch64.rs` already did with `fmov d0, x0`) and all six disagree correctly.
-       `scripts/check-synthesis-verify` runs that page through `qemu-x86_64` whenever it is on `PATH`
-       and prints it as unmeasured, not as a pass, when it is not. What is still not measured is a
-       real x86_64 *cell* (`load --exec`): `cps2cell` is a host-target code generator and there is no
-       x86_64 build of the Cranelift bridge here, so the x86 evidence covers the stub page.
+       `scripts/check-synthesis-verify` runs that page through `qemu-x86_64` and prints it as
+       unmeasured, not as a pass, when it cannot (it provisions the emulator itself: `AVM_SYNTH_QEMU`,
+       then `PATH`, then an `apt-get download qemu-user` + `dpkg-deb -x` unpack into
+       `target/synth-tools`, plus `rustup target add x86_64-unknown-linux-musl` for the static build —
+       nothing is assumed to be installed, and nothing lives in `/tmp`).
+
+       **A whole x86_64 cell now runs too, so the bridge gap is closed.** `cps2cell` already took a
+       target triple; what was missing was Cranelift's x86 backend, which the bridge's dependency did
+       not enable — the capture refused with `Support for this target is disabled`. Adding the feature
+       in [../australVM/safestos/cranelift/Cargo.toml](../australVM/safestos/cranelift/Cargo.toml)
+       (`cranelift-codegen = { features = ["arm64", "x86"] }`; 0.138 spells it `x86`, not `x64`)
+       makes `cps2cell cell.cps cell.avce x86_64-unknown-linux-gnu` emit real x86_64 text here:
+       `2 function(s), 1 import(s), 2 relocation(s), 56 bytes of text total, arch x86_64`. The loop
+       then packs that `.avce` (`avm-pkg build … --drv <verified digest>`, cell `7614` bytes, arch
+       `x86_64`), and loads it with `--exec` through a `#!/bin/sh` wrapper that `exec`s
+       `qemu-x86_64 exec-image-x86_64` — measured `calls=["au_f64_multiply"]`,
+       `rax=4615626668101337088`, `f64_bits=3.75`. So the cell text, its relocations and its stub link
+       are exercised on x86_64, not just the hand-written page.
+
+       Because a check that cannot fail proves nothing, the loop also carries a **negative control**:
+       it writes a copy of `exec-image.rs` with the comparison body's `movq xmm0, rdi; movq xmm1, rsi`
+       deleted and ten `nop`s appended past the `ret` (so the array keeps its declared length and the
+       only change is the missing load), builds it for x86_64, and requires `au_f64_lt(1.5, 2.5)` to
+       answer something *other* than `1` — measured `0`. Had the original bug been of a kind the
+       selftest could not see, that control would fail and say so instead of the suite passing.
      - **Refusals**: the one-operator mutation (`=` → `<=`), the swapped-argument pair
        (`y < x`, which an `=`-shaped candidate could not detect) and the Float64 `*` → `+` candidate
        exit `1`, so nothing about them ever reaches the compiler; so does the **declared mismatch**
