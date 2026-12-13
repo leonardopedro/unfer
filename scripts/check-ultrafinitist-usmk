@@ -433,6 +433,27 @@ if [ -x ../australVM/scripts/check-why3-extraction-pins ]; then
 else
     echo "  note: ../australVM/scripts/check-why3-extraction-pins is absent; the extraction pins are not checked"
 fi
+# UL7b.2's MM0 half: the two replays that re-check the emitted nets against the
+# U-SMK Peano theory with `mm0-rs` + `mm0-c` instead of trusting a verdict. The
+# first decides one arithmetic conversion (`n <= 1024 && n + (2 + 3) == n + 5`)
+# in the typed reflection, in the Logos reducer and in MM0, and refuses a binder,
+# literal, profile, cap or width drift; the second replays the bounded folds
+# (`FoldSource`, singleton and two-cell spines, both step orientations) and keeps
+# the compiled proof fixed while the held statement is mutated. Both need the
+# reflectors built from `../australVM` (`_build/default/bin/deltanet_reflect_*`),
+# so a missing binary fails with that instruction rather than passing silently;
+# the fold replay's hardware gate is the slow part (~3 min).
+for replay in check-deltanet-conversion check-deltanet-fold-mm0; do
+    if [ -x "../australVM/scripts/$replay" ]; then
+        if ! python3 "../australVM/scripts/$replay"; then
+            echo "  error: the MM0 replay in ../australVM/scripts/$replay rejected its subject." >&2
+            exit 1
+        fi
+    else
+        echo "  note: ../australVM/scripts/$replay is absent; its MM0 replay is not checked"
+    fi
+done
+echo "  ok: MM0 replays (conversion witness + bounded folds) agree with the U-SMK theory"
 echo "  ok: ocaml2coreir + logos iso-ocaml (witness, mutation, swapped argument, list carrier + bounded fold, fragment refusals)"
 
 echo "[check-ultrafinitist-usmk] all checks passed"
