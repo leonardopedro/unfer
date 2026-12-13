@@ -1107,3 +1107,110 @@ fn stage_19_overlap_sweep_verdicts_replay() {
     );
     assert_eq!(slopes[last], 1.0, "{name}: the tied cell cannot leave b=1");
 }
+
+#[test]
+fn stage_20_serving_bit_width_verdicts_replay() {
+    // Stage 20 serves Stage 19's `parts=3` members at three bit-widths: fp32 (the control),
+    // block-scaled int4, and int4 with each member's Frobenius norm restored. The premise
+    // G20a must pass (the quantized members keep their own rows), G20b must pass (the int4
+    // cell still beats untrained, its shuffled refit and chance), and G20c must pass (the
+    // control-minus-int4 gain does not pass the stage rule, i.e. 4-bit serving does not
+    // measurably move the gain). The recorded reading is that the served tensor carries a
+    // `~9%` relative error and the map moves by about `4e-4` nats.
+    let name = "preference_quant.ndjson";
+    let all = rows(name);
+    let fam: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_QUANT_ROW")
+        .cloned()
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_QUANT_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    let cells: Vec<String> = v
+        .get("cells")
+        .and_then(Value::as_array)
+        .expect("cells")
+        .iter()
+        .map(|x| x.as_str().expect("cell label").to_string())
+        .collect();
+    assert_eq!(cells, vec!["fp32", "int4", "int4+radius"], "{name}: three declared cells");
+    assert_eq!(fam.len(), 3 * cells.len(), "{name}: one row per family and cell");
+    assert_eq!(num(&v, "block"), 32.0, "{name}: block 32 as declared");
+    let mut gain: Vec<Vec<f64>> = Vec::new();
+    let mut shuf_gain: Vec<Vec<f64>> = Vec::new();
+    let mut agree_gain: Vec<Vec<f64>> = Vec::new();
+    let mut rel_mean: Vec<f64> = Vec::new();
+    let mut acc_mean: Vec<f64> = Vec::new();
+    let mut hold_mean: Vec<f64> = Vec::new();
+    for c in &cells {
+        let sub: Vec<Value> = fam
+            .iter()
+            .filter(|r| r.get("cell").and_then(Value::as_str) == Some(c.as_str()))
+            .cloned()
+            .collect();
+        assert_eq!(sub.len(), 3, "{name}: three families in cell {c}");
+        assert!(
+            sub.iter().all(|r| !boolean(r, "void")),
+            "{name}: no cell is void"
+        );
+        let hold = column(&sub, "cont_holdout_nll");
+        let unt = column(&sub, "cont_untrained_nll");
+        let shuf = column(&sub, "cont_shuffled_nll");
+        let ag = column(&sub, "cont_agreement");
+        let ch = column(&sub, "chance");
+        gain.push(unt.iter().zip(&hold).map(|(a, b)| a - b).collect());
+        shuf_gain.push(shuf.iter().zip(&hold).map(|(a, b)| a - b).collect());
+        agree_gain.push(ag.iter().zip(&ch).map(|(a, b)| a - b).collect());
+        rel_mean.push(mean_se(&column(&sub, "quant_rel_err")).0);
+        acc_mean.push(mean_se(&column(&sub, "member_accuracy")).0);
+        hold_mean.push(mean_se(&hold).0);
+    }
+    // The control serves the trained weights themselves, so its relative error is zero.
+    assert_eq!(rel_mean[0], 0.0, "{name}: the fp32 control loses nothing");
+    assert!(
+        rel_mean[1] > 0.05 && rel_mean[1] < 0.2,
+        "{name}: the 4-bit tensor carries a real but small error"
+    );
+    assert_eq!(rel_mean[1], rel_mean[2], "{name}: radius restore changes no value's error");
+    // G20a: the premise, on every family and on both quantized cells.
+    let premise = fam
+        .iter()
+        .filter(|r| r.get("cell").and_then(Value::as_str) != Some("fp32"))
+        .all(|r| num(r, "member_accuracy") >= 0.95);
+    assert_eq!(boolean(&v, "g20a"), premise, "{name}: g20a is the premise");
+    assert!(boolean(&v, "g20a"), "{name}: the quantized members keep their rows");
+    assert!(
+        acc_mean.iter().all(|a| *a >= 0.95),
+        "{name}: and the mean accuracy stays above the premise"
+    );
+    // G20b: the int4 cell's three gain comparisons, as declared.
+    let g = mean_se(&gain[1]);
+    let gs = mean_se(&shuf_gain[1]);
+    let ga = mean_se(&agree_gain[1]);
+    let g20b = g.0 > 0.0 && g.0 > 2.0 * g.1 && gs.0 > 2.0 * gs.1 && ga.0 > 2.0 * ga.1;
+    assert_eq!(boolean(&v, "g20b"), g20b, "{name}: g20b");
+    assert!(boolean(&v, "g20b"), "{name}: the 4-bit cell still trains a map");
+    assert!(!boolean(&v, "g20b_void"), "{name}: no void on the gated cell");
+    // G20c: the no-loss gate on the control-to-int4 drop.
+    let drop: Vec<f64> = gain[0].iter().zip(&gain[1]).map(|(a, b)| a - b).collect();
+    let d = mean_se(&drop);
+    close(name, "drop", num(&v, "drop"), d.0);
+    close(name, "drop_se", num(&v, "drop_se"), d.1);
+    let g20c = !(d.0 > 0.0 && d.0 > 2.0 * d.1);
+    assert_eq!(boolean(&v, "g20c"), g20c, "{name}: g20c is the no-loss gate");
+    assert!(boolean(&v, "g20c"), "{name}: 4-bit serving does not lower the gain");
+    assert!(!boolean(&v, "g20c_void"), "{name}: no void on the drop");
+    // The recorded reading: the radius cell sits on the int4 cell, and the fitted map is
+    // within a thousandth of a nat of the control's at both bit-widths.
+    let radius: Vec<f64> = gain[1].iter().zip(&gain[2]).map(|(a, b)| a - b).collect();
+    let dr = mean_se(&radius);
+    assert!(dr.0.abs() <= 2.0 * dr.1, "{name}: radius restore does not move the gain");
+    assert!(
+        (hold_mean[1] - hold_mean[0]).abs() < 1e-3,
+        "{name}: the 4-bit map matches the control's to a thousandth of a nat"
+    );
+}

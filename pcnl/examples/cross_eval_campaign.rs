@@ -35,6 +35,7 @@ use pcnl::evaluate::{
 /// Stage 7j's five declared thresholds; nothing outside this table is reported.
 const TAUS: [f64; 5] = [0.5, 0.7, 0.8, 0.9, 0.95];
 
+use pcnl::quantize::{frobenius, quantize, restore_radius, QuantSpec};
 use pcnl::normalize::NormGrad;
 use pcnl::target::Potential;
 use pcnl::text_head::{EmbeddingTable, LossKind, MlpHeadPotential, Split};
@@ -69,6 +70,14 @@ const SWEEP_BASE_STEPS: [usize; 4] = [2, 8, 20, 40];
 // Stage 19 (declared 2026-12-13j): the number of disjoint groups the fit rows are cut
 // into, so each member sees `1 / parts` of them at the fixed `MEMBER_STEPS` budget.
 const OVERLAP_PARTS: [usize; 3] = [3, 2, 1];
+// Stage 20 (declared 2026-12-13k): the serving cell of Stage 19's `parts=3` members. `bits
+// == 0` is the fp32 control; the whole flat parameter vector is one tensor, biases included.
+const QUANT_BLOCK: usize = 32;
+const QUANT_CELLS: [(&str, u8, bool); 3] = [
+    ("fp32", 0, false),
+    ("int4", 4, false),
+    ("int4+radius", 4, true),
+];
 
 fn dev() -> Device {
     Device::Cpu
@@ -204,6 +213,10 @@ struct PrefArm {
     // these; `main` scores them across families.
     cont_fit_items: Vec<PreferenceItem>,
     cont_test_items: Vec<PreferenceItem>,
+    // Stage 20 (declared 2026-12-13k): the served tensor's mean relative error and `rho`
+    // over the three members. Zero on a cell that does not quantize.
+    quant_rel: f64,
+    quant_rho: f64,
 }
 
 struct FamilyReading {
@@ -307,6 +320,9 @@ struct FamilyReading {
     // Stage 19 (declared 2026-12-13j): the same strong budget at each fit-row overlap, in
     // `OVERLAP_PARTS` order.
     overlap: Vec<(usize, PrefArm)>,
+    // Stage 20 (declared 2026-12-13k): the split-row arm at each serving cell, in
+    // `QUANT_CELLS` order.
+    quant: Vec<(&'static str, PrefArm)>,
     // Stage 17's premise: each member's accuracy on the third of the fit rows it trained on.
     strong_own: Vec<f64>,
 }
@@ -1016,6 +1032,8 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             hold_folds: hold_folds as f64,
             cont_fit_items: cont_items,
             cont_test_items: cont_test,
+            quant_rel: 0.0,
+            quant_rho: 0.0,
         }
     };
 
@@ -1140,6 +1158,77 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         Ok(arm_from(thetas, seen_acc, seed))
     };
 
+    // Stage 20 (declared 2026-12-13k): Stage 19's `parts=3` members, trained once and then
+    // quantized for serving. `bits == 0` is the fp32 control. The whole flat parameter
+    // vector is one tensor, biases included, block `QUANT_BLOCK`; `radius` restores each
+    // member's own Frobenius norm after quantization.
+    let quant_arm = |bits: u8, radius: bool, seed: u64| -> Result<PrefArm, Box<dyn std::error::Error>> {
+        let parts = MEMBERS;
+        let mut raw: Vec<Vec<f32>> = Vec::with_capacity(MEMBERS);
+        for k in 0..MEMBERS {
+            let mut rows: Vec<(Vec<f32>, u32, bool)> = Vec::new();
+            for r in 0..n_fit {
+                if r % parts == k % parts {
+                    rows.push((x_fit[r * dim..(r + 1) * dim].to_vec(), y_fit[r], false));
+                }
+            }
+            for r in 0..n_test {
+                rows.push((x_test[r * dim..(r + 1) * dim].to_vec(), y_test[r], true));
+            }
+            let subset = EmbeddingTable::from_rows(dim, classes, &rows)?;
+            let h = MlpHeadPotential::new_with_loss(&subset, &HIDDEN, LossKind::Nll)?;
+            raw.push(train_steps(
+                &h,
+                h.flat_size(),
+                family + 11 * k as u64,
+                MEMBER_STEPS,
+                None,
+            ));
+        }
+        let mut rel = 0.0f64;
+        let mut rho = 0.0f64;
+        let thetas: Vec<Vec<f32>> = if bits == 0 {
+            raw
+        } else {
+            raw.iter()
+                .map(|t| {
+                    let q = quantize(t, QuantSpec::new(bits, QUANT_BLOCK));
+                    rel += q.rel_err;
+                    rho += q.rho;
+                    if radius {
+                        restore_radius(&q, frobenius(t))
+                    } else {
+                        q.values.clone()
+                    }
+                })
+                .collect()
+        };
+        if bits != 0 {
+            rel /= MEMBERS as f64;
+            rho /= MEMBERS as f64;
+        }
+        let mut seen = 0.0f64;
+        let mut seen_n = 0usize;
+        for k in 0..MEMBERS {
+            let p = head.proba_rows(&thetas[k], x_fit, n_fit)?;
+            for r in 0..n_fit {
+                if r % parts == k % parts {
+                    seen_n += 1;
+                    let best = (0..labels)
+                        .max_by(|a, b| p[r][*a].total_cmp(&p[r][*b]))
+                        .unwrap_or(0);
+                    if best as u32 == y_fit[r] {
+                        seen += 1.0;
+                    }
+                }
+            }
+        }
+        let mut arm = arm_from(thetas, seen / seen_n.max(1) as f64, seed);
+        arm.quant_rel = rel;
+        arm.quant_rho = rho;
+        Ok(arm)
+    };
+
     let weak = pref_arm(WEAK_BASE_STEPS, WEAK_MEMBER_STEPS, family ^ 0x1313);
     let nonfit = pref_arm(WEAK_BASE_STEPS, NONFIT_MEMBER_STEPS, family ^ 0x1414);
     let (strong, strong_own) = strong_arm(family ^ 0x1515)?;
@@ -1152,6 +1241,11 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
     let mut overlap: Vec<(usize, PrefArm)> = Vec::with_capacity(OVERLAP_PARTS.len());
     for &p in OVERLAP_PARTS.iter() {
         overlap.push((p, overlap_arm(p, family ^ 0x1717)?));
+    }
+    // Stage 20 (declared 2026-12-13k): one seed for every serving cell.
+    let mut quant: Vec<(&'static str, PrefArm)> = Vec::with_capacity(QUANT_CELLS.len());
+    for &(label, bits, radius) in QUANT_CELLS.iter() {
+        quant.push((label, quant_arm(bits, radius, family ^ 0x1818)?));
     }
 
     // Stage 7g (declared 2026-12-12t): the joint "two or more correct" event from the
@@ -1534,6 +1628,7 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         strong,
         sweep,
         overlap,
+        quant,
         strong_own,
 
         d_nll_bel,
@@ -1593,9 +1688,14 @@ struct ArmStats {
     d_m: (f64, f64),
 }
 
-/// Stage 18 (declared 2026-12-13i): the arm at sweep index `i`.
+/// Stage 19 (declared 2026-12-13j): the arm at overlap index `i`.
 fn overlap_ref(r: &FamilyReading, i: usize) -> &PrefArm {
     &r.overlap[i].1
+}
+
+/// Stage 20 (declared 2026-12-13k): the arm at serving index `i`.
+fn quant_ref(r: &FamilyReading, i: usize) -> &PrefArm {
+    &r.quant[i].1
 }
 
 fn sweep_ref(r: &FamilyReading, i: usize) -> &PrefArm {
@@ -2735,6 +2835,105 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pass(g19b)
     );
 
+    // Stage 20 (declared 2026-12-13k): the content gain under 4-bit serving of the members.
+    let cells: Vec<&'static str> = readings
+        .first()
+        .map(|r| r.quant.iter().map(|(l, _)| *l).collect())
+        .unwrap_or_default();
+    let mut qu_acc: Vec<Vec<f64>> = Vec::new();
+    let mut qu_gain: Vec<Vec<f64>> = Vec::new();
+    let mut qu_shuf_gain: Vec<Vec<f64>> = Vec::new();
+    let mut qu_agree_gain: Vec<Vec<f64>> = Vec::new();
+    let mut qu_tied: Vec<Vec<f64>> = Vec::new();
+    let mut qu_b: Vec<Vec<f64>> = Vec::new();
+    let mut qu_rel: Vec<Vec<f64>> = Vec::new();
+    let mut qu_hold: Vec<Vec<f64>> = Vec::new();
+    let mut qu_untrained: Vec<Vec<f64>> = Vec::new();
+    let mut qu_void: Vec<bool> = Vec::new();
+    for i in 0..cells.len() {
+        qu_acc.push(readings.iter().map(|r| quant_ref(r, i).base_acc).collect());
+        qu_rel.push(readings.iter().map(|r| quant_ref(r, i).quant_rel).collect());
+        qu_hold.push(readings.iter().map(|r| quant_ref(r, i).cont_hold).collect());
+        qu_untrained.push(
+            readings
+                .iter()
+                .map(|r| quant_ref(r, i).cont_untrained)
+                .collect(),
+        );
+        qu_gain.push(
+            readings
+                .iter()
+                .map(|r| quant_ref(r, i).cont_untrained - quant_ref(r, i).cont_hold)
+                .collect(),
+        );
+        qu_shuf_gain.push(
+            readings
+                .iter()
+                .map(|r| quant_ref(r, i).cont_shuf - quant_ref(r, i).cont_hold)
+                .collect(),
+        );
+        qu_agree_gain.push(
+            readings
+                .iter()
+                .map(|r| quant_ref(r, i).cont_agree - r.pref_chance)
+                .collect(),
+        );
+        qu_tied.push(readings.iter().map(|r| quant_ref(r, i).cont_tied).collect());
+        qu_b.push(readings.iter().map(|r| quant_ref(r, i).cont_b).collect());
+        qu_void.push(readings.iter().any(|r| quant_ref(r, i).cont_tied >= 1.0));
+    }
+    // The declaration's own cells, in `QUANT_CELLS` order: index `0` is the control and `1`
+    // the gated 4-bit cell; `2` (radius restored) is reported, not gated.
+    let g20a = cells.len() == QUANT_CELLS.len()
+        && readings
+            .iter()
+            .all(|r| r.quant.iter().skip(1).all(|(_, a)| a.base_acc >= 0.95));
+    let q_ctrl_void = cells.len() != QUANT_CELLS.len() || qu_void[0];
+    let q_int4_void = cells.len() != QUANT_CELLS.len() || qu_void[1];
+    let g20b = !q_int4_void
+        && gate(mean_se(&qu_gain[1]), false)
+        && gate(mean_se(&qu_shuf_gain[1]), false)
+        && gate(mean_se(&qu_agree_gain[1]), false);
+    let q_drop: Vec<f64> = qu_gain[0]
+        .iter()
+        .zip(&qu_gain[1])
+        .map(|(a, b)| a - b)
+        .collect();
+    let q_drop_se = mean_se(&q_drop);
+    // A no-loss gate: it fails only when the control-minus-4-bit drop is both positive and
+    // larger than `2 se`, i.e. when 4-bit serving measurably lowers the gain.
+    let g20c_void = q_ctrl_void || q_int4_void;
+    let g20c = !g20c_void && !gate(q_drop_se, false);
+    println!(
+        "  Stage 20 serving cells: G20a {} G20b {} G20c {}",
+        pass(g20a),
+        if q_int4_void { "VOID" } else { pass(g20b) },
+        if g20c_void { "VOID" } else { pass(g20c) }
+    );
+    for i in 0..cells.len() {
+        println!(
+            "    {}: member acc {:.4}, rel err {:.4}, tied {:.4}, b {:.3}, NLL {:.4} untrained {:.4}, gain {:.4}±{:.4}{}",
+            cells[i],
+            mean_se(&qu_acc[i]).0,
+            mean_se(&qu_rel[i]).0,
+            mean_se(&qu_tied[i]).0,
+            mean_se(&qu_b[i]).0,
+            mean_se(&qu_hold[i]).0,
+            mean_se(&qu_untrained[i]).0,
+            mean_se(&qu_gain[i]).0,
+            mean_se(&qu_gain[i]).1,
+            if qu_void[i] { " (void)" } else { "" }
+        );
+    }
+    println!(
+        "  Stage 20 gain drop {} -> {}: {:.4}±{:.4} | G20c {}",
+        cells.first().copied().unwrap_or("?"),
+        cells.get(1).copied().unwrap_or("?"),
+        q_drop_se.0,
+        q_drop_se.1,
+        if g20c_void { "VOID" } else { pass(g20c) }
+    );
+
     // Stage 7j: the curve, with its two gates recomputed from the per-family rows.
     let mut g9p = true;
     let mut g9q = true;
@@ -3364,6 +3563,68 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     writeln!(fo, "{verdict_overlap}")?;
     println!("wrote logs/pcnl_hap_gates/preference_overlap.ndjson");
+
+    // Stage 20 keeps its own log.
+    let mut fq = File::create("logs/pcnl_hap_gates/preference_quant.ndjson")?;
+    for r in &readings {
+        for (label, a) in &r.quant {
+            let row = serde_json::json!({
+                "kind": "PREF_QUANT_ROW",
+                "family": r.family,
+                "members": MEMBERS,
+                "cell": label,
+                "bits": if *label == "fp32" { 0 } else { 4 },
+                "block": QUANT_BLOCK,
+                "radius_restore": *label == "int4+radius",
+                "member_steps": MEMBER_STEPS,
+                "member_accuracy": a.base_acc,
+                "quant_rel_err": a.quant_rel,
+                "quant_rho": a.quant_rho,
+                "cont_b": a.cont_b,
+                "cont_holdout_nll": a.cont_hold,
+                "cont_untrained_nll": a.cont_untrained,
+                "cont_shuffled_nll": a.cont_shuf,
+                "cont_agreement": a.cont_agree,
+                "cont_tied_share": a.cont_tied,
+                "cont_test_tied_share": a.cont_test_tied,
+                "void": a.cont_tied >= 1.0,
+                "uniform_nll": r.pref_uniform_nll,
+                "chance": r.pref_chance,
+            });
+            writeln!(fq, "{row}")?;
+        }
+    }
+    let verdict_quant = serde_json::json!({
+        "kind": "PREF_QUANT_VERDICT",
+        "members": MEMBERS,
+        "splits": ["serving-bits"],
+        "cells": cells,
+        "block": QUANT_BLOCK,
+        "member_steps": MEMBER_STEPS,
+        "void": qu_void,
+        "g20a": g20a,
+        "g20b": g20b,
+        "g20b_void": q_int4_void,
+        "g20c": g20c,
+        "g20c_void": g20c_void,
+        "member_accuracy": qu_acc.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "quant_rel_err": qu_rel.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "cont_gain": qu_gain.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "cont_gain_se": qu_gain.iter().map(|v| mean_se(v).1).collect::<Vec<f64>>(),
+        "cont_gain_shuffled": qu_shuf_gain.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "cont_gain_chance": qu_agree_gain.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "cont_tied_share": qu_tied.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "cont_b": qu_b.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "drop": q_drop_se.0,
+        "drop_se": q_drop_se.1,
+        "drop_from": cells.first().copied().unwrap_or("fp32"),
+        "drop_to": cells.get(1).copied().unwrap_or("int4"),
+        "uniform_nll": pref_uniform.0,
+        "chance": pref_chance.0,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fq, "{verdict_quant}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_quant.ndjson");
     Ok(())
 }
 
