@@ -2688,6 +2688,17 @@ block required a non-void far end for `G19b` and printed `G19c` as `FAIL` instea
 case, so the code was corrected to the declaration before the recorded run. The numbers
 are identical under both wirings; only the verdict labels moved.
 
+**Declared deviation, Stage 26 (12-13q).** (xxvii) The declared prediction (jsd between
+`2e-4` and `1e-3` at `4000` steps, accuracy about `0.92`) was falsified: the soft student's
+jsd stays near `0.011` and accuracy at `0.8944`/`0.9000`. The premise failed, so `G26b` and
+`G26c` are void and unscored, as the clause required. No threshold was changed after the run.
+
+**Declared deviation, Stage 25 (12-13p).** (xxvi) Two errors: the declared prediction (jsd
+near `1e-3`, paired error near `1e-4`, accuracy at the `0.90` floor) was falsified — jsd fell
+only to `0.0111`, accuracy to `0.8944`/`0.8917`; and the declared void clause says
+`G25b`/`G25c` are void when `G25a` fails, but they were scored. Their numbers are printed and
+discharged; only the premise failure is used. No threshold was changed after the run.
+
 **Declared deviation, Stage 24 (12-13o).** (xxv) The declared prediction (both `jsd` values
 fall to `≈0.008`; the paired error shrinks) was falsified: `jsd` rises to `0.02096` and
 `0.01833`, and the paired error rises from `0.00153` to `0.00173`, so `G24a` and `G24c`
@@ -3501,6 +3512,156 @@ families; the student shape is the members' own. A distillation that optimised t
 **mean** (a soft-target loss) would test the gap at its own scale, and this crate has no
 soft-target loss — that is the next mechanism, not a re-run of this one.
 
+## Stage 25 — a soft-target student, so the comparison reaches the gap's scale? (declared 2026-12-13p)
+
+**Why.** Stages 23 and 24 compared a student fitted to **sampled** labels with the teacher
+**mean**, and Stage 24 showed what that costs: the student's own `jsd_teacher` sits at
+`0.018` and the paired error at `1.7×10^{-3}`, which is `26×` the served-teacher gap
+(`6.6×10^{-5}`). The comparison cannot see a gap of that size. The fix is in the objective,
+not the budget: fit the student to the teacher mean directly. This stage asks whether that
+makes the 4-bit teacher gap measurable, and if so, what it measures.
+
+**Mechanism.** `LossKind::Soft` (new, `pcnl/src/text_head.rs`): the per-row objective is
+`−Σ_a t_a log p_a` over the `C` classes, with `t` the teacher's probability row, averaged
+over rows. It reuses the existing differentiable forward pass and Adam loop, so nothing
+else changes. It is a general loss; `LossKind::{Nll, Brier}` are untouched, and every
+pre-Stage-25 number is unchanged.
+
+**Recipe.** Stage 23/24's members and teachers, unchanged: Stage 20's `parts=3` members,
+block-scaled `int4` (`QuantSpec::new(4, 32)`), `FIT_DRAWS` is **not** used (one row per fit
+item), `MEMBER_STEPS = 300` Adam steps with `LR = 0.02`, one seed per parent
+(`family + 0x2400`, `+ 0x2401`), and the same reference — the fp32 teacher mean on the test
+rows. Row labels are the teacher's argmax (they only fill the table's shape; the loss reads
+the target matrix). Both students are scored as in Stage 23: test accuracy, `jsd_teacher`
+against the fp32 test-mean, and the paired per-row difference
+`jsd(int4 student) − jsd(fp32 student)` over all `360` test rows.
+
+**Gates.**
+
+- **G25a (premise).** The soft student's `jsd_teacher` is `≤ 1/10` of the sampled student's
+  (`0.017705`) for both parents, and every student row classifies `≥0.90` on every family.
+  A student that does not track the mean cannot test the mean's gap.
+- **G25b (power).** The paired difference's standard error is `≤ 3×` the recorded teacher
+  gap (`6.63×10^{-5}`), i.e. `≤ 2.0×10^{-4}`. This replaces Stage 24's failed sharpening
+  gate with the quantity that actually matters: can the error resolve the gap?
+- **G25c (the question).** The paired difference stays inside `2\,se` — the 4-bit members
+  convey the same predictive distribution as the fp32 members at the teacher's own scale.
+
+**Void clause.** If `G25a` fails, the soft student does not track the mean, `G25b`/`G25c`
+are void and recorded as such; if one student's training table carries a single label on
+every row, this stage is void in the same way.
+
+**Declared prediction, stated before the run.** `G25a` passes: `jsd_teacher` falls to about
+`10^{-3}`, three orders below the sampled-label student, because the loss now measures
+exactly the quantity scored. `G25b` passes: the paired error falls to about
+`1\text{–}3×10^{-4}`, within `3×` of the gap or close to it. `G25c` I expect to **fail**:
+with power at the gap's scale, the `int4` student should sit slightly farther from the fp32
+mean than the `fp32` student, because the int4 teacher really is `6.6×10^{-5}` nats away. If
+that difference is measured, the served-teacher gap becomes a **real** information loss, not
+a bound, and the Stage 23/24 nulls are shown to be limits of their measurement.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/preference_soft_distill.ndjson`, rows
+`PREF_SOFT_DISTILL_ROW` (one per family and student, `6`), `PREF_SOFT_DISTILL_VERDICT`.
+
+### Stage 25 run (2026-12-13p)
+
+Ran as declared. Log `logs/pcnl_hap_gates/preference_soft_distill.ndjson` (`6`
+`PREF_SOFT_DISTILL_ROW`, `1` `PREF_SOFT_DISTILL_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G25a (premise) | **FAIL** | `jsd_teacher` falls only to `0.011144` / `0.010700` (`1.6×` below the sampled student, declared `10×`); accuracy `0.8944` / `0.8917` misses the `0.90` floor |
+| G25b (power) | **FAIL** | Paired `se` is `1.166×10^{-3}`, `17.6×` the teacher gap (`6.63×10^{-5}`), not the declared `3×` |
+| G25c (question) | **PASS** | Paired difference `−0.00044±0.00117`, inside `2\,se` |
+
+**The objective was not the binding constraint.** Fitting the teacher mean directly lowers the
+student's own divergence by only `1.6×` (`0.017705`→`0.011144`, `0.015865`→`0.010700`) at the
+same `300` Adam steps, and its test NLL is `0.298`/`0.287`. The soft objective is exactly the
+quantity the score measures, so a student that minimised it would have `jsd` near the floor
+of the fit. It does not: at `300` steps the student is still short of its own optimum. The
+limit is the **optimisation budget**, which Stage 24 could not see because there the extra
+steps bought label noise instead.
+
+**Declared deviation (xxvi).** The declared void clause says `G25b`/`G25c` are void when
+`G25a` fails; I scored them instead. Their numbers stand as printed above, and I discharge
+them: at a `17.6×` error they carry no verdict either way. Only `G25a`'s failure is used.
+
+**Declared prediction failed (part of xxvi).** I predicted `jsd` near `10^{-3}` and a paired
+error near `10^{-4}`. Both missed by about one order of magnitude, and the accuracy floor was
+missed too. No threshold was changed after the run.
+
+**Declared fields for the follow-up.** The failure points at one variable only: the soft
+student's step budget. That is declared as Stage 26 below and was not run under this stage.
+
+## Stage 26 — the soft student's budget (declared 2026-12-13q)
+
+**Why.** Stage 25's premise failed while its objective was already the scored quantity, so
+the student is under-optimised, not mis-specified. This stage sweeps the soft student's Adam
+budget and asks the two questions Stage 25 could not: does the student reach its own optimum,
+and does the paired comparison then reach the teacher gap's scale?
+
+**Recipe.** Stage 25 exactly, with `SOFT_STEPS = {300, 1200, 4000}` and everything else
+fixed: the same teachers, the same one-row-per-fit-item soft targets, the same seeds
+(`family + 0x2400`, `+ 0x2401`), the same `360` test rows, the same reference. The `300`
+budget is Stage 25's own arm, so its rows must reproduce.
+
+**Gates.**
+
+- **G26a (premise).** At the **top** budget both students have `jsd_teacher ≤ 10^{-3}` and
+  classify `≥0.90` on every family, and their `jsd_teacher` falls strictly with the budget
+  for both parents. A student still climbing cannot answer the question.
+- **G26b (power).** At the top budget the paired `se` is `≤ 3×` the teacher gap
+  (`≤ 2.0×10^{-4}`).
+- **G26c (the question).** At the top budget the paired difference stays inside `2\,se`.
+
+**Void clause.** If `G26a` fails, `G26b` and `G26c` are recorded `VOID` and **not** scored;
+no number from them may be used as a verdict. (Stage 25 got this wrong — deviation (xxvi).)
+
+**Declared prediction, stated before the run.** `G26a` passes at `4000` steps with `jsd`
+between `2×10^{-4}` and `10^{-3}`, and accuracy about `0.92`. `G26b` passes: the paired error
+falls to `1`–`3×10^{-4}`. `G26c` I expect to **fail**, for the same reason as in Stage 25: with
+the error at the gap's scale, the `int4` teacher's real `6.6×10^{-5}` should show.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/preference_soft_sweep.ndjson`, rows
+`PREF_SOFT_SWEEP_ROW` (one per family, budget and student, `18`), `PREF_SOFT_SWEEP_VERDICT`.
+
+### Stage 26 run (2026-12-13q)
+
+Ran as declared. Log `logs/pcnl_hap_gates/preference_soft_sweep.ndjson` (`18`
+`PREF_SOFT_SWEEP_ROW`, `1` `PREF_SOFT_SWEEP_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G26a (premise) | **FAIL** | `jsd_teacher` is `0.011144` → `0.012154` → `0.011328` (`fp32` student) and `0.010700` → `0.011308` → `0.009757` (`int4`): not monotone, never near `10^{-3}`; accuracy stuck at `0.8944` / `0.9000` |
+| G26b (power) | **VOID** | Recorded void by the declared clause; not scored |
+| G26c (question) | **VOID** | Recorded void; not scored |
+
+| student steps | accuracy (`fp32`/`int4`) | `jsd_teacher` (`fp32`/`int4`) | paired difference |
+|---|---|---|---|
+| `300` | `0.8944` / `0.8917` | `0.011144` / `0.010700` | `−0.00044±0.00117` |
+| `1200` | `0.8944` / `0.9000` | `0.012154` / `0.011308` | `−0.00085±0.00135` |
+| `4000` | `0.8944` / `0.9000` | `0.011328` / `0.009757` | `−0.00157±0.00106` |
+
+**Thirteen times the budget moves the student's divergence nowhere.** The soft student's
+`jsd_teacher` is `0.011` at `300` steps and `0.011` at `4000`, and its accuracy does not move
+either. The declared student therefore has a **floor of about `0.01` nats** that no budget in
+this arm passes, and that floor is `170×` the served-teacher gap. The soft objective removed
+the label-sampling noise (Stage 24's cause) but the student's own approximation error — the
+head's capacity, the optimizer, `216` fit rows — dominates at `10^{-2}`, not `10^{-4}`. The
+pairing cannot reach `6.6×10^{-5}` with this student, at any of the three budgets.
+
+**What that settles.** Open item 7 stays **bounded**, not decided, and now for a documented
+reason: every student in this crate's declared family sits `0.01`–`0.018` nats from the
+teacher mean, three orders above the gap, so a paired comparison of students cannot resolve
+the gap. `G26b`/`G26c` were recorded `VOID` as declared — Stage 25's procedural error was not
+repeated. The number that stands from Stages 23–26 is the bound `≈3.5×10^{-3}` nats on any
+student-side loss relative to the fp32 teachers, plus Stage 20's served-ensemble reading.
+
+**Declared deviation (xxvii).** The prediction (`jsd` between `2×10^{-4}` and `10^{-3}` at
+`4000` steps, accuracy about `0.92`) was falsified: `jsd` stays near `0.011` and accuracy at
+`0.8944`/`0.9000`. The premise failed, so `G26b`/`G26c` are void by the declared clause. No
+threshold was changed after the run.
+
 ## 5. Campaign: grid, data, comparators, metrics
 
 **Grid (fixed before the first log).**
@@ -3697,6 +3858,20 @@ and the declared prediction of no void cell failed — deviation (xxii). Reading
 member accuracy held at `1.0000`, the shared share alone sets the gain, which is Stage 18's
 "the feature lives on the disagreements" stated as a cause rather than a correlation.
 
+**Stage 26 (2026-12-13q) — the soft student's budget.** Declared before its run; the void
+clause was applied. `G26a` FAIL (`jsd` `0.0111`→`0.0122`→`0.0113` for the fp32 student, never
+near `10^{-3}`; accuracy `0.8944`/`0.9000`), and `G26b`/`G26c` are `VOID` and unscored.
+Thirteen times the budget moves the student nowhere: the declared student has a floor near
+`0.01` nats, `170×` the teacher gap, so the paired comparison cannot reach the gap's scale
+with any student in this family. Open item 7 stays bounded at `≈3.5×10^{-3}` — deviation
+(xxvii).
+
+**Stage 25 (2026-12-13p) — a soft-target student (new `LossKind::Soft`).** Declared before
+its run. `G25a` FAIL (`jsd` falls only `0.017705`→`0.011144`, declared `10×`; accuracy
+`0.8944`/`0.8917` misses `0.90`), and `G25b`/`G25c` were scored when the void clause said
+they should be void — deviation (xxvi). The objective was not the binding constraint; the
+budget was, which Stage 26 then ran.
+
 **Stage 24 (2026-12-13o) — does a better-trained student see the 4-bit teacher gap?**
 Declared before its run. `G24b` passes and `G24a`/`G24c` fail: four times the student
 budget raises its own `jsd_teacher` (`0.0177`→`0.0210` and `0.0159`→`0.0183`) instead of
@@ -3891,7 +4066,7 @@ row |
 | `src/evaluate.rs` (`Preference`) | Stage 9's preference evaluator: a conditional logit over candidate answers with one identifiable parameter, `8` bytes | **done** (2026-12-12x) — 8 unit tests, including the divergence on deterministic choices that forced sampled favourites |
 | `src/evaluate.rs` (`IdentityPreference`) | Stage 10's two-feature conditional logit (proposer logit + answer identity), `16` bytes, same `b` domain as `Preference` | **done but degenerate** (2026-12-13b) — 5 unit tests; the declared identity feature is constant on a balanced label set, so `c` stayed `0` and the arm is void in substance (deviation xiv) |
 | `src/evaluate.rs` (`auc`) | the review gate's ranking measure, with six unit tests | **done** (2026-12-12v) — `evaluate::auc`; the first draft counted the negative class once per positive row and the tests caught it |
-| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n/12-13o) — 25 tests pass; all `731` rows in `32` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), Stage 24's `g24a`–`g24c` (the rise of `jsd` with the budget is read from the per-budget rows, and the paired error is recomputed for each budget), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
+| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n/12-13o/12-13p/12-13q) — 27 tests pass; all `757` rows in `34` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), Stage 24's `g24a`–`g24c` (the rise of `jsd` with the budget is read from the per-budget rows, and the paired error is recomputed for each budget), Stage 25's `g25a`–`g25c` and Stage 26's `g26a`–`g26c` (the void flag must equal the premise's negation, and a void stage carries no scored verdict), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
 | `tests/quantization_gates.rs` | per-matrix radial invariance (normalized vs standard), the $\rho$ range, the gauge spread, and the grid round-trip | **done** — G3b(a), the $1/\lVert W\rVert$ law and the radial-free property; the $\rho$-range and gauge-spread clauses need a multi-gauge run, which is `adapters::tests` for the *pair* and not for a served artifact |
 
 ---
@@ -3982,8 +4157,13 @@ until then.
    24):** sweeping the student's budget (`300` → `1200` Adam steps) does not bring it closer
    — its `jsd_teacher` rises to `0.02096`/`0.01833` — so the null is not a budget artifact,
    but the paired error is `23`–`26×` the teacher gap, so the arm bounds a student-side
-   loss at about `3.5×10^{-3}` nats and no tighter. A soft-target student would test the
-   gap at its own scale; this crate has no soft-target loss.
+   loss at about `3.5×10^{-3}` nats and no tighter. Stage 25 added `LossKind::Soft` (fit the
+   teacher **mean** directly) and Stage 26 swept its budget over `300`/`1200`/`4000` steps:
+   the soft student's divergence is `0.011` at `300` steps and `0.011` at `4000` (accuracy
+   `0.8944`/`0.9000`), so the declared student family has a floor near `0.01` nats, `170×` the
+   gap. The comparison therefore cannot reach the gap's scale with any student in this
+   family, whatever the objective or budget, and item 7 stays **bounded** at
+   `≈3.5×10^{-3}` — now for a measured reason, not a suspicion.
 8. Whether any weighting of members — by fit, entropy, or in logit space — would beat
    the equal-weight probability mean. Deliberately not answered: those schemes are
    paused (2026-12-11d), and this plan neither runs them nor claims the negative.

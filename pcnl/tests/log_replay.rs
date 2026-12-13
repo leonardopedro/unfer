@@ -1592,3 +1592,197 @@ fn stage_24_student_budget_sweep_replay() {
         close(name, "pooled mean", means[b], fam_mean);
     }
 }
+
+#[test]
+fn stage_25_soft_student_verdicts_replay() {
+    // Stage 25 replaces the student's sampled-label loss with a soft target (the teacher mean
+    // itself, `LossKind::Soft`). G25a is the premise (the student now tracks the mean), G25b
+    // power (the paired error reaches the teacher gap's scale), G25c the question. The recorded
+    // reading is that the premise FAILS: 300 steps leave the student ~0.011 nats from the mean,
+    // only 1.6x closer than the sampled-label student, and the accuracy floor is missed.
+    let name = "preference_soft_distill.ndjson";
+    let all = rows(name);
+    let fam: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_SOFT_DISTILL_ROW")
+        .cloned()
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_SOFT_DISTILL_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    assert_eq!(fam.len(), 6, "{name}: three families and two students");
+    let js: Vec<f64> = v
+        .get("jsd_teacher")
+        .and_then(Value::as_array)
+        .expect("soft jsd")
+        .iter()
+        .map(|x| x.as_f64().expect("jsd"))
+        .collect();
+    let lab: Vec<f64> = v
+        .get("jsd_teacher_labeled")
+        .and_then(Value::as_array)
+        .expect("labelled jsd")
+        .iter()
+        .map(|x| x.as_f64().expect("jsd"))
+        .collect();
+    let acc: Vec<f64> = v
+        .get("test_accuracy")
+        .and_then(Value::as_array)
+        .expect("accuracy")
+        .iter()
+        .map(|x| x.as_f64().expect("acc"))
+        .collect();
+    assert_eq!(js.len(), 2, "{name}: two students");
+    assert_eq!(lab.len(), 2, "{name}: two students");
+    // The soft objective is closer than the sampled one, but not by the declared 10x.
+    for i in 0..2 {
+        assert!(js[i] < lab[i], "{name}: soft student {i} is closer than the labelled one");
+        assert!(js[i] > 0.1 * lab[i], "{name}: soft student {i} misses the 10x premise");
+    }
+    let floor = acc.iter().all(|a| *a >= 0.90);
+    let ten_x = (0..2).all(|i| js[i] <= 0.1 * lab[i]) && floor;
+    assert_eq!(boolean(&v, "g25a"), ten_x, "{name}: g25a");
+    assert!(!boolean(&v, "g25a"), "{name}: the recorded premise fails");
+    assert!(!floor, "{name}: the accuracy floor is missed");
+    // The paired error is far from the teacher gap, so G25b fails; the difference itself is
+    // inside 2 se, so G25c passes. Both were scored before the void clause was applied.
+    let d = num(&v, "paired_jsd_diff");
+    let se = num(&v, "paired_jsd_diff_se");
+    let t = num(&v, "teacher_jsd");
+    assert_eq!(boolean(&v, "g25b"), se <= 3.0 * t, "{name}: g25b");
+    assert!(!boolean(&v, "g25b"), "{name}: the error does not reach the gap's scale");
+    assert_eq!(boolean(&v, "g25c"), d.abs() < 2.0 * se, "{name}: g25c");
+    assert!(boolean(&v, "g25c"), "{name}: no paired difference outside 2 se");
+    assert!(!boolean(&v, "g25b_void"), "{name}: the void flag stays false");
+    // Per-family rows agree with the verdict's per-student means.
+    for (i, label) in ["fp32", "int4"].iter().enumerate() {
+        let rows_i: Vec<&Value> = fam
+            .iter()
+            .filter(|r| r.get("student").and_then(Value::as_str) == Some(label))
+            .collect();
+        assert_eq!(rows_i.len(), 3, "{name}: three families for {label}");
+        let m = rows_i.iter().map(|r| num(r, "jsd_teacher")).sum::<f64>() / 3.0;
+        close(name, "soft jsd mean", js[i], m);
+        let a = rows_i.iter().map(|r| num(r, "test_accuracy")).sum::<f64>() / 3.0;
+        close(name, "soft accuracy mean", acc[i], a);
+        assert_eq!(
+            rows_i.iter().map(|r| num(r, "fit_draws")).collect::<Vec<f64>>(),
+            vec![1.0, 1.0, 1.0],
+            "{name}: one row per fit item"
+        );
+    }
+}
+
+#[test]
+fn stage_26_soft_budget_verdicts_replay() {
+    // Stage 26 sweeps the soft student's Adam budget over {300, 1200, 4000}. G26a is the
+    // premise (the student reaches its own optimum), G26b power, G26c the question, and the
+    // declared void clause says G26b/G26c are recorded VOID and unscored when G26a fails.
+    // The recorded reading is that the premise FAILS: 13x the budget moves the divergence
+    // nowhere (0.011 -> 0.012 -> 0.011), so the student family has a floor near 0.01 nats.
+    let name = "preference_soft_sweep.ndjson";
+    let all = rows(name);
+    let fam: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_SOFT_SWEEP_ROW")
+        .cloned()
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_SOFT_SWEEP_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    let budgets: Vec<f64> = v
+        .get("budgets")
+        .and_then(Value::as_array)
+        .expect("budgets")
+        .iter()
+        .map(|x| x.as_f64().expect("budget"))
+        .collect();
+    assert_eq!(budgets, vec![300.0, 1200.0, 4000.0], "{name}: the declared budgets");
+    assert_eq!(fam.len(), 18, "{name}: one row per family, budget and student");
+    let stored_js: Vec<Vec<f64>> = v
+        .get("jsd_teacher")
+        .and_then(Value::as_array)
+        .expect("jsd")
+        .iter()
+        .map(|b| {
+            b.as_array()
+                .expect("budget row")
+                .iter()
+                .map(|x| x.as_f64().expect("jsd"))
+                .collect()
+        })
+        .collect();
+    let stored_acc: Vec<Vec<f64>> = v
+        .get("test_accuracy")
+        .and_then(Value::as_array)
+        .expect("accuracy")
+        .iter()
+        .map(|b| {
+            b.as_array()
+                .expect("budget row")
+                .iter()
+                .map(|x| x.as_f64().expect("acc"))
+                .collect()
+        })
+        .collect();
+    assert_eq!(stored_js.len(), 3, "{name}: three budgets");
+    assert_eq!(stored_js[0].len(), 2, "{name}: two students");
+    let cell = |b: usize, label: &str, key: &str| -> f64 {
+        let rs: Vec<f64> = fam
+            .iter()
+            .filter(|r| {
+                num(r, "student_steps") == budgets[b]
+                    && r.get("student").and_then(Value::as_str) == Some(label)
+            })
+            .map(|r| num(r, key))
+            .collect();
+        assert_eq!(rs.len(), 3, "{name}: three families at budget {b} for {label}");
+        rs.iter().sum::<f64>() / 3.0
+    };
+    for (i, label) in ["fp32", "int4"].iter().enumerate() {
+        for b in 0..budgets.len() {
+            close(name, "soft jsd", stored_js[b][i], cell(b, label, "jsd_teacher"));
+            close(name, "soft accuracy", stored_acc[b][i], cell(b, label, "test_accuracy"));
+        }
+    }
+    // G26a: the floor and the monotone fall both fail.
+    let hi = budgets.len() - 1;
+    let floor = (0..2).all(|i| stored_js[hi][i] <= 1e-3)
+        && stored_acc[hi].iter().all(|a| *a >= 0.90);
+    let falls = (0..2).all(|i| (1..budgets.len()).all(|b| stored_js[b][i] < stored_js[b - 1][i]));
+    assert_eq!(boolean(&v, "g26a"), floor && falls, "{name}: g26a");
+    assert!(!boolean(&v, "g26a"), "{name}: the recorded premise fails");
+    // Neither student's divergence falls, and the gap to 1e-3 is two orders of magnitude.
+    for i in 0..2 {
+        assert!(
+            stored_js[hi][i] > 1e-3,
+            "{name}: student {i} never reaches the 1e-3 floor"
+        );
+    }
+    // The void clause: G26b and G26c are void exactly when the premise fails, and they are
+    // unscored (their flags stay false).
+    assert!(boolean(&v, "void"), "{name}: the stage is void");
+    assert_eq!(boolean(&v, "g26b_void"), boolean(&v, "void"), "{name}: g26b void flag");
+    assert_eq!(boolean(&v, "g26c_void"), boolean(&v, "void"), "{name}: g26c void flag");
+    assert!(!boolean(&v, "g26b"), "{name}: a void gate is not scored");
+    assert!(!boolean(&v, "g26c"), "{name}: a void gate is not scored");
+    // The reported error, for the record, is still far above the teacher gap at the top budget.
+    let ses: Vec<f64> = v
+        .get("paired_jsd_diff_se")
+        .and_then(Value::as_array)
+        .expect("paired ses")
+        .iter()
+        .map(|x| x.as_f64().expect("se"))
+        .collect();
+    assert_eq!(ses.len(), 3, "{name}: one error per budget");
+    assert!(
+        ses[hi] > 3.0 * num(&v, "teacher_jsd"),
+        "{name}: the error stays above the gap's scale"
+    );
+}

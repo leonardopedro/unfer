@@ -129,6 +129,11 @@ pub enum Split {
 pub enum LossKind {
     Nll,
     Brier,
+    /// Stage 25 of `pcnl/RESEARCH_PLAN.md`: cross-entropy against a supplied
+    /// **target distribution** per row, `−Σ_c t_c log p_c`, instead of a one-hot
+    /// label.  [`MlpHeadPotential::with_soft_targets`] sets it together with the
+    /// target matrix; without targets it behaves as `Nll`.
+    Soft,
 }
 
 impl LossKind {
@@ -136,6 +141,7 @@ impl LossKind {
         match self {
             Self::Nll => "nll",
             Self::Brier => "brier",
+            Self::Soft => "soft-nll",
         }
     }
 }
@@ -639,6 +645,9 @@ pub struct MlpHeadPotential {
     /// a unit-norm logit row would fix the softmax's scale.  Off by default, so
     /// every pre-Stage-2b number is unchanged.
     normalize: bool,
+    /// Stage 25: the `[N, C]` row-major target distribution used by
+    /// `LossKind::Soft`.  `None` for every other objective.
+    soft: Option<Vec<f32>>,
 }
 
 impl MlpHeadPotential {
@@ -668,7 +677,34 @@ impl MlpHeadPotential {
             y: table.train_y.clone(),
             weights: None,
             normalize: false,
+            soft: None,
         })
+    }
+
+    /// Stage 25: fit this head to per-row target distributions instead of one-hot
+    /// labels.  `targets` is row-major `[N, classes]` over the **train** rows; it
+    /// switches the objective to [`LossKind::Soft`].  The stored labels stay, so
+    /// `n_terms()` and every accuracy metric keep their meaning.
+    pub fn with_soft_targets(
+        mut self,
+        targets: Vec<f32>,
+    ) -> Result<Self, EmbeddingError> {
+        if targets.len() != self.y.len() * self.classes {
+            return Err(EmbeddingError::Shape(format!(
+                "soft targets have {} values, expected {} rows × {} classes",
+                targets.len(),
+                self.y.len(),
+                self.classes
+            )));
+        }
+        if !targets.iter().all(|t| t.is_finite() && *t >= 0.0) {
+            return Err(EmbeddingError::Value(
+                "soft targets must be finite and non-negative".into(),
+            ));
+        }
+        self.soft = Some(targets);
+        self.loss = LossKind::Soft;
+        Ok(self)
     }
 
     /// Serve this head in the normalized (`model::Variant::Cosine`) convention.
@@ -745,6 +781,11 @@ impl MlpHeadPotential {
     }
 
     fn onehot(&self) -> Result<Tensor, EmbeddingError> {
+        // Stage 25: the target matrix is the soft distribution when one is set.
+        if let Some(soft) = &self.soft {
+            return Tensor::from_vec(soft.clone(), (self.y.len(), self.classes), &Device::Cpu)
+                .map_err(|e| EmbeddingError::Candle(e.to_string()));
+        }
         let mut v = vec![0.0f32; self.y.len() * self.classes];
         for (i, &t) in self.y.iter().enumerate() {
             v[i * self.classes + t as usize] = 1.0;
@@ -784,6 +825,14 @@ impl MlpHeadPotential {
                 let p = candle_nn::ops::softmax(logits, D::Minus1)?;
                 let per_row = p.broadcast_sub(onehot)?.sqr()?.sum(D::Minus1)?;
                 self.weighted_mean(&per_row)
+            }
+            LossKind::Soft => {
+                let p = candle_nn::ops::softmax(logits, D::Minus1)?;
+                let per_row = p
+                    .log()?
+                    .broadcast_mul(onehot)?
+                    .sum(D::Minus1)?;
+                self.weighted_mean(&per_row)?.affine(-1.0, 0.0)
             }
         }
     }
@@ -1321,6 +1370,66 @@ mod tests {
                 g[i]
             );
         }
+    }
+
+    #[test]
+    fn soft_targets_reduce_to_nll_and_gradient_matches_fd() {
+        // Stage 25: with one-hot targets `LossKind::Soft` must equal `LossKind::Nll` exactly,
+        // and with non-trivial targets its gradient must still match a finite difference.
+        let t = tiny();
+        let hidden = [4usize, 3];
+        let nll = MlpHeadPotential::new_with_loss(&t, &hidden, LossKind::Nll).unwrap();
+        let mut onehot = vec![0.0f32; t.n_train() * 3];
+        for (r, &c) in t.train_y.iter().enumerate() {
+            onehot[r * 3 + c as usize] = 1.0;
+        }
+        let same = MlpHeadPotential::new_with_loss(&t, &hidden, LossKind::Nll)
+            .unwrap()
+            .with_soft_targets(onehot.clone())
+            .unwrap();
+        assert_eq!(same.loss(), LossKind::Soft);
+        let mut theta = vec![0.0f32; nll.flat_size()];
+        for (i, v) in theta.iter_mut().enumerate() {
+            *v = 0.05 * (i as f32 * 0.37).sin();
+        }
+        let tensor = Tensor::from_vec(theta.clone(), &[theta.len()], &Device::Cpu).unwrap();
+        let a = nll.mean_loss(&tensor);
+        let b = same.mean_loss(&tensor);
+        assert!((a - b).abs() < 1e-6, "one-hot soft {b} vs nll {a}");
+        // A non-trivial target: the objective is cross-entropy against that distribution.
+        let soft_rows: Vec<f32> = (0..t.n_train() * 3)
+            .map(|i| 0.2 + 0.6 * ((i as f32) * 0.7).sin().abs())
+            .map(|v| v / 1.5)
+            .collect();
+        let pot = MlpHeadPotential::new_with_loss(&t, &hidden, LossKind::Nll)
+            .unwrap()
+            .with_soft_targets(soft_rows.clone())
+            .unwrap();
+        let g = pot
+            .mean_grad_with(&tensor, NormGrad::Exact)
+            .unwrap()
+            .to_vec1::<f32>()
+            .unwrap();
+        let h = 1e-3f32;
+        for i in [0usize, 7, pot.flat_size() - 1] {
+            let mut plus = theta.clone();
+            let mut minus = theta.clone();
+            plus[i] += h;
+            minus[i] -= h;
+            let lp = pot.mean_loss(&Tensor::from_vec(plus, &[theta.len()], &Device::Cpu).unwrap());
+            let lm = pot.mean_loss(&Tensor::from_vec(minus, &[theta.len()], &Device::Cpu).unwrap());
+            let fd = (lp - lm) / (2.0 * h as f64);
+            assert!(
+                (fd - g[i] as f64).abs() < 3e-4,
+                "coord {i}: finite difference {fd}, gradient {}",
+                g[i]
+            );
+        }
+        // A target matrix of the wrong length is refused, not silently reshaped.
+        assert!(MlpHeadPotential::new(&t, &hidden)
+            .unwrap()
+            .with_soft_targets(vec![0.5; 3])
+            .is_err());
     }
 
     #[test]

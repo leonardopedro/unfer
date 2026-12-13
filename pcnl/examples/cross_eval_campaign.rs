@@ -85,6 +85,10 @@ const PAIRED_CELLS: [(&str, u8); 2] = [("fp32", 0), ("int4", 4)];
 // Stage 23's budget, so that arm is reproduced exactly; the second asks whether a student
 // trained closer to its teachers can see the served-teacher gap.
 const DISTILL_STEPS: [usize; 2] = [MEMBER_STEPS, 1200];
+// Stage 26 (declared 2026-12-13q): the soft-target student's Adam budget. The first entry is
+// Stage 25's budget, so that arm is reproduced exactly; the sweep asks whether the student
+// reaches its own optimum, and whether the paired comparison then reaches the teacher gap.
+const SOFT_STEPS: [usize; 3] = [MEMBER_STEPS, 1200, 4000];
 
 fn dev() -> Device {
     Device::Cpu
@@ -426,6 +430,12 @@ struct FamilyReading {
     // Stage 24 (declared 2026-12-13o): the same two students at each `DISTILL_STEPS` budget,
     // in budget order. The first entry is Stage 23's own pair.
     distill_sweep: Vec<(usize, Vec<StudentArm>)>,
+    // Stage 25 (declared 2026-12-13p): the same two teachers, but the student fits the
+    // teacher mean with `LossKind::Soft`.  Ordered `fp32`, `int4`.
+    soft_students: Vec<StudentArm>,
+    // Stage 26 (declared 2026-12-13q): the same soft student at each `SOFT_STEPS` budget, in
+    // budget order. The first entry is Stage 25's own pair.
+    soft_sweep: Vec<(usize, Vec<StudentArm>)>,
     // Stage 17's premise: each member's accuracy on the third of the fit rows it trained on.
     strong_own: Vec<f64>,
 }
@@ -1528,7 +1538,7 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
     // Stage 23 (declared 2026-12-13n): one student per teacher set, both scored against the
     // fp32 teacher ensemble. The student sees sampled labels from the teacher mean, so the
     // served weights reach it only through what the teachers propose.
-    let (students, teacher_js, distill_sweep) = {
+    let (students, teacher_js, distill_sweep, soft_students, soft_sweep) = {
         let raw = split_thetas()?;
         let fp = serve(&raw, 0, false).0;
         let q4 = serve(&raw, 4, false).0;
@@ -1619,7 +1629,74 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             .collect();
         // The first budget is Stage 23's, so its pair is the one that arm logs.
         let students = sweep.first().map(|(_, s)| s.clone()).unwrap_or_default();
-        (students, teacher_js, sweep)
+        // Stage 25 (declared 2026-12-13p): the same teachers, but the student's loss reads the
+        // teacher mean directly — one row per fit item, no sampling — so the objective measures
+        // the same quantity the score does.
+        let soft = |teacher: &[Vec<f64>],
+                    steps: usize,
+                    seed: u64|
+         -> Result<Vec<f32>, Box<dyn std::error::Error>> {
+            let mut rows: Vec<(Vec<f32>, u32, bool)> = Vec::with_capacity(n_fit + n_test);
+            for r in 0..n_fit {
+                let best = (0..teacher[r].len())
+                    .max_by(|a, b| teacher[r][*a].total_cmp(&teacher[r][*b]))
+                    .unwrap_or(0);
+                rows.push((x_fit[r * dim..(r + 1) * dim].to_vec(), best as u32, false));
+            }
+            for r in 0..n_test {
+                rows.push((x_test[r * dim..(r + 1) * dim].to_vec(), y_test[r], true));
+            }
+            let subset = EmbeddingTable::from_rows(dim, classes, &rows)?;
+            let targets: Vec<f32> = teacher
+                .iter()
+                .take(n_fit)
+                .flatten()
+                .map(|v| *v as f32)
+                .collect();
+            let h = MlpHeadPotential::new_with_loss(&subset, &HIDDEN, LossKind::Soft)?
+                .with_soft_targets(targets.clone())?;
+            Ok(train_steps(&h, h.flat_size(), seed, steps, None))
+        };
+        let mut soft_sweep: Vec<(usize, Vec<StudentArm>)> = Vec::with_capacity(SOFT_STEPS.len());
+        for &steps in SOFT_STEPS.iter() {
+            let mut soft_students: Vec<StudentArm> = Vec::with_capacity(2);
+            for (label, teacher, seed) in [
+                ("fp32", &fp_fit_mean, family + 0x2400),
+                ("int4", &q4_fit_mean, family + 0x2401),
+            ] {
+                let t = soft(teacher, steps, seed)?;
+            let p = head.proba_rows(&t, x_test, n_test)?;
+            let acc = acc_of(&p, y_test);
+            let nll = p
+                .iter()
+                .enumerate()
+                .map(|(r, row)| {
+                    -row
+                        .get(y_test[r] as usize)
+                        .copied()
+                        .unwrap_or(0.0)
+                        .max(1e-12)
+                        .ln()
+                })
+                .sum::<f64>()
+                / n_test.max(1) as f64;
+            let js = p
+                .iter()
+                .enumerate()
+                .map(|(r, row)| js_divergence(row, &fp_test_mean[r]))
+                .collect();
+                soft_students.push(StudentArm {
+                    label,
+                    acc,
+                    nll,
+                    js,
+                });
+            }
+            soft_sweep.push((steps, soft_students));
+        }
+        // The first budget is Stage 25's, so its pair is the one that arm logs.
+        let soft_students = soft_sweep.first().map(|(_, s)| s.clone()).unwrap_or_default();
+        (students, teacher_js, sweep, soft_students, soft_sweep)
     };
 
     // Stage 7g (declared 2026-12-12t): the joint "two or more correct" event from the
@@ -2010,6 +2087,8 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         students,
         teacher_js,
         distill_sweep,
+        soft_students,
+        soft_sweep,
         strong_own,
 
         d_nll_bel,
@@ -3571,6 +3650,125 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
+    // Stage 25 (declared 2026-12-13p): the soft-target student. `G25a` is the premise (the
+    // student tracks the teacher mean), `G25b` is power (the paired error reaches the gap's
+    // scale), `G25c` is the question (no measurable loss at that scale).
+    let sw_shape = readings.iter().all(|r| r.soft_students.len() == 2);
+    let mut sw_js: Vec<Vec<f64>> = vec![Vec::new(); 2];
+    let mut sw_acc: Vec<Vec<f64>> = vec![Vec::new(); 2];
+    let mut sw_nll: Vec<Vec<f64>> = vec![Vec::new(); 2];
+    let mut sw_labeled_js: Vec<Vec<f64>> = vec![Vec::new(); 2];
+    let mut sw_diff: Vec<f64> = Vec::new();
+    if sw_shape {
+        for r in &readings {
+            for (i, s) in r.soft_students.iter().enumerate() {
+                sw_js[i].push(lmean(&s.js));
+                sw_acc[i].push(s.acc);
+                sw_nll[i].push(s.nll);
+                sw_labeled_js[i].push(lmean(&r.students[i].js));
+            }
+            sw_diff.extend(
+                r.soft_students[1]
+                    .js
+                    .iter()
+                    .zip(&r.soft_students[0].js)
+                    .map(|(a, b)| a - b),
+            );
+        }
+    }
+    let g25a = sw_shape
+        && (0..2).all(|i| {
+            let soft = mean_se(&sw_js[i]).0;
+            let labeled = mean_se(&sw_labeled_js[i]).0;
+            soft <= 0.1 * labeled && sw_acc[i].iter().all(|a| *a >= 0.90)
+        });
+    let sw_void = !sw_shape;
+    let swd = mean_se(&sw_diff);
+    let g25b = !sw_void && swd.1 <= 3.0 * teacher_js_se.0;
+    let g25c = !sw_void && swd.0.abs() < 2.0 * swd.1;
+    println!(
+        "  Stage 25 soft student: G25a {} G25b {} G25c {}",
+        pass(g25a),
+        if sw_void { "VOID" } else { pass(g25b) },
+        if sw_void { "VOID" } else { pass(g25c) }
+    );
+    if sw_shape {
+        println!(
+            "    jsd soft {:.7}/{:.7} (sampled {:.6}/{:.6}), acc {:.4}/{:.4}, paired diff {:.7}±{:.7}",
+            mean_se(&sw_js[0]).0,
+            mean_se(&sw_js[1]).0,
+            mean_se(&sw_labeled_js[0]).0,
+            mean_se(&sw_labeled_js[1]).0,
+            mean_se(&sw_acc[0]).0,
+            mean_se(&sw_acc[1]).0,
+            swd.0,
+            swd.1
+        );
+    }
+
+    // Stage 26 (declared 2026-12-13q): the soft student's budget. `G26a` is the premise (the
+    // student reaches its own optimum), `G26b` power, `G26c` the question. Per the declared
+    // void clause, `G26b`/`G26c` are recorded VOID when the premise fails.
+    let ss_shape = readings.iter().all(|r| r.soft_sweep.len() == SOFT_STEPS.len());
+    let mut ss_js: Vec<Vec<Vec<f64>>> = vec![vec![Vec::new(); 2]; SOFT_STEPS.len()];
+    let mut ss_acc: Vec<Vec<Vec<f64>>> = vec![vec![Vec::new(); 2]; SOFT_STEPS.len()];
+    let mut ss_diff: Vec<Vec<f64>> = vec![Vec::new(); SOFT_STEPS.len()];
+    if ss_shape {
+        for r in &readings {
+            for (b, (_, students)) in r.soft_sweep.iter().enumerate() {
+                for (i, s) in students.iter().enumerate() {
+                    ss_js[b][i].push(lmean(&s.js));
+                    ss_acc[b][i].push(s.acc);
+                }
+                ss_diff[b].extend(
+                    students[1]
+                        .js
+                        .iter()
+                        .zip(&students[0].js)
+                        .map(|(a, b)| a - b),
+                );
+            }
+        }
+    }
+    let ss_hi = SOFT_STEPS.len().saturating_sub(1);
+    let ss_floor = ss_shape
+        && (0..2).all(|i| mean_se(&ss_js[ss_hi][i]).0 <= 1e-3)
+        && ss_acc[ss_hi].iter().flatten().all(|a| *a >= 0.90);
+    let ss_falls = (0..2).all(|i| {
+        (1..SOFT_STEPS.len()).all(|b| mean_se(&ss_js[b][i]).0 < mean_se(&ss_js[b - 1][i]).0)
+    });
+    let g26a = ss_floor && ss_falls;
+    let ss_void = !g26a;
+    let ssd = if ss_shape {
+        mean_se(&ss_diff[ss_hi])
+    } else {
+        (f64::NAN, f64::NAN)
+    };
+    let g26b = !ss_void && ssd.1 <= 3.0 * teacher_js_se.0;
+    let g26c = !ss_void && ssd.0.abs() < 2.0 * ssd.1;
+    println!(
+        "  Stage 26 soft budget: G26a {} G26b {} G26c {}",
+        pass(g26a),
+        if ss_void { "VOID" } else { pass(g26b) },
+        if ss_void { "VOID" } else { pass(g26c) }
+    );
+    for b in 0..SOFT_STEPS.len() {
+        if !ss_shape {
+            break;
+        }
+        let d = mean_se(&ss_diff[b]);
+        println!(
+            "    steps {}: acc {:.4}/{:.4}, jsd {:.7}/{:.7}, paired diff {:.7}±{:.7}",
+            SOFT_STEPS[b],
+            mean_se(&ss_acc[b][0]).0,
+            mean_se(&ss_acc[b][1]).0,
+            mean_se(&ss_js[b][0]).0,
+            mean_se(&ss_js[b][1]).0,
+            d.0,
+            d.1
+        );
+    }
+
     // Stage 7j: the curve, with its two gates recomputed from the per-family rows.
     let mut g9p = true;
     let mut g9q = true;
@@ -4536,6 +4734,113 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     writeln!(fds, "{verdict_sweep}")?;
     println!("wrote logs/pcnl_hap_gates/preference_distill_sweep.ndjson");
+
+    // Stage 25 keeps its own log.
+    let mut fsw = File::create("logs/pcnl_hap_gates/preference_soft_distill.ndjson")?;
+    for r in &readings {
+        for s in &r.soft_students {
+            let row = serde_json::json!({
+                "kind": "PREF_SOFT_DISTILL_ROW",
+                "family": r.family,
+                "members": MEMBERS,
+                "student": s.label,
+                "teacher_bits": if s.label == "fp32" { 0 } else { 4 },
+                "student_steps": MEMBER_STEPS,
+                "block": QUANT_BLOCK,
+                "loss": "soft-nll",
+                "fit_draws": 1,
+                "test_accuracy": s.acc,
+                "test_nll": s.nll,
+                "jsd_teacher": lmean(&s.js),
+                "scored_rows": s.js.len(),
+            });
+            writeln!(fsw, "{row}")?;
+        }
+    }
+    let verdict_soft = serde_json::json!({
+        "kind": "PREF_SOFT_DISTILL_VERDICT",
+        "members": MEMBERS,
+        "loss": "soft-nll",
+        "students": ["fp32", "int4"],
+        "block": QUANT_BLOCK,
+        "void": sw_void,
+        "g25a": g25a,
+        "g25b": g25b,
+        "g25b_void": sw_void,
+        "g25c": g25c,
+        "g25c_void": sw_void,
+        "test_accuracy": [mean_se(&sw_acc[0]).0, mean_se(&sw_acc[1]).0],
+        "test_nll": [mean_se(&sw_nll[0]).0, mean_se(&sw_nll[1]).0],
+        "jsd_teacher": [mean_se(&sw_js[0]).0, mean_se(&sw_js[1]).0],
+        "jsd_teacher_labeled": [
+            mean_se(&sw_labeled_js[0]).0,
+            mean_se(&sw_labeled_js[1]).0
+        ],
+        "paired_jsd_diff": swd.0,
+        "paired_jsd_diff_se": swd.1,
+        "teacher_jsd": teacher_js_se.0,
+        "teacher_jsd_se": teacher_js_se.1,
+        "scored_rows": sw_diff.len(),
+        "uniform_nll": pref_uniform.0,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fsw, "{verdict_soft}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_soft_distill.ndjson");
+
+    // Stage 26 keeps its own log.
+    let mut fss = File::create("logs/pcnl_hap_gates/preference_soft_sweep.ndjson")?;
+    for r in &readings {
+        for (steps, students) in &r.soft_sweep {
+            for s in students {
+                let row = serde_json::json!({
+                    "kind": "PREF_SOFT_SWEEP_ROW",
+                    "family": r.family,
+                    "members": MEMBERS,
+                    "student": s.label,
+                    "teacher_bits": if s.label == "fp32" { 0 } else { 4 },
+                    "student_steps": steps,
+                    "block": QUANT_BLOCK,
+                    "loss": "soft-nll",
+                    "test_accuracy": s.acc,
+                    "test_nll": s.nll,
+                    "jsd_teacher": lmean(&s.js),
+                    "scored_rows": s.js.len(),
+                });
+                writeln!(fss, "{row}")?;
+            }
+        }
+    }
+    let verdict_ss = serde_json::json!({
+        "kind": "PREF_SOFT_SWEEP_VERDICT",
+        "members": MEMBERS,
+        "loss": "soft-nll",
+        "students": ["fp32", "int4"],
+        "budgets": SOFT_STEPS,
+        "block": QUANT_BLOCK,
+        "void": ss_void,
+        "g26a": g26a,
+        "g26b": g26b,
+        "g26b_void": ss_void,
+        "g26c": g26c,
+        "g26c_void": ss_void,
+        "test_accuracy": ss_acc
+            .iter()
+            .map(|b| b.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>())
+            .collect::<Vec<Vec<f64>>>(),
+        "jsd_teacher": ss_js
+            .iter()
+            .map(|b| b.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>())
+            .collect::<Vec<Vec<f64>>>(),
+        "paired_jsd_diff": ss_diff.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "paired_jsd_diff_se": ss_diff.iter().map(|v| mean_se(v).1).collect::<Vec<f64>>(),
+        "teacher_jsd": teacher_js_se.0,
+        "teacher_jsd_se": teacher_js_se.1,
+        "scored_rows": ss_diff.first().map(|v| v.len()).unwrap_or(0),
+        "uniform_nll": pref_uniform.0,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fss, "{verdict_ss}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_soft_sweep.ndjson");
     Ok(())
 }
 
