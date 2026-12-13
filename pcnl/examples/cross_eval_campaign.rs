@@ -63,6 +63,9 @@ const WEAK_MEMBER_STEPS: usize = 10;
 // Stage 14 (declared 2026-12-13f): no member refinement — the three 2-step bases are
 // the members, so they cannot interpolate the fit rows.
 const NONFIT_MEMBER_STEPS: usize = 0;
+// Stage 18 (declared 2026-12-13i): the same arm at four member budgets, so the content
+// map's gain can be read as the members themselves get stronger.
+const SWEEP_BASE_STEPS: [usize; 4] = [2, 8, 20, 40];
 
 fn dev() -> Device {
     Device::Cpu
@@ -295,6 +298,9 @@ struct FamilyReading {
     weak: PrefArm,
     nonfit: PrefArm,
     strong: PrefArm,
+    // Stage 18 (declared 2026-12-13i): the same arm at each member budget, in
+    // `SWEEP_BASE_STEPS` order.
+    sweep: Vec<(usize, PrefArm)>,
     // Stage 17's premise: each member's accuracy on the third of the fit rows it trained on.
     strong_own: Vec<f64>,
 }
@@ -1007,14 +1013,16 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         }
     };
 
-    let pref_arm = |member_steps: usize, seed: u64| -> PrefArm {
+    // Stage 18 (declared 2026-12-13i): the base budget is a parameter here, so one builder
+    // serves Stage 13/14 (`2` steps) and the sweep. Stage 13–17 pass `WEAK_BASE_STEPS`.
+    let pref_arm = |base_steps: usize, member_steps: usize, seed: u64| -> PrefArm {
         let bases: Vec<Vec<f32>> = (0..MEMBERS)
             .map(|k| {
                 train_steps(
                     &head,
                     head.flat_size(),
                     family + 11 * k as u64,
-                    WEAK_BASE_STEPS,
+                    base_steps,
                     None,
                 )
             })
@@ -1084,9 +1092,14 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         Ok((arm_from(thetas, premise, seed), own))
     };
 
-    let weak = pref_arm(WEAK_MEMBER_STEPS, family ^ 0x1313);
-    let nonfit = pref_arm(NONFIT_MEMBER_STEPS, family ^ 0x1414);
+    let weak = pref_arm(WEAK_BASE_STEPS, WEAK_MEMBER_STEPS, family ^ 0x1313);
+    let nonfit = pref_arm(WEAK_BASE_STEPS, NONFIT_MEMBER_STEPS, family ^ 0x1414);
     let (strong, strong_own) = strong_arm(family ^ 0x1515)?;
+    // Stage 18 (declared 2026-12-13i): no member refinement, one seed for all budgets.
+    let sweep: Vec<(usize, PrefArm)> = SWEEP_BASE_STEPS
+        .iter()
+        .map(|&s| (s, pref_arm(s, NONFIT_MEMBER_STEPS, family ^ 0x1616)))
+        .collect();
 
     // Stage 7g (declared 2026-12-12t): the joint "two or more correct" event from the
     // calibrated marginals, with the dependence weight fitted on calibration-row sets.
@@ -1466,6 +1479,7 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         weak,
         nonfit,
         strong,
+        sweep,
         strong_own,
 
         d_nll_bel,
@@ -1523,6 +1537,11 @@ struct ArmStats {
     d_k: (f64, f64),
     d_l: (f64, f64),
     d_m: (f64, f64),
+}
+
+/// Stage 18 (declared 2026-12-13i): the arm at sweep index `i`.
+fn sweep_ref(r: &FamilyReading, i: usize) -> &PrefArm {
+    &r.sweep[i].1
 }
 
 fn arm_ref(r: &FamilyReading, which: usize) -> &PrefArm {
@@ -2492,6 +2511,88 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pass(g17e)
     );
 
+    // Stage 18 (declared 2026-12-13i): the content gain against untrained by member budget.
+    let budgets: Vec<usize> = readings
+        .first()
+        .map(|r| r.sweep.iter().map(|(s, _)| *s).collect())
+        .unwrap_or_default();
+    let mut sw_base: Vec<Vec<f64>> = Vec::new();
+    let mut sw_gain: Vec<Vec<f64>> = Vec::new();
+    let mut sw_shuf_gain: Vec<Vec<f64>> = Vec::new();
+    let mut sw_agree_gain: Vec<Vec<f64>> = Vec::new();
+    let mut sw_tied: Vec<Vec<f64>> = Vec::new();
+    let mut sw_b: Vec<Vec<f64>> = Vec::new();
+    let mut sw_void: Vec<bool> = Vec::new();
+    for i in 0..budgets.len() {
+        sw_base.push(readings.iter().map(|r| sweep_ref(r, i).base_acc).collect());
+        sw_gain.push(
+            readings
+                .iter()
+                .map(|r| sweep_ref(r, i).cont_untrained - sweep_ref(r, i).cont_hold)
+                .collect(),
+        );
+        sw_shuf_gain.push(
+            readings
+                .iter()
+                .map(|r| sweep_ref(r, i).cont_shuf - sweep_ref(r, i).cont_hold)
+                .collect(),
+        );
+        sw_agree_gain.push(
+            readings
+                .iter()
+                .map(|r| sweep_ref(r, i).cont_agree - r.pref_chance)
+                .collect(),
+        );
+        sw_tied.push(readings.iter().map(|r| sweep_ref(r, i).cont_tied).collect());
+        sw_b.push(readings.iter().map(|r| sweep_ref(r, i).cont_b).collect());
+        sw_void.push(readings.iter().any(|r| sweep_ref(r, i).cont_tied >= 1.0));
+    }
+    let g18a = readings
+        .iter()
+        .all(|r| r.sweep.windows(2).all(|w| w[1].1.base_acc > w[0].1.base_acc));
+    let (first, last) = (0usize, budgets.len().saturating_sub(1));
+    let anchor_void = sw_void.first().copied().unwrap_or(true);
+    let g18b = gate(mean_se(&sw_gain[first]), anchor_void)
+        && gate(mean_se(&sw_shuf_gain[first]), anchor_void)
+        && gate(mean_se(&sw_agree_gain[first]), anchor_void);
+    let drop: Vec<f64> = sw_gain[first]
+        .iter()
+        .zip(&sw_gain[last])
+        .map(|(a, b)| a - b)
+        .collect();
+    let drop_se = mean_se(&drop);
+    // G18c depends only on the two ends, as declared; G18a is the premise and is reported
+    // separately, so a plateau in the base budget does not void the sweep's question.
+    let g18c = last > first && !sw_void[first] && !sw_void[last] && gate(drop_se, false);
+    println!(
+        "  Stage 18 strength sweep: G18a {} | anchor at {} steps G18b {}",
+        pass(g18a),
+        budgets.first().copied().unwrap_or(0),
+        pass(g18b)
+    );
+    for i in 0..budgets.len() {
+        println!(
+            "    S={:>2}: member acc {:.4}, tied {:.4}, b {:.3}, NLL {:.4} untrained {:.4}, gain {:.4}±{:.4}{}",
+            budgets[i],
+            mean_se(&sw_base[i]).0,
+            mean_se(&sw_tied[i]).0,
+            mean_se(&sw_b[i]).0,
+            mean_se(&readings.iter().map(|r| sweep_ref(r, i).cont_hold).collect::<Vec<f64>>()).0,
+            mean_se(&readings.iter().map(|r| sweep_ref(r, i).cont_untrained).collect::<Vec<f64>>()).0,
+            mean_se(&sw_gain[i]).0,
+            mean_se(&sw_gain[i]).1,
+            if sw_void[i] { " (void)" } else { "" }
+        );
+    }
+    println!(
+        "  Stage 18 drop {} -> {}: {:.4}±{:.4} | G18c {}",
+        budgets[first],
+        budgets[last],
+        drop_se.0,
+        drop_se.1,
+        pass(g18c)
+    );
+
     // Stage 7j: the curve, with its two gates recomputed from the per-family rows.
     let mut g9p = true;
     let mut g9q = true;
@@ -3012,6 +3113,60 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     writeln!(fs, "{verdict_strong}")?;
     println!("wrote logs/pcnl_hap_gates/preference_strong.ndjson");
+
+    // Stage 18 keeps its own log.
+    let mut fw = File::create("logs/pcnl_hap_gates/preference_strength.ndjson")?;
+    for r in &readings {
+        for (s, a) in &r.sweep {
+            let row = serde_json::json!({
+                "kind": "PREF_STRENGTH_ROW",
+                "family": r.family,
+                "members": MEMBERS,
+                "base_steps": s,
+                "member_steps": NONFIT_MEMBER_STEPS,
+                "member_accuracy": a.base_acc,
+                "cont_b": a.cont_b,
+                "cont_holdout_nll": a.cont_hold,
+                "cont_untrained_nll": a.cont_untrained,
+                "cont_shuffled_nll": a.cont_shuf,
+                "cont_agreement": a.cont_agree,
+                "cont_tied_share": a.cont_tied,
+                "cont_test_tied_share": a.cont_test_tied,
+                "void": a.cont_tied >= 1.0,
+                "uniform_nll": r.pref_uniform_nll,
+                "chance": r.pref_chance,
+            });
+            writeln!(fw, "{row}")?;
+        }
+    }
+    let verdict_strength = serde_json::json!({
+        "kind": "PREF_STRENGTH_VERDICT",
+        "members": MEMBERS,
+        "splits": ["member-budget"],
+        "member_steps": NONFIT_MEMBER_STEPS,
+        "base_steps": budgets,
+        "void": sw_void,
+        "g18a": g18a,
+        "g18b": g18b,
+        "g18c": g18c,
+        "member_accuracy": sw_base.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "cont_gain": sw_gain.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "cont_gain_se": sw_gain.iter().map(|v| mean_se(v).1).collect::<Vec<f64>>(),
+        "cont_gain_shuffled": sw_shuf_gain.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "cont_gain_chance": sw_agree_gain.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "cont_tied_share": sw_tied.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "cont_b": sw_b.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "drop": drop_se.0,
+        "drop_se": drop_se.1,
+        "drop_from": budgets[first],
+        "drop_to": budgets[last],
+        "uniform_nll": pref_uniform.0,
+        "chance": pref_chance.0,
+        "bytes": 8,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fw, "{verdict_strength}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_strength.ndjson");
     Ok(())
 }
 

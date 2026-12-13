@@ -866,3 +866,132 @@ fn stage_7e_verdicts_replay() {
     close(name, "a2_nll", num(&v, "a2_nll"), a2.0);
     close(name, "c_nll", num(&v, "c_nll"), cap.0);
 }
+
+#[test]
+fn stage_18_strength_sweep_verdicts_replay() {
+    // Stage 18 sweeps the member budget with no refinement. The anchor at S=2 must pass, the
+    // drop from the weakest to the strongest budget must be more than 2 se, and the premise
+    // G18a is expected to FAIL: the base classifies every fit row by S=20, so the rise is
+    // not strict. The recorded reading is that the fitted map gets worse at every budget
+    // while the untrained comparator degrades faster, so the gain is not the map's quality.
+    let name = "preference_strength.ndjson";
+    let all = rows(name);
+    // Stage 18 logs one row per family AND budget, so `split` (three family rows) does not
+    // apply here: the rows are collected by kind directly.
+    let fam: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_STRENGTH_ROW")
+        .cloned()
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_STRENGTH_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    let budgets: Vec<f64> = v
+        .get("base_steps")
+        .and_then(Value::as_array)
+        .expect("base_steps")
+        .iter()
+        .map(|x| x.as_f64().expect("budget"))
+        .collect();
+    assert_eq!(budgets.len(), 4, "{name}: four declared budgets");
+    assert_eq!(fam.len(), 3 * budgets.len(), "{name}: one row per family and budget");
+    let families: Vec<f64> = fam.iter().map(|r| num(r, "family")).collect();
+    let mut gain: Vec<Vec<f64>> = Vec::new();
+    let mut shuf_gain: Vec<Vec<f64>> = Vec::new();
+    let mut agree_gain: Vec<Vec<f64>> = Vec::new();
+    let mut hold_mean: Vec<f64> = Vec::new();
+    let mut acc_mean: Vec<f64> = Vec::new();
+    let mut tied_mean: Vec<f64> = Vec::new();
+    for &s in &budgets {
+        let sub: Vec<Value> = fam
+            .iter()
+            .filter(|r| num(r, "base_steps") == s)
+            .cloned()
+            .collect();
+        assert_eq!(sub.len(), 3, "{name}: three families at S={s}");
+        assert!(
+            sub.iter().all(|r| !boolean(r, "void")),
+            "{name}: no budget is void"
+        );
+        let hold = column(&sub, "cont_holdout_nll");
+        let unt = column(&sub, "cont_untrained_nll");
+        let shuf = column(&sub, "cont_shuffled_nll");
+        let ag = column(&sub, "cont_agreement");
+        let ch = column(&sub, "chance");
+        gain.push(unt.iter().zip(&hold).map(|(a, b)| a - b).collect());
+        shuf_gain.push(shuf.iter().zip(&hold).map(|(a, b)| a - b).collect());
+        agree_gain.push(ag.iter().zip(&ch).map(|(a, b)| a - b).collect());
+        hold_mean.push(mean_se(&hold).0);
+        acc_mean.push(mean_se(&column(&sub, "member_accuracy")).0);
+        tied_mean.push(mean_se(&column(&sub, "cont_tied_share")).0);
+    }
+    // G18a: the premise is a STRICT rise on every family, and the run falsifies it.
+    let strict = families.iter().all(|f| {
+        budgets.windows(2).all(|w| {
+                let at = |s: f64| {
+                    num(
+                        fam.iter()
+                            .find(|r| num(r, "family") == *f && num(r, "base_steps") == s)
+                            .expect("cell"),
+                        "member_accuracy",
+                    )
+                };
+                at(w[1]) > at(w[0])
+            })
+    });
+    assert_eq!(boolean(&v, "g18a"), strict, "{name}: g18a is the strict-rise premise");
+    assert!(!strict, "{name}: the recorded premise fails at the flat end");
+    assert!(acc_mean.windows(2).all(|w| w[1] >= w[0]), "{name}: accuracy never falls");
+    assert_eq!(acc_mean[2], acc_mean[3], "{name}: the two strong budgets tie");
+    assert!(tied_mean.windows(2).all(|w| w[1] > w[0]), "{name}: the tie share rises");
+    // G18b: the anchor at the weakest budget.
+    let d18b = mean_se(&gain[0]);
+    assert_eq!(boolean(&v, "g18b"), d18b.0 > 0.0 && d18b.0 > 2.0 * d18b.1, "{name}: g18b");
+    assert!(boolean(&v, "g18b"), "{name}: the weak-base cell still beats untrained");
+    assert!(
+        mean_se(&shuf_gain[0]).0 > 2.0 * mean_se(&shuf_gain[0]).1,
+        "{name}: and the shuffled refit"
+    );
+    assert!(
+        mean_se(&agree_gain[0]).0 > 2.0 * mean_se(&agree_gain[0]).1,
+        "{name}: and chance"
+    );
+    // G18c: the drop between the two ends.
+    let last = budgets.len() - 1;
+    let drop: Vec<f64> = gain[0].iter().zip(&gain[last]).map(|(a, b)| a - b).collect();
+    let d18c = mean_se(&drop);
+    assert_eq!(boolean(&v, "g18c"), d18c.0 > 0.0 && d18c.0 > 2.0 * d18c.1, "{name}: g18c");
+    assert!(boolean(&v, "g18c"), "{name}: the gain falls at the strong end");
+    close(name, "drop", num(&v, "drop"), d18c.0);
+    close(name, "drop_se", num(&v, "drop_se"), d18c.1);
+    // The recorded reading: the fitted map degrades monotonically towards uniform.
+    let uni = num(&v, "uniform_nll");
+    assert!(
+        hold_mean.windows(2).all(|w| w[1] > w[0]),
+        "{name}: the fitted map gets worse at every budget"
+    );
+    assert!(
+        hold_mean[last] < uni && hold_mean[0] < hold_mean[last],
+        "{name}: from a real gain to near uniform"
+    );
+    let slopes: Vec<f64> = v
+        .get("cont_b")
+        .and_then(Value::as_array)
+        .expect("cont_b")
+        .iter()
+        .map(|x| x.as_f64().expect("slope"))
+        .collect();
+    assert_eq!(slopes.len(), budgets.len(), "{name}: one slope per budget");
+    assert!(slopes.iter().all(|b| *b > 0.0), "{name}: every budget fits a slope");
+    assert!(
+        slopes[1] > 2.0 * slopes[0] && slopes[last] > 2.0 * slopes[0],
+        "{name}: the slope grows as the tie share grows, then plateaus"
+    );
+    assert!(
+        slopes.iter().cloned().fold(f64::NEG_INFINITY, f64::max) <= slopes[2],
+        "{name}: S=20 holds the largest slope"
+    );
+}
