@@ -250,6 +250,15 @@ fn weight_blocks(layers: &[(usize, usize)]) -> Vec<(usize, usize)> {
 /// Stage 21's shared item plan, extracted for Stage 27 so both arms draw the identical plan:
 /// `rows × draws × MEMBERS` slots, answers sampled from each member's predictive and the
 /// judge's choice sampled from its own probabilities over the others' answers.
+/// `‖a − b‖_F`, for the swap cell's relative distance.
+fn frobenius_diff_of(a: &[f32], b: &[f32]) -> f64 {
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| (f64::from(*x) - f64::from(*y)).powi(2))
+        .sum::<f64>()
+        .sqrt()
+}
+
 fn plan_of(
     probs: &[Vec<Vec<f64>>],
     rows: usize,
@@ -486,6 +495,13 @@ struct FamilyReading {
     codebook_int4: PrefArm,
     codebook_bits_per_value: f64,
     int4_bits_per_value: f64,
+    // Stage 28 (declared 2026-12-13s): the sensitivity ladder on one shared plan, in declared
+    // order `fp32`, `int8`, `int4`, `int2`, `swap`.
+    damage: Vec<(&'static str, PrefArm)>,
+    // Stage 29 (declared 2026-12-13t): the same five cells under ONE map frozen on the fp32 fit
+    // items, in the same order. Each vector holds one loss per scored test slot.
+    frozen: Vec<(&'static str, Vec<f64>)>,
+    frozen_aligned: bool,
     // Stage 17's premise: each member's accuracy on the third of the fit rows it trained on.
     strong_own: Vec<f64>,
 }
@@ -1609,6 +1625,121 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         let i4 = arms.pop().expect("int4 arm");
         (cb, i4, cb_per_value, i4_per_value)
     };
+    // Stage 28 (declared 2026-12-13s): the sensitivity ladder. Every cell is built from the same
+    // trained members and scored on the same shared plan, so each paired difference isolates
+    // the served weights. `swap` serves the next member's weights — a wrong but plausible model.
+    let damage: Vec<(&'static str, PrefArm)> = {
+        let raw = split_thetas()?;
+        let fp = serve(&raw, 0, false).0;
+        let fp_fit: Vec<Vec<Vec<f64>>> = fp
+            .iter()
+            .map(|t| head.proba_rows(t, x_fit, n_fit).expect("damage fit probs"))
+            .collect();
+        let fp_test: Vec<Vec<Vec<f64>>> = fp
+            .iter()
+            .map(|t| head.proba_rows(t, x_test, n_test).expect("damage test probs"))
+            .collect();
+        let mut rng = rand::rngs::StdRng::seed_from_u64(family ^ 0x2121);
+        let fit_plan = plan_of(&fp_fit, n_fit, FIT_DRAWS, &mut rng);
+        let test_plan = plan_of(&fp_test, n_test, GATE_SETS, &mut rng);
+        let swapped: Vec<Vec<f32>> = raw
+            .iter()
+            .enumerate()
+            .map(|(j, _)| raw[(j + 1) % MEMBERS].clone())
+            .collect();
+        let (q8, rel8, rho8) = serve(&raw, 8, false);
+        let (q4, rel4, rho4) = serve(&raw, 4, false);
+        let (q2, rel2, rho2) = serve(&raw, 2, false);
+        let mut out: Vec<(&'static str, PrefArm)> = Vec::with_capacity(5);
+        for (label, thetas, rel, rho) in [
+            ("fp32", fp, 0.0, 0.0),
+            ("int8", q8, rel8, rho8),
+            ("int4", q4, rel4, rho4),
+            ("int2", q2, rel2, rho2),
+            // The swap's relative error is its distance from the served vector, not zero.
+            (
+                "swap",
+                swapped,
+                raw.iter()
+                    .enumerate()
+                    .map(|(j, t)| {
+                        let other = &raw[(j + 1) % MEMBERS];
+                        let d = frobenius_diff_of(t, other);
+                        d / frobenius(t).max(1e-12)
+                    })
+                    .sum::<f64>()
+                    / MEMBERS as f64,
+                1.0,
+            ),
+        ] {
+            let acc = seen_acc(&thetas)?;
+            let mut arm = arm_from(thetas, acc, family ^ 0x2121, Some((&fit_plan, &test_plan)));
+            arm.quant_rel = rel;
+            arm.quant_rho = rho;
+            out.push((label, arm));
+        }
+        out
+    };
+    // Stage 29 (declared 2026-12-13t): one preference map, fit on the fp32 fit items and frozen,
+    // applied to every cell's test items. The loss is then a function of the served logits only,
+    // so a fidelity ordering is meaningful — Stage 28 showed that refitting per cell is not.
+    let (frozen, frozen_aligned) = {
+        let raw = split_thetas()?;
+        let fp = serve(&raw, 0, false).0;
+        let probs_of = |thetas: &[Vec<f32>], x: &[f32], n: usize| -> Vec<Vec<Vec<f64>>> {
+            thetas
+                .iter()
+                .map(|t| head.proba_rows(t, x, n).expect("frozen probs"))
+                .collect()
+        };
+        let fp_fit = probs_of(&fp, x_fit, n_fit);
+        let fp_test = probs_of(&fp, x_test, n_test);
+        let mut rng = rand::rngs::StdRng::seed_from_u64(family ^ 0x2121);
+        let fit_plan = plan_of(&fp_fit, n_fit, FIT_DRAWS, &mut rng);
+        let test_plan = plan_of(&fp_test, n_test, GATE_SETS, &mut rng);
+        let (fp_conf_fit, _, _) = items_from_plan(&fp_fit, x_fit, &fit_plan);
+        let mut frozen_map = Preference::new();
+        frozen_map.fit(&fp_conf_fit, 600, 0.05);
+        let swapped: Vec<Vec<f32>> = raw
+            .iter()
+            .enumerate()
+            .map(|(j, _)| raw[(j + 1) % MEMBERS].clone())
+            .collect();
+        let cells: [(&'static str, Vec<Vec<f32>>); 5] = [
+            ("fp32", fp.clone()),
+            ("int8", serve(&raw, 8, false).0),
+            ("int4", serve(&raw, 4, false).0),
+            ("int2", serve(&raw, 2, false).0),
+            ("swap", swapped),
+        ];
+        let mut out: Vec<(&'static str, Vec<f64>)> = Vec::with_capacity(cells.len());
+        for (label, thetas) in cells {
+            let p_test = probs_of(&thetas, x_test, n_test);
+            let mut losses = Vec::with_capacity(test_plan.len());
+            for slot in &test_plan {
+                let k = slot.judge;
+                let r = slot.row;
+                let cands: Vec<usize> = (0..MEMBERS).filter(|j| *j != k).collect();
+                let z: Vec<f64> = cands
+                    .iter()
+                    .map(|j| safe_logit(p_test[*j][r][slot.answers[*j]]))
+                    .collect();
+                let w: f64 = cands
+                    .iter()
+                    .map(|j| p_test[k][r][slot.answers[*j]].max(0.0))
+                    .sum();
+                if w <= 0.0 {
+                    continue;
+                }
+                let p = frozen_map.prob(&z);
+                losses.push(-p.get(slot.chosen).copied().unwrap_or(0.0).max(1e-12).ln());
+            }
+            out.push((label, losses));
+        }
+        let n0 = out.first().map(|(_, v)| v.len()).unwrap_or(0);
+        let aligned = n0 > 0 && out.iter().all(|(_, v)| v.len() == n0);
+        (out, aligned)
+    };
     // Stage 23 (declared 2026-12-13n): one student per teacher set, both scored against the
     // fp32 teacher ensemble. The student sees sampled labels from the teacher mean, so the
     // served weights reach it only through what the teachers propose.
@@ -2162,6 +2293,9 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         codebook_int4,
         codebook_bits_per_value: cb_per_value,
         int4_bits_per_value: i4_per_value,
+        damage,
+        frozen,
+        frozen_aligned,
         students,
         teacher_js,
         distill_sweep,
@@ -3760,15 +3894,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let labeled = mean_se(&sw_labeled_js[i]).0;
             soft <= 0.1 * labeled && sw_acc[i].iter().all(|a| *a >= 0.90)
         });
-    let sw_void = !sw_shape;
+    // Named `soft_void`, not `sw_void`: Stage 18's `sw_void` is a per-budget vector and its log
+    // writer below still reads it. The collision rewrote that field (fixed 2026-12-13t).
+    let soft_void = !sw_shape;
     let swd = mean_se(&sw_diff);
-    let g25b = !sw_void && swd.1 <= 3.0 * teacher_js_se.0;
-    let g25c = !sw_void && swd.0.abs() < 2.0 * swd.1;
+    let g25b = !soft_void && swd.1 <= 3.0 * teacher_js_se.0;
+    let g25c = !soft_void && swd.0.abs() < 2.0 * swd.1;
     println!(
         "  Stage 25 soft student: G25a {} G25b {} G25c {}",
         pass(g25a),
-        if sw_void { "VOID" } else { pass(g25b) },
-        if sw_void { "VOID" } else { pass(g25c) }
+        if soft_void { "VOID" } else { pass(g25b) },
+        if soft_void { "VOID" } else { pass(g25c) }
     );
     if sw_shape {
         println!(
@@ -3915,6 +4051,105 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cbd.1,
             cb_diff.len()
         );
+    }
+
+    // Stage 28 (declared 2026-12-13s): the sensitivity ladder. `G28a` asks whether a wrong
+    // member is detectable at all, `G28b` orders the damage, `G28c` asks whether 2-bit weights
+    // are. Without `G28a` every serving null from Stage 20 on is a power statement.
+    const DAMAGE_LABELS: [&str; 5] = ["fp32", "int8", "int4", "int2", "swap"];
+    let dmg_shape = readings
+        .iter()
+        .all(|r| r.damage.len() == DAMAGE_LABELS.len());
+    let mut dmg_loss: Vec<Vec<f64>> = vec![Vec::new(); DAMAGE_LABELS.len()];
+    let mut dmg_diff: Vec<Vec<f64>> = vec![Vec::new(); DAMAGE_LABELS.len()];
+    let mut dmg_rel: Vec<Vec<f64>> = vec![Vec::new(); DAMAGE_LABELS.len()];
+    if dmg_shape {
+        for r in &readings {
+            for (i, (_, arm)) in r.damage.iter().enumerate() {
+                let m = lmean(&arm.conf_test_losses);
+                dmg_loss[i].push(m);
+                dmg_rel[i].push(arm.quant_rel);
+                let base = &r.damage[0].1.conf_test_losses;
+                dmg_diff[i].extend(
+                    arm.conf_test_losses
+                        .iter()
+                        .zip(base)
+                        .map(|(a, b)| a - b),
+                );
+            }
+        }
+    }
+    let dmg_void = !dmg_shape;
+    let dmg_se: Vec<(f64, f64)> = dmg_diff.iter().map(|v| mean_se(v)).collect();
+    let g28a = !dmg_void && gate(dmg_se[4], false);
+    let ladder: Vec<f64> = (1..DAMAGE_LABELS.len()).map(|i| dmg_se[i].0).collect();
+    // The declared void clause: without `G28a` there is no ladder to order, so the two later
+    // gates are recorded void and not scored.
+    let g28b = g28a && ladder.windows(2).all(|w| w[0] <= w[1]);
+    let g28c = g28a && gate(dmg_se[3], false);
+    println!(
+        "  Stage 28 damage ladder: G28a {} G28b {} G28c {}",
+        if dmg_void { "VOID" } else { pass(g28a) },
+        if dmg_void || !g28a { "VOID" } else { pass(g28b) },
+        if dmg_void || !g28a { "VOID" } else { pass(g28c) }
+    );
+    if dmg_shape {
+        for (i, label) in DAMAGE_LABELS.iter().enumerate() {
+            println!(
+                "    {label}: loss {:.6}, rel {:.4}, diff {:.6}±{:.6}",
+                mean_se(&dmg_loss[i]).0,
+                mean_se(&dmg_rel[i]).0,
+                dmg_se[i].0,
+                dmg_se[i].1
+            );
+        }
+    }
+
+    // Stage 29 (declared 2026-12-13t): the frozen-map arm. `G29a` asks whether a wrong model now
+    // costs, `G29b` orders the ladder, `G29c` asks whether int4 still escapes 2 se.
+    const FROZEN_LABELS: [&str; 5] = ["fp32", "int8", "int4", "int2", "swap"];
+    let fz_aligned = readings.iter().all(|r| r.frozen_aligned && r.frozen.len() == 5);
+    let mut fz_loss: Vec<Vec<f64>> = vec![Vec::new(); 5];
+    let mut fz_diff: Vec<Vec<f64>> = vec![Vec::new(); 5];
+    if fz_aligned {
+        for r in &readings {
+            for (i, (_, losses)) in r.frozen.iter().enumerate() {
+                fz_loss[i].push(lmean(losses));
+                if i > 0 {
+                    fz_diff[i].extend(
+                        losses
+                            .iter()
+                            .zip(&r.frozen[0].1)
+                            .map(|(a, b)| a - b),
+                    );
+                }
+            }
+        }
+    }
+    let fz_void = !fz_aligned;
+    // The reference cell has an empty difference; it is the zero point, not a measurement.
+    let fz_se: Vec<(f64, f64)> = fz_diff
+        .iter()
+        .map(|v| if v.is_empty() { (0.0, 0.0) } else { mean_se(v) })
+        .collect();
+    let g29a = !fz_void && gate(fz_se[4], false);
+    let g29b = g29a && (2..5).all(|i| fz_se[i - 1].0 <= fz_se[i].0);
+    let g29c = g29a && !gate(fz_se[2], false);
+    println!(
+        "  Stage 29 frozen map: G29a {} G29b {} G29c {}",
+        if fz_void { "VOID" } else { pass(g29a) },
+        if fz_void || !g29a { "VOID" } else { pass(g29b) },
+        if fz_void || !g29a { "VOID" } else { pass(g29c) }
+    );
+    if fz_aligned {
+        for (i, label) in FROZEN_LABELS.iter().enumerate() {
+            println!(
+                "    {label}: frozen loss {:.6}, diff {:.6}±{:.6}",
+                mean_se(&fz_loss[i]).0,
+                fz_se[i].0,
+                fz_se[i].1
+            );
+        }
     }
 
     // Stage 7j: the curve, with its two gates recomputed from the per-family rows.
@@ -4911,12 +5146,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "loss": "soft-nll",
         "students": ["fp32", "int4"],
         "block": QUANT_BLOCK,
-        "void": sw_void,
+        "void": soft_void,
         "g25a": g25a,
         "g25b": g25b,
-        "g25b_void": sw_void,
+        "g25b_void": soft_void,
         "g25c": g25c,
-        "g25c_void": sw_void,
+        "g25c_void": soft_void,
         "test_accuracy": [mean_se(&sw_acc[0]).0, mean_se(&sw_acc[1]).0],
         "test_nll": [mean_se(&sw_nll[0]).0, mean_se(&sw_nll[1]).0],
         "jsd_teacher": [mean_se(&sw_js[0]).0, mean_se(&sw_js[1]).0],
@@ -5042,6 +5277,106 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     writeln!(fcb, "{verdict_codebook}")?;
     println!("wrote logs/pcnl_hap_gates/preference_codebook.ndjson");
+
+    // Stage 28 keeps its own log.
+    let mut fdm = File::create("logs/pcnl_hap_gates/preference_damage.ndjson")?;
+    for (i, r) in readings.iter().enumerate() {
+        for (j, &(label, ref arm)) in r.damage.iter().enumerate() {
+            let d: Vec<f64> = arm
+                .conf_test_losses
+                .iter()
+                .zip(&r.damage[0].1.conf_test_losses)
+                .map(|(a, b)| a - b)
+                .collect();
+            let ds = mean_se(&d);
+            let row = serde_json::json!({
+                "kind": "PREF_DAMAGE_ROW",
+                "family": r.family,
+                "members": MEMBERS,
+                "cell": label,
+                "bits": if label == "swap" { 0 } else { [0u8, 8, 4, 2, 0][j] },
+                "swap": label == "swap",
+                "block": QUANT_BLOCK,
+                "quant_rel_err": arm.quant_rel,
+                "mean_logit_item_loss": mean_se(&arm.conf_test_losses).0,
+                "paired_loss_diff": ds.0,
+                "paired_loss_se": ds.1,
+                "scored_items": d.len(),
+                "uniform_nll": pref_uniform.0,
+            });
+            writeln!(fdm, "{row}")?;
+            let _ = i;
+        }
+    }
+    let verdict_damage = serde_json::json!({
+        "kind": "PREF_DAMAGE_VERDICT",
+        "members": MEMBERS,
+        "cells": DAMAGE_LABELS,
+        "block": QUANT_BLOCK,
+        "void": dmg_void,
+        "g28a": g28a,
+        "g28b": g28b,
+        "g28c": g28c,
+        "g28b_void": dmg_void || !g28a,
+        "g28c_void": dmg_void || !g28a,
+        "mean_logit_item_loss": dmg_loss.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "quant_rel_err": dmg_rel.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "paired_loss_diff": dmg_se.iter().map(|v| v.0).collect::<Vec<f64>>(),
+        "paired_loss_se": dmg_se.iter().map(|v| v.1).collect::<Vec<f64>>(),
+        "scored_items": dmg_diff.first().map(|v| v.len()).unwrap_or(0),
+        "uniform_nll": pref_uniform.0,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fdm, "{verdict_damage}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_damage.ndjson");
+
+    // Stage 29 keeps its own log.
+    let mut ffz = File::create("logs/pcnl_hap_gates/preference_frozen.ndjson")?;
+    for r in &readings {
+        for (label, losses) in &r.frozen {
+            let d: Vec<f64> = losses
+                .iter()
+                .zip(&r.frozen[0].1)
+                .map(|(a, b)| a - b)
+                .collect();
+            let ds = mean_se(&d);
+            let row = serde_json::json!({
+                "kind": "PREF_FROZEN_ROW",
+                "family": r.family,
+                "members": MEMBERS,
+                "cell": label,
+                "block": QUANT_BLOCK,
+                "frozen_map": true,
+                "mean_frozen_loss": mean_se(losses).0,
+                "paired_loss_diff": ds.0,
+                "paired_loss_se": ds.1,
+                "scored_items": losses.len(),
+                "aligned": r.frozen_aligned,
+                "uniform_nll": pref_uniform.0,
+            });
+            writeln!(ffz, "{row}")?;
+        }
+    }
+    let verdict_frozen = serde_json::json!({
+        "kind": "PREF_FROZEN_VERDICT",
+        "members": MEMBERS,
+        "cells": FROZEN_LABELS,
+        "block": QUANT_BLOCK,
+        "void": fz_void,
+        "g29a": g29a,
+        "g29b": g29b,
+        "g29c": g29c,
+        "g29b_void": fz_void || !g29a,
+        "g29c_void": fz_void || !g29a,
+        "mean_frozen_loss": fz_loss.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "paired_loss_diff": fz_se.iter().map(|v| v.0).collect::<Vec<f64>>(),
+        "paired_loss_se": fz_se.iter().map(|v| v.1).collect::<Vec<f64>>(),
+        "scored_items": fz_diff.first().map(|v| v.len()).unwrap_or(0),
+        "uniform_nll": pref_uniform.0,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(ffz, "{verdict_frozen}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_frozen.ndjson");
     Ok(())
 }
 

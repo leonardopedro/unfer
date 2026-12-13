@@ -2688,6 +2688,23 @@ block required a non-void far end for `G19b` and printed `G19c` as `FAIL` instea
 case, so the code was corrected to the declaration before the recorded run. The numbers
 are identical under both wirings; only the verdict labels moved.
 
+**Declared deviation, Stage 29 (12-13t).** (xxx) The prediction failed in its first half: `G29a`
+FAIL (the `swap` cell is `−0.003437±0.000449`, i.e. better), so `G29b`/`G29c` are void and
+unscored. No threshold changed. Stage 28's stated mechanism ("a scalar map is free to take
+either slope sign") is withdrawn as wrong: the frozen map was already fit and the inversion
+survived it, so the recorded cause is the label's coupling to the judge in the item plan.
+
+**Regression fixed, Stage 25 (recorded 12-13t).** Stage 25 declared `sw_void` for its own void
+flag, colliding with Stage 18's per-budget vector of the same name, so the Stage 18 strength log
+wrote the wrong `void` field from Stage 25 onward. The flag is now `soft_void`; Stage 18's log
+is regenerated and checked key-by-key (only `wall_seconds` differs). No gate changed.
+
+**Declared deviation, Stage 28 (12-13s).** (xxix) The first run logged `quant_rel = 0` for every
+cell because the damage block never set it; the relative errors were then computed and the run
+repeated (the logged rows come from the corrected run). The prediction was half wrong: `int2`
+is invisible, as predicted, but the `swap` cell is detected in the opposite direction, so `G28a`
+fails and `G28b`/`G28c` are void. No threshold changed.
+
 **Declared deviation, Stage 27 (12-13r).** (xxviii) The declared `G27b` did not name the map;
 the first run scored the content map and got an exactly-zero difference, because a shared plan
 reads no member weight. I then used the logit map, Stage 21's gate quantity; that first run is
@@ -3762,6 +3779,183 @@ would fail because `0.3`–`0.5` block error should cost more than `2\,se`) was 
 its magnitude: the block error is `0.90`, far worse than predicted, and the arm still does not
 separate the cells — for the power reason above, not because the codebook is good.
 
+## Stage 28 — does the served preference arm have any power? (declared 2026-12-13s)
+
+**Why.** Stages 20–27 all end in "no measurable difference" on the served preference arm. Stage
+27 showed why that may mean very little: the arm's logit map sits `0.001` nats above uniform
+(`0.6920` against `0.6931`), so a cell can be `29×` worse in weight space and still be
+indistinguishable. Before any further serving claim, the arm needs a **sensitivity ladder**:
+serve it damaged weights of known severity and check that the damage shows.
+
+**Recipe.** The Stage 21 shared item plan, unchanged (seed `family ^ 0x2121`, fp32-derived,
+`8640` scored items), and Stage 20's `parts=3` members, scored by the logit map only. Five
+cells, each formed from the same trained weights:
+
+| cell | weights served |
+|---|---|
+| `fp32` | the trained vector (the reference) |
+| `int8` | block-scaled `8`-bit, block `32` |
+| `int4` | block-scaled `4`-bit, block `32` |
+| `int2` | block-scaled `2`-bit, block `32` |
+| `swap` | member `j` serves member `(j+1) mod 3`'s weights — a wrong but plausible model |
+
+The paired difference is each cell's logit-map loss minus `fp32`'s, per item.
+
+**Gates.**
+
+- **G28a (power).** The `swap` cell passes the stage rule against `fp32`. If a whole member's
+  identity cannot be detected, the arm cannot detect anything and every serving null in this
+  campaign is a power statement, not a quality statement.
+- **G28b (monotone ladder).** The mean paired losses never decrease as damage grows:
+  `int8 ≤ int4 ≤ int2 ≤ swap`. Measured on point estimates.
+- **G28c (resolution).** The `int2` cell passes the stage rule against `fp32`.
+
+**Void clause.** If `G28a` fails, `G28b`/`G28c` are recorded `VOID` and not scored: without
+detection there is no ladder to order.
+
+**Declared prediction, stated before the run.** `G28a` passes: swapping a member's weights must
+destroy its judgement, and the logit map reads exactly those probabilities. `G28b` passes but
+not cleanly — `int8`'s difference may sit inside the noise of `int4`'s. `G28c` I expect to
+**fail**: `2`-bit weights may still leave the map near uniform, which would mean the arm's
+resolution is coarser than `2` bits per weight and that every null from Stage 20 on is a bound.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/preference_damage.ndjson`, rows
+`PREF_DAMAGE_ROW` (one per family and cell, `15`), `PREF_DAMAGE_VERDICT`.
+
+### Stage 28 run (2026-12-13s)
+
+Ran as declared, after fixing a logging omission (the cells reported `quant_rel = 0`; deviation
+xxix). Log `logs/pcnl_hap_gates/preference_damage.ndjson` (`15` `PREF_DAMAGE_ROW`, `1`
+`PREF_DAMAGE_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G28a (power) | **FAIL** | The `swap` cell is `0.010138±0.001207` nats **better** than `fp32`, i.e. `8.4\,se` in the wrong direction |
+| G28b (monotone ladder) | **VOID** | Void by the declared clause; not scored |
+| G28c (resolution) | **VOID** | Void by the declared clause; not scored |
+
+| cell | served relative error | logit-map loss | paired difference vs `fp32` |
+|---|---|---|---|
+| `fp32` | `0.000` | `0.692154` | `0` (reference) |
+| `int8` | `0.0051` | `0.692153` | `−0.0000012±0.0000014` |
+| `int4` | `0.0929` | `0.692154` | `−0.0000007±0.0000241` |
+| `int2` | `0.6486` | `0.692382` | `+0.000228±0.000191` |
+| `swap` | `1.4127` | `0.682016` | `−0.010138±0.001207` |
+
+**A wrong model is measurably *better* on this arm, so the arm does not measure fidelity.**
+The `swap` cell serves each member's neighbour's weights — a relative distance of `1.41`, further
+from the trained vector than any quantizer reaches — and its logit-map loss is `0.010` nats
+*lower* than `fp32`'s. The mechanism is in the fit: each cell fits its **own** scalar logistic
+map on its own fit items, and a scalar map is free to take either slope sign. So the arm scores
+the **association** between a cell's logits and the plan's choices, not how close the served
+weights are to the trained ones. A different member, trained on another third of the fit rows,
+can carry *more* association than the member it replaces.
+
+**That reframes every serving null in this campaign.** Stages 20–27 read "no measurable
+difference" from this map. Stage 28 shows the map is insensitive to fidelity by construction —
+`rel_err` runs `0 → 1.41` while the loss moves by `0.010` nats in the *better* direction and
+`int4`'s is `0.0000007` from `fp32`'s. Those nulls are **self-consistency** readings: the served
+model predicts its own plan as well as the trained one does. They are not evidence that 4-bit
+serving preserves the preference signal, and item 6's "not measurably worse" is weaker than it
+looked. The cell that *does* show the damage is the content gap at Stage 20 (`0.02448` against
+`0.02472`), which is also a fitted-map reading and carries the same caveat.
+
+**What would measure fidelity.** A fixed map — trained once on `fp32` items and applied
+unchanged to every served cell — makes the loss a function of the served probabilities only.
+That is a new mechanism and is **not** part of this stage; it is declared as Stage 29.
+
+**Declared deviation (xxix).** Two items. (a) The first run of this stage logged `quant_rel = 0`
+for every cell because the damage block never set it; the relative errors were then computed and
+the run repeated. The logged numbers are from the corrected run; the first run's rows are
+discarded. (b) The declared prediction (`G28a` passes, `int2` invisible) was half falsified:
+`int2` is indeed invisible (`0.000228` against `2\,se = 0.000381`), but the swap is detected in
+the **opposite** direction, so `G28a` fails and the ladder gates are void. No threshold changed.
+
+## Stage 29 — a fixed map, so the served arm can measure fidelity (declared 2026-12-13t)
+
+**Why.** Stage 28 showed the served arm refits its preference map per cell, so a wrong model can
+score better than the right one. This stage removes that degree of freedom: **one** map is fit on
+the `fp32` fit items, then applied unchanged to every served cell's test items. The loss is then a
+function of the served logits alone, and a fidelity ordering is meaningful.
+
+**Recipe.** Stage 28's five cells and Stage 21's shared plan, unchanged. The map is
+`fit_pref_map` on the `fp32` cell's fit items only; its parameters (slope and intercept) are
+frozen and used for every cell, including `fp32`. Losses are item-wise log-loss under that one
+frozen map, paired per item against `fp32`.
+
+**Gates.**
+
+- **G29a (power).** The `swap` cell is **worse** than `fp32` under the frozen map, and by more
+  than `2\,se`. This is what Stage 28 failed: a fixed map cannot invert its slope for a wrong
+  model.
+- **G29b (ladder).** The frozen-map losses never decrease as served damage grows:
+  `int8 ≤ int4 ≤ int2 ≤ swap` on the point estimates.
+- **G29c (revision).** Under the frozen map, `int4`'s paired difference still does not pass the
+  stage rule. If it now does, the earlier `int4` nulls were artifacts of refitting and must be
+  revised; if it does not, the 4-bit reading survives a fidelity-sensitive measurement.
+
+**Void clause.** If `G29a` fails, `G29b`/`G29c` are recorded `VOID` and unscored.
+
+**Declared prediction, stated before the run.** `G29a` passes — with one frozen map the swap must
+cost heavily. `G29b` passes. `G29c` I expect to **fail** (the `int4` difference stays inside
+`2\,se`), which would keep the `4`-bit serving reading but put it on a measurement that can now
+see damage. If instead `G29c` passes, Stages 20–27's `4`-bit conclusions must be rewritten.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/preference_frozen.ndjson`, rows
+`PREF_FROZEN_ROW` (one per family and cell, `15`), `PREF_FROZEN_VERDICT`.
+
+### Stage 29 run (2026-12-13t)
+
+Ran as declared. Log `logs/pcnl_hap_gates/preference_frozen.ndjson` (`15`
+`PREF_FROZEN_ROW`, `1` `PREF_FROZEN_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G29a (power) | **FAIL** | The `swap` cell is `0.003437±0.000449` nats **better** than `fp32` under the frozen map (`7.7\,se` in the wrong direction) |
+| G29b (ladder) | **VOID** | Void by the declared clause; not scored |
+| G29c (revision) | **VOID** | Void by the declared clause; not scored |
+
+| cell | frozen-map loss | paired difference vs `fp32` |
+|---|---|---|
+| `fp32` | `0.692154` | `0` (reference) |
+| `int8` | `0.692154` | `−0.000000±0.000001` |
+| `int4` | `0.692143` | `−0.000011±0.000024` |
+| `int2` | `0.692267` | `+0.000112±0.000209` |
+| `swap` | `0.688717` | `−0.003437±0.000449` |
+
+**Freezing the map did not rescue the control, so the confound is in the item plan, not the
+map.** With one map fit once on the `fp32` fit items and applied unchanged to every cell, the
+`swap` cell is still better, by `0.0034` nats at `7.7\,se`. The mechanism is visible in how a
+planned item is built: the judge's chosen answer is sampled from the **judge's own**
+probabilities over the other members' proposed answers, and the logit map's features are those
+same other-members' probabilities of those same answers. A member's identity therefore enters
+the label as well as the feature. Serving the neighbour's weights can make the feature *more*
+aligned with the label, because the label was drawn from a member that also voted on the slate.
+Neither a per-cell refit (Stage 28) nor a frozen map (Stage 29) removes that coupling.
+
+**Consequence for the campaign — stated plainly.** The split-row preference arm cannot certify
+served-model fidelity. "No measurable difference" from Stages 20–27 is a statement about this
+arm; it is **not** evidence that 4-bit serving preserves the preference signal, because the arm
+cannot tell a right model from a wrong one: rel_err `0` → `1.41` and the loss moves in the
+*better* direction. Any serving claim needs a plan whose label is not drawn from the judge's own
+probabilities — for example a label fixed by the true class, or by an external evaluator that
+does not see the served weights. That is a new plan construction, not a re-run.
+
+**Regression found and fixed this run.** A variable collision introduced in Stage 25 — a new
+`sw_void` shadowing Stage 18's per-budget `sw_void: Vec<bool>` — made the **Stage 18 strength
+log** write Stage 25's scalar flag in its `void` field. The logs that hid it were restored from
+git in Stages 26–27 without a key check. The Stage 25 flag is now `soft_void`, Stage 18's field
+is a per-budget vector again, and both logs are regenerated and verified key-by-key against
+`HEAD` (the only permitted difference is `wall_seconds`). No gate value changed.
+
+**Declared deviation (xxx).** The prediction (`G29a` passes because a frozen map cannot invert
+its slope; `G29c` fails) was falsified in its first half: `G29a` fails, so `G29b`/`G29c` are void
+by the declared clause and unscored. The records are otherwise as declared; no threshold
+changed. Note also that Stage 28's explanation — "a scalar map is free to take either slope
+sign" — is **wrong**: the frozen map was already fit, and the inversion survived it. The
+recorded cause is the label's coupling to the judge in the item plan, which is the explanation
+the data support.
+
 ## 5. Campaign: grid, data, comparators, metrics
 
 **Grid (fixed before the first log).**
@@ -3957,6 +4151,22 @@ VOID**: three independently seeded full fits agree on every fit row, so nothing 
 and the declared prediction of no void cell failed — deviation (xxii). Reading: with the
 member accuracy held at `1.0000`, the shared share alone sets the gain, which is Stage 18's
 "the feature lives on the disagreements" stated as a cause rather than a correlation.
+
+**Stage 29 (2026-12-13t) — one frozen map.** Declared before its run. The map was fit once on the
+`fp32` fit items and applied unchanged to every served cell, so the loss is a function of the
+served logits only. `G29a` FAIL: the `swap` cell is still `−0.003437±0.000449` against `fp32`
+(`7.7\,se` better), and `G29b`/`G29c` are void. The confound is in the **item plan**: the label
+is sampled from the judge's own probabilities over the slate, so a member's identity enters the
+label as well as the feature. The split-row preference arm therefore cannot certify served-model
+fidelity, and the `4`-bit nulls of Stages 20–27 are statements about that arm, not evidence of
+preserved information — deviation (xxx).
+
+**Stage 28 (2026-12-13s) — does the served arm have power?** Declared before its run. A five-cell
+damage ladder (`fp32`, `int8`, `int4`, `int2`, `swap`) on one shared plan. `G28a` FAIL: `swap`
+(rel err `1.41`) is `0.010138±0.001207` nats **better** than `fp32`, so the arm does not measure
+fidelity; `G28b`/`G28c` void by the declared clause. `int2` (rel err `0.65`) is invisible at
+`0.000228±0.000191`. The loss is a self-consistency reading of a map fitted per cell — deviation
+(xxix).
 
 **Stage 27 (2026-12-13r) — a learned codebook against block int4.** Declared before its run.
 `quantize_codebook` (16 unit codewords of 32 weights, one index + one radius per block, Lloyd
@@ -4175,7 +4385,7 @@ row |
 | `src/evaluate.rs` (`Preference`) | Stage 9's preference evaluator: a conditional logit over candidate answers with one identifiable parameter, `8` bytes | **done** (2026-12-12x) — 8 unit tests, including the divergence on deterministic choices that forced sampled favourites |
 | `src/evaluate.rs` (`IdentityPreference`) | Stage 10's two-feature conditional logit (proposer logit + answer identity), `16` bytes, same `b` domain as `Preference` | **done but degenerate** (2026-12-13b) — 5 unit tests; the declared identity feature is constant on a balanced label set, so `c` stayed `0` and the arm is void in substance (deviation xiv) |
 | `src/evaluate.rs` (`auc`) | the review gate's ranking measure, with six unit tests | **done** (2026-12-12v) — `evaluate::auc`; the first draft counted the negative class once per positive row and the tests caught it |
-| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n/12-13o/12-13p/12-13q/12-13r) — 28 tests pass; all `764` rows in `35` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), Stage 24's `g24a`–`g24c` (the rise of `jsd` with the budget is read from the per-budget rows, and the paired error is recomputed for each budget), Stage 25's `g25a`–`g25c` and Stage 26's `g26a`–`g26c` (the void flag must equal the premise's negation, and a void stage carries no scored verdict), Stage 27's `g27a`–`g27c` (the cost ratio is recomputed from the two `bits_per_value` fields, and the paired difference from the per-family rows), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
+| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n/12-13o/12-13p/12-13q/12-13r/12-13s/12-13t) — 30 tests pass; all `796` rows in `37` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), Stage 24's `g24a`–`g24c` (the rise of `jsd` with the budget is read from the per-budget rows, and the paired error is recomputed for each budget), Stage 25's `g25a`–`g25c` and Stage 26's `g26a`–`g26c` (the void flag must equal the premise's negation, and a void stage carries no scored verdict), Stage 27's `g27a`–`g27c` (the cost ratio is recomputed from the two `bits_per_value` fields, and the paired difference from the per-family rows), Stages 28 and 29's `g28a`–`g29c` (a void gate is unscored exactly when its premise failed, and the swap's sign is read from the stored means), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
 | `tests/quantization_gates.rs` | per-matrix radial invariance (normalized vs standard), the $\rho$ range, the gauge spread, and the grid round-trip | **done** — G3b(a), the $1/\lVert W\rVert$ law and the radial-free property; the $\rho$-range and gauge-spread clauses need a multi-gauge run, which is `adapters::tests` for the *pair* and not for a served artifact |
 
 ---

@@ -1880,3 +1880,152 @@ fn stage_27_learned_codebook_verdicts_replay() {
         );
     }
 }
+
+#[test]
+fn stage_28_damage_ladder_verdicts_replay() {
+    // Stage 28 serves damaged weights of known severity on one shared plan, to ask whether the
+    // served preference arm can see damage at all. G28a is the power gate, G28b the ladder
+    // order, G28c the 2-bit resolution; the declared void clause makes the last two void when
+    // the power gate fails. The recorded reading is that G28a FAILS: the swap cell, at 1.41
+    // relative distance from the trained vector, is 0.010 nats BETTER than fp32.
+    let name = "preference_damage.ndjson";
+    let all = rows(name);
+    let cells: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_DAMAGE_ROW")
+        .cloned()
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_DAMAGE_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    assert_eq!(cells.len(), 15, "{name}: three families and five cells");
+    let labels: Vec<String> = v
+        .get("cells")
+        .and_then(Value::as_array)
+        .expect("cells")
+        .iter()
+        .map(|x| x.as_str().expect("label").to_string())
+        .collect();
+    assert_eq!(
+        labels,
+        vec!["fp32", "int8", "int4", "int2", "swap"],
+        "{name}: the declared ladder"
+    );
+    let read = |key: &str| -> Vec<f64> {
+        v.get(key)
+            .and_then(Value::as_array)
+            .expect("array")
+            .iter()
+            .map(|x| x.as_f64().expect("number"))
+            .collect()
+    };
+    let rel = read("quant_rel_err");
+    let loss = read("mean_logit_item_loss");
+    let diff = read("paired_loss_diff");
+    let se = read("paired_loss_se");
+    assert_eq!(rel.len(), 5, "{name}: five cells");
+    // The served distances really do grow: 0 < int8 < int4 < int2 < swap.
+    assert_eq!(rel[0], 0.0, "{name}: the reference is unquantized");
+    assert!(rel[1] < rel[2] && rel[2] < rel[3] && rel[3] < rel[4], "{name}: {:?}", rel);
+    assert!(rel[4] > 1.0, "{name}: the swap is farther than a 2-bit grid: {}", rel[4]);
+    // The arm still does not order the damage: the worst-reconstructed cell scores best.
+    assert!(loss[4] < loss[0], "{name}: swap loss {} vs fp32 {}", loss[4], loss[0]);
+    assert!(diff[4] < 0.0 && diff[4] < -2.0 * se[4], "{name}: the swap improves at >2 se");
+    // G28a is the stage rule on the swap, so it fails; the later gates are void and unscored.
+    assert_eq!(
+        boolean(&v, "g28a"),
+        diff[4] > 0.0 && diff[4] > 2.0 * se[4],
+        "{name}: g28a is the stage rule"
+    );
+    assert!(!boolean(&v, "g28a"), "{name}: the recorded power gate fails");
+    assert_eq!(boolean(&v, "g28b_void"), !boolean(&v, "g28a"), "{name}: g28b void flag");
+    assert_eq!(boolean(&v, "g28c_void"), !boolean(&v, "g28a"), "{name}: g28c void flag");
+    assert!(!boolean(&v, "g28b"), "{name}: a void gate is unscored");
+    assert!(!boolean(&v, "g28c"), "{name}: a void gate is unscored");
+    // The 2-bit cell is inside 2 se, which is the resolution limit the stage reports.
+    assert!(diff[3] < 2.0 * se[3], "{name}: int2 is invisible at 2 se");
+    // Per-family rows agree with the verdict.
+    for (i, label) in labels.iter().enumerate() {
+        let sub: Vec<&Value> = cells
+            .iter()
+            .filter(|r| r.get("cell").and_then(Value::as_str) == Some(label.as_str()))
+            .collect();
+        assert_eq!(sub.len(), 3, "{name}: three families for {label}");
+        let rel_mean = sub.iter().map(|r| num(r, "quant_rel_err")).sum::<f64>() / 3.0;
+        close(name, "rel err", rel[i], rel_mean);
+        let loss_mean = sub.iter().map(|r| num(r, "mean_logit_item_loss")).sum::<f64>() / 3.0;
+        close(name, "loss", loss[i], loss_mean);
+        assert!(
+            sub.iter().all(|r| num(r, "scored_items") == 2880.0),
+            "{name}: every family scores 2880 items"
+        );
+    }
+}
+
+#[test]
+fn stage_29_frozen_map_verdicts_replay() {
+    // Stage 29 repeats the ladder under ONE map, fit on the fp32 fit items and frozen, so the
+    // loss is a function of the served logits only. G29a is the power gate, G29b the ladder,
+    // G29c the int4 revision; the void clause voids the last two when the power gate fails.
+    // The recorded reading is that G29a FAILS again: the swap cell is still better by 0.0034
+    // nats, so the confound is in the item plan, not the map.
+    let name = "preference_frozen.ndjson";
+    let all = rows(name);
+    let cells: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_FROZEN_ROW")
+        .cloned()
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_FROZEN_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    assert_eq!(cells.len(), 15, "{name}: three families and five cells");
+    let read = |key: &str| -> Vec<f64> {
+        v.get(key)
+            .and_then(Value::as_array)
+            .expect("array")
+            .iter()
+            .map(|x| x.as_f64().expect("number"))
+            .collect()
+    };
+    let loss = read("mean_frozen_loss");
+    let diff = read("paired_loss_diff");
+    let se = read("paired_loss_se");
+    assert_eq!(loss.len(), 5, "{name}: five cells");
+    assert_eq!(diff[0], 0.0, "{name}: the reference difference is zero");
+    // The frozen map cannot rescue the swap: it is still measurably better.
+    assert!(diff[4] < 0.0, "{name}: swap diff {}", diff[4]);
+    assert!(diff[4] < -2.0 * se[4], "{name}: the swap improves at >2 se");
+    assert_eq!(
+        boolean(&v, "g29a"),
+        diff[4] > 0.0 && diff[4] > 2.0 * se[4],
+        "{name}: g29a is the stage rule"
+    );
+    assert!(!boolean(&v, "g29a"), "{name}: the recorded power gate fails");
+    assert!(boolean(&v, "g29b_void"), "{name}: g29b is void");
+    assert!(boolean(&v, "g29c_void"), "{name}: g29c is void");
+    assert!(!boolean(&v, "g29b"), "{name}: a void gate is unscored");
+    assert!(!boolean(&v, "g29c"), "{name}: a void gate is unscored");
+    // int4 is inside 2 se of fp32 on the frozen map, which is the reading the campaign keeps.
+    assert!(diff[2].abs() < 2.0 * se[2], "{name}: int4 stays inside 2 se");
+    // Every row is aligned, and the per-family rows agree with the verdict.
+    for r in &cells {
+        assert!(boolean(r, "aligned"), "{name}: aligned item sets");
+        assert_eq!(num(r, "scored_items"), 2880.0, "{name}: 2880 items per family");
+    }
+    for (i, label) in ["fp32", "int8", "int4", "int2", "swap"].iter().enumerate() {
+        let sub: Vec<&Value> = cells
+            .iter()
+            .filter(|r| r.get("cell").and_then(Value::as_str) == Some(label))
+            .collect();
+        assert_eq!(sub.len(), 3, "{name}: three families for {label}");
+        let loss_mean = sub.iter().map(|r| num(r, "mean_frozen_loss")).sum::<f64>() / 3.0;
+        close(name, "frozen loss", loss[i], loss_mean);
+    }
+}
