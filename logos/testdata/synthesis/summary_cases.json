@@ -1,0 +1,40 @@
+{
+  "comment": "Pinned compositions of check-synthesis-verify's final summary line. `summary_selftest` composes each case through `summary_line` and requires the exact text, so a claim (\"controls hold (bits, operand_load)\") can only appear when every control behind it reported `ok`; a control that did not run, or did not hold, has to be printed as unmeasured instead. Pinned text rather than a recomputed expectation is the point: a changed word in the label has to change this file too.",
+  "cases": [
+    {
+      "why": "every control ran and held",
+      "admitted": 6,
+      "refused": 5,
+      "controls": {"bits": "ok", "operand_load": "ok"},
+      "expect": "6 admitted and packaged, 5 refused, controls hold (bits, operand_load)"
+    },
+    {
+      "why": "one control could not run (no x86_64 host or emulator), so it is named, never folded into \"controls hold\"",
+      "admitted": 6,
+      "refused": 5,
+      "controls": {"bits": "ok", "operand_load": "gap"},
+      "expect": "6 admitted and packaged, 5 refused, controls hold (bits), unmeasured controls: operand_load"
+    },
+    {
+      "why": "a control that ran and failed is not a pass either",
+      "admitted": 6,
+      "refused": 5,
+      "controls": {"bits": "fail", "operand_load": "ok"},
+      "expect": "6 admitted and packaged, 5 refused, controls hold (operand_load), unmeasured controls: bits"
+    },
+    {
+      "why": "nothing held, so no hold clause is printed at all",
+      "admitted": 0,
+      "refused": 11,
+      "controls": {"bits": "gap"},
+      "expect": "0 admitted and packaged, 11 refused, unmeasured controls: bits"
+    },
+    {
+      "why": "no controls were registered",
+      "admitted": 6,
+      "refused": 5,
+      "controls": {},
+      "expect": "6 admitted and packaged, 5 refused"
+    }
+  ]
+}

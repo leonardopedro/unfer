@@ -47,13 +47,22 @@ resolved set is the executor's claim rather than a second copy of the offsets
 here. Both host executors (`exec-image.rs`, `exec-image-aarch64.rs`) map the
 same names and trap Int64 overflow; a Float64 cell is executed like any other
 and its result is checked as bits as well as as an integer word. The loop runs
-the host's stub page directly and, when `qemu-x86_64` is on `PATH`, the x86_64
-page through it too (static musl build, no x86_64 libc needed) —
-execution is what caught the comparison bodies that never loaded their operands,
-which byte comparison against `llvm-mc` had called correct. Without an emulator
-that half is printed as unmeasured, never as a pass.
+the host's stub page directly and the *other* architecture's page under an
+emulator it provisions itself (static musl build, so no foreign libc is needed):
+the x86_64 page under `qemu-x86_64` on an AArch64 host, the AArch64 page under
+`qemu-aarch64` on an x86_64 host. Execution is what caught the comparison bodies
+that never loaded their operands, which byte comparison against `llvm-mc` had
+called correct. Without an emulator that half is printed as unmeasured, never as
+a pass.
 
-Usage: scripts/check-synthesis-verify [--json] [--generate [N]]
+The final line is composed by `summary_line` from the run's own counts and its
+controls' verdicts, and `summary_selftest` pins those compositions in
+`logos/testdata/synthesis/summary_cases.json` — a control that could not run is
+named as unmeasured instead of being folded into "controls hold".
+
+Usage: scripts/check-synthesis-verify [--json] [--generate [N]] [--summary-selftest]
+       (--summary-selftest checks the pinned summary compositions alone and needs
+       no tools)
 Exit: 0 every expectation met; 1 a violated expectation; 2 a tool is missing.
 """
 
@@ -108,6 +117,57 @@ def run(cmd, env=None, cwd=None, prefix=()):
         text=True,
     )
     return proc.returncode, proc.stdout, proc.stderr
+
+
+# --- the summary line -------------------------------------------------------
+
+# The last line is the sentence a reader quotes, so it is composed from the run's
+# own counts rather than written next to them. This is not a style preference: a
+# label that outruns its measurements is how an x86_64 CI runner reported the
+# cross-host half "on both hosts" while only one host had executed anything.
+# Every claim names the controls whose verdict it depends on, and a control that
+# did not run (`"gap"`) or did not hold (`"fail"`) is printed as unmeasured
+# instead of being folded into "controls hold".
+
+def summary_line(admitted, refused, controls):
+    """`N admitted and packaged, M refused, ...` from the counts and verdicts.
+
+    `controls` maps a control's name to `"ok"`, `"fail"` or `"gap"`. Only the
+    `"ok"` ones are claimed; the rest are named, because an unmeasured control is
+    a gap in the run and not a line to leave out.
+    """
+    parts = ["%d admitted and packaged" % admitted, "%d refused" % refused]
+    held = sorted(name for name, verdict in controls.items() if verdict == "ok")
+    missing = sorted(name for name, verdict in controls.items() if verdict != "ok")
+    if held:
+        parts.append("controls hold (%s)" % ", ".join(held))
+    if missing:
+        parts.append("unmeasured controls: %s" % ", ".join(missing))
+    return ", ".join(parts)
+
+
+def summary_selftest():
+    """Pin `summary_line`'s compositions to the fixture, including the gaps.
+
+    The cases are pinned text, not recomputed expectations: a changed word in the
+    label has to be changed in the fixture too, which is the review this exists to
+    force.
+    """
+    path = os.path.join(FIXTURES, "summary_cases.json")
+    with open(path, encoding="utf-8") as fh:
+        cases = json.load(fh)["cases"]
+    bad = []
+    for case in cases:
+        got = summary_line(case["admitted"], case["refused"], case["controls"])
+        if got != case["expect"]:
+            bad.append("%s: %r, pinned %r" % (case["why"], got, case["expect"]))
+    if bad:
+        for line in bad:
+            fail("summary self-test: " + line)
+        return
+    gaps = sum(1 for c in cases if any(v != "ok" for v in c["controls"].values()))
+    ok("summary self-test: %d pinned compositions (%d of them with an unmeasured "
+       "control)" % (len(cases), gaps))
 
 
 # --- the witness checker ----------------------------------------------------
@@ -299,47 +359,78 @@ def stub_selftest(exec_image, prefix=(), host=""):
 # provisioned into the crate's own `target/synth-tools`, so the coverage of this
 # check does not depend on what a particular machine happens to have in `/tmp`.
 
-def ensure_qemu():
-    """`qemu-x86_64` for this host, installing the distro package locally if needed.
+def host_arch():
+    """`x86_64` or `aarch64` (`uname -m` prints `arm64` on some systems)."""
+    machine = os.uname().machine
+    return "aarch64" if machine in ("aarch64", "arm64") else machine
 
-    Order: `AVM_SYNTH_QEMU`, then `PATH`, then a `qemu-user` package unpacked into
+
+# The two executors map the same stub names, and each is built for its own arch.
+PAGE_SOURCE = {"x86_64": "exec-image.rs", "aarch64": "exec-image-aarch64.rs"}
+PAGE_TRIPLE = {"x86_64": "x86_64-unknown-linux-musl",
+               "aarch64": "aarch64-unknown-linux-musl"}
+
+
+def page_arch():
+    """`(native, other)`: the arch of the page this host does *not* run natively.
+
+    `AVM_SYNTH_PAGE_ARCH` forces the direction, so the branch a machine does not
+    take by default is still measurable on that machine (an AArch64 host can run
+    the AArch64 page under `qemu-aarch64`, which is what an x86_64 host would do).
+    """
+    native = host_arch()
+    forced = os.environ.get("AVM_SYNTH_PAGE_ARCH")
+    if forced:
+        return native, forced
+    return native, ("aarch64" if native == "x86_64" else "x86_64")
+
+
+def ensure_qemu(arch="x86_64"):
+    """`qemu-<arch>` for this host, installing the distro package locally if needed.
+
+    Order: `AVM_SYNTH_QEMU` (it names the *x86_64* emulator, so it is used for
+    that page only), then `PATH`, then a `qemu-user` package unpacked into
     `target/synth-tools` (`apt-get download` + `dpkg-deb -x` — no root, no system
-    install, and the same bytes `apt-get install` would place). Returns
+    install, and the same bytes `apt-get install` would place; one `qemu-user`
+    package carries both `qemu-x86_64` and `qemu-aarch64`). Returns
     `(path, None)` or `(None, why-not)`; a caller prints the reason and reports the
     dependent measurement as a gap rather than skipping it silently.
     """
     override = os.environ.get("AVM_SYNTH_QEMU")
-    if override:
+    if override and arch == "x86_64":
         return override, None
-    found = shutil.which("qemu-x86_64")
+    found = shutil.which("qemu-" + arch)
     if found:
         return found, None
     root = os.path.join(UNFER, "target", "synth-tools", "qemu-user")
-    qemu = os.path.join(root, "usr", "bin", "qemu-x86_64")
+    qemu = os.path.join(root, "usr", "bin", "qemu-" + arch)
     if os.access(qemu, os.X_OK):
         return qemu, None
     os.makedirs(root, exist_ok=True)
     if not shutil.which("apt-get") or not shutil.which("dpkg-deb"):
-        return None, "no qemu-x86_64, and no apt-get/dpkg-deb to provision one"
+        return None, "no qemu-%s, and no apt-get/dpkg-deb to provision one" % arch
     code, out, err = run(["apt-get", "download", "qemu-user"], cwd=root)
     debs = [n for n in os.listdir(root) if n.endswith(".deb")]
-    if code != 0 or not debs:
-        return None, "no qemu-x86_64, and `apt-get download qemu-user` failed (%s)" % (
+    if code != 0 and not debs:
+        return None, "no qemu-%s, and `apt-get download qemu-user` failed (%s)" % (
+            arch,
             (err or out).strip().splitlines()[-1][:120] if (err or out).strip() else "no package")
+    # A package already downloaded by an earlier run is still the one to unpack,
+    # so a second offline run does not need apt's index.
     code, out, err = run(["dpkg-deb", "-x", os.path.join(root, debs[0]), root])
     if code != 0 or not os.access(qemu, os.X_OK):
-        return None, "no qemu-x86_64, and unpacking %s failed (%s)" % (
-            debs[0], (err or out).strip()[:120])
+        return None, "no qemu-%s, and unpacking %s failed (%s)" % (
+            arch, debs[0], (err or out).strip()[:120])
     return qemu, None
 
 
-def ensure_musl_std():
-    """The `x86_64-unknown-linux-musl` std, via rustup, so a static build is possible.
+def ensure_musl_std(target):
+    """The `--target` musl std, via rustup, so a static build is possible.
 
-    A static link is what makes the x86_64 executor runnable on a host without an
-    x86_64 libc. Returns `(None)` when the std is already there, else a reason.
+    A static link is what makes an executor runnable on a host without that
+    architecture's libc. Returns `(None)` when the std is already there, else a
+    reason.
     """
-    target = "x86_64-unknown-linux-musl"
     libdir = None
     code, out, _ = run(["rustc", "--print", "target-libdir", "--target", target])
     if code == 0 and os.path.isdir(out.strip()) and any(
@@ -359,6 +450,26 @@ def ensure_musl_std():
     return None
 
 
+def page_image(work, arch):
+    """A static executor for `arch` in `work`: `(path, None)` or `(None, why)`."""
+    image = os.path.join(work, "exec-image-" + arch)
+    if os.access(image, os.X_OK):
+        return image, None
+    why = ensure_musl_std(PAGE_TRIPLE[arch])
+    if why:
+        return None, why
+    source = os.path.join(AUSTRALVM, "examples", "nix-pkg", PAGE_SOURCE[arch])
+    code, _, err = run([
+        "rustc", "--target", PAGE_TRIPLE[arch], "-O",
+        "-C", "linker=rust-lld", "-C", "link-self-contained=yes",
+        "-o", image, source,
+    ])
+    if code != 0:
+        first = err.strip().splitlines()[0] if err.strip() else "rustc failed"
+        return None, "could not build the %s executor (%s)" % (arch, first[:160])
+    return image, None
+
+
 def x86_toolchain(work):
     """`(qemu, image, None)` for an x86_64 executor on this host, else `(None, None, why)`.
 
@@ -366,37 +477,41 @@ def x86_toolchain(work):
     page nobody has checked: the comparison bodies here shipped correct-looking
     bytes that never loaded their operands, which only execution exposed.
     """
-    if os.uname().machine == "x86_64":
+    if host_arch() == "x86_64":
         return None, None, "this host is x86_64, so the x86 page is the native one"
-    qemu, why = ensure_qemu()
+    qemu, why = ensure_qemu("x86_64")
     if qemu is None:
         return None, None, why
-    image = os.path.join(work, "exec-image-x86_64")
-    if not os.access(image, os.X_OK):
-        why = ensure_musl_std()
-        if why:
-            print("  note: %s" % why)
-            return None, None, None
-        source = os.path.join(AUSTRALVM, "examples", "nix-pkg", "exec-image.rs")
-        code, _, err = run([
-            "rustc", "--target", "x86_64-unknown-linux-musl", "-O",
-            "-C", "linker=rust-lld", "-C", "link-self-contained=yes",
-            "-o", image, source,
-        ])
-        if code != 0:
-            first = err.strip().splitlines()[0] if err.strip() else "rustc failed"
-            return None, None, "could not build the x86_64 executor (%s)" % first[:160]
+    image, why = page_image(work, "x86_64")
+    if image is None:
+        print("  note: %s" % why)
+        return None, None, None
     return qemu, image, None
 
 
-def stub_selftest_x86(work):
-    """The other host's stub page, run under emulation (see `x86_toolchain`)."""
-    qemu, image, why = x86_toolchain(work)
-    if qemu is None:
-        print("  note: x86_64 stub page not executed on this host (%s); its traps are "
-              "unmeasured here." % (why or "no usable x86_64 executor"))
+def stub_selftest_other(work):
+    """The other architecture's stub page, executed under an emulator.
+
+    Both directions are measured the same way — a static musl build of the other
+    executor, run through the emulator this script provisions — because the page
+    that is native here is the one that is not native on a machine of the other
+    architecture, and each page has to be seen executing somewhere.
+    """
+    native, arch = page_arch()
+    forced = bool(os.environ.get("AVM_SYNTH_PAGE_ARCH"))
+    if arch == native and not forced:
+        print("  note: the %s stub page is this host's native page; the selftest above "
+              "already ran it." % arch)
         return
-    stub_selftest(image, prefix=(qemu,), host="x86_64 via qemu: ")
+    qemu, why = ensure_qemu(arch)
+    if qemu is None:
+        print("  note: the %s stub page is unmeasured here (%s)." % (arch, why))
+        return
+    image, why = page_image(work, arch)
+    if image is None:
+        print("  note: the %s stub page is unmeasured here (%s)." % (arch, why))
+        return
+    stub_selftest(image, prefix=(qemu,), host="%s via qemu: " % arch)
 
 
 def one_word(stdout):
@@ -442,7 +557,7 @@ def bits_control(admitted):
     if cand is None:
         print("  note: no admitted candidate declares f64_bits, so the bits check has "
               "nothing to discriminate.")
-        return
+        return "gap"
     good = "rax=%d f64_bits=%s" % (cand["exec_value"], cand["exec_f64_bits"])
     flipped = int(cand["exec_f64_bits"], 16) ^ 1
     bad = "rax=%d f64_bits=0x%016x" % (cand["exec_value"], flipped)
@@ -450,15 +565,18 @@ def bits_control(admitted):
     verdict_bad, why = verdict_of_exec(bad, cand)
     if verdict_good != "ok":
         fail("bits control: the manifest's own reading was refused (%s)" % verdict_good)
-    elif verdict_bad != "fail":
+        return "fail"
+    if verdict_bad != "fail":
         fail("bits control: a wrong f64_bits passed because rax matched — the bits "
              "check is not load-bearing")
-    elif "f64_bits" not in (why or ""):
+        return "fail"
+    if "f64_bits" not in (why or ""):
         fail("bits control: the refusal did not name f64_bits (%r)" % why)
-    else:
-        ok("bits control: rax=%d with f64_bits %s instead of %s is refused for the "
-           "bits, though the integer word matches"
-           % (cand["exec_value"], "0x%016x" % flipped, cand["exec_f64_bits"]))
+        return "fail"
+    ok("bits control: rax=%d with f64_bits %s instead of %s is refused for the "
+       "bits, though the integer word matches"
+       % (cand["exec_value"], "0x%016x" % flipped, cand["exec_f64_bits"]))
+    return "ok"
 
 
 def cross_host_exec(austral, cps2cell, pkg, store, env, qemu, image, cand, digest, work):
@@ -555,11 +673,11 @@ def stub_negative_control(work, qemu):
     The executor is x86_64-only (it refuses to run elsewhere), so the mutant is
     built for that arch and run under `qemu` when the host is not x86_64.
     """
-    native = os.uname().machine == "x86_64"
+    native = host_arch() == "x86_64"
     if not native and qemu is None:
         print("  note: the mutated page needs an x86_64 host or qemu-x86_64; this "
               "control is unmeasured here.")
-        return
+        return "gap"
     prefix = () if native else (qemu,)
     source_path = os.path.join(AUSTRALVM, "examples", "nix-pkg", "exec-image.rs")
     with open(source_path, encoding="utf-8") as fh:
@@ -569,7 +687,7 @@ def stub_negative_control(work, qemu):
     if start < 0 or end < 0 or COMPARE_LOAD not in source[start:end]:
         print("  note: the comparison bodies no longer begin with the operand load, so "
               "this control does not apply; review it rather than deleting it.")
-        return
+        return "gap"
     # The ten `nop`s (the two `movq`s are five bytes each) keep the array at its
     # declared length, so the only change is the missing load: the mutant has to
     # be a defect the check could plausibly miss, not a compile error the compiler
@@ -592,19 +710,21 @@ def stub_negative_control(work, qemu):
     if code != 0:
         fail("negative control: the mutated executor did not compile: %s"
              % err.strip()[-300:])
-        return
+        return "fail"
     args = [str(f64_bits(1.5)), str(f64_bits(2.5))]
     code, out, err = run([image, "--selftest", "au_f64_lt"] + args, prefix=prefix)
     word, _ = one_word(out)
     if word is None:
         fail("negative control: the mutated executor printed no result (%s)"
              % (out + err).strip()[:200])
-    elif word != 1:
+        return "fail"
+    if word != 1:
         ok("negative control: with the operand load removed, au_f64_lt(1.5, 2.5) answers "
            "%d instead of 1 — so the stub selftest discriminates" % word)
-    else:
-        fail("negative control: au_f64_lt still answered 1 without its operand load, so "
-             "the stub selftest cannot see that defect")
+        return "ok"
+    fail("negative control: au_f64_lt still answered 1 without its operand load, so "
+         "the stub selftest cannot see that defect")
+    return "fail"
 
 
 # --- the generator ----------------------------------------------------------
@@ -722,6 +842,14 @@ def main():
         if index + 1 < len(argv) and argv[index + 1].isdigit():
             limit = int(argv[index + 1])
 
+    # The summary's own compositions are checked before any tool is looked for:
+    # they are pure, and a pinned case that no longer composes is a defect in the
+    # gate's reporting, not in the run it is about to make.
+    if "--summary-selftest" in argv:
+        summary_selftest()
+        return 1 if failures else 0
+    summary_selftest()
+
     # An installed `logos` may predate `iso-ocaml` (a release build from before
     # the subcommand landed did), so the capability is probed rather than
     # assumed from the path: a stale binary must not be read as "the bridge is
@@ -777,10 +905,10 @@ def main():
         ":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else ""
     )
 
-    machine = os.uname().machine
+    machine = host_arch()
     exec_image = os.path.join(work, "exec-image")
     if not os.access(exec_image, os.X_OK):
-        source = ("exec-image-aarch64.rs" if machine == "aarch64" else "exec-image.rs")
+        source = PAGE_SOURCE.get(machine, PAGE_SOURCE["x86_64"])
         source = os.path.join(AUSTRALVM, "examples", "nix-pkg", source)
         if not os.path.exists(source):
             print("check-synthesis-verify: no executor for %s (%s)" % (machine, source),
@@ -849,7 +977,7 @@ def main():
               % os.path.basename(exec_image))
     if stub_resolves:
         stub_selftest(exec_image)
-        stub_selftest_x86(work)
+        stub_selftest_other(work)
 
     print("== packaging (avm-pkg build --plan --for, keyed by the verified digest)")
     for cand, digest, _ in admitted:
@@ -937,17 +1065,26 @@ def main():
                   " (f64_bits %s)" % want_bits if want_bits is not None else "",
                   "" if not calls else ", imports " + ", ".join(calls)))
 
+    # Every verdict below is recorded, not just printed: the final line is composed
+    # from these names (`summary_line`), so a half that did not run cannot be
+    # summarised as if it had.
+    controls = {}
+
     print("== cross-host execution (every admitted cell captured for x86_64, run there)")
     qemu, x86_image, why = x86_toolchain(work)
     if not admitted:
         print("  note: nothing was admitted, so no cell is executed on the other host.")
+        controls["cross_host"] = "gap"
     elif qemu is None:
         print("  note: %s; the x86_64 cells are unmeasured here."
               % (why or "no usable x86_64 executor"))
+        controls["cross_host"] = "gap"
     else:
+        before = len(failures)
         for cand, digest, _ in admitted:
             cross_host_exec(austral, cps2cell, pkg, store, env, qemu, x86_image,
                             cand, digest, work)
+        controls["cross_host"] = "ok" if len(failures) == before else "fail"
 
     print("== controls (the digest is load-bearing, and drift is caught)")
     # (1) A post-admission edit must change the digest, so a loop that
@@ -965,14 +1102,18 @@ def main():
     verdict, why = witness_verdict(report) if report else ("refuse", err.strip())
     if edited is None:
         fail("drift control: the edited candidate did not compare at all")
+        controls["admission_drift"] = "fail"
     elif edited == admitted_austral:
         fail("drift control: an edited body kept the same candidate digest")
+        controls["admission_drift"] = "fail"
     elif code == 0 or verdict == "admit":
         fail("drift control: the edited candidate was still admitted")
+        controls["admission_drift"] = "fail"
     else:
         ok("drift control: one operator after admission moves the candidate's "
            "digest (%s... -> %s...) and re-admission refuses (exit %d: %s)"
            % (admitted_austral[:12], edited[:12], code, why))
+        controls["admission_drift"] = "ok"
 
     # (2) A tampered plan resolves a different derivation id, so the loop's
     #     `drv_hash == drv-hash(plan, name)` assertion refuses the build.
@@ -991,18 +1132,24 @@ def main():
     if good_id and bad_id and good_id != bad_id:
         ok("plan-tamper control: replacing the pinned digest changes the derivation "
            "id (%s... -> %s...)" % (good_id[:12], bad_id[:12]))
+        controls["plan_tamper"] = "ok"
     else:
         fail("plan-tamper control: a tampered plan resolved the same id (%s, %s)"
              % (good_id, bad_id))
+        controls["plan_tamper"] = "fail"
 
     print("== negative controls (each check has to be able to fail)")
-    bits_control(admitted)
-    stub_negative_control(work, qemu)
+    controls["bits"] = bits_control(admitted)
+    controls["operand_load"] = stub_negative_control(work, qemu)
 
     generated = None
     if "--generate" in argv:
         print("== generator (single-edit mutants of the admitted entry functions)")
         generated = generator(logos, work, manifest, limit)
+
+    summary = summary_line(len(admitted), len(manifest) - len(admitted), controls)
+    if generated is not None:
+        summary += ", generator: %d mutants / %d admitted / %d refused" % generated
 
     if as_json:
         print(json.dumps({
@@ -1010,6 +1157,8 @@ def main():
             "refused": [c["name"] for c in manifest if c["expect"] == "refuse"],
             "generated": None if generated is None else {
                 "total": generated[0], "admitted": generated[1], "refused": generated[2]},
+            "controls": controls,
+            "summary": summary,
             "failures": failures,
         }))
 
@@ -1017,10 +1166,6 @@ def main():
     if failures:
         print("check-synthesis-verify: %d failure(s)" % len(failures))
         return 1
-    summary = "%d admitted and packaged, %d refused, controls hold" % (
-        len(admitted), len(manifest) - len(admitted))
-    if generated is not None:
-        summary += ", generator: %d mutants / %d admitted / %d refused" % generated
     print("check-synthesis-verify: %s (work: %s)" % (summary, work))
     return 0
 

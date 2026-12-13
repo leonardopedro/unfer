@@ -1100,10 +1100,18 @@ recognizer have **landed** (`UL4b`).
        `uname -m` (they were pinned to `exec-image.rs`, which refuses to run off x86_64), and parse
        `x0=`/`rax=` and compare the packed Float64 bits instead of one host's `f64_bits=` spelling.
        `multi-cell.sh` measured `84` and `53` on the AArch64 host and `84` and `53` again on the x86_64
-       cells under qemu — the provider link is the same question on both. (`run.sh` needs `dnx-verify`,
-       absent in this workspace, so its full run is unmeasured here; its x86 command sequence was
-       executed by hand — `arith` → `rax=20`, `float` → `rax=4615626668101337088` — and its parsing
-       helpers were run against both hosts' report lines.)
+       cells under qemu — the provider link is the same question on both. `run.sh`'s x86_64 half is no
+       longer hand-verified: `run.sh --x86-only` skips the two `dnx-verify` stages (the equivalence check
+       and the pair digests, and prints that it has), builds each cell from the Austral source under a
+       local plan whose `sources` are those files' own sha256, and runs the same `x86_64_half` function
+       the full run uses — measured here as all `13` pairs captured, linked and executed under qemu
+       (`arith` → `20`, `float` → `4615626668101337088`, `neg` → `-2`).
+       `../australVM/scripts/check-nix-pkg-x86` is the check around that mode: it reads the pair list out
+       of `run.sh`, requires an execution line for every pair, and exits `2` instead of `0` when the half
+       could not run at all, so an unmeasured half is never a pass. (The full `run.sh`, which needs
+       `dnx-verify` from `../dnx`, is still unmeasured in this workspace.) The half also no longer needs
+       an emulator on an x86_64 host: it now builds the page there and runs it natively, which is what
+       makes it measurable on a CI runner.
 
        Because a check that cannot fail proves nothing, the loop also carries a **negative control**:
        it writes a copy of `exec-image.rs` with the comparison body's `movq xmm0, rdi; movq xmm1, rsi`
@@ -1117,6 +1125,22 @@ recognizer have **landed** (`UL4b`).
        refused *for the bits*, and the unflipped string has to pass — otherwise a check that rejected
        everything would satisfy the control. Both paths now go through one `verdict_of_exec`, so the
        host and cross-host executions cannot drift apart.
+
+       **Both page directions are measured, and the summary is a function of what ran.** The stub-page
+       selftest used to run the other architecture's page only on an AArch64 host; an x86_64 host printed
+       a note, so the AArch64 page was executed on neither a developer machine nor CI. `stub_selftest_other`
+       now rotates with `host_arch()` — the AArch64 page under `qemu-aarch64` from an x86_64 host, the
+       x86_64 page under `qemu-x86_64` from an AArch64 one — provisioning the emulator itself
+       (`AVM_SYNTH_QEMU`, `PATH`, then the `qemu-user` unpack) and the `aarch64-unknown-linux-musl` std
+       with it; `AVM_SYNTH_PAGE_ARCH` forces a direction, so the branch a machine does not take by default
+       is measurable on that machine. Measured that way here: `21` cases on the statically linked AArch64
+       page under `qemu-aarch64` — `17` in-range results and `4` `SIGTRAP` traps, the same table the
+       native page passes. The final line is now composed from the run's own counts and its controls'
+       verdicts (`summary_line`), so a control that did not run is printed as `unmeasured controls: …`
+       rather than folded into "controls hold" (the x86_64 CI runner reported the cross-host half "on both
+       hosts" for exactly that reason); `summary_selftest` pins five compositions, the gap cases included,
+       in [logos/testdata/synthesis/summary_cases.json](logos/testdata/synthesis/summary_cases.json) and
+       runs on every invocation (`--summary-selftest` runs only it, and needs no tools).
      - **Refusals**: the one-operator mutation (`=` → `<=`), the swapped-argument pair
        (`y < x`, which an `=`-shaped candidate could not detect) and the Float64 `*` → `+` candidate
        exit `1`, so nothing about them ever reaches the compiler; so does the **declared mismatch**

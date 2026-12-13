@@ -469,7 +469,7 @@ if ! python3 scripts/check-synthesis-verify --generate; then
     echo "  error: the UL7b.3 synthesis-verify loop admitted or packaged a candidate it must refuse." >&2
     exit 1
 fi
-echo "  ok: synthesis-verify loop (admission by witness, package keyed by the verified digest, mutation/swapped/Float64/fragment refusals, Float64 cell executed with its bits checked, every admitted cell cross-captured for x86_64 and run there when an x86_64 executor is reachable -- that half is a printed note, not an ok line, when it is not -- and negative controls proving a missing operand load or a wrong f64_bits reading would be caught)"
+echo "  ok: synthesis-verify loop (admission by witness, package keyed by the verified digest, mutation/swapped/Float64/fragment refusals, both stub pages executed -- this host's directly and the other architecture's under an emulator the check provisions -- the Float64 cell's bits asserted, every admitted cell cross-captured for x86_64 and run there when an x86_64 executor is reachable (a printed note, not an ok line, when it is not), and negative controls proving a missing operand load or a wrong f64_bits reading would be caught; the summary line is composed from those verdicts, with its compositions pinned in logos/testdata/synthesis/summary_cases.json)"
 echo "  ok: ocaml2coreir + logos iso-ocaml (witness, mutation, swapped argument, list carrier + bounded fold, fragment refusals)"
 
 echo "[check-ultrafinitist-usmk] all checks passed"
