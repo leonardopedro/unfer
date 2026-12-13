@@ -1,0 +1,9 @@
+module body F64GateMutant is
+    function gate(x: Float64, y: Float64): Float64 is
+        return (x + y);
+    end;
+
+    function main(): Float64 is
+        return gate(1.5, 2.5);
+    end;
+end module body.

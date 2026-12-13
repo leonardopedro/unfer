@@ -996,8 +996,9 @@ recognizer have **landed** (`UL4b`).
        alongside `ul7b.ocaml_dn_translation` with a pinned fixture and negative controls.
   4. **`UL7b.3` (Untrusted synthesis-verify loop & signed `avm-pkg` build — admission half landed 2026-12-13):**
      [scripts/check-synthesis-verify](scripts/check-synthesis-verify) is the gate, and
-     [logos/testdata/synthesis/](logos/testdata/synthesis/) is its subject set: five candidate pairs,
-     each one `.ml` (the Why3-side subject) against a `.aum` port that nothing generated from it, so
+     [logos/testdata/synthesis/](logos/testdata/synthesis/) is its subject set: eleven candidate pairs
+     (`6` admitted, `5` refused, one of them Float64 in each direction), each one `.ml` (the
+     Why3-side subject) against a `.aum` port that nothing generated from it, so
      the comparison is a real check of the translation rather than a re-print. The generator is
      **absent by design** — candidates are files on disk, and no LLM provider is wired in this
      workspace; what is measured is the boundary between an untrusted file and a package.
@@ -1032,22 +1033,44 @@ recognizer have **landed** (`UL4b`).
        arithmetic helpers are therefore a **link-time** requirement for these cells (without the
        table the loader refuses them), not an observed runtime call. Because a zero-argument cell
        cannot reach them, the executor carries `--selftest SYMBOL A B [C]`, which calls a stub
-       directly, and the loop uses it: measured `9` cases — `5` in-range results (`5`, `3`, `42`, and
-       `__if_expr` both ways) and `4` overflows that die of **`SIGTRAP`** (`brk #1`) instead of
-       wrapping: `INT64_MAX + 1`, `INT64_MIN - 1`, `2^62 · 4`, and `INT64_MIN · -1` (the case a
-       divide-back check misses, which is why the multiply stub compares `smulh`'s high half against
-       the sign of the low half). The page also carries the Float64 helpers
-       (`au_fadd`/`au_fsub`/`au_fmul`/`au_fdiv`), measured on their bit patterns (`1.5 + 2.25`,
-       `5.0 - 1.25`, `1.5 × 2.5` → `3.75`; `7.5 / 2.5` → `3.0`). **A Float64 cell cannot enter the
-       loop yet**: `ocaml2coreir` refuses float arithmetic outright ("the OCaml-DN fragment has int
-       arithmetic only``), so such a candidate is exit `2`, which is why the float helpers are
-       measured at the stub and not through a packaged cell.
-       `bti-exec-selfcheck.sh` still holds (`4` cases) with the stub page installed. An executor
-       without `--stubs` (the x86_64 image) leaves those helpers unresolved and the loop reports the
-       `load` refusal rather than executing — unmeasured, not passed.
-     - **Refusals**: the one-operator mutation (`=` → `<=`) and the swapped-argument pair
-       (`y < x`, which an `=`-shaped candidate could not detect) exit `1`, so nothing about them
-       ever reaches the compiler; so does the **declared mismatch** `precedence` — `x + y * 2` on the
+       directly, and the loop uses it: measured `21` cases — `17` in-range results and `4` overflows
+       that die of **`SIGTRAP`** (`brk #1`) instead of wrapping: `INT64_MAX + 1`, `INT64_MIN - 1`,
+       `2^62 · 4`, and `INT64_MIN · -1` (the case a divide-back check misses, which is why the
+       multiply stub compares `smulh`'s high half against the sign of the low half).
+     - **Float64, end to end.** The page carries the bridge's *remote* names —
+       `au_f64_add/subtract/multiply/divide` and `au_f64_lt/le/gt/ge/eq/ne` — because that is what a
+       built cell imports: `au_fadd` is the JIT-side spelling and a table naming only it left the
+       first packaged Float64 cell unlinked (`unresolved symbol "au_f64_multiply"`). The four
+       arithmetic stubs are measured on their bit patterns (`1.5 + 2.25`, `5.0 - 1.25`, `1.5 × 2.5`
+       → `3.75`; `7.5 / 2.5` → `3.0`), and the six comparisons on the `0`/`1` word: `1.5 < 2.5`,
+       `2.5 <= 2.5`, `1.5 > 2.5` = `0`, `2.5 >= 2.5`, `0.0 = -0.0` = `1`, `0.0 <> -0.0` = `0`, plus a
+       NaN pair that is neither `<` nor `>` (the ordered `mi`/`ls`/`gt`/`ge` conditions, which is why
+       each of them is false when the pair is unordered). The fragment change that lets a Float64
+       candidate reach the gate is in `ocaml_front.rs`: `+ - * /` and the six comparisons are typed
+       by their operands (so `x *. y` and the candidate's `x * y` are both `MulF64`), `/` is admitted
+       for Float64 only (there is still no `Div64`), and `Int64`/`Float64` mixing is refused rather
+       than coerced. The Austral half had the same gap in a quieter place — `resolve_op` typed by
+       *literals* only, so `x * y` on two Float64 parameters was `Mul64` — and now records the
+       declared `Float64` binders as well, which is what makes the pair agree. Measured: candidate
+       `f64_gate` (`gate x y = x *. y`, `main` returning `gate(1.5, 2.5)`) is admitted, packaged, and
+       executes with `au_f64_multiply` resolved from the table; the loader's report is a Float64
+       word, checked as bits (`x0 = 4615626668101337088`, `f64_bits = 0x400e000000000000` = `3.75`)
+       and not only as an integer. The refusal candidate `f64_gate_mutant` (`x * y` → `x + y`) exits
+       `1`, which is the evidence the comparison looks at the float operation.
+       `bti-exec-selfcheck.sh` still holds (`4` cases) with the stub page installed.
+       [examples/nix-pkg/exec-image.rs](../australVM/examples/nix-pkg/exec-image.rs) (x86_64) now maps
+       the same table — same names, same bodies, `jo` → `int3` instead of `bcs` → `brk #1` — and has
+       the same `--stubs`/`--selftest` modes; its first five offsets are unchanged, so `run.sh`'s and
+       `multi-cell.sh`'s existing `--resolve` lines keep pointing at the right code. **That half is
+       compiled and byte-checked but not run**: this host is AArch64, there is no `qemu-x86_64`, and
+       each hand-encoded body was instead compared byte-for-byte against `llvm-mc -triple=x86_64`
+       assembling the intended instructions (14/14 identical), with `rustc --target
+       x86_64-unknown-linux-gnu --emit=metadata` type-checking the module. Execution of the x86 stub
+       page remains unmeasured here.
+     - **Refusals**: the one-operator mutation (`=` → `<=`), the swapped-argument pair
+       (`y < x`, which an `=`-shaped candidate could not detect) and the Float64 `*` → `+` candidate
+       exit `1`, so nothing about them ever reaches the compiler; so does the **declared mismatch**
+       `precedence` — `x + y * 2` on the
        Why3 side against `(x + y) * 2` on the candidate, the translation reading the infix left to
        right, which is the same structural disagreement
        [examples/nix-pkg/](../australVM/examples/nix-pkg/README.md)'s `precedence` row records. The
@@ -1055,11 +1078,12 @@ recognizer have **landed** (`UL4b`).
        never as a verdict.
      - **Generator (`--generate`)**: single-edit mutants of the admitted candidates' *entry functions*
        (the text before `function main`, because a change to `main` alone is invisible to an
-       entry-scoped comparison and would say nothing), labelled by intent. Measured here: `14`
-       candidates — `5` semantics-preserving (redundant parentheses) all admitted *with the same
-       normal form*, and `9` semantic changes (`=`→`<`, `=`→`<=`, swapped arguments, a changed
-       constant, `*`→`+`) all refused at exit `1`. A vacuous set (no equivalent or no divergent
-       mutant) is a failure, so the rate cannot pass by generating nothing.
+       entry-scoped comparison and would say nothing), labelled by intent. Measured here: `16`
+       candidates — `6` semantics-preserving (redundant parentheses) all admitted *with the same
+       normal form*, and `10` semantic changes (`=`→`<`, `=`→`<=`, swapped arguments, a changed
+       constant, `*`→`+`, an extra Float64 factor) all refused at exit `1`. A vacuous set (no
+       equivalent or no divergent mutant) is a failure, so the rate cannot pass by generating
+       nothing.
      - **Controls**: editing the admitted candidate after admission moves its digest and
        re-admission refuses (exit `1`); replacing the plan's pinned digest changes the derivation id,
        so the `drv_hash` equality is load-bearing rather than decorative.

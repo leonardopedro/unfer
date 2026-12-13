@@ -37,14 +37,16 @@ itself:
     not an assertion.
 
 Runtime helpers: a cell built from Austral source imports
-`Austral.Pervasive::trappingAdd/Subtract/Multiply` for arithmetic and
-`__if_expr` for an if-expression. The caller-supplied executor owns a stub page
+`Austral.Pervasive::trappingAdd/Subtract/Multiply` for Int64 arithmetic,
+`__if_expr` for an if-expression, and the bridge's `au_f64_add/subtract/
+multiply/divide` plus `au_f64_lt/le/gt/ge/eq/ne` for Float64 (the value is the
+IEEE bit pattern in one word). The caller-supplied executor owns a stub page
 for exactly those and prints it with `--stubs`; the loop passes that table to
 `avm-pkg load --resolve` and checks the report's `calls` against it, so the
 resolved set is the executor's claim rather than a second copy of the offsets
-here. An executor without `--stubs` (the x86_64 image) leaves those helpers
-unresolved, and the loop then reports the load refusal instead of executing —
-unmeasured, not passed.
+here. Both host executors (`exec-image.rs`, `exec-image-aarch64.rs`) map the
+same names and trap Int64 overflow; a Float64 cell is executed like any other
+and its result is checked as bits as well as as an integer word.
 
 Usage: scripts/check-synthesis-verify [--json] [--generate [N]]
 Exit: 0 every expectation met; 1 a violated expectation; 2 a tool is missing.
@@ -234,11 +236,25 @@ STUB_CASES = [
     ("__if_expr", [1, 11, 22], 11),
     # Float64 helpers: the CPS one-word ABI means the value is the bit pattern, so
     # the expected result is the pattern of the exact arithmetic result (`3.75`
-    # from four different operand pairs, `3.0` from a division).
-    ("au_fadd", [f64_bits(1.5), f64_bits(2.25)], f64_bits(3.75)),
-    ("au_fsub", [f64_bits(5.0), f64_bits(1.25)], f64_bits(3.75)),
-    ("au_fmul", [f64_bits(1.5), f64_bits(2.5)], f64_bits(3.75)),
-    ("au_fdiv", [f64_bits(7.5), f64_bits(2.5)], f64_bits(3.0)),
+    # from four different operand pairs, `3.0` from a division). The names are the
+    # bridge's remote names — a built cell imports `au_f64_multiply`, not
+    # `au_fmul`, so these are the spellings the executor has to map.
+    ("au_f64_add", [f64_bits(1.5), f64_bits(2.25)], f64_bits(3.75)),
+    ("au_f64_subtract", [f64_bits(5.0), f64_bits(1.25)], f64_bits(3.75)),
+    ("au_f64_multiply", [f64_bits(1.5), f64_bits(2.5)], f64_bits(3.75)),
+    ("au_f64_divide", [f64_bits(7.5), f64_bits(2.5)], f64_bits(3.0)),
+    # The comparisons return the Bool word 0/1, and each must be false when the
+    # pair is unordered (NaN), which is what the ordered `mi`/`ls`/`gt`/`ge`
+    # conditions buy. `0.0 = -0.0` is 1 and `0.0 <> -0.0` is 0, so the equality
+    # path is measured against the sign bit rather than against a literal.
+    ("au_f64_lt", [f64_bits(1.5), f64_bits(2.5)], 1),
+    ("au_f64_le", [f64_bits(2.5), f64_bits(2.5)], 1),
+    ("au_f64_gt", [f64_bits(1.5), f64_bits(2.5)], 0),
+    ("au_f64_ge", [f64_bits(2.5), f64_bits(2.5)], 1),
+    ("au_f64_eq", [f64_bits(0.0), f64_bits(-0.0)], 1),
+    ("au_f64_ne", [f64_bits(0.0), f64_bits(-0.0)], 0),
+    ("au_f64_gt", [f64_bits(float("nan")), f64_bits(1.0)], 0),
+    ("au_f64_lt", [f64_bits(float("nan")), f64_bits(1.0)], 0),
 ]
 
 
@@ -281,12 +297,14 @@ GENERATOR_RULES = [
     ("(x = y)", "((x = y))", "equivalent", "redundant parentheses"),
     ("(x < y)", "((x < y))", "equivalent", "redundant parentheses"),
     ("(x + 3)", "((x + 3))", "equivalent", "redundant parentheses"),
+    ("(x * y)", "((x * y))", "equivalent", "redundant parentheses"),
     # semantic changes
     ("x = y", "x < y", "divergent", "`=` -> `<`"),
     ("x = y", "x <= y", "divergent", "`=` -> `<=`"),
     ("x < y", "y < x", "divergent", "arguments swapped"),
     ("(x + 3)", "(x + 4)", "divergent", "constant 3 -> 4"),
     ("(x + 3) * y", "(x + 3) + y", "divergent", "`*` -> `+`"),
+    ("(x * y)", "(x * (y * 2.0))", "divergent", "an extra Float64 factor"),
 ]
 
 
@@ -581,18 +599,32 @@ def main():
             fail("%s: the loader recorded calls to %s, which the executor's stub "
                  "table does not name" % (name, unclear))
             continue
+        # The AArch64 executor prints `x0=`, the x86_64 one `rax=`; both carry
+        # the same one-word ABI value. `f64_bits=` is the executor's own reading
+        # of that word — hex on AArch64, the decimal float on x86_64 — so a
+        # Float64 candidate is checked against the bits, not only the integer.
+        stdout = report.get("stdout", "")
         word = None
-        for token in report.get("stdout", "").split():
-            if token.startswith("x0="):
-                word = int(token[3:], 0)
+        bits = None
+        for token in stdout.split():
+            key, _, value = token.partition("=")
+            if key in ("x0", "rax"):
+                word = int(value, 0)
+            elif key == "f64_bits":
+                bits = int(value, 16) if value.startswith("0x") else f64_bits(float(value))
+        want_bits = cand.get("exec_f64_bits")
         if word is None:
-            fail("%s: no x0 in %r" % (name, report.get("stdout")))
+            fail("%s: no x0 in %r" % (name, stdout))
         elif word != cand["exec_value"]:
             fail("%s: executed to %d, the manifest says %d"
                  % (name, word, cand["exec_value"]))
+        elif want_bits is not None and bits != int(want_bits, 16):
+            fail("%s: the loader reported f64_bits=%r, the manifest says %s"
+                 % (name, None if bits is None else "0x%016x" % bits, want_bits))
         else:
-            ok("%s: load --exec returned x0=%d (the manifest's value)%s"
+            ok("%s: load --exec returned x0=%d%s (the manifest's value)%s"
                % (name, word,
+                  " (f64_bits %s)" % want_bits if want_bits is not None else "",
                   "" if not calls else ", imports " + ", ".join(calls)))
 
     print("== controls (the digest is load-bearing, and drift is caught)")

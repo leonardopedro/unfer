@@ -73,11 +73,15 @@ fn parse_body(p: &mut Parser<'_>) -> Result<CoreIR, String> {
             let id = p.parse_ident()?;
             p.skip_ws();
             p.expect_char(':')?;
-            // Type annotation: skip to the `=` (types are not carried in
-            // CoreIR).
+            // Type annotation: the term does not carry types, but a `Float64`
+            // annotation is what makes the operator family of a later `x * y`
+            // decidable, so that one name is recorded and the rest of the
+            // annotation is skipped.
+            let start = p.pos;
             while !p.at_end() && p.peek() != '=' {
                 p.bump();
             }
+            p.note_binder_sort(&id, &p.src[start..p.pos]);
             p.expect_char('=')?;
             p.skip_ws();
             let value = p.parse_expr()?;
@@ -257,8 +261,10 @@ fn parse_function_in_scope(
     p.bump_word("is");
     p.shadowed.clone_from(module_intrinsics);
     p.shadow(&name);
-    for id in &params {
+    p.float_binders.clear();
+    for (id, ty) in params.iter().zip(&inputs) {
         p.shadow(id);
+        p.note_binder_sort(id, ty);
     }
     let body = parse_body(&mut p)?;
     if p.starts_with("end;") {
@@ -411,6 +417,12 @@ struct Parser<'a> {
     src: &'a str,
     pos: usize,
     shadowed: HashSet<String>,
+    /// Names known to hold a Float64 word, from the parameter list and from
+    /// `let … : Float64 = …`. `+`/`-`/`*`/`/` and the comparisons are typed by
+    /// their operands so that `x * y` on two Float64 parameters is `MulF64`,
+    /// exactly as the OCaml front types it; without this the two sides would
+    /// disagree about a program neither of them can typecheck alone.
+    float_binders: HashSet<String>,
 }
 
 impl<'a> Parser<'a> {
@@ -419,6 +431,18 @@ impl<'a> Parser<'a> {
             src,
             pos: 0,
             shadowed: HashSet::new(),
+            float_binders: HashSet::new(),
+        }
+    }
+
+    /// Record (or clear) a binder's arithmetic family from its surface type
+    /// annotation. Only `Float64` is distinguished: everything else stays
+    /// unknown/Int64, which is the parser's default typing.
+    fn note_binder_sort(&mut self, name: &str, annotation: &str) {
+        if annotation.trim() == "Float64" {
+            self.float_binders.insert(name.to_owned());
+        } else {
+            self.float_binders.remove(name);
         }
     }
 
@@ -507,7 +531,7 @@ impl<'a> Parser<'a> {
             match self.try_binop() {
                 Some(tok) => {
                     let right = self.parse_operand()?;
-                    let op = resolve_op(tok, &left, &right);
+                    let op = resolve_op(tok, &left, &right, &self.float_binders);
                     left = CoreIR::Prim(op, vec![left, right]);
                 }
                 None => break,
@@ -899,10 +923,13 @@ enum BinOpTok {
 }
 
 /// Resolve a lexed operator to a `PrimOp`, typing it by the operands: if
-/// either operand is a float literal the F64 family is used (the emitter
-/// prints `+` for both `Add64` and `AddF64`), otherwise the Int64 family.
-/// Unknowns default to the Int64 family (the emitter's default typing).
-fn resolve_op(tok: BinOpTok, a: &CoreIR, b: &CoreIR) -> PrimOp {
+/// either operand is Float64 the F64 family is used (the emitter prints `+`
+/// for both `Add64` and `AddF64`), otherwise the Int64 family. A Float64
+/// operand is a float literal, a term already in the F64 family, or a binder
+/// the declaration annotated `Float64` — the same rule the OCaml front end
+/// applies to the same program. Unknowns default to the Int64 family (the
+/// emitter's default typing).
+fn resolve_op(tok: BinOpTok, a: &CoreIR, b: &CoreIR, floats: &HashSet<String>) -> PrimOp {
     let is_float = |term: &CoreIR| {
         matches!(
             term,
@@ -911,7 +938,7 @@ fn resolve_op(tok: BinOpTok, a: &CoreIR, b: &CoreIR) -> PrimOp {
                     PrimOp::AddF64 | PrimOp::SubF64 | PrimOp::MulF64 | PrimOp::DivF64,
                     _
                 )
-        )
+        ) || matches!(term, CoreIR::Var(name) if floats.contains(name))
     };
     let float = is_float(a) || is_float(b);
     match (tok, float) {
@@ -1108,6 +1135,45 @@ mod tests {
             parse_austral_function("function f(x: Int64): Int64 is return (x + 1); end;").unwrap();
         assert_eq!(name, "f");
         assert!(matches!(term, CoreIR::Lam(..)));
+    }
+
+    #[test]
+    fn a_float_parameter_types_the_operator() {
+        // A literal does not have to appear for the F64 family to be the right
+        // one: the declared parameter types are enough, and that is what makes
+        // `x * y` on two Float64 parameters the same term the OCaml front end
+        // builds for `x *. y`.
+        let (_, term) = parse_austral_function(
+            "function f(x: Float64, y: Float64): Float64 is return (x * y); end;",
+        )
+        .unwrap();
+        let CoreIR::Lam(_, rest) = &term else {
+            panic!("a parameter is a lambda, got {term}");
+        };
+        let CoreIR::Lam(_, body) = rest.as_ref() else {
+            panic!("the second parameter is the second lambda, got {rest}");
+        };
+        assert!(matches!(body.as_ref(), CoreIR::Prim(PrimOp::MulF64, _)));
+
+        // The same spelling on Int64 parameters is still the Int64 op, and a
+        // `let` annotation carries the family too.
+        let (_, term) = parse_austral_function(
+            "function f(x: Int64, y: Int64): Int64 is return (x * y); end;",
+        )
+        .unwrap();
+        let CoreIR::Lam(_, rest) = &term else { panic!("lambda") };
+        let CoreIR::Lam(_, body) = rest.as_ref() else { panic!("lambda") };
+        assert!(matches!(body.as_ref(), CoreIR::Prim(PrimOp::Mul64, _)));
+
+        let (_, term) = parse_austral_function(
+            "function f(n: Int64): Float64 is let q: Float64 = 1.5; return (q * 2.0); end;",
+        )
+        .unwrap();
+        let CoreIR::Lam(_, body) = &term else { panic!("lambda") };
+        let CoreIR::Let(_, _, ret) = body.as_ref() else {
+            panic!("a let binding is a Let, got {body}")
+        };
+        assert!(matches!(ret.as_ref(), CoreIR::Prim(PrimOp::MulF64, _)));
     }
 
     #[test]

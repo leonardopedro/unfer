@@ -11,9 +11,15 @@
 //! (`PLAN_ULTRAFINITIST_LIQUID_COMPILER.md` UL7b.2 / N13.3):
 //!
 //!   • `let`-bound functions, with annotated parameters and result type;
-//!   • `int`, `bool` and `float` values (only `int` arithmetic);
-//!   • application by juxtaposition, `let … in`, `+ - *`, `= <> < <= > >=`,
-//!     `&& || not`, and `-` as unary minus;
+//!   • `int`, `bool` and `float` values, with `int`/`int64` and `float`
+//!     arithmetic. An operator's family is its operands' sort (so `+` on two
+//!     Float64 operands is `AddF64`), which is the Austral half's own rule, so
+//!     the same program is the same `PrimOp` on both sides. Mixing Int64 and
+//!     Float64 is refused: the fragment does not coerce;
+//!   • application by juxtaposition, `let … in`, `+ - * /`, `= <> < <= > >=`,
+//!     `&& || not`, and `-` as unary minus; `+.` `-.` `*.` `/.` are accepted as
+//!     the OCaml spellings of the same four operators when the operands are
+//!     Float64 (the subject is `why3 extract`'s output, which writes `*.`);
 //!   • the `int list` carrier: `[]`, `[a; b]`, `h :: t` and the `int list`
 //!     type. Both tags are the `CoreIR` list tags (NIL_TAG/CONS_TAG), so the
 //!     OCaml `[]`/`::` and the Austral `Tag` spine are the same term;
@@ -62,8 +68,9 @@
 //! `match` that would bind one field twice, a binder nothing reads, a
 //! `fun`/`function`/`[| … |]`, `Z.t`/`string`/`Obj`, `bool list`/`float list`/
 //! nested lists, a type that was not declared earlier, module-level `;;` value
-//! declarations, mutation (`:=`, `ref`), exceptions and any float or string
-//! arithmetic.
+//! declarations, mutation (`:=`, `ref`), exceptions, `float`/`string`
+//! comparisons beyond the six above, and any conversion between Int64 and
+//! Float64 (`float_of_int`, `Int64.to_float`).
 //!
 //! The by-product of the closed fragment is a `Signature`: the declared
 //! parameter types in order and the result type. [`Signature::compatible_with`]
@@ -425,6 +432,15 @@ fn lex(src: &str) -> Result<Vec<Tok>, OcamlError> {
             "||" => Some("||"),
             "::" => Some("::"),
             ":=" => Some(":="),
+            // The OCaml spellings of the Float64 operators. Which family an
+            // operator lands in is decided by its operands' sorts, not by the
+            // dot, so `*.` on Int64 operands is refused like any other
+            // mixed-typing; keeping the token distinct is what lets the
+            // subject be `why3 extract`'s text rather than a rewrite of it.
+            "+." => Some("+."),
+            "-." => Some("-."),
+            "*." => Some("*."),
+            "/." => Some("/."),
             _ => None,
         };
         if let Some(op) = op {
@@ -896,16 +912,32 @@ impl Parser {
         };
         self.pos += 1;
         let right = self.parse_cons(env, defined)?;
-        require_int(&left, env, op)?;
-        require_int(&right, env, op)?;
+        let float = numeric_family(&left, &right, env, op)?;
+        // `<>` is the negation of the equality, and `Not` takes a second
+        // argument on this transport (the Austral half writes `not e` the same
+        // way), so the whole comparison is the operand rather than half of it.
+        if op == "<>" {
+            let eq = CoreIR::Prim(
+                if float { PrimOp::EqF64 } else { PrimOp::Eq64 },
+                vec![left, right],
+            );
+            return Ok(CoreIR::Prim(
+                PrimOp::Not,
+                vec![eq, CoreIR::Lit(Literal::Bool(false))],
+            ));
+        }
         Ok(CoreIR::Prim(
-            match op {
-                "=" => PrimOp::Eq64,
-                "<>" => PrimOp::Not,
-                "<" => PrimOp::Lt64,
-                "<=" => PrimOp::Le64,
-                ">" => PrimOp::Gt64,
-                _ => PrimOp::Ge64,
+            match (op, float) {
+                ("=", false) => PrimOp::Eq64,
+                ("=", true) => PrimOp::EqF64,
+                ("<", false) => PrimOp::Lt64,
+                ("<", true) => PrimOp::LtF64,
+                ("<=", false) => PrimOp::Le64,
+                ("<=", true) => PrimOp::LeF64,
+                (">", false) => PrimOp::Gt64,
+                (">", true) => PrimOp::GtF64,
+                (_, false) => PrimOp::Ge64,
+                (_, true) => PrimOp::GeF64,
             },
             vec![left, right],
         ))
@@ -944,15 +976,20 @@ impl Parser {
     ) -> Result<CoreIR, OcamlError> {
         let mut left = self.parse_multiplicative(env, defined)?;
         loop {
-            let op = match self.peek() {
-                Some(Tok::Op("+")) => PrimOp::Add64,
-                Some(Tok::Op("-")) => PrimOp::Sub64,
+            let add = match self.peek() {
+                Some(Tok::Op("+")) | Some(Tok::Op("+.")) => true,
+                Some(Tok::Op("-")) | Some(Tok::Op("-.")) => false,
                 _ => break,
             };
             self.pos += 1;
             let right = self.parse_multiplicative(env, defined)?;
-            require_int(&left, env, "arithmetic")?;
-            require_int(&right, env, "arithmetic")?;
+            let float = numeric_family(&left, &right, env, "arithmetic")?;
+            let op = match (add, float) {
+                (true, false) => PrimOp::Add64,
+                (true, true) => PrimOp::AddF64,
+                (false, false) => PrimOp::Sub64,
+                (false, true) => PrimOp::SubF64,
+            };
             left = CoreIR::Prim(op, vec![left, right]);
         }
         Ok(left)
@@ -965,21 +1002,28 @@ impl Parser {
     ) -> Result<CoreIR, OcamlError> {
         let mut left = self.parse_unary(env, defined)?;
         loop {
-            if matches!(self.peek(), Some(Tok::Op("/"))) {
+            let multiply = match self.peek() {
+                Some(Tok::Op("*")) | Some(Tok::Op("*.")) => true,
+                Some(Tok::Op("/")) | Some(Tok::Op("/.")) => false,
+                _ => break,
+            };
+            self.pos += 1;
+            let right = self.parse_unary(env, defined)?;
+            let float = numeric_family(&left, &right, env, if multiply { "`*`" } else { "`/`" })?;
+            if !multiply && !float {
                 return Err(OcamlError::Unsupported(
-                    "`/` has no CoreIR primitive (there is no `Div64`); the OCaml-DN fragment \
-                     refuses it rather than approximating it"
+                    "`/` has no Int64 CoreIR primitive (there is no `Div64`); the OCaml-DN \
+                     fragment refuses integer division rather than approximating it — only \
+                     Float64 `/` is admitted"
                         .into(),
                 ));
             }
-            if !matches!(self.peek(), Some(Tok::Op("*"))) {
-                break;
-            }
-            self.pos += 1;
-            let right = self.parse_unary(env, defined)?;
-            require_int(&left, env, "`*`")?;
-            require_int(&right, env, "`*`")?;
-            left = CoreIR::Prim(PrimOp::Mul64, vec![left, right]);
+            let op = match (multiply, float) {
+                (true, false) => PrimOp::Mul64,
+                (true, true) => PrimOp::MulF64,
+                (false, _) => PrimOp::DivF64,
+            };
+            left = CoreIR::Prim(op, vec![left, right]);
         }
         Ok(left)
     }
@@ -1000,11 +1044,13 @@ impl Parser {
         if matches!(self.peek(), Some(Tok::Op("-"))) {
             self.pos += 1;
             let arg = self.parse_unary(env, defined)?;
-            require_int(&arg, env, "unary `-`")?;
-            return Ok(CoreIR::Prim(
-                PrimOp::Sub64,
-                vec![CoreIR::Lit(Literal::Int64(0)), arg],
-            ));
+            let float = numeric_sort(&arg, env, "unary `-`")? == Some(Sort::Float);
+            let (op, zero) = if float {
+                (PrimOp::SubF64, Literal::F64(0.0))
+            } else {
+                (PrimOp::Sub64, Literal::Int64(0))
+            };
+            return Ok(CoreIR::Prim(op, vec![CoreIR::Lit(zero), arg]));
         }
         self.parse_application(env, defined)
     }
@@ -1741,15 +1787,22 @@ fn sort_of(term: &CoreIR, env: &Env) -> Option<Sort> {
         CoreIR::Con(tag, args) if *tag == CONS_TAG && args.len() == 2 => Some(Sort::IntList),
         CoreIR::Prim(op, _) => match op {
             PrimOp::Add64 | PrimOp::Sub64 | PrimOp::Mul64 => Some(Sort::Int),
+            PrimOp::AddF64 | PrimOp::SubF64 | PrimOp::MulF64 | PrimOp::DivF64 => {
+                Some(Sort::Float)
+            }
             PrimOp::Eq64
             | PrimOp::Lt64
             | PrimOp::Le64
             | PrimOp::Gt64
             | PrimOp::Ge64
+            | PrimOp::EqF64
+            | PrimOp::LtF64
+            | PrimOp::LeF64
+            | PrimOp::GtF64
+            | PrimOp::GeF64
             | PrimOp::And
             | PrimOp::Or
             | PrimOp::Not => Some(Sort::Bool),
-            _ => None,
         },
         _ => None,
     }
@@ -1763,10 +1816,53 @@ fn require_int(term: &CoreIR, env: &Env, what: &str) -> Result<(), OcamlError> {
     match sort_of(term, env) {
         Some(Sort::Int) | None => Ok(()),
         Some(other) => Err(OcamlError::Unsupported(format!(
-            "{what} on {} — the OCaml-DN fragment has int arithmetic only",
+            "{what} on {} — the OCaml-DN fragment has Int64 arithmetic only there",
             other.name()
         ))),
     }
+}
+
+/// The numeric sort a term denotes, when the fragment can tell. `None` is a
+/// call whose result sort this front end does not track; it is passed through
+/// the same way [`require_int`] passes it, and the family decision below then
+/// reads only the other operand.
+fn numeric_sort(term: &CoreIR, env: &Env, what: &str) -> Result<Option<Sort>, OcamlError> {
+    match sort_of(term, env) {
+        Some(Sort::Int) => Ok(Some(Sort::Int)),
+        Some(Sort::Float) => Ok(Some(Sort::Float)),
+        None => Ok(None),
+        Some(other) => Err(OcamlError::Unsupported(format!(
+            "{what} on {} — the OCaml-DN fragment has Int64 and Float64 arithmetic only",
+            other.name()
+        ))),
+    }
+}
+
+/// Which arithmetic family a binary operator lands in: `true` for Float64.
+///
+/// An operator is typed by its operands, which is exactly the Austral half's
+/// `resolve_op` rule, so `x + 3` and `1.5 + 2.25` lower to the same `PrimOp` on
+/// both sides of the comparison instead of depending on which front end read
+/// the source. A known Int64 next to a known Float64 is refused rather than
+/// coerced — OCaml would not type-check it either, so admitting it would be a
+/// guess.
+fn numeric_family(
+    left: &CoreIR,
+    right: &CoreIR,
+    env: &Env,
+    what: &str,
+) -> Result<bool, OcamlError> {
+    let left = numeric_sort(left, env, what)?;
+    let right = numeric_sort(right, env, what)?;
+    if matches!(
+        (&left, &right),
+        (Some(Sort::Int), Some(Sort::Float)) | (Some(Sort::Float), Some(Sort::Int))
+    ) {
+        return Err(OcamlError::Unsupported(format!(
+            "{what} mixes Int64 and Float64 — the OCaml-DN fragment does not coerce between them"
+        )));
+    }
+    Ok(left == Some(Sort::Float) || right == Some(Sort::Float))
 }
 
 fn require_int_list(term: &CoreIR, env: &Env, what: &str) -> Result<(), OcamlError> {
@@ -2310,6 +2406,55 @@ mod tests {
     }
 
     #[test]
+    fn float_operators_are_typed_by_their_operands() {
+        // The same spelling on Int64 stays the Int64 op; the dotted spelling and
+        // a Float64 operand select the F64 family, which is the Austral half's
+        // `resolve_op` rule applied to the same program.
+        let f = parse_function("let scale (x: float) (y: float) : float = x *. y +. 1.5").unwrap();
+        let CoreIR::Lam(_, rest) = &f.term else {
+            panic!("lambda expected");
+        };
+        let CoreIR::Lam(_, body) = rest.as_ref() else {
+            panic!("two parameters are two lambdas");
+        };
+        let CoreIR::Prim(PrimOp::AddF64, args) = body.as_ref() else {
+            panic!("`+.` on Float64 is an AddF64, found {body:?}");
+        };
+        assert!(matches!(args[0], CoreIR::Prim(PrimOp::MulF64, _)));
+        assert_eq!(args[1], CoreIR::Lit(Literal::F64(1.5)));
+        assert_eq!(f.signature.result, Sort::Float);
+
+        // Division is admitted for Float64 only: there is no `Div64`.
+        let g = parse_function("let half (x: float) : float = x /. 2.0").unwrap();
+        assert!(matches!(&g.term, CoreIR::Lam(_, body)
+            if matches!(body.as_ref(), CoreIR::Prim(PrimOp::DivF64, _))));
+        assert!(parse_function("let f (x: int) : int = x / 2").is_err());
+
+        // A float comparison is the F64 family, and `<>` is its negation — not
+        // `Not` applied to the left operand, which is what the Int64 path used
+        // to build.
+        let h = parse_function("let ne (x: float) (y: float) : bool = x <> y").unwrap();
+        let CoreIR::Lam(_, rest) = &h.term else {
+            panic!("lambda expected");
+        };
+        let CoreIR::Lam(_, body) = rest.as_ref() else {
+            panic!("two parameters are two lambdas");
+        };
+        let CoreIR::Prim(PrimOp::Not, args) = body.as_ref() else {
+            panic!("`<>` is a negation, found {body:?}");
+        };
+        assert!(matches!(args[0], CoreIR::Prim(PrimOp::EqF64, _)));
+        assert_eq!(args[1], CoreIR::Lit(Literal::Bool(false)));
+
+        // Unary minus on a Float64 is `0.0 - x`, not an Int64 subtraction.
+        let u = parse_function("let neg (x: float) : float = -x").unwrap();
+        assert!(matches!(&u.term, CoreIR::Lam(_, body) if matches!(
+            body.as_ref(),
+            CoreIR::Prim(PrimOp::SubF64, args)
+                if args[0] == CoreIR::Lit(Literal::F64(0.0)))));
+    }
+
+    #[test]
     fn only_the_int_list_carrier_is_admitted() {
         for (src, needle) in [
             ("let f (b: bool list) : bool = true", "int list"),
@@ -2333,8 +2478,8 @@ mod tests {
         for (src, needle) in [
             ("let f (x: int) : int = match x with _ -> 1", "match"),
             ("let f (x: int) : int = fun y -> y", "fun"),
-            ("let f (x: float) : float = x + x", "Float64"),
             ("let f (x: int) : int = x / x", "Div64"),
+            ("let f (x: float) (n: int) : float = x + n", "mixes"),
             ("let f (x: string) : int = 1", "string"),
         ] {
             let err = parse_function(src).unwrap_err();

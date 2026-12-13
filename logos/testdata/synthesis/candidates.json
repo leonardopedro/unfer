@@ -47,6 +47,16 @@
    "note": "the same subject with the condition false, so the stub's `csel` is measured in both directions rather than only where it takes the first arm."
   },
   {
+   "name": "f64_gate",
+   "ml": "f64_gate.ml",
+   "austral": "F64Gate.aum",
+   "entry": "gate",
+   "expect": "admit",
+   "exec_value": 4615626668101337088,
+   "exec_f64_bits": "0x400e000000000000",
+   "note": "the first Float64 candidate: `gate x y = x *. y` against `x * y`, both typed Float64, with `main` returning `gate(1.5, 2.5)`. The cell imports `au_f64_multiply` (the bridge's remote name, not `au_fadd`), and the loader's report is a *Float64 word*, so the loop checks the IEEE bits `0x400e000000000000` (= 3.75) as well as the integer x0."
+  },
+  {
    "name": "eq_gate_mutant",
    "ml": "eq_gate.ml",
    "austral": "EqGateMutant.aum",
@@ -72,6 +82,15 @@
    "expect": "refuse",
    "exit": 1,
    "note": "a **declared mismatch**, not a mutation: `x + y * 2` on the Why3 side against `(x + y) * 2` on the candidate, because the Austral AST carries precedence in its shape and the translator read the infix left to right. It is the same structural disagreement `examples/nix-pkg`'s `precedence` row records, and it is here so the loop's refusal is not only ever a mutated literal."
+  },
+  {
+   "name": "f64_gate_mutant",
+   "ml": "f64_gate.ml",
+   "austral": "F64GateMutant.aum",
+   "entry": "gate",
+   "expect": "refuse",
+   "exit": 1,
+   "note": "`x * y` -> `x + y` on Float64: `MulF64` and `AddF64` are different agents, so the comparison refuses at exit 1 and never reaches the compiler. It is the evidence that the Float64 candidate above is compared on its float operation rather than admitted by a front end that ignored the body."
   },
   {
    "name": "out_of_fragment",
