@@ -41,6 +41,11 @@ from pathlib import Path
 
 GATE = Path(__file__).resolve().parent / "check-links"
 
+# The number of cases this file documents and runs. It is counted during the run
+# and compared with this pin, so a case that silently stops executing (or a new
+# one nobody described) fails instead of being absorbed into "cases behaved".
+PINNED_CASES = 5
+
 
 def write_fixture(root: Path) -> None:
     (root / "scripts").mkdir(parents=True)
@@ -87,6 +92,7 @@ def main() -> int:
         return 0
 
     failures = 0
+    cases = 0
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         write_fixture(root)
@@ -94,6 +100,7 @@ def main() -> int:
         # 1. The ignored extraction is skipped, and its missing image is not
         #    reported. Both halves matter: a silent filter would also pass the
         #    first, so the skip is asserted by name.
+        cases += 1
         rc, out = run_gate(root)
         if rc != 0:
             print(f"case 1 FAILED: ignored document broke the run (exit {rc})\n{out}")
@@ -108,6 +115,7 @@ def main() -> int:
         # 2. Unignore the same document: it must re-enter the walk and fail on
         #    exactly the link case 1 skipped. This is the control that fails if
         #    the filter ever becomes a blanket pass.
+        cases += 1
         (root / ".gitignore").write_text("", encoding="utf-8")
         rc, out = run_gate(root)
         if rc != 1:
@@ -120,6 +128,7 @@ def main() -> int:
         # 3. Untracked but *not* ignored: the keep set has to come from
         #    `git ls-files --others --exclude-standard` as well as `--cached`,
         #    or a file nobody has staged yet would be walked past silently.
+        cases += 1
         reset(root)
         (root / "notes.md").write_text("[gone](nowhere.md)\n", encoding="utf-8")
         rc, out = run_gate(root)
@@ -132,6 +141,7 @@ def main() -> int:
 
         # 4. A tracked document with a missing link still fails, so the filter
         #    cannot hide an in-tree typo.
+        cases += 1
         reset(root)
         (root / "README.md").write_text(
             "# tree\n\n[doc](doc.md)\n[gone](nope.md)\n", encoding="utf-8"
@@ -147,6 +157,7 @@ def main() -> int:
         #    without git. (Not `.git`-removal: a temp directory under this
         #    workspace is inside the outer checkout, so git would find that
         #    repository instead of failing.)
+        cases += 1
         reset(root)
         rc, out = run_gate(root, env={**os.environ, "PATH": ""})
         if rc != 1:
@@ -162,7 +173,10 @@ def main() -> int:
     if failures:
         print(f"check-links-test: {failures} case(s) regressed")
         return 1
-    print("check-links-test: 5 cases behaved")
+    if cases != PINNED_CASES:
+        print(f"check-links-test: {cases} case(s) ran, the pin says {PINNED_CASES}")
+        return 1
+    print(f"check-links-test: {cases} cases behaved (pinned in PINNED_CASES)")
     return 0
 
 

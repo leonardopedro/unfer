@@ -1138,9 +1138,24 @@ recognizer have **landed** (`UL4b`).
        native page passes. The final line is now composed from the run's own counts and its controls'
        verdicts (`summary_line`), so a control that did not run is printed as `unmeasured controls: …`
        rather than folded into "controls hold" (the x86_64 CI runner reported the cross-host half "on both
-       hosts" for exactly that reason); `summary_selftest` pins five compositions, the gap cases included,
+       hosts" for exactly that reason); `summary_selftest` pins        five compositions, the gap cases included,
        in [logos/testdata/synthesis/summary_cases.json](logos/testdata/synthesis/summary_cases.json) and
        runs on every invocation (`--summary-selftest` runs only it, and needs no tools).
+       The **whole-cell** capture rotates the same way (`other_toolchain`): an x86_64 host captures every
+       admitted cell for AArch64 with `cps2cell … aarch64-unknown-linux-gnu` and executes those cells
+       under `qemu-aarch64`, so the cell text, relocations and stub link are measured on both
+       architectures from either host. Measured here by forcing the AArch64 direction: `6` aarch64
+       cells executed (`eq_gate`, `lt_gate`, `arith_gate`, `cond_gate`, `cond_gate_false`, `f64_gate`),
+       the same six the x86_64 direction passes, plus the `21`-case AArch64 page selftest. The x86_64
+       stub-page control for the removed operand load stays on `exec-image.rs` and asks for
+       `qemu-x86_64` itself, so it cannot be aimed at the other architecture by the rotation.
+       The same audit applied to the other gates' closing lines: `check-sm-symbolic` used to state the
+       five SM totals in its own echo, and now reads them back out of the `SM_COMPLETE` line of the
+       output it has just compared byte for byte with the fixture (so the sentence cannot state a total
+       the module did not print); `check-links-test` counted its cases instead of writing `5`, and
+       `PINNED_CASES` fails the run when the number executed and the number documented diverge. Those
+       two were the only closing lines in `unfer/scripts/check-*`/`verify-*` that asserted a figure the
+       run did not compute (the rest either interpolate their counts or name what they skipped).
      - **Refusals**: the one-operator mutation (`=` → `<=`), the swapped-argument pair
        (`y < x`, which an `=`-shaped candidate could not detect) and the Float64 `*` → `+` candidate
        exit `1`, so nothing about them ever reaches the compiler; so does the **declared mismatch**

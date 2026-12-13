@@ -470,23 +470,27 @@ def page_image(work, arch):
     return image, None
 
 
-def x86_toolchain(work):
-    """`(qemu, image, None)` for an x86_64 executor on this host, else `(None, None, why)`.
+def other_toolchain(work):
+    """`(arch, triple, qemu, image, None)` for the other architecture, or `why`.
 
-    The AArch64 host cannot run x86_64 code natively, and a page nobody runs is a
-    page nobody has checked: the comparison bodies here shipped correct-looking
-    bytes that never loaded their operands, which only execution exposed.
+    A host cannot run the other architecture natively, and a page nobody runs is a
+    page nobody has checked: the x86_64 comparison bodies shipped correct-looking
+    bytes that never loaded their operands, which only execution exposed. The same
+    holds for the whole cells, so the direction rotates with the host exactly as
+    the stub page does, and `AVM_SYNTH_PAGE_ARCH` forces one.
     """
-    if host_arch() == "x86_64":
-        return None, None, "this host is x86_64, so the x86 page is the native one"
-    qemu, why = ensure_qemu("x86_64")
+    native, arch = page_arch()
+    forced = bool(os.environ.get("AVM_SYNTH_PAGE_ARCH"))
+    if arch == native and not forced:
+        return arch, None, None, None, (
+            "this host is %s, so the %s cells are the native ones" % (native, arch))
+    qemu, why = ensure_qemu(arch)
     if qemu is None:
-        return None, None, why
-    image, why = page_image(work, "x86_64")
+        return arch, None, None, None, why
+    image, why = page_image(work, arch)
     if image is None:
-        print("  note: %s" % why)
-        return None, None, None
-    return qemu, image, None
+        return arch, None, None, None, why
+    return arch, arch + "-unknown-linux-gnu", qemu, image, None
 
 
 def stub_selftest_other(work):
@@ -579,44 +583,46 @@ def bits_control(admitted):
     return "ok"
 
 
-def cross_host_exec(austral, cps2cell, pkg, store, env, qemu, image, cand, digest, work):
-    """The same admitted cell, captured for x86_64 and executed there.
+def cross_host_exec(austral, cps2cell, pkg, store, env, arch, triple, qemu, image,
+                    cand, digest, work):
+    """The same admitted cell, captured for the other architecture and run there.
 
     `cps2cell` takes a target triple, so the cell is captured on this host with
-    Cranelift's x86 backend and only the *execution* is emulated: this measures a
-    whole cell's text, relocations and stub link on x86_64, not just the page.
+    Cranelift's backend for that architecture and only the *execution* is
+    emulated: this measures a whole cell's text, relocations and stub link on the
+    other architecture, not just the page. Both directions run this one path.
     """
     name = cand["name"]
-    cps = os.path.join(work, name + ".x86_64.cps")
+    cps = os.path.join(work, name + "." + arch + ".cps")
     code, out, err = run([austral, "compile", os.path.join(FIXTURES, cand["austral"]),
                           "--target-type=c", "--no-entrypoint",
-                          "--output=" + os.path.join(work, name + ".x86_64.c"),
+                          "--output=" + os.path.join(work, name + "." + arch + ".c"),
                           "--use-cps-jit", "--allow-all", "--emit-cps=" + cps], env=env)
     if code != 0 or not os.path.exists(cps):
-        fail("%s: austral emitted no CPS for the x86_64 cell: %s"
-             % (name, (err or out).strip()[-300:]))
+        fail("%s: austral emitted no CPS for the %s cell: %s"
+             % (name, arch, (err or out).strip()[-300:]))
         return
-    avce = os.path.join(work, name + ".x86_64.avce")
-    code, out, err = run([cps2cell, cps, avce, "x86_64-unknown-linux-gnu"], env=env)
+    avce = os.path.join(work, name + "." + arch + ".avce")
+    code, out, err = run([cps2cell, cps, avce, triple], env=env)
     if code != 0:
-        print("  note: cps2cell cannot capture x86_64 here (%s); the cross-host cell is "
-              "unmeasured. Build the bridge with cranelift-codegen's `x86` feature."
-              % (err or out).strip()[-160:])
+        print("  note: cps2cell cannot capture %s here (%s); the cross-host cell is "
+              "unmeasured. Build the bridge with cranelift-codegen's `%s` feature."
+              % (arch, (err or out).strip()[-160:], "x86" if arch == "x86_64" else "arm64"))
         return
-    cell = os.path.join(work, name + ".x86_64.avm")
+    cell = os.path.join(work, name + "." + arch + ".avm")
     code, out, err = run([pkg, "--store", store, "build", avce, "--drv", digest,
                           "--name", name, "--version", "1.0.0", "--sign", SEED,
                           "-o", cell], env=env)
     if code != 0:
-        fail("%s: the x86_64 pack refused: %s" % (name, (out + err).strip()[-300:]))
+        fail("%s: the %s pack refused: %s" % (name, arch, (out + err).strip()[-300:]))
         return
     built = json.loads(out)
-    if built.get("arch") != "x86_64":
-        fail("%s: the cell's arch is %r, not x86_64" % (name, built.get("arch")))
+    if built.get("arch") != arch:
+        fail("%s: the cell's arch is %r, not %s" % (name, built.get("arch"), arch))
         return
     code, out, _ = run([image, "--stubs"], prefix=(qemu,))
     if code != 0:
-        fail("%s: the x86_64 executor printed no stub table" % name)
+        fail("%s: the %s executor printed no stub table" % (name, arch))
         return
     resolves = []
     for line in out.splitlines():
@@ -624,8 +630,8 @@ def cross_host_exec(austral, cps2cell, pkg, store, env, qemu, image, cand, diges
         if re.match(r"^[^=]+=0x[0-9a-f]+$", line):
             resolves += ["--resolve", line]
     # The loader spawns the program it is given, so the wrapper is what puts the
-    # emulator in front of the x86_64 executor.
-    wrapper = os.path.join(work, "exec-x86_64.sh")
+    # emulator in front of the other architecture's executor.
+    wrapper = os.path.join(work, "exec-" + arch + ".sh")
     with open(wrapper, "w", encoding="utf-8") as fh:
         fh.write("#!/bin/sh\nexec %s %s \"$@\"\n" % (qemu, image))
     os.chmod(wrapper, 0o755)
@@ -635,7 +641,8 @@ def cross_host_exec(austral, cps2cell, pkg, store, env, qemu, image, cand, diges
                           "--base", "0x10000000"] + resolves +
                          ["--exec", wrapper], env=env)
     if code != 0:
-        fail("%s: x86_64 load --exec refused: %s" % (name, (out + err).strip()[-400:]))
+        fail("%s: %s load --exec refused: %s"
+             % (name, arch, (out + err).strip()[-400:]))
         return
     report = json.loads(out)
     resolved = {spec.split("=", 1)[0] for spec in resolves[1::2]}
@@ -643,14 +650,15 @@ def cross_host_exec(austral, cps2cell, pkg, store, env, qemu, image, cand, diges
     word, _ = one_word(report.get("stdout", ""))
     result, why = verdict_of_exec(report.get("stdout", ""), cand)
     want_bits = cand.get("exec_f64_bits")
+    register = "x0" if arch == "aarch64" else "rax"
     if unclear:
-        fail("%s: the x86_64 loader recorded calls to %s, which the stub table does not "
-             "name" % (name, unclear))
+        fail("%s: the %s loader recorded calls to %s, which the stub table does not "
+             "name" % (name, arch, unclear))
     elif result != "ok":
-        fail("%s: the x86_64 cell %s" % (name, why))
+        fail("%s: the %s cell %s" % (name, arch, why))
     else:
-        ok("%s: an x86_64 cell (arch %s, %d bytes) executed under qemu to rax=%d%s%s"
-           % (name, built["arch"], built["cell_bytes"], word,
+        ok("%s: an %s cell (arch %s, %d bytes) executed under qemu to %s=%d%s%s"
+           % (name, arch, built["arch"], built["cell_bytes"], register, word,
               " (f64_bits %s)" % want_bits if want_bits is not None else "",
               ", imports " + ", ".join(report.get("calls") or [])
               if report.get("calls") else ""))
@@ -662,7 +670,7 @@ COMPARE_LOAD = ("        0x66, 0x48, 0x0f, 0x6e, 0xc7, // movq xmm0, rdi\n"
                 "        0x66, 0x48, 0x0f, 0x6e, 0xce, // movq xmm1, rsi\n")
 
 
-def stub_negative_control(work, qemu):
+def stub_negative_control(work):
     """Re-run one case against a page with the operand load removed.
 
     The point is not that the bug existed; it is that this check can see that
@@ -670,14 +678,19 @@ def stub_negative_control(work, qemu):
     `xmm0`/`xmm1` still compiles and still returns *a* Bool, so only a case whose
     answer is not the register default separates the two — the `lt` pair does.
 
-    The executor is x86_64-only (it refuses to run elsewhere), so the mutant is
-    built for that arch and run under `qemu` when the host is not x86_64.
+    The mutant is `exec-image.rs`, which is x86_64-only, so it is built for that
+    arch and run under `qemu-x86_64` unless this host is x86_64. That emulator is
+    asked for here rather than taken from the caller: the page rotation may point
+    at the other architecture, and this control is never about that one.
     """
     native = host_arch() == "x86_64"
-    if not native and qemu is None:
-        print("  note: the mutated page needs an x86_64 host or qemu-x86_64; this "
-              "control is unmeasured here.")
-        return "gap"
+    qemu = None
+    if not native:
+        qemu, why = ensure_qemu("x86_64")
+        if qemu is None:
+            print("  note: the mutated page needs an x86_64 host or qemu-x86_64 (%s); "
+                  "this control is unmeasured here." % why)
+            return "gap"
     prefix = () if native else (qemu,)
     source_path = os.path.join(AUSTRALVM, "examples", "nix-pkg", "exec-image.rs")
     with open(source_path, encoding="utf-8") as fh:
@@ -1070,20 +1083,25 @@ def main():
     # summarised as if it had.
     controls = {}
 
-    print("== cross-host execution (every admitted cell captured for x86_64, run there)")
-    qemu, x86_image, why = x86_toolchain(work)
+    # The direction rotates with the host, like the stub page: an x86_64 host
+    # captures the admitted cells for AArch64 under `qemu-aarch64` and an AArch64
+    # host captures them for x86_64 under `qemu-x86_64`. `AVM_SYNTH_PAGE_ARCH`
+    # forces a direction, so both are measurable on one machine.
+    xarch, triple, qemu, ximage, why = other_toolchain(work)
+    print("== cross-host execution (every admitted cell captured for %s, run there)"
+          % xarch)
     if not admitted:
         print("  note: nothing was admitted, so no cell is executed on the other host.")
         controls["cross_host"] = "gap"
     elif qemu is None:
-        print("  note: %s; the x86_64 cells are unmeasured here."
-              % (why or "no usable x86_64 executor"))
+        print("  note: %s; the %s cells are unmeasured here."
+              % (why or "no usable %s executor" % xarch, xarch))
         controls["cross_host"] = "gap"
     else:
         before = len(failures)
         for cand, digest, _ in admitted:
-            cross_host_exec(austral, cps2cell, pkg, store, env, qemu, x86_image,
-                            cand, digest, work)
+            cross_host_exec(austral, cps2cell, pkg, store, env, xarch, triple, qemu,
+                            ximage, cand, digest, work)
         controls["cross_host"] = "ok" if len(failures) == before else "fail"
 
     print("== controls (the digest is load-bearing, and drift is caught)")
@@ -1140,7 +1158,7 @@ def main():
 
     print("== negative controls (each check has to be able to fail)")
     controls["bits"] = bits_control(admitted)
-    controls["operand_load"] = stub_negative_control(work, qemu)
+    controls["operand_load"] = stub_negative_control(work)
 
     generated = None
     if "--generate" in argv:
