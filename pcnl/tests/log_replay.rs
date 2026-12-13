@@ -995,3 +995,115 @@ fn stage_18_strength_sweep_verdicts_replay() {
         "{name}: S=20 holds the largest slope"
     );
 }
+
+#[test]
+fn stage_19_overlap_sweep_verdicts_replay() {
+    // Stage 19 holds the member budget at 300 steps and varies only the share of fit rows
+    // each member sees: `parts=3` gives each member one third (Stage 17's split), `parts=2`
+    // one half, and `parts=1` the whole fit set. The premise G19a must pass (the tie share
+    // rises with the shared share), G19b must pass (the gain falls from the split to the
+    // full overlap), and G19c is VOID, because the full-overlap cell ties every fit item:
+    // three independently seeded full fits propose the same label on every row, so that
+    // cell cannot train a map at all.
+    let name = "preference_overlap.ndjson";
+    let all = rows(name);
+    let fam: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_OVERLAP_ROW")
+        .cloned()
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_OVERLAP_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    let parts: Vec<f64> = v
+        .get("parts")
+        .and_then(Value::as_array)
+        .expect("parts")
+        .iter()
+        .map(|x| x.as_f64().expect("parts cell"))
+        .collect();
+    assert_eq!(parts, vec![3.0, 2.0, 1.0], "{name}: three declared cells");
+    assert_eq!(fam.len(), 3 * parts.len(), "{name}: one row per family and cell");
+    let families: Vec<f64> = fam.iter().map(|r| num(r, "family")).collect();
+    let cell = |f: f64, p: f64| -> Value {
+        fam.iter()
+            .find(|r| num(r, "family") == f && num(r, "parts") == p)
+            .expect("cell")
+            .clone()
+    };
+    let mut gain: Vec<Vec<f64>> = Vec::new();
+    let mut tie_mean: Vec<f64> = Vec::new();
+    let mut hold_mean: Vec<f64> = Vec::new();
+    for &p in &parts {
+        let sub: Vec<Value> = fam.iter().filter(|r| num(r, "parts") == p).cloned().collect();
+        assert_eq!(sub.len(), 3, "{name}: three families at parts={p}");
+        let hold = column(&sub, "cont_holdout_nll");
+        let unt = column(&sub, "cont_untrained_nll");
+        gain.push(unt.iter().zip(&hold).map(|(a, b)| a - b).collect());
+        hold_mean.push(mean_se(&hold).0);
+        tie_mean.push(mean_se(&column(&sub, "cont_tied_share")).0);
+    }
+    // G19a: the tie share rises strictly with the shared share, on every family.
+    let strict = families.iter().all(|f| {
+        parts
+            .windows(2)
+            .all(|w| num(&cell(*f, w[1]), "cont_tied_share") > num(&cell(*f, w[0]), "cont_tied_share"))
+    });
+    assert_eq!(boolean(&v, "g19a"), strict, "{name}: g19a is the strict-rise premise");
+    assert!(boolean(&v, "g19a"), "{name}: the recorded premise passes");
+    assert!(tie_mean.windows(2).all(|w| w[1] > w[0]), "{name}: the tie share rises");
+    // The void cell: every family ties every fit item, so its map cannot train.
+    let void: Vec<bool> = fam
+        .iter()
+        .filter(|r| num(r, "parts") == 1.0)
+        .map(|r| boolean(r, "void"))
+        .collect();
+    assert!(void.iter().all(|x| *x), "{name}: the full-overlap cell is void");
+    for &f in &families {
+        let r = cell(f, 1.0);
+        assert_eq!(num(&r, "cont_b"), 1.0, "{name}: the tied cell fits b=1");
+        assert_eq!(num(&r, "cont_tied_share"), 1.0, "{name}: every fit item ties");
+        assert_eq!(
+            num(&r, "cont_holdout_nll"),
+            num(&r, "cont_untrained_nll"),
+            "{name}: a tied cell cannot move the map"
+        );
+    }
+    // G19b: the drop between the two ends, scored as declared even though the far end is void.
+    let last = parts.len() - 1;
+    let drop: Vec<f64> = gain[0].iter().zip(&gain[last]).map(|(a, b)| a - b).collect();
+    let d19b = mean_se(&drop);
+    assert_eq!(boolean(&v, "g19b"), d19b.0 > 0.0 && d19b.0 > 2.0 * d19b.1, "{name}: g19b");
+    assert!(boolean(&v, "g19b"), "{name}: the gain falls at full overlap");
+    close(name, "drop", num(&v, "drop"), d19b.0);
+    close(name, "drop_se", num(&v, "drop_se"), d19b.1);
+    // G19c: void because one end is tied, not scored.
+    assert!(boolean(&v, "g19c_void"), "{name}: g19c is void");
+    assert!(!boolean(&v, "g19c"), "{name}: a void gate is not a pass");
+    // The recorded reading: the fitted map degrades monotonically towards uniform, and the
+    // middle cell keeps a real but smaller gain.
+    let uni = num(&v, "uniform_nll");
+    assert!(
+        hold_mean.windows(2).all(|w| w[1] > w[0]),
+        "{name}: the fitted map gets worse as more rows are shared"
+    );
+    assert!(hold_mean[last] < uni, "{name}: even the tied cell is not worse than uniform");
+    let mid = mean_se(&gain[1]);
+    assert!(mid.0 > 0.0 && mid.0 > 2.0 * mid.1, "{name}: the half-overlap cell still trains");
+    let slopes: Vec<f64> = v
+        .get("cont_b")
+        .and_then(Value::as_array)
+        .expect("cont_b")
+        .iter()
+        .map(|x| x.as_f64().expect("slope"))
+        .collect();
+    assert_eq!(slopes.len(), parts.len(), "{name}: one slope per cell");
+    assert!(
+        slopes.windows(2).all(|w| w[1] < w[0]),
+        "{name}: the slope falls as the members agree"
+    );
+    assert_eq!(slopes[last], 1.0, "{name}: the tied cell cannot leave b=1");
+}

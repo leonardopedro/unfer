@@ -66,6 +66,9 @@ const NONFIT_MEMBER_STEPS: usize = 0;
 // Stage 18 (declared 2026-12-13i): the same arm at four member budgets, so the content
 // map's gain can be read as the members themselves get stronger.
 const SWEEP_BASE_STEPS: [usize; 4] = [2, 8, 20, 40];
+// Stage 19 (declared 2026-12-13j): the number of disjoint groups the fit rows are cut
+// into, so each member sees `1 / parts` of them at the fixed `MEMBER_STEPS` budget.
+const OVERLAP_PARTS: [usize; 3] = [3, 2, 1];
 
 fn dev() -> Device {
     Device::Cpu
@@ -301,6 +304,9 @@ struct FamilyReading {
     // Stage 18 (declared 2026-12-13i): the same arm at each member budget, in
     // `SWEEP_BASE_STEPS` order.
     sweep: Vec<(usize, PrefArm)>,
+    // Stage 19 (declared 2026-12-13j): the same strong budget at each fit-row overlap, in
+    // `OVERLAP_PARTS` order.
+    overlap: Vec<(usize, PrefArm)>,
     // Stage 17's premise: each member's accuracy on the third of the fit rows it trained on.
     strong_own: Vec<f64>,
 }
@@ -1092,6 +1098,48 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         Ok((arm_from(thetas, premise, seed), own))
     };
 
+    // Stage 19 (declared 2026-12-13j): strong members whose fit-row overlap is the only
+    // thing that varies. The fit rows fall into `parts` disjoint groups and member `k` sees
+    // group `k % parts` plus every test row, exactly as Stage 17's split does with
+    // `parts=3`. `parts=1` gives every member the whole fit set. `base_acc` carries the
+    // member's accuracy on the rows it was trained on.
+    let overlap_arm = |parts: usize, seed: u64| -> Result<PrefArm, Box<dyn std::error::Error>> {
+        let mut thetas: Vec<Vec<f32>> = Vec::with_capacity(MEMBERS);
+        for k in 0..MEMBERS {
+            let mut rows: Vec<(Vec<f32>, u32, bool)> = Vec::new();
+            for r in 0..n_fit {
+                if r % parts == k % parts {
+                    rows.push((x_fit[r * dim..(r + 1) * dim].to_vec(), y_fit[r], false));
+                }
+            }
+            for r in 0..n_test {
+                rows.push((x_test[r * dim..(r + 1) * dim].to_vec(), y_test[r], true));
+            }
+            let subset = EmbeddingTable::from_rows(dim, classes, &rows)?;
+            let h = MlpHeadPotential::new_with_loss(&subset, &HIDDEN, LossKind::Nll)?;
+            let t = train_steps(&h, h.flat_size(), family + 11 * k as u64, MEMBER_STEPS, None);
+            thetas.push(t);
+        }
+        let mut seen = 0.0f64;
+        let mut seen_n = 0usize;
+        for k in 0..MEMBERS {
+            let p = head.proba_rows(&thetas[k], x_fit, n_fit)?;
+            for r in 0..n_fit {
+                if r % parts == k % parts {
+                    seen_n += 1;
+                    let best = (0..labels)
+                        .max_by(|a, b| p[r][*a].total_cmp(&p[r][*b]))
+                        .unwrap_or(0);
+                    if best as u32 == y_fit[r] {
+                        seen += 1.0;
+                    }
+                }
+            }
+        }
+        let seen_acc = seen / seen_n.max(1) as f64;
+        Ok(arm_from(thetas, seen_acc, seed))
+    };
+
     let weak = pref_arm(WEAK_BASE_STEPS, WEAK_MEMBER_STEPS, family ^ 0x1313);
     let nonfit = pref_arm(WEAK_BASE_STEPS, NONFIT_MEMBER_STEPS, family ^ 0x1414);
     let (strong, strong_own) = strong_arm(family ^ 0x1515)?;
@@ -1100,6 +1148,11 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         .iter()
         .map(|&s| (s, pref_arm(s, NONFIT_MEMBER_STEPS, family ^ 0x1616)))
         .collect();
+    // Stage 19 (declared 2026-12-13j): one seed for every overlap cell.
+    let mut overlap: Vec<(usize, PrefArm)> = Vec::with_capacity(OVERLAP_PARTS.len());
+    for &p in OVERLAP_PARTS.iter() {
+        overlap.push((p, overlap_arm(p, family ^ 0x1717)?));
+    }
 
     // Stage 7g (declared 2026-12-12t): the joint "two or more correct" event from the
     // calibrated marginals, with the dependence weight fitted on calibration-row sets.
@@ -1480,6 +1533,7 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         nonfit,
         strong,
         sweep,
+        overlap,
         strong_own,
 
         d_nll_bel,
@@ -1540,6 +1594,10 @@ struct ArmStats {
 }
 
 /// Stage 18 (declared 2026-12-13i): the arm at sweep index `i`.
+fn overlap_ref(r: &FamilyReading, i: usize) -> &PrefArm {
+    &r.overlap[i].1
+}
+
 fn sweep_ref(r: &FamilyReading, i: usize) -> &PrefArm {
     &r.sweep[i].1
 }
@@ -2593,6 +2651,90 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pass(g18c)
     );
 
+    // Stage 19 (declared 2026-12-13j): the content gain by fit-row overlap, at one budget.
+    let parts: Vec<usize> = readings
+        .first()
+        .map(|r| r.overlap.iter().map(|(p, _)| *p).collect())
+        .unwrap_or_default();
+    let mut ov_acc: Vec<Vec<f64>> = Vec::new();
+    let mut ov_gain: Vec<Vec<f64>> = Vec::new();
+    let mut ov_shuf_gain: Vec<Vec<f64>> = Vec::new();
+    let mut ov_agree_gain: Vec<Vec<f64>> = Vec::new();
+    let mut ov_tied: Vec<Vec<f64>> = Vec::new();
+    let mut ov_b: Vec<Vec<f64>> = Vec::new();
+    let mut ov_void: Vec<bool> = Vec::new();
+    for i in 0..parts.len() {
+        ov_acc.push(readings.iter().map(|r| overlap_ref(r, i).base_acc).collect());
+        ov_gain.push(
+            readings
+                .iter()
+                .map(|r| overlap_ref(r, i).cont_untrained - overlap_ref(r, i).cont_hold)
+                .collect(),
+        );
+        ov_shuf_gain.push(
+            readings
+                .iter()
+                .map(|r| overlap_ref(r, i).cont_shuf - overlap_ref(r, i).cont_hold)
+                .collect(),
+        );
+        ov_agree_gain.push(
+            readings
+                .iter()
+                .map(|r| overlap_ref(r, i).cont_agree - r.pref_chance)
+                .collect(),
+        );
+        ov_tied.push(readings.iter().map(|r| overlap_ref(r, i).cont_tied).collect());
+        ov_b.push(readings.iter().map(|r| overlap_ref(r, i).cont_b).collect());
+        ov_void.push(readings.iter().any(|r| overlap_ref(r, i).cont_tied >= 1.0));
+    }
+    let g19a = readings
+        .iter()
+        .all(|r| r.overlap.windows(2).all(|w| w[1].1.cont_tied > w[0].1.cont_tied));
+    let (o_first, o_last) = (0usize, parts.len().saturating_sub(1));
+    let o_end_void = ov_void[o_first] || ov_void[o_last];
+    let o_drop: Vec<f64> = ov_gain[o_first]
+        .iter()
+        .zip(&ov_gain[o_last])
+        .map(|(a, b)| a - b)
+        .collect();
+    let o_drop_se = mean_se(&o_drop);
+    // As declared, `G19b` is scored on its two ends whether or not the end cell is void: the
+    // void clause refuses to *score* a tied cell's own map, and the declaration keeps the
+    // end comparison. `G19c` is void when an end cell is tied, since it needs both ends.
+    let g19b = o_last > o_first && gate(o_drop_se, false);
+    let g19c_void = parts.len() != 3 || o_end_void || ov_void[1];
+    let g19c = !g19c_void
+        && mean_se(&ov_gain[1]).0 < mean_se(&ov_gain[o_first]).0
+        && mean_se(&ov_gain[1]).0 > mean_se(&ov_gain[o_last]).0;
+    println!(
+        "  Stage 19 overlap sweep: G19a {} G19b {} G19c {}",
+        pass(g19a),
+        pass(g19b),
+        if g19c_void { "VOID" } else { pass(g19c) }
+    );
+    for i in 0..parts.len() {
+        println!(
+            "    parts={}: member acc {:.4}, tied {:.4}, b {:.3}, NLL {:.4} untrained {:.4}, gain {:.4}±{:.4}{}",
+            parts[i],
+            mean_se(&ov_acc[i]).0,
+            mean_se(&ov_tied[i]).0,
+            mean_se(&ov_b[i]).0,
+            mean_se(&readings.iter().map(|r| overlap_ref(r, i).cont_hold).collect::<Vec<f64>>()).0,
+            mean_se(&readings.iter().map(|r| overlap_ref(r, i).cont_untrained).collect::<Vec<f64>>()).0,
+            mean_se(&ov_gain[i]).0,
+            mean_se(&ov_gain[i]).1,
+            if ov_void[i] { " (void)" } else { "" }
+        );
+    }
+    println!(
+        "  Stage 19 drop {} -> {}: {:.4}±{:.4} | G19b {}",
+        parts[o_first],
+        parts[o_last],
+        o_drop_se.0,
+        o_drop_se.1,
+        pass(g19b)
+    );
+
     // Stage 7j: the curve, with its two gates recomputed from the per-family rows.
     let mut g9p = true;
     let mut g9q = true;
@@ -3167,6 +3309,61 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     writeln!(fw, "{verdict_strength}")?;
     println!("wrote logs/pcnl_hap_gates/preference_strength.ndjson");
+
+    // Stage 19 keeps its own log.
+    let mut fo = File::create("logs/pcnl_hap_gates/preference_overlap.ndjson")?;
+    for r in &readings {
+        for (p, a) in &r.overlap {
+            let row = serde_json::json!({
+                "kind": "PREF_OVERLAP_ROW",
+                "family": r.family,
+                "members": MEMBERS,
+                "parts": p,
+                "member_steps": MEMBER_STEPS,
+                "member_accuracy": a.base_acc,
+                "cont_b": a.cont_b,
+                "cont_holdout_nll": a.cont_hold,
+                "cont_untrained_nll": a.cont_untrained,
+                "cont_shuffled_nll": a.cont_shuf,
+                "cont_agreement": a.cont_agree,
+                "cont_tied_share": a.cont_tied,
+                "cont_test_tied_share": a.cont_test_tied,
+                "void": a.cont_tied >= 1.0,
+                "uniform_nll": r.pref_uniform_nll,
+                "chance": r.pref_chance,
+            });
+            writeln!(fo, "{row}")?;
+        }
+    }
+    let verdict_overlap = serde_json::json!({
+        "kind": "PREF_OVERLAP_VERDICT",
+        "members": MEMBERS,
+        "splits": ["fit-row-overlap"],
+        "parts": parts,
+        "member_steps": MEMBER_STEPS,
+        "void": ov_void,
+        "g19a": g19a,
+        "g19b": g19b,
+        "g19c": g19c,
+        "g19c_void": g19c_void,
+        "member_accuracy": ov_acc.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "cont_gain": ov_gain.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "cont_gain_se": ov_gain.iter().map(|v| mean_se(v).1).collect::<Vec<f64>>(),
+        "cont_gain_shuffled": ov_shuf_gain.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "cont_gain_chance": ov_agree_gain.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "cont_tied_share": ov_tied.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "cont_b": ov_b.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "drop": o_drop_se.0,
+        "drop_se": o_drop_se.1,
+        "drop_from": parts[o_first],
+        "drop_to": parts[o_last],
+        "uniform_nll": pref_uniform.0,
+        "chance": pref_chance.0,
+        "bytes": 8,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fo, "{verdict_overlap}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_overlap.ndjson");
     Ok(())
 }
 

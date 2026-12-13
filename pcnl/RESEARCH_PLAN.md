@@ -112,6 +112,12 @@ one seed): the fitted content map gets worse at every budget (`0.6268` → `0.64
 `G18a` fails because the base classifies every fit row by `S=20` — deviation (xxi). So the
 content feature does **not** scale to a strong base: its headroom is gone once the members
 agree.
+> **Stage 19** then held the member budget at `300` steps and swept only the share of fit
+rows the members share (`parts` `3`, `2`, `1`): the tie share goes `0.864` → `0.918` →
+`1.000` and the content gain `0.02642` → `0.00763` → `0.00000`, with `G19a` and `G19b`
+passing. `G19c` is VOID: three independently seeded full fits agree on every fit row, so
+that cell trains nothing (`b=1` exactly) — deviation (xxii). The condition is
+**disagreement**, not weakness: strength matters only because it removes disagreements.
 > Its subject is one pipeline: a **frozen base** with a family of **low-rank adapter
 > members**, a **diversity-constrained elite buffer**, **calibrated model averaging and
 > distillation** into a single prior student $S_\text{prior}$, a **sequential posterior
@@ -2662,6 +2668,15 @@ Stage 14's `0.3578`, slope inside `1.5`–`5.0`) was falsified by tied `0.867` a
 `b=14.042`. The premise gate and all four gain gates pass, so the arm was scored and not
 repeated: the declaration named the prediction, not the gate thresholds.
 
+**Declared deviation, Stage 19 (12-13j).** (xxii) Two defects, both recorded. First, the
+declared prediction said no cell would be void, because the three `parts=1` full fits use
+different seeds; they still propose the same label on every fit row, so that cell ties
+`1.00000` and `G19c` is **VOID** rather than scored. Second, the first wiring of the gate
+block required a non-void far end for `G19b` and printed `G19c` as `FAIL` instead of
+`VOID`; the declaration keeps `G19b` on its two ends and names `G19c` void in exactly this
+case, so the code was corrected to the declaration before the recorded run. The numbers
+are identical under both wirings; only the verdict labels moved.
+
 **Declared deviation, Stage 18 (12-13i).** (xxi) The declared prediction of member accuracy
 `0.860` → `0.97` → `0.99` → `1.00` was falsified at `S=20`, where it is already `1.00000`,
 so the strict-rise premise gate `G18a` fails. The other declared numbers held
@@ -2898,6 +2913,86 @@ are the same and the comparison is paired by construction. That pairing keeps th
 seed moves Stage 14's `S=2` cell by about `0.0015` nats (`0.62683` here against `0.62836`
 at seed `^0x1414`).
 
+## Stage 19 — how much disagreement does the content map need? (declared 2026-12-13j)
+
+**Why.** Stage 18 lowered the gain as the members grew stronger, and Stage 17 recovered it by
+splitting the fit rows. Both arms moved two things at once: the member's strength and the
+number of rows it shares with the other members. Stage 18's reading — the feature lives on
+the disagreements — predicts that only the second thing matters. This stage holds the member
+budget fixed at `300` steps and sweeps only the **share of fit rows each member sees**.
+
+**Recipe.** `parts ∈ {3, 2, 1}`: member `k` trains on the fit rows with `r % parts == k % parts`
+and on every test row (flagged, as in Stage 17), `300` Adam steps at `LR=0.02`,
+`INIT_STD=0.3`, seed `family + 11 k`. `parts=3` is Stage 17's split, `parts=2` gives each
+member half the rows, and `parts=1` gives every member the whole fit set. Three families,
+the same draw protocol and both maps (`600` Adam steps, lr `0.05`), one seed
+`family ^ 0x1717` for all three cells, so the cells differ only through the weights. No
+test-row label is read by a map, and no member sees a test row as an untrained row.
+
+**Gates.**
+
+- **G19a (premise).** The fit tie share rises strictly with the shared share of rows on each
+  of the three families (`parts` `3` → `2` → `1`), on the point values.
+- **G19b (the question).** The content gain against untrained is smaller at `parts=1` than at
+  `parts=3` by more than `2\,se`, and the difference is positive. Paired over the three
+  families, one value each.
+- **G19c (dose–response).** The gain at `parts=2` falls strictly between the two ends' point
+  values, so the effect is monotone in the shared share, not a two-point accident.
+
+**Void clause.** A cell whose fit tie share is `1.000` cannot train a map: it is recorded
+with its tie share and agreement and not scored. `G19c` is void in that case; `G19b` is
+still scored on its two ends, as written.
+
+**Declared prediction, stated before the run.** All three gates hold. The fit tie share
+rises `≈0.87` → `≈0.93` → `≈0.97`; the fitted content NLL rises towards uniform
+`0.69315`; and the gain falls by at least half, from `≈0.026` to `≈0.010` or less. Since
+`parts=1` leaves three independent full fits on different seeds, I do **not** expect the
+members to agree everywhere, so I expect no void cell.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/preference_overlap.ndjson`, rows
+`PREF_OVERLAP_ROW` (one per family and `parts`, `9`) and `PREF_OVERLAP_VERDICT`.
+
+### Stage 19 run (2026-12-13j)
+
+Ran as declared. Log: `logs/pcnl_hap_gates/preference_overlap.ndjson` (`9`
+`PREF_OVERLAP_ROW`, `1` `PREF_OVERLAP_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G19a (premise) | **PASS** | The fit tie share rises on every family: `0.86394` → `0.91757` → `1.00000` |
+| G19b (the question) | **PASS** | The gain falls from `0.02642` at `parts=3` to `0.00000` at `parts=1`: drop `0.02642` against `2\,se = 0.00293` |
+| G19c (dose–response) | **VOID** | The `parts=1` end ties every fit item, so the middle cell has no second end to sit between (declared void clause) |
+
+| `parts` | rows per member | member accuracy | fit tie share | test tie share | `b` | content NLL | untrained NLL | gain |
+|---|---|---|---|---|---|---|---|---|
+| `3` | `72` | `1.0000` | `0.86394` | `0.86586` | `13.925` | `0.66276` | `0.68918` | `0.02642±0.00147` |
+| `2` | `108` | `1.0000` | `0.91757` | `0.90625` | `9.469` | `0.68406` | `0.69169` | `0.00763±0.00097` |
+| `1` | `216` | `1.0000` | `1.00000` | `0.95718` | `1.000` | `0.69257` | `0.69257` | `0.00000±0.00000` |
+
+**The shared share is the whole story.** With the member budget fixed at `300` steps and the
+member accuracy at `1.0000` in every cell, the only thing that moves is how much of the fit
+set the members share. The tie share follows it, the slope follows the tie share
+(`13.925` → `9.469` → `1.000`), and the gain follows the slope: `0.0264`, `0.0076`, `0.0000`.
+The fitted map at `parts=2` is already worse than at `parts=3` (`0.68406` against `0.66276`)
+while still beating its untrained copy by more than `2\,se`, so a half-shared ensemble keeps
+half of Stage 17's gain and none of its headroom.
+
+**Full overlap trains nothing.** At `parts=1` three independently seeded full fits of the
+same rows propose the same label on **every** fit item (`1.00000`), so both candidates of
+every item tie, the slope stays at exactly `1.000`, and the fitted map equals its untrained
+copy to the last digit (`0.69257`). This is Stage 11's and Stage 12's degeneracy again, now
+at full member strength: the corpus is classified so well that independent fits no longer
+disagree, and disagreement is what the content feature reads.
+
+**Declared prediction failed.** I predicted no void cell, because the three full fits use
+different seeds. They still agree on all `216` fit rows. So `G19c` is **VOID**, not scored —
+deviation (xxii). The two scored gates pass.
+
+**Declared limit.** One seed (`family ^ 0x1717`) for all three cells, three families, one
+fixture: the standard errors are a family spread, not a sampling error. The `parts=3` cell
+reproduces Stage 17's reading (`0.02642` here against its `0.02622` at a different seed,
+slope `13.925` against `14.042`), which is the arm's own consistency check.
+
 ## 5. Campaign: grid, data, comparators, metrics
 
 **Grid (fixed before the first log).**
@@ -3083,6 +3178,17 @@ fails** (the rise is not strict: the base is perfect at `S=20` already) — devi
 No budget is void. The gain at `S=8` is larger than at `S=2` only because the untrained
 comparator degrades faster, not because the fitted map is better.
 
+**Stage 19 (2026-12-13j) — how much disagreement does the map need?** Declared before the
+run: the member budget fixed at `300` steps, and only the share of fit rows the members
+share varies (`parts` `3`, `2`, `1`). Measured: member accuracy `1.0000` in every cell; fit
+tie share `0.864`, `0.918`, `1.000`; fitted content NLL `0.6628`, `0.6841`, `0.6926` against
+uniform `0.69315`; gain against untrained `0.02642`, `0.00763`, `0.00000`. **G19a passes**
+(the strict rise), **G19b passes** (drop `0.02642` against `2\,se = 0.00293`), and **G19c is
+VOID**: three independently seeded full fits agree on every fit row, so nothing can train
+and the declared prediction of no void cell failed — deviation (xxii). Reading: with the
+member accuracy held at `1.0000`, the shared share alone sets the gain, which is Stage 18's
+"the feature lives on the disagreements" stated as a cause rather than a correlation.
+
 **Stage 7j (2026-12-12w):** G9q **passes** — every family answers at least half its sets at a
 failure rate under `2%`. G9p **fails** on one cell: family `202` reads `0.0108` at `0.90`
 against `0.0000` at `0.95`, which this sample size cannot resolve.
@@ -3224,7 +3330,7 @@ in the campaign section; a row that says "pilot" or "skeleton" still claims no g
 this pilot (it ran in `hap_update_campaign`, campaign section); no gate is claimed for this
 row |
 | `src/evaluate.rs` | evaluator head $e_k(x,a)$, the self-pair refusal and pair mask, the joint estimator $J_k(S)$ with its Fréchet check and the independence comparator; unit tests for mask exactness, the refusal type, and the interval bounds | **done** — `Evaluator` (log-score fit and decision-reward REINFORCE), `fit_cross` refusing `UK-XEVAL-SELF`, `PairMask`/`cross_pairs`, the independence/comonotone estimator and `fit_dependence`; Stage 7b adds `pair_features_with_belief`/`belief_features`/`safe_logit`, 7e adds `select_by_correlation`, and 7f adds the shipped `Calibrator` (closed-form Newton fit on `logit p`, `16` bytes); 16 unit tests pass, including zero weight change on refusal, a learned recalibration, the selection rule, and the calibrator matching the one-coordinate head |
-| `examples/cross_eval_campaign.rs` | the Stage 7 arm: cross-evaluation calibration, the joint event, RL vs supervised evaluator, the leak ablation, and the evaluator's byte cost | **done** (2026-12-12h) — G9a fails ($\Delta$NLL $+0.3038\pm0.0373$), G9b passes, G9c fails ($w=0$), G9d fails, G9e passes; log in `logs/pcnl_hap_gates/cross_eval.ndjson`. The same example carries 7b–d: belief-aware vs recalibration-only evaluators, with the fit-row/calibration-row label rates and the base-rate void clause; G9f void, G9g fails (recalibration-only $\Delta$NLL $−0.1153\pm0.0016$, ECE `0.0448`), logs `cross_eval_belief_void.ndjson`, `cross_eval_belief_std.ndjson`, `cross_eval_belief_rows.ndjson`. It also carries 7e: Stage 7's own features and a ten-weight prompt arm on 7d's rows (G9h void, G9i fails at $+0.0288\pm0.0043$ against recalibration), with `select_by_correlation` from `evaluate.rs`; log `cross_eval_prompt.ndjson`. 7f adds the shipped `Calibrator` on 7d's rows — G9j passes ($-0.0024\pm0.0005$ against arm B, `16` bytes); log `cross_eval_calibrator.ndjson`. 7g adds the joint event on those rows — G9k/G9l pass ($J$ Brier `0.0557` against a constant `0.0923`, $w=0.889\pm0.079$); log `cross_eval_joint.ndjson`. 7i adds the review gate on 7g's sets — G9n passes (AUC `0.9411±0.0033`, coverage `78.9%` at threshold `0.9`), G9o fails (`0.9411` against the independence score `0.9416`); log `cross_eval_gate.ndjson`. 7j adds the coverage/failure curve; log `cross_eval_gate_curve.ndjson`. Stage 9 adds the preference target — G9r/G9s/G9t pass at `b=0.025±0.014`, agreement `0.5116±0.0035`; log `preference.ndjson`. Stage 10 adds the answer-identity feature — the feature is constant, void in substance (deviation xiv); log `preference_identity.ndjson`. Stage 11 adds the answer's peer support — the fit cannot train (`b=1.000` exactly, all fit rows tie), G11a/G11b fail, G11c vacuous (deviation xv); log `preference_peer.ndjson`. Stage 12 adds the answer's content (class-prototype cosine) — again `b=1.000`, ties `1.000` fit / `95.4%` test, G12a passes untrained, G12b/G12c/G12d fail (deviation xvi); log `preference_content.ndjson`. Stage 13 adds the weak-base arm (`2` base steps, `10` member steps, one `train_steps` helper) — the base misses `14%` of fit rows, the member repairs all of them, and all five gates pass on the scored arm; log `preference_weak.ndjson`. Stage 14 reuses the same arm builder with `member_steps=0`, so the members are the weak bases and cannot interpolate — all five of its gates pass, with the largest gains in the plan; log `preference_nonfit.ndjson`. Stage 15 adds the class-holdout split of the content items (`4` folds per family) — all four gates pass, slope `3.014±0.129`, held-out content `0.60286` against untrained `0.64024`; log `preference_transfer.ndjson`. Stage 16 adds the member-family split — six ordered pairs, all four gates pass, cross content `0.62814` against untrained `0.65447`, within `0.0012` nats of the in-family score; log `preference_family.ndjson`. Stage 17 adds the split-row strong ensemble (`300` steps, one third of the fit rows per member) — premise `1.0000`, all four gain gates pass at content `0.66297` against untrained `0.68919`, tied `0.867`, slope `14.042`; log `preference_strong.ndjson`. Stage 18 adds the member-budget sweep with no refinement (`2`, `8`, `20`, `40` steps, one seed) — `G18b` passes at the `S=2` anchor, `G18c` passes (gain falls `0.02683` → `0.00218`, drop `0.02465±0.00289`), `G18a` fails because the base is perfect at `S=20` (deviation xxi), and the fitted map worsens at every budget; log `preference_strength.ndjson` |
+| `examples/cross_eval_campaign.rs` | the Stage 7 arm: cross-evaluation calibration, the joint event, RL vs supervised evaluator, the leak ablation, and the evaluator's byte cost | **done** (2026-12-12h) — G9a fails ($\Delta$NLL $+0.3038\pm0.0373$), G9b passes, G9c fails ($w=0$), G9d fails, G9e passes; log in `logs/pcnl_hap_gates/cross_eval.ndjson`. The same example carries 7b–d: belief-aware vs recalibration-only evaluators, with the fit-row/calibration-row label rates and the base-rate void clause; G9f void, G9g fails (recalibration-only $\Delta$NLL $−0.1153\pm0.0016$, ECE `0.0448`), logs `cross_eval_belief_void.ndjson`, `cross_eval_belief_std.ndjson`, `cross_eval_belief_rows.ndjson`. It also carries 7e: Stage 7's own features and a ten-weight prompt arm on 7d's rows (G9h void, G9i fails at $+0.0288\pm0.0043$ against recalibration), with `select_by_correlation` from `evaluate.rs`; log `cross_eval_prompt.ndjson`. 7f adds the shipped `Calibrator` on 7d's rows — G9j passes ($-0.0024\pm0.0005$ against arm B, `16` bytes); log `cross_eval_calibrator.ndjson`. 7g adds the joint event on those rows — G9k/G9l pass ($J$ Brier `0.0557` against a constant `0.0923`, $w=0.889\pm0.079$); log `cross_eval_joint.ndjson`. 7i adds the review gate on 7g's sets — G9n passes (AUC `0.9411±0.0033`, coverage `78.9%` at threshold `0.9`), G9o fails (`0.9411` against the independence score `0.9416`); log `cross_eval_gate.ndjson`. 7j adds the coverage/failure curve; log `cross_eval_gate_curve.ndjson`. Stage 9 adds the preference target — G9r/G9s/G9t pass at `b=0.025±0.014`, agreement `0.5116±0.0035`; log `preference.ndjson`. Stage 10 adds the answer-identity feature — the feature is constant, void in substance (deviation xiv); log `preference_identity.ndjson`. Stage 11 adds the answer's peer support — the fit cannot train (`b=1.000` exactly, all fit rows tie), G11a/G11b fail, G11c vacuous (deviation xv); log `preference_peer.ndjson`. Stage 12 adds the answer's content (class-prototype cosine) — again `b=1.000`, ties `1.000` fit / `95.4%` test, G12a passes untrained, G12b/G12c/G12d fail (deviation xvi); log `preference_content.ndjson`. Stage 13 adds the weak-base arm (`2` base steps, `10` member steps, one `train_steps` helper) — the base misses `14%` of fit rows, the member repairs all of them, and all five gates pass on the scored arm; log `preference_weak.ndjson`. Stage 14 reuses the same arm builder with `member_steps=0`, so the members are the weak bases and cannot interpolate — all five of its gates pass, with the largest gains in the plan; log `preference_nonfit.ndjson`. Stage 15 adds the class-holdout split of the content items (`4` folds per family) — all four gates pass, slope `3.014±0.129`, held-out content `0.60286` against untrained `0.64024`; log `preference_transfer.ndjson`. Stage 16 adds the member-family split — six ordered pairs, all four gates pass, cross content `0.62814` against untrained `0.65447`, within `0.0012` nats of the in-family score; log `preference_family.ndjson`. Stage 17 adds the split-row strong ensemble (`300` steps, one third of the fit rows per member) — premise `1.0000`, all four gain gates pass at content `0.66297` against untrained `0.68919`, tied `0.867`, slope `14.042`; log `preference_strong.ndjson`. Stage 18 adds the member-budget sweep with no refinement (`2`, `8`, `20`, `40` steps, one seed) — `G18b` passes at the `S=2` anchor, `G18c` passes (gain falls `0.02683` → `0.00218`, drop `0.02465±0.00289`), `G18a` fails because the base is perfect at `S=20` (deviation xxi), and the fitted map worsens at every budget; log `preference_strength.ndjson`. Stage 19 holds the budget at `300` steps and varies the shared share of fit rows (`parts` `3`, `2`, `1`) — `G19a`/`G19b` pass and `G19c` is void (three full fits agree on every fit row, deviation xxii), with the tie share `0.864` → `0.918` → `1.000` and the gain `0.02642` → `0.00763` → `0.00000`; log `preference_overlap.ndjson` |
 | `tests/update_exactness.rs` | the Stage 4 canary and propositions | **done** — the $2\times2$ canary, P1–P3 and the P5 direction check |
 | `tests/member_gates.rs` | the Stage 0–2 gates where they are unit-testable | **done** as the unit-testable subset — gauge invariance at prediction level, gauge-free `d_f`, readout-only latent control, the two equal-weight implementations agreeing, exact $\epsilon$ floor, temperature-refit effect. G1–G3 themselves need the campaign and are not claimed |
 | `examples/quantized_serving.rs` | the Stage 2b campaign: normalized/standard $\times$ fp32/8/4, the matched-bytes table, the collapse count | **done** as a mechanics reading on one split — not the campaign |
@@ -3232,7 +3338,7 @@ row |
 | `src/evaluate.rs` (`Preference`) | Stage 9's preference evaluator: a conditional logit over candidate answers with one identifiable parameter, `8` bytes | **done** (2026-12-12x) — 8 unit tests, including the divergence on deterministic choices that forced sampled favourites |
 | `src/evaluate.rs` (`IdentityPreference`) | Stage 10's two-feature conditional logit (proposer logit + answer identity), `16` bytes, same `b` domain as `Preference` | **done but degenerate** (2026-12-13b) — 5 unit tests; the declared identity feature is constant on a balanced label set, so `c` stayed `0` and the arm is void in substance (deviation xiv) |
 | `src/evaluate.rs` (`auc`) | the review gate's ranking measure, with six unit tests | **done** (2026-12-12v) — `evaluate::auc`; the first draft counted the negative class once per positive row and the tests caught it |
-| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i) — 19 tests pass; all `665` rows in `26` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
+| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j) — 20 tests pass; all `675` rows in `27` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
 | `tests/quantization_gates.rs` | per-matrix radial invariance (normalized vs standard), the $\rho$ range, the gauge spread, and the grid round-trip | **done** — G3b(a), the $1/\lVert W\rVert$ law and the radial-free property; the $\rho$-range and gauge-spread clauses need a multi-gauge run, which is `adapters::tests` for the *pair* and not for a served artifact |
 
 ---
@@ -3330,6 +3436,14 @@ until then.
    `0.02465±0.00289`); the `S=2` anchor passes `G18b`, and the strict-rise premise `G18a`
    fails because the base is perfect by `S=20`. So the gain is a property of a **weak**
    base: it does not transfer to the deployed ensemble, whose members agree everywhere.
+   **Refined to a cause (2026-12-13j, Stage 19):** with the member budget fixed at `300`
+   steps and the member accuracy at `1.0000` in every cell, the shared share of the fit
+   rows alone sets the gain — tie share `0.864` → `0.918` → `1.000`, gain `0.02642` →
+   `0.00763` → `0.00000` (`G19a`/`G19b` pass). At full overlap three independently seeded
+   fits agree on every fit row, so the cell trains nothing (`b=1` exactly, `G19c` void).
+   The condition is therefore **disagreement**, not weakness: a strong ensemble whose
+   members miss different rows (Stage 17's split) keeps a gain, and one whose members
+   agree everywhere cannot have one.
 10. Whether $J_k$ is accurate enough to drive a decision rule. **Answered
     (2026-12-12v): yes for ranking, no for its dependence weight.** At threshold `0.9`,
     `78.9%` of sets are answered without review at a `1.06%` failure rate, against `43.5%`
@@ -3369,3 +3483,9 @@ until then.
     `0.860` → `0.983` → `1.000` → `1.000` of fit rows, the fitted content map goes from
     `0.6268` to `0.6903` against uniform `0.69315`, and `99.9%` of fit items are tied at
     `S=40`. The feature trains on disagreements; a strong base has almost none here.
+    **Stated as a cause (2026-12-13j, Stage 19):** with the member accuracy held at
+    `1.0000`, the shared share of the fit rows alone moves the tie share `0.864` → `0.918`
+    → `1.000` and the gain `0.02642` → `0.00763` → `0.00000`. Full overlap trains nothing
+    at all: three independently seeded full fits agree on every fit row (`b=1` exactly,
+    `G19c` void). A feature predicts another member's favourite only where the members
+    disagree — that is the whole condition, and strength matters only through it.
