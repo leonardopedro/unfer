@@ -640,6 +640,153 @@ fn stage_15_class_holdout_verdicts_replay() {
 }
 
 #[test]
+fn stage_16_family_transfer_verdicts_replay() {
+    // Stage 16 fits the content map on one member family's fit items and scores another
+    // family's test items. The log must show the six ordered pairs, no refused pair, and
+    // gates that follow from the pairs. The recorded reading is that the cross score is
+    // the in-family score, so the map does not depend on the fitting family.
+    let name = "preference_family.ndjson";
+    let all = rows(name);
+    let fam: Vec<Value> = all
+        .iter()
+        .filter(|v| kind(v) == "PREF_FAMILY_ROW")
+        .cloned()
+        .collect();
+    let verdicts: Vec<Value> = all
+        .iter()
+        .filter(|v| kind(v) == "PREF_FAMILY_VERDICT")
+        .cloned()
+        .collect();
+    assert_eq!(fam.len(), 6, "{name}: six ordered pairs");
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict");
+    let v = &verdicts[0];
+    assert!(!boolean(v, "void"), "{name}: the declared void clause");
+    assert_eq!(num(v, "refused_pairs"), 0.0, "{name}: no pair is refused");
+    let mut seen: Vec<(u64, u64)> = fam
+        .iter()
+        .map(|r| {
+            (
+                r.get("train_family").and_then(Value::as_u64).expect("train_family"),
+                r.get("test_family").and_then(Value::as_u64).expect("test_family"),
+            )
+        })
+        .collect();
+    seen.sort_unstable();
+    let mut want: Vec<(u64, u64)> = Vec::new();
+    for a in FAMILIES {
+        for b in FAMILIES {
+            if a != b {
+                want.push((a, b));
+            }
+        }
+    }
+    assert_eq!(seen, want, "{name}: the declared ordered pairs");
+    for r in &fam {
+        assert!(
+            num(r, "holdout_nll") < num(r, "untrained_nll")
+                && num(r, "holdout_nll") < num(r, "shuffled_nll")
+                && num(r, "holdout_nll") < num(r, "uniform_nll"),
+            "{name}: the cross map beats every comparator"
+        );
+        assert!(
+            num(r, "holdout_nll") > num(r, "own_family_nll") - 0.002
+                && num(r, "holdout_nll") < num(r, "own_family_nll") + 0.002,
+            "{name}: the cross score stays with the in-family score"
+        );
+    }
+    let paired = |a: &[f64], c: &[f64]| -> f64 {
+        let diff: Vec<f64> = a.iter().zip(c).map(|(x, y)| x - y).collect();
+        mean_se(&diff).1
+    };
+    let fnl = column(&fam, "holdout_nll");
+    let fun = column(&fam, "untrained_nll");
+    let fsh = column(&fam, "shuffled_nll");
+    let funi = column(&fam, "uniform_nll");
+    let fag = column(&fam, "agreement");
+    let fch = column(&fam, "chance");
+    let d16a = mean_se(&fun).0 - mean_se(&fnl).0;
+    let d16b = mean_se(&fsh).0 - mean_se(&fnl).0;
+    let d16c = mean_se(&funi).0 - mean_se(&fnl).0;
+    let d16d = mean_se(&fag).0 - mean_se(&fch).0;
+    // Deviation (xv): `diff > 2 se` and `diff > 0`.
+    assert_eq!(boolean(v, "g16a"), d16a > 0.0 && d16a > 2.0 * paired(&fun, &fnl), "{name}: g16a");
+    assert_eq!(boolean(v, "g16b"), d16b > 0.0 && d16b > 2.0 * paired(&fsh, &fnl), "{name}: g16b");
+    assert_eq!(boolean(v, "g16c"), d16c > 0.0 && d16c > 2.0 * paired(&funi, &fnl), "{name}: g16c");
+    assert_eq!(boolean(v, "g16d"), d16d > 0.0 && d16d > 2.0 * paired(&fag, &fch), "{name}: g16d");
+    assert!(
+        boolean(v, "g16a") && boolean(v, "g16b") && boolean(v, "g16c") && boolean(v, "g16d"),
+        "{name}: the cross-family arm passes every gate"
+    );
+    close(name, "map_b", num(v, "map_b"), mean_se(&column(&fam, "map_b")).0);
+    close(name, "holdout_nll", num(v, "holdout_nll"), mean_se(&fnl).0);
+}
+
+#[test]
+fn stage_17_split_member_verdicts_replay() {
+    // Stage 17 gives each member its own third of the fit rows. The premise is that every
+    // member fits its own third; the gain gates must follow from the rows. The recorded
+    // reading is that the gain survives, but only on the items the split leaves untied.
+    let name = "preference_strong.ndjson";
+    let all = rows(name);
+    let (fam, v) = split(name, &all, "PREF_STRONG_ROW", "PREF_STRONG_VERDICT");
+    assert!(!boolean(&v, "void"), "{name}: the declared void clause");
+    let own_min = num(&v, "own_third_min");
+    assert_eq!(boolean(&v, "g17a"), own_min >= 0.90, "{name}: g17a is the premise");
+    assert!(own_min >= 0.90, "{name}: every member fits its own third");
+    let mut worst = f64::INFINITY;
+    for r in &fam {
+        let own: Vec<f64> = r
+            .get("own_third_accuracy")
+            .and_then(Value::as_array)
+            .expect("own_third_accuracy")
+            .iter()
+            .map(|x| x.as_f64().expect("accuracy"))
+            .collect();
+        assert_eq!(own.len(), 3, "{name}: one accuracy per member");
+        for a in own {
+            worst = worst.min(a);
+        }
+        assert!(
+            num(r, "cont_holdout_nll") < num(r, "cont_untrained_nll")
+                && num(r, "cont_holdout_nll") < num(r, "cont_shuffled_nll"),
+            "{name}: the content map beats both comparators"
+        );
+    }
+    close(name, "own_third_min", own_min, worst);
+    let paired = |a: &[f64], c: &[f64]| -> f64 {
+        let diff: Vec<f64> = a.iter().zip(c).map(|(x, y)| x - y).collect();
+        mean_se(&diff).1
+    };
+    let ctl = column(&fam, "cont_holdout_nll");
+    let cun = column(&fam, "cont_untrained_nll");
+    let csh = column(&fam, "cont_shuffled_nll");
+    let cunif = column(&fam, "uniform_nll");
+    let cag = column(&fam, "cont_agreement");
+    let cch = column(&fam, "chance");
+    let d17b = mean_se(&cun).0 - mean_se(&ctl).0;
+    let d17c = mean_se(&csh).0 - mean_se(&ctl).0;
+    let d17d = mean_se(&cunif).0 - mean_se(&ctl).0;
+    let d17e = mean_se(&cag).0 - mean_se(&cch).0;
+    assert_eq!(boolean(&v, "g17b"), d17b > 0.0 && d17b > 2.0 * paired(&cun, &ctl), "{name}: g17b");
+    assert_eq!(boolean(&v, "g17c"), d17c > 0.0 && d17c > 2.0 * paired(&csh, &ctl), "{name}: g17c");
+    assert_eq!(boolean(&v, "g17d"), d17d > 0.0 && d17d > 2.0 * paired(&cunif, &ctl), "{name}: g17d");
+    assert_eq!(boolean(&v, "g17e"), d17e > 0.0 && d17e > 2.0 * paired(&cag, &cch), "{name}: g17e");
+    assert!(
+        boolean(&v, "g17b") && boolean(&v, "g17c") && boolean(&v, "g17d") && boolean(&v, "g17e"),
+        "{name}: the split arm passes every gain gate"
+    );
+    // The recorded reading: the split leaves most items tied, so the slope is large.
+    assert!(
+        num(&v, "cont_tied_share") > 0.8,
+        "{name}: the members still agree on most items"
+    );
+    assert!(
+        num(&v, "cont_b") > 10.0,
+        "{name}: the gain sits on the untied items"
+    );
+}
+
+#[test]
 fn stage_7i_verdicts_replay() {
     let name = "cross_eval_gate.ndjson";
     let all = rows(name);

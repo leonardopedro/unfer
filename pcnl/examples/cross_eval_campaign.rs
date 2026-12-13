@@ -193,6 +193,11 @@ struct PrefArm {
     hold_items: f64,
     hold_bad: f64,
     hold_folds: f64,
+    // Stage 16 (declared 2026-12-13h): the content items themselves, so another family's
+    // test items can be scored against this family's fit. No gate inside `run_family` reads
+    // these; `main` scores them across families.
+    cont_fit_items: Vec<PreferenceItem>,
+    cont_test_items: Vec<PreferenceItem>,
 }
 
 struct FamilyReading {
@@ -289,6 +294,9 @@ struct FamilyReading {
     pref_cont_tied: f64,
     weak: PrefArm,
     nonfit: PrefArm,
+    strong: PrefArm,
+    // Stage 17's premise: each member's accuracy on the third of the fit rows it trained on.
+    strong_own: Vec<f64>,
 }
 
 fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> {
@@ -876,31 +884,9 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
     // Stage 13 (declared 2026-12-13e) and Stage 14 (declared 2026-12-13f) share one arm
     // builder and differ only in the member budget: 10 refinement steps in Stage 13,
     // none in Stage 14, so Stage 14's members are the weak bases themselves.
-    let pref_arm = |member_steps: usize, seed: u64| -> PrefArm {
-        let bases: Vec<Vec<f32>> = (0..MEMBERS)
-            .map(|k| {
-                train_steps(
-                    &head,
-                    head.flat_size(),
-                    family + 11 * k as u64,
-                    WEAK_BASE_STEPS,
-                    None,
-                )
-            })
-            .collect();
-        let thetas: Vec<Vec<f32>> = bases
-            .iter()
-            .enumerate()
-            .map(|(k, b)| {
-                train_steps(
-                    &head,
-                    head.flat_size(),
-                    family + 11 * k as u64,
-                    member_steps,
-                    Some(b),
-                )
-            })
-            .collect();
+    // Stage 16 splits the builder so another arm can supply its own member weights; Stage 17
+    // does exactly that. Everything after the weights is shared.
+    let arm_from = |thetas: Vec<Vec<f32>>, base_acc: f64, seed: u64| -> PrefArm {
         let p_fit: Vec<Vec<Vec<f64>>> = thetas
             .iter()
             .map(|t| head.proba_rows(t, x_fit, n_fit).expect("weak fit probs"))
@@ -909,15 +895,6 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             .iter()
             .map(|t| head.proba_rows(t, x_test, n_test).expect("weak test probs"))
             .collect();
-        let base_acc = lmean(
-            &bases
-                .iter()
-                .map(|t| {
-                    let p = head.proba_rows(t, x_fit, n_fit).expect("weak base probs");
-                    acc_of(&p, y_fit)
-                })
-                .collect::<Vec<f64>>(),
-        );
         let member_acc = lmean(&p_fit.iter().map(|p| acc_of(p, y_fit)).collect::<Vec<f64>>());
         let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
         let (conf_items, cont_items, cont_labels) =
@@ -1022,13 +999,94 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             hold_shuf: hold_shuf / nf,
             hold_agree: hold_agree / nf,
             hold_tied: hold_tied / nf,
-            hold_items: hold_items as f64 / nf,
+                        hold_items: hold_items as f64 / nf,
             hold_bad: hold_bad as f64,
             hold_folds: hold_folds as f64,
+            cont_fit_items: cont_items,
+            cont_test_items: cont_test,
         }
     };
+
+    let pref_arm = |member_steps: usize, seed: u64| -> PrefArm {
+        let bases: Vec<Vec<f32>> = (0..MEMBERS)
+            .map(|k| {
+                train_steps(
+                    &head,
+                    head.flat_size(),
+                    family + 11 * k as u64,
+                    WEAK_BASE_STEPS,
+                    None,
+                )
+            })
+            .collect();
+        let thetas: Vec<Vec<f32>> = bases
+            .iter()
+            .enumerate()
+            .map(|(k, b)| {
+                train_steps(
+                    &head,
+                    head.flat_size(),
+                    family + 11 * k as u64,
+                    member_steps,
+                    Some(b),
+                )
+            })
+            .collect();
+        let base_acc = lmean(
+            &bases
+                .iter()
+                .map(|t| {
+                    let p = head.proba_rows(t, x_fit, n_fit).expect("weak base probs");
+                    acc_of(&p, y_fit)
+                })
+                .collect::<Vec<f64>>(),
+        );
+        arm_from(thetas, base_acc, seed)
+    };
+
+    // Stage 17 (declared 2026-12-13h): strong members, each trained on its own third of the
+    // fit rows, so every member classifies its own rows and the members still disagree on
+    // the other two thirds. Returns the arm and each member's accuracy on its own third.
+    let strong_arm = |seed: u64| -> Result<(PrefArm, Vec<f64>), Box<dyn std::error::Error>> {
+        let mut thetas: Vec<Vec<f32>> = Vec::with_capacity(MEMBERS);
+        let mut own: Vec<f64> = Vec::with_capacity(MEMBERS);
+        for k in 0..MEMBERS {
+            let mut rows: Vec<(Vec<f32>, u32, bool)> = Vec::new();
+            for r in 0..n_fit {
+                if r % MEMBERS == k {
+                    rows.push((x_fit[r * dim..(r + 1) * dim].to_vec(), y_fit[r], false));
+                }
+            }
+            for r in 0..n_test {
+                rows.push((x_test[r * dim..(r + 1) * dim].to_vec(), y_test[r], true));
+            }
+            let subset = EmbeddingTable::from_rows(dim, classes, &rows)?;
+            let h = MlpHeadPotential::new_with_loss(&subset, &HIDDEN, LossKind::Nll)?;
+            let t = train_steps(&h, h.flat_size(), family + 11 * k as u64, MEMBER_STEPS, None);
+            let p = head.proba_rows(&t, x_fit, n_fit)?;
+            let mut hits = 0usize;
+            let mut n = 0usize;
+            for r in 0..n_fit {
+                if r % MEMBERS == k {
+                    n += 1;
+                    let best = (0..labels)
+                        .max_by(|a, b| p[r][*a].total_cmp(&p[r][*b]))
+                        .unwrap_or(0);
+                    if best as u32 == y_fit[r] {
+                        hits += 1;
+                    }
+                }
+            }
+            own.push(hits as f64 / n.max(1) as f64);
+            thetas.push(t);
+        }
+        let premise = lmean(&own);
+        Ok((arm_from(thetas, premise, seed), own))
+    };
+
     let weak = pref_arm(WEAK_MEMBER_STEPS, family ^ 0x1313);
     let nonfit = pref_arm(NONFIT_MEMBER_STEPS, family ^ 0x1414);
+    let (strong, strong_own) = strong_arm(family ^ 0x1515)?;
 
     // Stage 7g (declared 2026-12-12t): the joint "two or more correct" event from the
     // calibrated marginals, with the dependence weight fitted on calibration-row sets.
@@ -1407,6 +1465,8 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         pref_cont_tied: pref_cont_tied,
         weak,
         nonfit,
+        strong,
+        strong_own,
 
         d_nll_bel,
         d_nll_bel_se,
@@ -1459,13 +1519,17 @@ struct ArmStats {
     d_g: (f64, f64),
     d_h: (f64, f64),
     d_i: (f64, f64),
+    d_j: (f64, f64),
+    d_k: (f64, f64),
+    d_l: (f64, f64),
+    d_m: (f64, f64),
 }
 
 fn arm_ref(r: &FamilyReading, which: usize) -> &PrefArm {
-    if which == 0 {
-        &r.weak
-    } else {
-        &r.nonfit
+    match which {
+        0 => &r.weak,
+        1 => &r.nonfit,
+        _ => &r.strong,
     }
 }
 
@@ -1527,6 +1591,10 @@ fn arm_stats(readings: &[FamilyReading], which: usize) -> ArmStats {
         d_g: diff(&hold_shuf, &hold_nll),
         d_h: diff(&uni, &hold_nll),
         d_i: diff(&hold_agree, &ch),
+        d_j: diff(&uni, &cont_hold),
+        d_k: diff(&cont_untrained, &cont_hold),
+        d_l: diff(&cont_shuf, &cont_hold),
+        d_m: diff(&cont_agree, &ch),
     }
 }
 
@@ -2298,6 +2366,132 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pass(g15d)
     );
 
+    // Stage 16 (declared 2026-12-13h): the content map fitted on one member family's fit
+    // items and scored on another family's test items. No gate reads a test row's label.
+    let tied_share_of = |items: &[PreferenceItem]| -> f64 {
+        items
+            .iter()
+            .filter(|(z, _)| z.iter().all(|v| (v - z[0]).abs() < 1e-12))
+            .count() as f64
+            / items.len().max(1) as f64
+    };
+    let mut f_train_fam: Vec<u64> = Vec::new();
+    let mut f_test_fam: Vec<u64> = Vec::new();
+    let mut f_b: Vec<f64> = Vec::new();
+    let mut f_nll: Vec<f64> = Vec::new();
+    let mut f_unt: Vec<f64> = Vec::new();
+    let mut f_shuf: Vec<f64> = Vec::new();
+    let mut f_agree: Vec<f64> = Vec::new();
+    let mut f_tied: Vec<f64> = Vec::new();
+    let mut f_items: Vec<usize> = Vec::new();
+    let mut f_bad = 0usize;
+    for a in 0..readings.len() {
+        for b in 0..readings.len() {
+            if a == b {
+                continue;
+            }
+            let train = &readings[a].nonfit.cont_fit_items;
+            let test = &readings[b].nonfit.cont_test_items;
+            if train.is_empty() || test.is_empty() || tied_share_of(train) >= 1.0 {
+                f_bad += 1;
+                continue;
+            }
+            let mut m = Preference::new();
+            m.fit(train, 600, 0.05);
+            let shuf: Vec<PreferenceItem> = train
+                .iter()
+                .map(|(z, c)| (z.clone(), (c + 1) % z.len()))
+                .collect();
+            let mut ms = Preference::new();
+            ms.fit(&shuf, 600, 0.05);
+            f_train_fam.push(readings[a].family);
+            f_test_fam.push(readings[b].family);
+            f_b.push(m.b);
+            f_nll.push(m.nll(test));
+            f_unt.push(Preference::new().nll(test));
+            f_shuf.push(ms.nll(test));
+            f_agree.push(m.agreement(test));
+            f_tied.push(tied_share_of(test));
+            f_items.push(test.len());
+        }
+    }
+    let fam_paired = |a: &Vec<f64>, b: &Vec<f64>| -> (f64, f64) {
+        let d: Vec<f64> = a.iter().zip(b).map(|(x, y)| x - y).collect();
+        mean_se(&d)
+    };
+    let fam_uniform = vec![(MEMBERS as f64 - 1.0).ln(); f_nll.len()];
+    let fam_chance = vec![0.5f64; f_agree.len()];
+    let fam_void = f_bad > 0 || f_nll.is_empty();
+    let g16a = gate(fam_paired(&f_unt, &f_nll), fam_void);
+    let g16b = gate(fam_paired(&f_shuf, &f_nll), fam_void);
+    let g16c = gate(fam_paired(&fam_uniform, &f_nll), fam_void);
+    let g16d = gate(fam_paired(&f_agree, &fam_chance), fam_void);
+    let f_nll_m = mean_se(&f_nll).0;
+    let f_unt_m = mean_se(&f_unt).0;
+    let f_shuf_m = mean_se(&f_shuf).0;
+    let f_b_m = mean_se(&f_b);
+    let f_agree_m = mean_se(&f_agree);
+    let f_tied_m = mean_se(&f_tied).0;
+    println!(
+        "  Stage 16 family transfer: pairs {:.0}, refused {:.0}, void {}",
+        f_nll.len(), f_bad, fam_void
+    );
+    println!(
+        "  Stage 16 content: b {:.3}±{:.3}, NLL {:.4} untrained {:.4} shuffled {:.4} uniform {:.4}, agree {:.4}±{:.4}, tied {:.4}",
+        f_b_m.0, f_b_m.1, f_nll_m, f_unt_m, f_shuf_m, fam_uniform[0], f_agree_m.0, f_agree_m.1, f_tied_m
+    );
+    println!(
+        "  Stage 16 gains: untrained {:.4}±{:.4} shuffled {:.4}±{:.4} uniform {:.4}±{:.4} chance {:.4}±{:.4}",
+        fam_paired(&f_unt, &f_nll).0, fam_paired(&f_unt, &f_nll).1,
+        fam_paired(&f_shuf, &f_nll).0, fam_paired(&f_shuf, &f_nll).1,
+        fam_paired(&fam_uniform, &f_nll).0, fam_paired(&fam_uniform, &f_nll).1,
+        fam_paired(&f_agree, &fam_chance).0, fam_paired(&f_agree, &fam_chance).1
+    );
+    println!(
+        "  Stage 16 verdict: G16a {} G16b {} G16c {} G16d {}",
+        pass(g16a),
+        pass(g16b),
+        pass(g16c),
+        pass(g16d)
+    );
+
+    // Stage 17 (declared 2026-12-13h): strong members, each fitted on its own third of the
+    // fit rows. The premise is checked before the gain gates.
+    let strong = arm_stats(&readings, 2);
+    let own_min = readings
+        .iter()
+        .flat_map(|r| r.strong_own.iter())
+        .copied()
+        .fold(f64::INFINITY, f64::min);
+    let own_mean = {
+        let v: Vec<f64> = readings.iter().flat_map(|r| r.strong_own.iter()).copied().collect();
+        mean_se(&v).0
+    };
+    let g17a = own_min >= 0.90;
+    let strong_void = !g17a || strong.cont_tied.0 >= 1.0;
+    let g17b = gate(strong.d_k, strong_void);
+    let g17c = gate(strong.d_l, strong_void);
+    let g17d = gate(strong.d_j, strong_void);
+    let g17e = gate(strong.d_m, strong_void);
+    println!(
+        "  Stage 17 split members: own-third accuracy min {:.4} mean {:.4} | member acc on all fit rows {:.4}, void {}",
+        own_min, own_mean, strong.member_acc.0, strong_void
+    );
+    println!(
+        "  Stage 17 content: b {:.3}±{:.3}, NLL {:.4}±{:.4} untrained {:.4} shuffled {:.4} uniform {:.4}, agree {:.4}±{:.4}, tied {:.4} test {:.4}",
+        strong.cont_b.0, strong.cont_b.1, strong.cont_hold.0, strong.cont_hold.1,
+        strong.cont_untrained.0, strong.cont_shuf.0, pref_uniform.0,
+        strong.cont_agree.0, strong.cont_agree.1, strong.cont_tied.0, strong.cont_test_tied.0
+    );
+    println!(
+        "  Stage 17 verdict: G17a {} G17b {} G17c {} G17d {} G17e {}",
+        pass(g17a),
+        pass(g17b),
+        pass(g17c),
+        pass(g17d),
+        pass(g17e)
+    );
+
     // Stage 7j: the curve, with its two gates recomputed from the per-family rows.
     let mut g9p = true;
     let mut g9q = true;
@@ -2707,6 +2901,117 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     writeln!(ft, "{verdict_transfer}")?;
     println!("wrote logs/pcnl_hap_gates/preference_transfer.ndjson");
+
+    // Stage 16 keeps its own log.
+    let mut ff = File::create("logs/pcnl_hap_gates/preference_family.ndjson")?;
+    for i in 0..f_nll.len() {
+        let own = readings
+            .iter()
+            .find(|r| r.family == f_test_fam[i])
+            .map(|r| r.nonfit.cont_hold)
+            .unwrap_or(f64::NAN);
+        let row = serde_json::json!({
+            "kind": "PREF_FAMILY_ROW",
+            "train_family": f_train_fam[i],
+            "test_family": f_test_fam[i],
+            "members": MEMBERS,
+            "base_steps": WEAK_BASE_STEPS,
+            "member_steps": NONFIT_MEMBER_STEPS,
+            "items": f_items[i],
+            "map_b": f_b[i],
+            "holdout_nll": f_nll[i],
+            "untrained_nll": f_unt[i],
+            "shuffled_nll": f_shuf[i],
+            "uniform_nll": (MEMBERS as f64 - 1.0).ln(),
+            "agreement": f_agree[i],
+            "chance": 0.5,
+            "tied_share": f_tied[i],
+            "own_family_nll": own,
+        });
+        writeln!(ff, "{row}")?;
+    }
+    let verdict_family = serde_json::json!({
+        "kind": "PREF_FAMILY_VERDICT",
+        "members": MEMBERS,
+        "splits": ["family-transfer"],
+        "base_steps": WEAK_BASE_STEPS,
+        "member_steps": NONFIT_MEMBER_STEPS,
+        "pairs": f_nll.len(),
+        "refused_pairs": f_bad,
+        "void": fam_void,
+        "g16a": g16a,
+        "g16b": g16b,
+        "g16c": g16c,
+        "g16d": g16d,
+        "map_b": f_b_m.0,
+        "map_b_se": f_b_m.1,
+        "holdout_nll": f_nll_m,
+        "untrained_nll": f_unt_m,
+        "shuffled_nll": f_shuf_m,
+        "uniform_nll": (MEMBERS as f64 - 1.0).ln(),
+        "agreement": f_agree_m.0,
+        "agreement_se": f_agree_m.1,
+        "tied_share": f_tied_m,
+        "fixed_untrained": fam_paired(&f_unt, &f_nll).0,
+        "fixed_shuffled": fam_paired(&f_shuf, &f_nll).0,
+        "fixed_uniform": fam_paired(&fam_uniform, &f_nll).0,
+        "fixed_chance": fam_paired(&f_agree, &fam_chance).0,
+        "bytes": 8,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(ff, "{verdict_family}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_family.ndjson");
+
+    // Stage 17 keeps its own log.
+    let mut fs = File::create("logs/pcnl_hap_gates/preference_strong.ndjson")?;
+    for r in &readings {
+        let row = serde_json::json!({
+            "kind": "PREF_STRONG_ROW",
+            "family": r.family,
+            "members": MEMBERS,
+            "member_steps": MEMBER_STEPS,
+            "own_third_accuracy": r.strong_own,
+            "member_fit_accuracy": r.strong.member_acc,
+            "cont_b": r.strong.cont_b,
+            "cont_holdout_nll": r.strong.cont_hold,
+            "cont_untrained_nll": r.strong.cont_untrained,
+            "cont_shuffled_nll": r.strong.cont_shuf,
+            "cont_agreement": r.strong.cont_agree,
+            "cont_tied_share": r.strong.cont_tied,
+            "cont_test_tied_share": r.strong.cont_test_tied,
+            "uniform_nll": r.pref_uniform_nll,
+            "chance": r.pref_chance,
+        });
+        writeln!(fs, "{row}")?;
+    }
+    let verdict_strong = serde_json::json!({
+        "kind": "PREF_STRONG_VERDICT",
+        "members": MEMBERS,
+        "splits": ["row-partition"],
+        "member_steps": MEMBER_STEPS,
+        "rows_per_member": readings.first().map(|_| 216 / MEMBERS).unwrap_or(0),
+        "own_third_min": own_min,
+        "own_third_mean": own_mean,
+        "void": strong_void,
+        "g17a": g17a,
+        "g17b": g17b,
+        "g17c": g17c,
+        "g17d": g17d,
+        "g17e": g17e,
+        "cont_b": strong.cont_b.0,
+        "cont_holdout_nll": strong.cont_hold.0,
+        "cont_untrained_nll": strong.cont_untrained.0,
+        "cont_shuffled_nll": strong.cont_shuf.0,
+        "cont_agreement": strong.cont_agree.0,
+        "cont_tied_share": strong.cont_tied.0,
+        "cont_test_tied_share": strong.cont_test_tied.0,
+        "uniform_nll": pref_uniform.0,
+        "chance": pref_chance.0,
+        "bytes": 8,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fs, "{verdict_strong}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_strong.ndjson");
     Ok(())
 }
 
