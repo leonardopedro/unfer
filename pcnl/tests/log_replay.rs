@@ -1786,3 +1786,97 @@ fn stage_26_soft_budget_verdicts_replay() {
         "{name}: the error stays above the gap's scale"
     );
 }
+
+#[test]
+fn stage_27_learned_codebook_verdicts_replay() {
+    // Stage 27 serves the members through a learned codebook: 16 unit codewords of 32 weights,
+    // one index + one f32 radius per block, codeword table shared. G27a is the cost premise
+    // (the codebook must be materially cheaper than int4), G27b the served question (paired
+    // per-item logit-map loss), G27c the accuracy check. The recorded reading is that all
+    // three pass but the arm is weak: the codebook's relative error is 0.90 against int4's
+    // 0.03, while the paired difference is inside 2 se because the arm's map is near uniform.
+    let name = "preference_codebook.ndjson";
+    let all = rows(name);
+    let cells: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_CODEBOOK_ROW")
+        .cloned()
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_CODEBOOK_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    assert_eq!(cells.len(), 6, "{name}: three families and two cells");
+    assert_eq!(num(&v, "codebook_bits"), 4.0, "{name}: 16 codewords");
+    assert_eq!(num(&v, "codebook_block"), 32.0, "{name}: int4's block, for a like-for-like split");
+    let bpv: Vec<f64> = v
+        .get("bits_per_value")
+        .and_then(Value::as_array)
+        .expect("bits per value")
+        .iter()
+        .map(|x| x.as_f64().expect("bits"))
+        .collect();
+    assert_eq!(bpv.len(), 2, "{name}: int4 then cb4");
+    // The premise: at least 40% cheaper per served parameter.
+    assert!(bpv[1] <= 0.6 * bpv[0], "{name}: {} vs {}", bpv[1], bpv[0]);
+    assert!(boolean(&v, "g27a"), "{name}: the cost premise passes");
+    // The codebook really does reconstruct far worse, so the passes are about power.
+    let rel: Vec<f64> = v
+        .get("quant_rel_err")
+        .and_then(Value::as_array)
+        .expect("rel err")
+        .iter()
+        .map(|x| x.as_f64().expect("rel"))
+        .collect();
+    assert_eq!(rel.len(), 2, "{name}: int4 then cb4");
+    assert!(rel[1] > 10.0 * rel[0], "{name}: cb4 rel {} vs int4 {}", rel[1], rel[0]);
+    // G27b: the paired difference does not pass the stage rule.
+    let d = num(&v, "paired_nll_diff");
+    let se = num(&v, "paired_nll_diff_se");
+    assert_eq!(boolean(&v, "g27b"), !(d > 0.0 && d > 2.0 * se), "{name}: g27b");
+    assert!(boolean(&v, "g27b"), "{name}: the codebook is not measurably worse");
+    // The recorded reason: the arm's own loss is at the uniform floor, so it has no power.
+    let hold: Vec<f64> = v
+        .get("cont_holdout_nll")
+        .and_then(Value::as_array)
+        .expect("holdout nll")
+        .iter()
+        .map(|x| x.as_f64().expect("nll"))
+        .collect();
+    let uniform = num(&v, "uniform_nll");
+    for (i, nll) in hold.iter().enumerate() {
+        assert!(
+            *nll > uniform - 0.01,
+            "{name}: cell {i} holdout {nll} sits at the uniform floor {uniform}"
+        );
+    }
+    // G27c is vacuous: both cells are at 1.0000 on the fit rows.
+    let acc: Vec<f64> = v
+        .get("member_accuracy")
+        .and_then(Value::as_array)
+        .expect("accuracy")
+        .iter()
+        .map(|x| x.as_f64().expect("acc"))
+        .collect();
+    assert_eq!(acc, vec![1.0, 1.0], "{name}: both cells at 1.0000");
+    assert!(boolean(&v, "g27c"), "{name}: g27c passes only in that weak sense");
+    assert!(!boolean(&v, "void"), "{name}: the stage is not void");
+    // Per-family rows agree with the verdict, and the pairing is the Stage 21 plan.
+    for (i, label) in ["int4", "cb4"].iter().enumerate() {
+        let sub: Vec<&Value> = cells
+            .iter()
+            .filter(|r| r.get("cell").and_then(Value::as_str) == Some(label))
+            .collect();
+        assert_eq!(sub.len(), 3, "{name}: three families for {label}");
+        let bpv_mean = sub.iter().map(|r| num(r, "bits_per_value")).sum::<f64>() / 3.0;
+        close(name, "bits per value", bpv[i], bpv_mean);
+        let rel_mean = sub.iter().map(|r| num(r, "quant_rel_err")).sum::<f64>() / 3.0;
+        close(name, "rel err", rel[i], rel_mean);
+        assert!(
+            sub.iter().all(|r| num(r, "scored_items") == 2880.0),
+            "{name}: every family scores the same 2880 items"
+        );
+    }
+}

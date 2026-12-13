@@ -2688,6 +2688,13 @@ block required a non-void far end for `G19b` and printed `G19c` as `FAIL` instea
 case, so the code was corrected to the declaration before the recorded run. The numbers
 are identical under both wirings; only the verdict labels moved.
 
+**Declared deviation, Stage 27 (12-13r).** (xxviii) The declared `G27b` did not name the map;
+the first run scored the content map and got an exactly-zero difference, because a shared plan
+reads no member weight. I then used the logit map, Stage 21's gate quantity; that first run is
+discarded and unlogged, and no threshold changed. `G27c` is vacuous (both cells `1.0000` on
+the fit rows). The prediction's magnitude failed: block error `0.90`, not `0.3`–`0.5`, and the
+arm still did not separate the cells because its own signal is `0.001` nats above uniform.
+
 **Declared deviation, Stage 26 (12-13q).** (xxvii) The declared prediction (jsd between
 `2e-4` and `1e-3` at `4000` steps, accuracy about `0.92`) was falsified: the soft student's
 jsd stays near `0.011` and accuracy at `0.8944`/`0.9000`. The premise failed, so `G26b` and
@@ -3662,6 +3669,99 @@ student-side loss relative to the fp32 teachers, plus Stage 20's served-ensemble
 `0.8944`/`0.9000`. The premise failed, so `G26b`/`G26c` are void by the declared clause. No
 threshold was changed after the run.
 
+## Stage 27 — a learned codebook against block int4 (declared 2026-12-13r)
+
+**Why.** Open item 6's remaining part. Stage 22 compared the **fixed** angular grid with
+block-scaled `int4`, and its declared limit says a *learned* codebook is untested. A learned
+codebook spends its budget on **a few codewords** rather than a few bits per value, so it can
+in principle be much cheaper per parameter. This stage asks whether that cheaper object keeps
+the served preference arm.
+
+**Mechanism.** `quantize_codebook(w, block, bits)` (new, `pcnl/src/quantize.rs`): vector
+quantization of `block = 32` consecutive weights. Each block is normalized to its direction,
+`2^{bits}` unit codewords are learned by Lloyd's algorithm (deterministic stride init, `25`
+rounds) on the weights themselves — no row of data enters — and each block stores one index
+and one `f32` radius. The codeword table is shared in the budget. Biases stay `fp32`.
+
+**Scope and cost, computed before the run.** `dim = 768`, `HIDDEN = [32]`, `classes = 4`: the
+weight blocks are `(768×32)` and `(32×4)`, biases `36`, so the flat vector is `24 740`
+values. `int4` at block `32` costs `4` bits per value plus one `f32` scale per block, i.e.
+`≈123 728` bits. One `cb4` cell (16 codewords of 32 values) costs
+`(24 704/32)·(4+32) + 32·16·32 + 36·32 = 45 328` bits, about `0.37×` `int4` (`1.83` bits per
+value). (A first estimate in this declaration said `≈0.50×`; the arithmetic was corrected here
+before the run, and the run reports the measured figures.)
+A 256-word table (`cb8`) would cost `32·256·32 = 262 144` bits for the table alone, more than
+the model itself, so it is **not** run: the arithmetic rules it out before measurement, not
+the result.
+
+**Recipe.** Stage 22's arm exactly, with the codebook in place of the angular grid:
+Stage 20's `parts=3` members, `MEMBERS = 3`, `MEMBER_STEPS = 300`, the Stage 21 shared item
+plan (seed `family ^ 0x2121`, drawn from the fp32 predictive), `360` scored test items, and
+the same reference cells. `int4` is rebuilt on that same plan, so the pairing is per item and
+the `int4` numbers must reproduce Stage 21's.
+
+**Gates.**
+
+- **G27a (cost premise).** The codebook's measured storage per served parameter is below
+  `int4`'s by at least `40\%` (`≤ 0.6×`), for every member. If it is not cheaper, the arm
+  has no reason to exist and the comparison is void.
+- **G27b (the question).** The paired per-item NLL difference (codebook − `int4`) does not
+  pass the stage rule: the codebook is not measurably worse on the served arm.
+- **G27c (quality).** The codebook's mean member accuracy is within `0.01` of `int4`'s on
+  every family.
+
+**Void clause.** If `G27a` fails, `G27b`/`G27c` are recorded `VOID` and **not** scored.
+
+**Declared prediction, stated before the run.** `G27a` passes at about `0.37×`. `G27b` I
+expect to **fail**: `int4` reconstructs each weight to `0.093` relative error, and 16 codewords
+in 32 dimensions cannot match that — the block error should be `0.3`–`0.5`, so the served NLL
+should rise well past `2\,se`. `G27c` I expect to fail with it. If the codebook instead keeps
+the arm, cheap vector quantization is the serving answer and Stage 20's reading changes.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/preference_codebook.ndjson`, rows
+`PREF_CODEBOOK_ROW` (one per family and cell, `6`), `PREF_CODEBOOK_VERDICT`.
+
+### Stage 27 run (2026-12-13r)
+
+Ran as declared, with one correction to the gate's map (deviation xxviii). Log
+`logs/pcnl_hap_gates/preference_codebook.ndjson` (`6` `PREF_CODEBOOK_ROW`, `1`
+`PREF_CODEBOOK_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G27a (cost premise) | **PASS** | `1.832` bits per served value against `int4`'s `5.001`, i.e. `0.37×`, on every family |
+| G27b (the question) | **PASS** | Paired logit-map difference `−0.000165±0.000166` over `8640` items, inside `2\,se` |
+| G27c (quality) | **PASS (vacuous)** | Both cells classify `1.0000` of the fit rows; the gate cannot fail here |
+
+| cell | storage (bits/value) | relative error | logit-map holdout NLL | member accuracy |
+|---|---|---|---|---|
+| `int4` | `5.001` | `0.0310` | `0.692154` | `1.0000` |
+| `cb4` | `1.832` | `0.9038` | `0.691989` | `1.0000` |
+
+**The codebook destroys the weights and the served arm does not notice.** The learned codebook
+reconstructs each served parameter with `0.90` relative error — `29×` worse than `int4`'s
+`0.031` — yet the preference arm moves by `−0.000165` nats per item. That is not evidence that
+the codebook is as good; it is evidence that **this arm has almost no signal to lose**: its
+logit map sits `0.001` nats above the uniform `0.693147`, so an item loss that small cannot
+separate the cells. Stage 21's own paired difference (`−0.0000007`) was already at that floor.
+
+**So item 6's learned part is answered narrowly.** A `16`-word codebook at `0.37×` the storage
+serves this arm within `2\,se`, and that is all it shows: `G27c` is vacuous (both cells are at
+`1.0000` on the fit rows), so the arm records "not measurably worse" over `8640` items, not
+"as good". A serving comparison with power would need an arm whose map is not already at the
+uninformative floor — the content map at `0.662` has more room, but on a shared plan it reads
+no member weight and cannot separate serving cells at all.
+
+**Declared deviation (xxviii).** Three items. (a) The declared `G27b` did not name the map; the
+first run scored the content map, which returned an exactly-zero difference (a shared plan
+reads no member weight), so I switched to the logit map, Stage 21's declared gate quantity.
+The first run's numbers are discarded and not logged; no threshold was changed. (b) `G27c`
+compares member accuracy on the fit rows, where both cells are `1.0000`; the gate is
+vacuous and is reported as passed only in that weak sense. (c) The declared prediction (`G27b`
+would fail because `0.3`–`0.5` block error should cost more than `2\,se`) was falsified in
+its magnitude: the block error is `0.90`, far worse than predicted, and the arm still does not
+separate the cells — for the power reason above, not because the codebook is good.
+
 ## 5. Campaign: grid, data, comparators, metrics
 
 **Grid (fixed before the first log).**
@@ -3857,6 +3957,15 @@ VOID**: three independently seeded full fits agree on every fit row, so nothing 
 and the declared prediction of no void cell failed — deviation (xxii). Reading: with the
 member accuracy held at `1.0000`, the shared share alone sets the gain, which is Stage 18's
 "the feature lives on the disagreements" stated as a cause rather than a correlation.
+
+**Stage 27 (2026-12-13r) — a learned codebook against block int4.** Declared before its run.
+`quantize_codebook` (16 unit codewords of 32 weights, one index + one radius per block, Lloyd
+on the weights only) costs `1.832` bits per served value against `int4`'s `5.001` and
+reconstructs to `0.904` relative error against `0.031`. All three gates pass: the paired logit
+map moves `−0.000165±0.000166` over `8640` items. The reading is narrow — that arm's map sits
+`0.001` nats above uniform, so it has almost no signal to lose, and `G27c` is vacuous —
+deviation (xxviii). Open item 6's learned part: not measurably worse at `0.37×` storage, but
+this arm cannot say "as good".
 
 **Stage 26 (2026-12-13q) — the soft student's budget.** Declared before its run; the void
 clause was applied. `G26a` FAIL (`jsd` `0.0111`→`0.0122`→`0.0113` for the fp32 student, never
@@ -4066,7 +4175,7 @@ row |
 | `src/evaluate.rs` (`Preference`) | Stage 9's preference evaluator: a conditional logit over candidate answers with one identifiable parameter, `8` bytes | **done** (2026-12-12x) — 8 unit tests, including the divergence on deterministic choices that forced sampled favourites |
 | `src/evaluate.rs` (`IdentityPreference`) | Stage 10's two-feature conditional logit (proposer logit + answer identity), `16` bytes, same `b` domain as `Preference` | **done but degenerate** (2026-12-13b) — 5 unit tests; the declared identity feature is constant on a balanced label set, so `c` stayed `0` and the arm is void in substance (deviation xiv) |
 | `src/evaluate.rs` (`auc`) | the review gate's ranking measure, with six unit tests | **done** (2026-12-12v) — `evaluate::auc`; the first draft counted the negative class once per positive row and the tests caught it |
-| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n/12-13o/12-13p/12-13q) — 27 tests pass; all `757` rows in `34` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), Stage 24's `g24a`–`g24c` (the rise of `jsd` with the budget is read from the per-budget rows, and the paired error is recomputed for each budget), Stage 25's `g25a`–`g25c` and Stage 26's `g26a`–`g26c` (the void flag must equal the premise's negation, and a void stage carries no scored verdict), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
+| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n/12-13o/12-13p/12-13q/12-13r) — 28 tests pass; all `764` rows in `35` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), Stage 24's `g24a`–`g24c` (the rise of `jsd` with the budget is read from the per-budget rows, and the paired error is recomputed for each budget), Stage 25's `g25a`–`g25c` and Stage 26's `g26a`–`g26c` (the void flag must equal the premise's negation, and a void stage carries no scored verdict), Stage 27's `g27a`–`g27c` (the cost ratio is recomputed from the two `bits_per_value` fields, and the paired difference from the per-family rows), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
 | `tests/quantization_gates.rs` | per-matrix radial invariance (normalized vs standard), the $\rho$ range, the gauge spread, and the grid round-trip | **done** — G3b(a), the $1/\lVert W\rVert$ law and the radial-free property; the $\rho$-range and gauge-spread clauses need a multi-gauge run, which is `adapters::tests` for the *pair* and not for a served artifact |
 
 ---
@@ -4133,8 +4242,17 @@ until then.
    relative error against the block grid's `9.29%` (weights only versus the whole flat
    vector), keeps the members at `1.0000`, and its content gain is `0.00195±0.00048`
    *higher* (`0.02643` against `0.02448`). That reverses Stage 2b's ordering on the Stage 0
-   grid, so the ordering is target-dependent; the margin is `0.0019` nats, the two
-   quantizers differ in scope, and a **learned** codebook is still not tested.
+   grid, so the ordering is target-dependent; the margin is `0.0019` nats, and the two
+   quantizers differ in scope. **Learned codebook measured on the preference target
+   (2026-12-13r, Stage 27): not measurably worse at `0.37×` the storage, and that is all.**
+   `quantize_codebook` (16 unit codewords of 32 weights, one index + one radius per block)
+   costs `1.832` bits per served value against `int4`'s `5.001` and reconstructs to `0.904`
+   relative error against `0.031`, yet the paired logit-map difference is
+   `−0.000165±0.000166` over `8640` items. The reason is power, not quality: that map sits
+   `0.001` nats above uniform, so the arm has almost nothing to lose, and the accuracy gate
+   is vacuous (both cells `1.0000` on the fit rows). The learned codebook therefore stays a
+   storage option with an **unmeasured** serving cost below `3×10^{-4}` nats, not a
+   recommendation.
 7. Whether 4-bit member quantization preserves the *distilled* student's information (the
    $\mathrm{jsd}_\text{teacher}$ gap). Stage 2b measures member-level TV and served
    fidelity; the student-side information question stays open. **Answered for the served

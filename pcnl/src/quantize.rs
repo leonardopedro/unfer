@@ -206,12 +206,166 @@ pub fn quantize_angular(w: &[f32], cols: usize, bits: u8) -> Quantized {
     }
 }
 
+/// Total bits a [`quantize_codebook`] cell costs for `len` values: one `bits`-wide index
+/// and one `f32` radius per block, plus the shared codeword table (`2^bits` words of
+/// `block` values, `f32` each).  Stage 27 uses this to state its storage claim as a
+/// function rather than a prose estimate.
+///
+/// This is the **encoding** cost: it excludes the `f32` biases, which are served as they
+/// are.
+pub fn codebook_bits(len: usize, block: usize, bits: u8) -> f64 {
+    assert!(block > 0, "block must be > 0");
+    let blocks = len.div_ceil(block) as f64;
+    let words = (1u64 << bits) as f64;
+    blocks * (f64::from(bits) + 32.0) + 32.0 * words * block as f64
+}
+
+/// Learned vector quantization: `block` consecutive values share one codeword from a
+/// codebook of `2^bits` unit directions, learned on the slice itself.
+///
+/// Each block is normalized, Lloyd's algorithm fits `2^bits` unit centroids to those
+/// directions (deterministic stride init, `25` rounds), and every block stores the index
+/// of its nearest centroid plus its radius.  Nothing but `w` is read, so no test row can
+/// leak into the codebook.  This is Stage 27's arm in `pcnl/RESEARCH_PLAN.md`; the fixed
+/// grid of [`quantize_angular`] is the comparison it was declared against.
+///
+/// A block of all zeros stores radius `1.0` and the first codeword, so its reconstruction
+/// is exactly zero only if that codeword is zero; it is not, so the caller sees `rel_err`
+/// grow — the all-zero block is not a special case here, and no test shape has one.
+pub fn quantize_codebook(w: &[f32], block: usize, bits: u8) -> Quantized {
+    assert!(block > 0, "block must be > 0");
+    assert!((1..=12).contains(&bits), "codebook bits {bits} outside 1..=12");
+    let blocks = w.len().div_ceil(block);
+    let k = (1usize << bits).min(blocks.max(1));
+    // Unit direction and radius of each block (zero-padded to `block` for the fit).
+    let mut dirs = vec![0.0f64; blocks * block];
+    let mut radii = vec![1.0f64; blocks];
+    for b in 0..blocks {
+        let chunk = &w[b * block..(b * block + block).min(w.len())];
+        let r = frobenius(chunk);
+        if r == 0.0 {
+            continue;
+        }
+        radii[b] = r;
+        for (i, v) in chunk.iter().enumerate() {
+            dirs[b * block + i] = f64::from(*v) / r;
+        }
+    }
+    // Deterministic stride init: codeword j is block j * blocks / k.
+    let mut cent = vec![0.0f64; k * block];
+    for j in 0..k {
+        let src = (j * blocks / k).min(blocks.saturating_sub(1));
+        cent[j * block..(j + 1) * block]
+            .copy_from_slice(&dirs[src * block..(src + 1) * block]);
+    }
+    let mut assign = vec![0usize; blocks];
+    for _ in 0..25 {
+        let mut moved = false;
+        for b in 0..blocks {
+            let d = &dirs[b * block..(b + 1) * block];
+            let mut best = 0usize;
+            let mut best_d = f64::INFINITY;
+            for j in 0..k {
+                let c = &cent[j * block..(j + 1) * block];
+                let s: f64 = c.iter().zip(d).map(|(a, b)| (a - b) * (a - b)).sum();
+                if s < best_d {
+                    best_d = s;
+                    best = j;
+                }
+            }
+            if assign[b] != best {
+                moved = true;
+                assign[b] = best;
+            }
+        }
+        let mut sum = vec![0.0f64; k * block];
+        let mut count = vec![0.0f64; k];
+        for b in 0..blocks {
+            let j = assign[b];
+            count[j] += 1.0;
+            for i in 0..block {
+                sum[j * block + i] += dirs[b * block + i];
+            }
+        }
+        for j in 0..k {
+            if count[j] == 0.0 {
+                continue;
+            }
+            for i in 0..block {
+                cent[j * block + i] = sum[j * block + i] / count[j];
+            }
+            // Renormalize so every codeword is a unit direction.
+            let n = frobenius(&cent[j * block..(j + 1) * block].iter().map(|v| *v as f32).collect::<Vec<f32>>());
+            if n > 0.0 {
+                for i in 0..block {
+                    cent[j * block + i] /= n;
+                }
+            }
+        }
+        if !moved {
+            break;
+        }
+    }
+    let mut values = vec![0.0f32; w.len()];
+    let mut scales = Vec::with_capacity(blocks);
+    let mut max_abs_err = 0.0f64;
+    for b in 0..blocks {
+        let j = assign[b];
+        let r = radii[b];
+        scales.push(r as f32);
+        let chunk = &w[b * block..(b * block + block).min(w.len())];
+        for (i, v) in chunk.iter().enumerate() {
+            let rec = r * cent[j * block + i];
+            max_abs_err = max_abs_err.max((rec - f64::from(*v)).abs());
+            values[b * block + i] = rec as f32;
+        }
+    }
+    let qn = frobenius(&values);
+    let wn = frobenius(w);
+    let rel_err = if wn == 0.0 {
+        0.0
+    } else {
+        frobenius_diff(&values, w) / wn
+    };
+    let rho = if wn == 0.0 { 1.0 } else { qn / wn };
+    let tail = max_over_rms(w);
+    Quantized {
+        values,
+        scales,
+        rel_err,
+        rho,
+        max_over_rms: tail,
+        max_abs_err,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn ramp(n: usize) -> Vec<f32> {
         (0..n).map(|i| ((i as f32) * 0.37).sin()).collect()
+    }
+
+    #[test]
+    fn codebook_round_trip_is_monotone_in_bits_and_beats_one_word() {
+        let w = ramp(2048);
+        let one = quantize_codebook(&w, 32, 1);
+        let two = quantize_codebook(&w, 32, 2);
+        let four = quantize_codebook(&w, 32, 4);
+        assert!(two.rel_err <= one.rel_err, "2-bit {} vs 1-bit {}", two.rel_err, one.rel_err);
+        assert!(four.rel_err <= two.rel_err, "4-bit {} vs 2-bit {}", four.rel_err, two.rel_err);
+        // Enough words for every block: the reconstruction is exact up to renormalization.
+        let exact = quantize_codebook(&w, 32, 8);
+        assert!(exact.rel_err < 1e-3, "256 words on 64 blocks: {}", exact.rel_err);
+        assert!(exact.scales.len() == 64);
+        // The storage claim is a function, not prose: one index + one radius per block
+        // plus the shared table.  The table is amortized, so the cost per value falls as
+        // the model grows — 2 bits per value needs ~4x more values than the table holds.
+        let small = codebook_bits(2048, 32, 4) / 2048.0;
+        let large = codebook_bits(65536, 32, 4) / 65536.0;
+        assert!(large < small, "amortization: {large} should beat {small}");
+        assert!(large < 2.0, "4-bit codebook costs {large} bits/value at 64k values");
     }
 
     #[test]

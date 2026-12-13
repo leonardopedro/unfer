@@ -35,7 +35,10 @@ use pcnl::evaluate::{
 /// Stage 7j's five declared thresholds; nothing outside this table is reported.
 const TAUS: [f64; 5] = [0.5, 0.7, 0.8, 0.9, 0.95];
 
-use pcnl::quantize::{frobenius, quantize, quantize_angular, restore_radius, QuantSpec};
+use pcnl::quantize::{
+    codebook_bits, frobenius, quantize, quantize_angular, quantize_codebook, restore_radius,
+    QuantSpec,
+};
 use pcnl::normalize::NormGrad;
 use pcnl::target::Potential;
 use pcnl::text_head::{EmbeddingTable, LossKind, MlpHeadPotential, Split};
@@ -89,6 +92,10 @@ const DISTILL_STEPS: [usize; 2] = [MEMBER_STEPS, 1200];
 // Stage 25's budget, so that arm is reproduced exactly; the sweep asks whether the student
 // reaches its own optimum, and whether the paired comparison then reaches the teacher gap.
 const SOFT_STEPS: [usize; 3] = [MEMBER_STEPS, 1200, 4000];
+// Stage 27 (declared 2026-12-13r): the learned codebook. `32` consecutive weights per
+// codeword index, `4` bits (16 words), one `f32` radius per block; biases stay fp32.
+const CB_BLOCK: usize = 32;
+const CB_BITS: u8 = 4;
 
 fn dev() -> Device {
     Device::Cpu
@@ -238,6 +245,43 @@ fn weight_blocks(layers: &[(usize, usize)]) -> Vec<(usize, usize)> {
         at += fin * fout + fout;
     }
     out
+}
+
+/// Stage 21's shared item plan, extracted for Stage 27 so both arms draw the identical plan:
+/// `rows × draws × MEMBERS` slots, answers sampled from each member's predictive and the
+/// judge's choice sampled from its own probabilities over the others' answers.
+fn plan_of(
+    probs: &[Vec<Vec<f64>>],
+    rows: usize,
+    draws: usize,
+    rng: &mut rand::rngs::StdRng,
+) -> Vec<PairedSlot> {
+    let mut plan: Vec<PairedSlot> = Vec::with_capacity(rows * draws * MEMBERS);
+    for r in 0..rows {
+        for _ in 0..draws {
+            let answers: Vec<usize> = (0..MEMBERS).map(|j| sample(rng, &probs[j][r])).collect();
+            for k in 0..MEMBERS {
+                let cands: Vec<usize> = (0..MEMBERS).filter(|j| *j != k).collect();
+                let w: Vec<f64> = cands
+                    .iter()
+                    .map(|j| probs[k][r][answers[*j]].max(0.0))
+                    .collect();
+                let total: f64 = w.iter().sum();
+                if total <= 0.0 {
+                    continue;
+                }
+                let q: Vec<f64> = w.iter().map(|v| v / total).collect();
+                let chosen = sample(rng, &q);
+                plan.push(PairedSlot {
+                    row: r,
+                    judge: k,
+                    answers: answers.clone(),
+                    chosen,
+                });
+            }
+        }
+    }
+    plan
 }
 
 /// Stage 21 (declared 2026-12-13l): one item of the shared plan — the row, the judge,
@@ -436,6 +480,12 @@ struct FamilyReading {
     // Stage 26 (declared 2026-12-13q): the same soft student at each `SOFT_STEPS` budget, in
     // budget order. The first entry is Stage 25's own pair.
     soft_sweep: Vec<(usize, Vec<StudentArm>)>,
+    // Stage 27 (declared 2026-12-13r): the learned-codebook cell and the `int4` cell it is
+    // paired with, both on the Stage 21 shared item plan. Ordered `int4`, `codebook`.
+    codebook: PrefArm,
+    codebook_int4: PrefArm,
+    codebook_bits_per_value: f64,
+    int4_bits_per_value: f64,
     // Stage 17's premise: each member's accuracy on the third of the fit rows it trained on.
     strong_own: Vec<f64>,
 }
@@ -1440,39 +1490,6 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
     let paired_cont_diff: Vec<f64>;
     {
         let raw = split_thetas()?;
-        let plan_of = |probs: &Vec<Vec<Vec<f64>>>,
-                       rows: usize,
-                       draws: usize,
-                       rng: &mut rand::rngs::StdRng|
-         -> Vec<PairedSlot> {
-            let mut plan: Vec<PairedSlot> = Vec::with_capacity(rows * draws * MEMBERS);
-            for r in 0..rows {
-                for _ in 0..draws {
-                    let answers: Vec<usize> =
-                        (0..MEMBERS).map(|j| sample(rng, &probs[j][r])).collect();
-                    for k in 0..MEMBERS {
-                        let cands: Vec<usize> = (0..MEMBERS).filter(|j| *j != k).collect();
-                        let w: Vec<f64> = cands
-                            .iter()
-                            .map(|j| probs[k][r][answers[*j]].max(0.0))
-                            .collect();
-                        let total: f64 = w.iter().sum();
-                        if total <= 0.0 {
-                            continue;
-                        }
-                        let q: Vec<f64> = w.iter().map(|v| v / total).collect();
-                        let chosen = sample(rng, &q);
-                        plan.push(PairedSlot {
-                            row: r,
-                            judge: k,
-                            answers: answers.clone(),
-                            chosen,
-                        });
-                    }
-                }
-            }
-            plan
-        };
         let fp = serve(&raw, 0, false).0;
         let fp_fit: Vec<Vec<Vec<f64>>> = fp
             .iter()
@@ -1534,6 +1551,63 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         arm.quant_rel = rel / nb;
         arm.quant_rho = rho / nb;
         arm
+    };
+    // Stage 27 (declared 2026-12-13r): the learned codebook on the same members, paired per
+    // item with `int4` on the Stage 21 shared plan. `int4` is rebuilt here from the same plan
+    // and seed, so its numbers must reproduce Stage 21's — a check on the pairing itself.
+    let (codebook, codebook_int4, cb_per_value, i4_per_value) = {
+        let raw = split_thetas()?;
+        let blocks = weight_blocks(&head.layers());
+        // Declaration arithmetic, recomputed here from the measured sizes.
+        let params = raw.first().map(|t| t.len()).unwrap_or(0);
+        let weight_len: usize = blocks.iter().map(|&(_, len)| len).sum();
+        let bias_len = params.saturating_sub(weight_len);
+        let cb_per_value = (codebook_bits(weight_len, CB_BLOCK, CB_BITS)
+            + 32.0 * bias_len as f64)
+            / params.max(1) as f64;
+        let i4_per_value = (4.0 * params as f64
+            + 32.0 * (params.div_ceil(QUANT_BLOCK)) as f64)
+            / params.max(1) as f64;
+        let mut rel = 0.0f64;
+        let mut rho = 0.0f64;
+        let thetas: Vec<Vec<f32>> = raw
+            .iter()
+            .map(|t| {
+                let mut served = t.clone();
+                for &(start, len) in &blocks {
+                    let q = quantize_codebook(&t[start..start + len], CB_BLOCK, CB_BITS);
+                    rel += q.rel_err;
+                    rho += q.rho;
+                    served[start..start + len].copy_from_slice(&q.values);
+                }
+                served
+            })
+            .collect();
+        // The shared item plan, exactly as Stage 21 built it.
+        let fp = serve(&raw, 0, false).0;
+        let fp_fit: Vec<Vec<Vec<f64>>> = fp
+            .iter()
+            .map(|t| head.proba_rows(t, x_fit, n_fit).expect("codebook fit probs"))
+            .collect();
+        let fp_test: Vec<Vec<Vec<f64>>> = fp
+            .iter()
+            .map(|t| head.proba_rows(t, x_test, n_test).expect("codebook test probs"))
+            .collect();
+        let mut rng = rand::rngs::StdRng::seed_from_u64(family ^ 0x2121);
+        let fit_plan = plan_of(&fp_fit, n_fit, FIT_DRAWS, &mut rng);
+        let test_plan = plan_of(&fp_test, n_test, GATE_SETS, &mut rng);
+        let mut arms: Vec<PrefArm> = Vec::with_capacity(2);
+        for served in [serve(&raw, 4, false), (thetas, rel, rho)] {
+            let (t, r, rr) = served;
+            let acc = seen_acc(&t)?;
+            let mut arm = arm_from(t, acc, family ^ 0x2121, Some((&fit_plan, &test_plan)));
+            arm.quant_rel = r / MEMBERS as f64;
+            arm.quant_rho = rr / MEMBERS as f64;
+            arms.push(arm);
+        }
+        let cb = arms.pop().expect("codebook arm");
+        let i4 = arms.pop().expect("int4 arm");
+        (cb, i4, cb_per_value, i4_per_value)
     };
     // Stage 23 (declared 2026-12-13n): one student per teacher set, both scored against the
     // fp32 teacher ensemble. The student sees sampled labels from the teacher mean, so the
@@ -2084,6 +2158,10 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         paired_diff,
         paired_cont_diff,
         angular,
+        codebook,
+        codebook_int4,
+        codebook_bits_per_value: cb_per_value,
+        int4_bits_per_value: i4_per_value,
         students,
         teacher_js,
         distill_sweep,
@@ -3769,6 +3847,76 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
+    // Stage 27 (declared 2026-12-13r): the learned codebook against block int4, paired per
+    // item. `G27a` is the cost premise, `G27b` the question, `G27c` the accuracy check.
+    let cb_shape = !readings.is_empty();
+    let mut cb_diff: Vec<f64> = Vec::new();
+    let mut cb_rel: Vec<f64> = Vec::new();
+    let mut i4_rel: Vec<f64> = Vec::new();
+    let mut cb_nll: Vec<f64> = Vec::new();
+    let mut i4_nll: Vec<f64> = Vec::new();
+    let mut cb_acc: Vec<f64> = Vec::new();
+    let mut i4_acc: Vec<f64> = Vec::new();
+    let mut cb_pair_fam: Vec<Vec<f64>> = Vec::new();
+    let mut cb_bpv: Vec<f64> = Vec::new();
+    let mut i4_bpv: Vec<f64> = Vec::new();
+    if cb_shape {
+        for r in &readings {
+            // The logit map is the gate's quantity: it reads the served weights (Stage 21's
+            // correction). The content map reads no member weight, and on a shared plan its
+            // difference is exactly zero.
+            let d: Vec<f64> = r
+                .codebook
+                .conf_test_losses
+                .iter()
+                .zip(&r.codebook_int4.conf_test_losses)
+                .map(|(a, b)| a - b)
+                .collect();
+            cb_pair_fam.push(d.clone());
+            cb_diff.extend(d);
+            cb_rel.push(r.codebook.quant_rel);
+            i4_rel.push(r.codebook_int4.quant_rel);
+            cb_nll.push(r.codebook.conf_hold);
+            i4_nll.push(r.codebook_int4.conf_hold);
+            cb_acc.push(r.codebook.base_acc);
+            i4_acc.push(r.codebook_int4.base_acc);
+            cb_bpv.push(r.codebook_bits_per_value);
+            i4_bpv.push(r.int4_bits_per_value);
+        }
+    }
+    let g27a = cb_shape
+        && (0..readings.len()).all(|i| cb_bpv[i] <= 0.6 * i4_bpv[i]);
+    let cb_void = !cb_shape || !g27a;
+    let cbd = mean_se(&cb_diff);
+    let g27b = !cb_void && !gate(cbd, false);
+    let g27c = !cb_void
+        && (0..readings.len()).all(|i| cb_acc[i] >= i4_acc[i] - 0.01);
+    println!(
+        "  Stage 27 learned codebook: G27a {} G27b {} G27c {}",
+        pass(g27a),
+        if cb_void { "VOID" } else { pass(g27b) },
+        if cb_void { "VOID" } else { pass(g27c) }
+    );
+    if cb_shape {
+        println!(
+            "    cb4: rel {:.4} (int4 {:.4}), NLL {:.4} (int4 {:.4}), acc {:.4}/{:.4}, storage {:.3}/{:.3} bits",
+            mean_se(&cb_rel).0,
+            mean_se(&i4_rel).0,
+            mean_se(&cb_nll).0,
+            mean_se(&i4_nll).0,
+            mean_se(&cb_acc).0,
+            mean_se(&i4_acc).0,
+            mean_se(&cb_bpv).0,
+            mean_se(&i4_bpv).0
+        );
+        println!(
+            "    paired NLL diff codebook-int4 {:.4}±{:.4} over {} items",
+            cbd.0,
+            cbd.1,
+            cb_diff.len()
+        );
+    }
+
     // Stage 7j: the curve, with its two gates recomputed from the per-family rows.
     let mut g9p = true;
     let mut g9q = true;
@@ -4841,6 +4989,59 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     writeln!(fss, "{verdict_ss}")?;
     println!("wrote logs/pcnl_hap_gates/preference_soft_sweep.ndjson");
+
+    // Stage 27 keeps its own log.
+    let mut fcb = File::create("logs/pcnl_hap_gates/preference_codebook.ndjson")?;
+    for (i, r) in readings.iter().enumerate() {
+        for (label, arm, bpv) in [
+            ("int4", &r.codebook_int4, r.int4_bits_per_value),
+            ("cb4", &r.codebook, r.codebook_bits_per_value),
+        ] {
+            let row = serde_json::json!({
+                "kind": "PREF_CODEBOOK_ROW",
+                "family": r.family,
+                "members": MEMBERS,
+                "cell": label,
+                "codebook_bits": if label == "cb4" { CB_BITS } else { 0 },
+                "codebook_block": CB_BLOCK,
+                "bits_per_value": bpv,
+                "quant_rel_err": arm.quant_rel,
+                "quant_rho": arm.quant_rho,
+                "member_accuracy": arm.base_acc,
+                "conf_tied_share": arm.conf_tied,
+                "conf_b": arm.conf_b,
+                "conf_holdout_nll": arm.conf_hold,
+                "paired_nll_diff": mean_se(&cb_pair_fam[i]).0,
+                "paired_nll_se": mean_se(&cb_pair_fam[i]).1,
+                "scored_items": cb_pair_fam[i].len(),
+            });
+            writeln!(fcb, "{row}")?;
+        }
+    }
+    let verdict_codebook = serde_json::json!({
+        "kind": "PREF_CODEBOOK_VERDICT",
+        "members": MEMBERS,
+        "cells": ["int4", "cb4"],
+        "codebook_bits": CB_BITS,
+        "codebook_block": CB_BLOCK,
+        "void": cb_void,
+        "g27a": g27a,
+        "g27b": g27b,
+        "g27b_void": cb_void,
+        "g27c": g27c,
+        "g27c_void": cb_void,
+        "bits_per_value": [mean_se(&i4_bpv).0, mean_se(&cb_bpv).0],
+        "quant_rel_err": [mean_se(&i4_rel).0, mean_se(&cb_rel).0],
+        "cont_holdout_nll": [mean_se(&i4_nll).0, mean_se(&cb_nll).0],
+        "member_accuracy": [mean_se(&i4_acc).0, mean_se(&cb_acc).0],
+        "paired_nll_diff": cbd.0,
+        "paired_nll_diff_se": cbd.1,
+        "scored_items": cb_diff.len(),
+        "uniform_nll": pref_uniform.0,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fcb, "{verdict_codebook}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_codebook.ndjson");
     Ok(())
 }
 
