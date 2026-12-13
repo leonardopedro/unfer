@@ -411,6 +411,56 @@ def one_word(stdout):
     return word, bits
 
 
+def verdict_of_exec(stdout, cand):
+    """`('ok'|'fail', reason)` for one executed cell against its manifest entry.
+
+    The one-word ABI means a Float64 result arrives as its bit pattern, so the
+    integer word matching is not enough: `f64_bits` is the executor's own reading
+    of that word and a manifest that declares it has to be checked there too.
+    """
+    word, bits = one_word(stdout)
+    if word is None:
+        return "fail", "no rax/x0 in %r" % stdout
+    if word != cand["exec_value"]:
+        return "fail", "executed to %d, the manifest says %d" % (word, cand["exec_value"])
+    want = cand.get("exec_f64_bits")
+    if want is not None and bits != int(want, 16):
+        return "fail", "the loader reported f64_bits=%r, the manifest says %s" % (
+            None if bits is None else "0x%016x" % bits, want)
+    return "ok", None
+
+
+def bits_control(admitted):
+    """A matching integer word with the wrong Float64 bits must still be refused.
+
+    `verdict_of_exec` compares the float reading as well as the word, and this
+    proves the branch is load-bearing: the same `rax` with one mantissa bit flipped
+    has to fail *for the bits*, while the unflipped string has to pass (otherwise
+    a check that rejected everything would satisfy the control).
+    """
+    cand = next((c for c, *_ in admitted if c.get("exec_f64_bits")), None)
+    if cand is None:
+        print("  note: no admitted candidate declares f64_bits, so the bits check has "
+              "nothing to discriminate.")
+        return
+    good = "rax=%d f64_bits=%s" % (cand["exec_value"], cand["exec_f64_bits"])
+    flipped = int(cand["exec_f64_bits"], 16) ^ 1
+    bad = "rax=%d f64_bits=0x%016x" % (cand["exec_value"], flipped)
+    verdict_good, _ = verdict_of_exec(good, cand)
+    verdict_bad, why = verdict_of_exec(bad, cand)
+    if verdict_good != "ok":
+        fail("bits control: the manifest's own reading was refused (%s)" % verdict_good)
+    elif verdict_bad != "fail":
+        fail("bits control: a wrong f64_bits passed because rax matched — the bits "
+             "check is not load-bearing")
+    elif "f64_bits" not in (why or ""):
+        fail("bits control: the refusal did not name f64_bits (%r)" % why)
+    else:
+        ok("bits control: rax=%d with f64_bits %s instead of %s is refused for the "
+           "bits, though the integer word matches"
+           % (cand["exec_value"], "0x%016x" % flipped, cand["exec_f64_bits"]))
+
+
 def cross_host_exec(austral, cps2cell, pkg, store, env, qemu, image, cand, digest, work):
     """The same admitted cell, captured for x86_64 and executed there.
 
@@ -472,17 +522,14 @@ def cross_host_exec(austral, cps2cell, pkg, store, env, qemu, image, cand, diges
     report = json.loads(out)
     resolved = {spec.split("=", 1)[0] for spec in resolves[1::2]}
     unclear = [c for c in (report.get("calls") or []) if c not in resolved]
-    word, bits = one_word(report.get("stdout", ""))
+    word, _ = one_word(report.get("stdout", ""))
+    result, why = verdict_of_exec(report.get("stdout", ""), cand)
     want_bits = cand.get("exec_f64_bits")
     if unclear:
         fail("%s: the x86_64 loader recorded calls to %s, which the stub table does not "
              "name" % (name, unclear))
-    elif word != cand["exec_value"]:
-        fail("%s: the x86_64 cell executed to %r, the manifest says %d"
-             % (name, word, cand["exec_value"]))
-    elif want_bits is not None and bits != int(want_bits, 16):
-        fail("%s: the x86_64 cell reported f64_bits=%r, the manifest says %s"
-             % (name, None if bits is None else "0x%016x" % bits, want_bits))
+    elif result != "ok":
+        fail("%s: the x86_64 cell %s" % (name, why))
     else:
         ok("%s: an x86_64 cell (arch %s, %d bytes) executed under qemu to rax=%d%s%s"
            % (name, built["arch"], built["cell_bytes"], word,
@@ -879,40 +926,26 @@ def main():
         # of that word — hex on AArch64, the decimal float on x86_64 — so a
         # Float64 candidate is checked against the bits, not only the integer.
         stdout = report.get("stdout", "")
-        word = None
-        bits = None
-        for token in stdout.split():
-            key, _, value = token.partition("=")
-            if key in ("x0", "rax"):
-                word = int(value, 0)
-            elif key == "f64_bits":
-                bits = int(value, 16) if value.startswith("0x") else f64_bits(float(value))
+        word, _ = one_word(stdout)
         want_bits = cand.get("exec_f64_bits")
-        if word is None:
-            fail("%s: no x0 in %r" % (name, stdout))
-        elif word != cand["exec_value"]:
-            fail("%s: executed to %d, the manifest says %d"
-                 % (name, word, cand["exec_value"]))
-        elif want_bits is not None and bits != int(want_bits, 16):
-            fail("%s: the loader reported f64_bits=%r, the manifest says %s"
-                 % (name, None if bits is None else "0x%016x" % bits, want_bits))
+        result, why = verdict_of_exec(stdout, cand)
+        if result != "ok":
+            fail("%s: %s" % (name, why))
         else:
             ok("%s: load --exec returned x0=%d%s (the manifest's value)%s"
                % (name, word,
                   " (f64_bits %s)" % want_bits if want_bits is not None else "",
                   "" if not calls else ", imports " + ", ".join(calls)))
 
-    print("== cross-host execution (the same cell captured for x86_64, run there)")
+    print("== cross-host execution (every admitted cell captured for x86_64, run there)")
     qemu, x86_image, why = x86_toolchain(work)
-    f64_candidates = [(c, d) for c, d, _ in admitted if c.get("exec_f64_bits")]
-    if not f64_candidates:
-        print("  note: no admitted candidate declares Float64 bits, so no cell is "
-              "executed on the other host.")
+    if not admitted:
+        print("  note: nothing was admitted, so no cell is executed on the other host.")
     elif qemu is None:
-        print("  note: %s; a whole x86_64 cell is unmeasured here."
+        print("  note: %s; the x86_64 cells are unmeasured here."
               % (why or "no usable x86_64 executor"))
     else:
-        for cand, digest in f64_candidates:
+        for cand, digest, _ in admitted:
             cross_host_exec(austral, cps2cell, pkg, store, env, qemu, x86_image,
                             cand, digest, work)
 
@@ -962,7 +995,8 @@ def main():
         fail("plan-tamper control: a tampered plan resolved the same id (%s, %s)"
              % (good_id, bad_id))
 
-    print("== negative control (the stub selftest has to be able to fail)")
+    print("== negative controls (each check has to be able to fail)")
+    bits_control(admitted)
     stub_negative_control(work, qemu)
 
     generated = None

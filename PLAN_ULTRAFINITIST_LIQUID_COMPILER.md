@@ -1085,11 +1085,25 @@ recognizer have **landed** (`UL4b`).
        (`cranelift-codegen = { features = ["arm64", "x86"] }`; 0.138 spells it `x86`, not `x64`)
        makes `cps2cell cell.cps cell.avce x86_64-unknown-linux-gnu` emit real x86_64 text here:
        `2 function(s), 1 import(s), 2 relocation(s), 56 bytes of text total, arch x86_64`. The loop
-       then packs that `.avce` (`avm-pkg build … --drv <verified digest>`, cell `7614` bytes, arch
-       `x86_64`), and loads it with `--exec` through a `#!/bin/sh` wrapper that `exec`s
-       `qemu-x86_64 exec-image-x86_64` — measured `calls=["au_f64_multiply"]`,
-       `rax=4615626668101337088`, `f64_bits=3.75`. So the cell text, its relocations and its stub link
-       are exercised on x86_64, not just the hand-written page.
+       then packs **every admitted cell** (not only the Float64 one) as an `.avce` under the derivation
+       id the plan resolves, and loads each with `--exec` through a `#!/bin/sh` wrapper that `exec`s
+       `qemu-x86_64 exec-image-x86_64`. Measured on all six: `eq_gate` `7552` B → `rax=1`, `lt_gate`
+       `7548` B → `rax=0`, `arith_gate` `7746` B → `rax=35`, `cond_gate` `7602` B → `rax=1`,
+       `cond_gate_false` `7602` B → `rax=0`, `f64_gate` `7614` B → `rax=4615626668101337088`
+       (`f64_bits=0x400e000000000000`). So the cell text, its relocations and its stub link are
+       exercised on x86_64, not just the hand-written page.
+
+       `examples/nix-pkg/run.sh` and `multi-cell.sh` do the same outside the gate: each captures its
+       cells with `cps2cell … x86_64-unknown-linux-gnu` and runs them under `qemu-x86_64` (from
+       `AVM_QEMU`, `PATH`, or the gate's `target/synth-tools` copy), skipping with a printed note when
+       no emulator or static executor can be had. Both scripts also pick the host executor by
+       `uname -m` (they were pinned to `exec-image.rs`, which refuses to run off x86_64), and parse
+       `x0=`/`rax=` and compare the packed Float64 bits instead of one host's `f64_bits=` spelling.
+       `multi-cell.sh` measured `84` and `53` on the AArch64 host and `84` and `53` again on the x86_64
+       cells under qemu — the provider link is the same question on both. (`run.sh` needs `dnx-verify`,
+       absent in this workspace, so its full run is unmeasured here; its x86 command sequence was
+       executed by hand — `arith` → `rax=20`, `float` → `rax=4615626668101337088` — and its parsing
+       helpers were run against both hosts' report lines.)
 
        Because a check that cannot fail proves nothing, the loop also carries a **negative control**:
        it writes a copy of `exec-image.rs` with the comparison body's `movq xmm0, rdi; movq xmm1, rsi`
@@ -1097,6 +1111,12 @@ recognizer have **landed** (`UL4b`).
        only change is the missing load), builds it for x86_64, and requires `au_f64_lt(1.5, 2.5)` to
        answer something *other* than `1` — measured `0`. Had the original bug been of a kind the
        selftest could not see, that control would fail and say so instead of the suite passing.
+
+       A second negative control guards the bits check itself: the same `rax` with one mantissa bit
+       flipped (`f64_bits=0x400e000000000001` where the manifest says `0x400e000000000000`) has to be
+       refused *for the bits*, and the unflipped string has to pass — otherwise a check that rejected
+       everything would satisfy the control. Both paths now go through one `verdict_of_exec`, so the
+       host and cross-host executions cannot drift apart.
      - **Refusals**: the one-operator mutation (`=` → `<=`), the swapped-argument pair
        (`y < x`, which an `=`-shaped candidate could not detect) and the Float64 `*` → `+` candidate
        exit `1`, so nothing about them ever reaches the compiler; so does the **declared mismatch**
