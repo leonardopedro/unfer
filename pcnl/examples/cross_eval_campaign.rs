@@ -81,6 +81,10 @@ const QUANT_CELLS: [(&str, u8, bool); 3] = [
 // Stage 21 (declared 2026-12-13l): the two cells scored on one shared item set. One
 // training pass serves both; only the weights differ, never the items.
 const PAIRED_CELLS: [(&str, u8); 2] = [("fp32", 0), ("int4", 4)];
+// Stage 24 (declared 2026-12-13o): the distilled student's Adam budget. The first entry is
+// Stage 23's budget, so that arm is reproduced exactly; the second asks whether a student
+// trained closer to its teachers can see the served-teacher gap.
+const DISTILL_STEPS: [usize; 2] = [MEMBER_STEPS, 1200];
 
 fn dev() -> Device {
     Device::Cpu
@@ -290,6 +294,7 @@ struct PrefArm {
 
 /// Stage 23 (declared 2026-12-13n): one distilled student, scored against the fp32 teacher
 /// ensemble that its own teachers were compared with.
+#[derive(Clone)]
 struct StudentArm {
     label: &'static str,
     /// Accuracy on the test labels.
@@ -418,6 +423,9 @@ struct FamilyReading {
     // teachers) and the per-test-row divergence of the int4 teacher mean from the fp32 one.
     students: Vec<StudentArm>,
     teacher_js: Vec<f64>,
+    // Stage 24 (declared 2026-12-13o): the same two students at each `DISTILL_STEPS` budget,
+    // in budget order. The first entry is Stage 23's own pair.
+    distill_sweep: Vec<(usize, Vec<StudentArm>)>,
     // Stage 17's premise: each member's accuracy on the third of the fit rows it trained on.
     strong_own: Vec<f64>,
 }
@@ -1520,7 +1528,7 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
     // Stage 23 (declared 2026-12-13n): one student per teacher set, both scored against the
     // fp32 teacher ensemble. The student sees sampled labels from the teacher mean, so the
     // served weights reach it only through what the teachers propose.
-    let (students, teacher_js) = {
+    let (students, teacher_js, distill_sweep) = {
         let raw = split_thetas()?;
         let fp = serve(&raw, 0, false).0;
         let q4 = serve(&raw, 4, false).0;
@@ -1546,7 +1554,10 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         let q4_fit_mean = mean_probs(&fit_of(&q4), n_fit);
         let fp_test_mean = mean_probs(&test_of(&fp), n_test);
         let q4_test_mean = mean_probs(&test_of(&q4), n_test);
-        let distill = |teacher: &[Vec<f64>], seed: u64| -> Result<Vec<f32>, Box<dyn std::error::Error>> {
+        let distill = |teacher: &[Vec<f64>],
+                       steps: usize,
+                       seed: u64|
+         -> Result<Vec<f32>, Box<dyn std::error::Error>> {
             let mut rng = rand::rngs::StdRng::seed_from_u64(family ^ 0x2323);
             let mut rows: Vec<(Vec<f32>, u32, bool)> = Vec::with_capacity(n_fit * FIT_DRAWS);
             for r in 0..n_fit {
@@ -1562,47 +1573,53 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             }
             let subset = EmbeddingTable::from_rows(dim, classes, &rows)?;
             let h = MlpHeadPotential::new_with_loss(&subset, &HIDDEN, LossKind::Nll)?;
-            Ok(train_steps(&h, h.flat_size(), seed, MEMBER_STEPS, None))
+            Ok(train_steps(&h, h.flat_size(), seed, steps, None))
         };
-        let mut students: Vec<StudentArm> = Vec::with_capacity(2);
-        for (label, teacher, seed) in [
-            ("fp32", &fp_fit_mean, family + 0x2300),
-            ("int4", &q4_fit_mean, family + 0x2301),
-        ] {
-            let t = distill(teacher, seed)?;
-            let p = head.proba_rows(&t, x_test, n_test)?;
-            let acc = acc_of(&p, y_test);
-            let nll = p
-                .iter()
-                .enumerate()
-                .map(|(r, row)| {
-                    -row
-                        .get(y_test[r] as usize)
-                        .copied()
-                        .unwrap_or(0.0)
-                        .max(1e-12)
-                        .ln()
-                })
-                .sum::<f64>()
-                / n_test.max(1) as f64;
-            let js = p
-                .iter()
-                .enumerate()
-                .map(|(r, row)| js_divergence(row, &fp_test_mean[r]))
-                .collect();
-            students.push(StudentArm {
-                label,
-                acc,
-                nll,
-                js,
-            });
+        let mut sweep: Vec<(usize, Vec<StudentArm>)> = Vec::with_capacity(DISTILL_STEPS.len());
+        for &steps in DISTILL_STEPS.iter() {
+            let mut students: Vec<StudentArm> = Vec::with_capacity(2);
+            for (label, teacher, seed) in [
+                ("fp32", &fp_fit_mean, family + 0x2300),
+                ("int4", &q4_fit_mean, family + 0x2301),
+            ] {
+                let t = distill(teacher, steps, seed)?;
+                let p = head.proba_rows(&t, x_test, n_test)?;
+                let acc = acc_of(&p, y_test);
+                let nll = p
+                    .iter()
+                    .enumerate()
+                    .map(|(r, row)| {
+                        -row
+                            .get(y_test[r] as usize)
+                            .copied()
+                            .unwrap_or(0.0)
+                            .max(1e-12)
+                            .ln()
+                    })
+                    .sum::<f64>()
+                    / n_test.max(1) as f64;
+                let js = p
+                    .iter()
+                    .enumerate()
+                    .map(|(r, row)| js_divergence(row, &fp_test_mean[r]))
+                    .collect();
+                students.push(StudentArm {
+                    label,
+                    acc,
+                    nll,
+                    js,
+                });
+            }
+            sweep.push((steps, students));
         }
         let teacher_js = q4_test_mean
             .iter()
             .enumerate()
             .map(|(r, row)| js_divergence(row, &fp_test_mean[r]))
             .collect();
-        (students, teacher_js)
+        // The first budget is Stage 23's, so its pair is the one that arm logs.
+        let students = sweep.first().map(|(_, s)| s.clone()).unwrap_or_default();
+        (students, teacher_js, sweep)
     };
 
     // Stage 7g (declared 2026-12-12t): the joint "two or more correct" event from the
@@ -1992,6 +2009,7 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         angular,
         students,
         teacher_js,
+        distill_sweep,
         strong_own,
 
         d_nll_bel,
@@ -3486,6 +3504,73 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         teacher_js_se.1
     );
 
+    // Stage 24 (declared 2026-12-13o): the student budget sweep. `G24a` is the premise (a
+    // better-trained student really does sit closer to its teachers), `G24b` the paired
+    // question at the high budget, `G24c` the check that the comparison sharpens.
+    let n_budgets = DISTILL_STEPS.len();
+    let ds_shape = readings.iter().all(|r| r.distill_sweep.len() == n_budgets);
+    let mut ds_acc: Vec<Vec<Vec<f64>>> = vec![vec![Vec::new(); 2]; n_budgets];
+    let mut ds_js: Vec<Vec<Vec<f64>>> = vec![vec![Vec::new(); 2]; n_budgets];
+    let mut ds_diff: Vec<Vec<f64>> = vec![Vec::new(); n_budgets];
+    let mut ds_diff_fam: Vec<Vec<f64>> = vec![Vec::new(); n_budgets];
+    if ds_shape {
+        for r in &readings {
+            for (b, (_, students)) in r.distill_sweep.iter().enumerate() {
+                for (i, s) in students.iter().enumerate() {
+                    ds_acc[b][i].push(s.acc);
+                    ds_js[b][i].push(lmean(&s.js));
+                }
+                let d: Vec<f64> = students[1]
+                    .js
+                    .iter()
+                    .zip(&students[0].js)
+                    .map(|(a, b)| a - b)
+                    .collect();
+                ds_diff_fam[b].push(lmean(&d));
+                ds_diff[b].extend(d);
+            }
+        }
+    }
+    let hi = n_budgets.saturating_sub(1);
+    let ds_premise_acc = ds_shape
+        && ds_acc[hi].iter().flatten().all(|a| *a >= 0.95);
+    let ds_falls = (0..2).all(|i| {
+        let lo = mean_se(&ds_js[0][i]).0;
+        let top = mean_se(&ds_js[hi][i]).0;
+        top < lo
+    });
+    let g24a = ds_premise_acc && ds_falls;
+    let ds_void = !ds_shape;
+    let hi_diff = mean_se(&ds_diff[hi]);
+    let lo_diff = mean_se(&ds_diff[0]);
+    let g24b = !ds_void && !gate(hi_diff, false);
+    let g24c = !ds_void
+        && hi_diff.1 < lo_diff.1
+        && hi_diff.0.abs() < 2.0 * hi_diff.1
+        && lo_diff.0.abs() < 2.0 * lo_diff.1;
+    println!(
+        "  Stage 24 student budget: G24a {} G24b {} G24c {}",
+        pass(g24a),
+        if ds_void { "VOID" } else { pass(g24b) },
+        if ds_void { "VOID" } else { pass(g24c) }
+    );
+    for b in 0..n_budgets {
+        if !ds_shape {
+            break;
+        }
+        let d = mean_se(&ds_diff[b]);
+        println!(
+            "    steps {}: acc {:.4}/{:.4}, jsd {:.6}/{:.6}, paired diff {:.7}±{:.7}",
+            DISTILL_STEPS[b],
+            mean_se(&ds_acc[b][0]).0,
+            mean_se(&ds_acc[b][1]).0,
+            mean_se(&ds_js[b][0]).0,
+            mean_se(&ds_js[b][1]).0,
+            d.0,
+            d.1
+        );
+    }
+
     // Stage 7j: the curve, with its two gates recomputed from the per-family rows.
     let mut g9p = true;
     let mut g9q = true;
@@ -4378,6 +4463,79 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     writeln!(fd, "{verdict_distill}")?;
     println!("wrote logs/pcnl_hap_gates/preference_distill.ndjson");
+
+    // Stage 24 keeps its own log.
+    let mut fds = File::create("logs/pcnl_hap_gates/preference_distill_sweep.ndjson")?;
+    for r in &readings {
+        for (b, (steps, students)) in r.distill_sweep.iter().enumerate() {
+            for s in students {
+                let row = serde_json::json!({
+                    "kind": "PREF_DISTILL_SWEEP_ROW",
+                    "family": r.family,
+                    "members": MEMBERS,
+                    "student": s.label,
+                    "teacher_bits": if s.label == "fp32" { 0 } else { 4 },
+                    "student_steps": steps,
+                    "block": QUANT_BLOCK,
+                    "fit_draws": FIT_DRAWS,
+                    "test_accuracy": s.acc,
+                    "test_nll": s.nll,
+                    "jsd_teacher": lmean(&s.js),
+                    "scored_rows": s.js.len(),
+                });
+                writeln!(fds, "{row}")?;
+            }
+            let d = mean_se(&students[1]
+                .js
+                .iter()
+                .zip(&students[0].js)
+                .map(|(a, b)| a - b)
+                .collect::<Vec<f64>>());
+            let diff = serde_json::json!({
+                "kind": "PREF_DISTILL_SWEEP_DIFF",
+                "family": r.family,
+                "members": MEMBERS,
+                "student_steps": steps,
+                "rows": students[1].js.len(),
+                "mean": d.0,
+                "se": d.1,
+                "teacher_jsd": lmean(&r.teacher_js),
+                "budget": b,
+            });
+            writeln!(fds, "{diff}")?;
+        }
+    }
+    let verdict_sweep = serde_json::json!({
+        "kind": "PREF_DISTILL_SWEEP_VERDICT",
+        "members": MEMBERS,
+        "splits": ["student-budget"],
+        "students": ["fp32", "int4"],
+        "budgets": DISTILL_STEPS,
+        "block": QUANT_BLOCK,
+        "void": ds_void,
+        "g24a": g24a,
+        "g24b": g24b,
+        "g24b_void": ds_void,
+        "g24c": g24c,
+        "g24c_void": ds_void,
+        "test_accuracy": ds_acc
+            .iter()
+            .map(|b| b.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>())
+            .collect::<Vec<Vec<f64>>>(),
+        "jsd_teacher": ds_js
+            .iter()
+            .map(|b| b.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>())
+            .collect::<Vec<Vec<f64>>>(),
+        "paired_jsd_diff": ds_diff.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "paired_jsd_diff_se": ds_diff.iter().map(|v| mean_se(v).1).collect::<Vec<f64>>(),
+        "teacher_jsd": teacher_js_se.0,
+        "teacher_jsd_se": teacher_js_se.1,
+        "scored_rows": ds_diff.first().map(|v| v.len()).unwrap_or(0),
+        "uniform_nll": pref_uniform.0,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fds, "{verdict_sweep}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_distill_sweep.ndjson");
     Ok(())
 }
 

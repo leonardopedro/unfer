@@ -1473,3 +1473,122 @@ fn stage_23_distilled_student_verdicts_replay() {
         "{name}: student noise is two orders above the teacher signal"
     );
 }
+
+#[test]
+fn stage_24_student_budget_sweep_replay() {
+    // Stage 24 asks whether the null of Stage 23 is a budget artifact: it sweeps the
+    // distilled student's Adam budget over {300, 1200} and repeats the paired jsd_teacher
+    // comparison. G24a is the premise (a better-trained student sits closer to its teachers),
+    // G24b the paired question at the high budget, G24c the requirement that the paired
+    // error falls. The recorded reading is that the premise and the sharpening gate FAIL:
+    // more steps raise the student's own divergence from the teacher mean, because the
+    // student's loss fits sampled labels.
+    let name = "preference_distill_sweep.ndjson";
+    let all = rows(name);
+    let fam: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_DISTILL_SWEEP_ROW")
+        .cloned()
+        .collect();
+    let diffs: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_DISTILL_SWEEP_DIFF")
+        .cloned()
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_DISTILL_SWEEP_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    let budgets: Vec<f64> = v
+        .get("budgets")
+        .and_then(Value::as_array)
+        .expect("budgets")
+        .iter()
+        .map(|x| x.as_f64().expect("budget"))
+        .collect();
+    assert_eq!(budgets, vec![300.0, 1200.0], "{name}: the declared budgets");
+    assert_eq!(fam.len(), 12, "{name}: one row per family, budget and student");
+    assert_eq!(diffs.len(), 6, "{name}: one paired difference per family and budget");
+    let jsd_rows = |steps: f64| -> Vec<Value> {
+        fam.iter()
+            .filter(|r| num(r, "student_steps") == steps)
+            .cloned()
+            .collect()
+    };
+    let lo = jsd_rows(300.0);
+    let hi = jsd_rows(1200.0);
+    assert_eq!(lo.len(), 6, "{name}: three families and two students at 300");
+    assert_eq!(hi.len(), 6, "{name}: three families and two students at 1200");
+    let jsd_of = |rows: &[Value], student: &str| -> f64 {
+        mean_se(
+            &rows
+                .iter()
+                .filter(|r| r.get("student").and_then(Value::as_str) == Some(student))
+                .map(|r| num(r, "jsd_teacher"))
+                .collect::<Vec<f64>>(),
+        )
+        .0
+    };
+    // G24a: the premise fails because the students move away from the mean, not towards it.
+    for parent in ["fp32", "int4"] {
+        assert!(
+            jsd_of(&hi, parent) > jsd_of(&lo, parent),
+            "{name}: {parent} student's jsd should rise with the budget"
+        );
+    }
+    let acc_floor = hi.iter().all(|r| num(r, "test_accuracy") >= 0.95);
+    let falls = ["fp32", "int4"].iter().all(|p| jsd_of(&hi, p) < jsd_of(&lo, p));
+    assert_eq!(boolean(&v, "g24a"), acc_floor && falls, "{name}: g24a");
+    assert!(!boolean(&v, "g24a"), "{name}: the recorded premise fails");
+    assert!(!acc_floor, "{name}: the high budget misses the 0.95 floor");
+    // G24b: the paired difference at the high budget does not pass the stage rule.
+    let means: Vec<f64> = v
+        .get("paired_jsd_diff")
+        .and_then(Value::as_array)
+        .expect("paired means")
+        .iter()
+        .map(|x| x.as_f64().expect("mean"))
+        .collect();
+    let ses: Vec<f64> = v
+        .get("paired_jsd_diff_se")
+        .and_then(Value::as_array)
+        .expect("paired ses")
+        .iter()
+        .map(|x| x.as_f64().expect("se"))
+        .collect();
+    assert_eq!(means.len(), 2, "{name}: two budgets");
+    assert_eq!(ses.len(), 2, "{name}: two budgets");
+    let g24b = !(means[1] > 0.0 && means[1] > 2.0 * ses[1]);
+    assert_eq!(boolean(&v, "g24b"), g24b, "{name}: g24b is the stage rule");
+    assert!(boolean(&v, "g24b"), "{name}: the int4 student is not measurably worse");
+    // G24c: the paired error must fall, and it does not.
+    let g24c = ses[1] < ses[0] && means[1].abs() < 2.0 * ses[1] && means[0].abs() < 2.0 * ses[0];
+    assert_eq!(boolean(&v, "g24c"), g24c, "{name}: g24c");
+    assert!(!boolean(&v, "g24c"), "{name}: the recorded sharpening gate fails");
+    assert!(ses[1] > ses[0], "{name}: the paired error rises with the budget");
+    // The paired error is far larger than the served-teacher gap, so the arm has no power
+    // at that scale; the verdict and the rows agree on the teacher gap.
+    let t = num(&v, "teacher_jsd");
+    assert!(t > 0.0, "{name}: the teacher gap is recorded");
+    assert!(
+        ses[0] > 20.0 * t && ses[1] > 20.0 * t,
+        "{name}: the paired error is at least 20x the teacher gap"
+    );
+    // Every per-family difference row agrees with the verdict's budget index, and the
+    // pooled mean is the mean of the three family means (equal row counts).
+    for b in 0..budgets.len() {
+        let sub: Vec<&Value> = diffs
+            .iter()
+            .filter(|r| num(r, "budget") as usize == b)
+            .collect();
+        assert_eq!(sub.len(), 3, "{name}: three families at budget {b}");
+        assert!(
+            sub.iter().all(|r| num(r, "se") > 0.0),
+            "{name}: every paired error is positive"
+        );
+        let fam_mean = sub.iter().map(|r| num(r, "mean")).sum::<f64>() / sub.len() as f64;
+        close(name, "pooled mean", means[b], fam_mean);
+    }
+}
