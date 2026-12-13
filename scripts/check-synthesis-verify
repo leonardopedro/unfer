@@ -22,26 +22,37 @@ itself:
      resolves from that plan, hydrates the cell back out of the store
      byte-identically, and executes it under `avm-pkg load --exec`, checking the
      returned word against the manifest.
-  3. **Refusal.** A one-operator mutation and a swapped-argument candidate must
-     be refused with `logos` exit 1 (different) and never reach the compiler; a
-     subject outside the OCaml-DN fragment must be exit 2 (could not compare),
-     which the loop reports as unmeasured rather than as a pass. A digest that
-     drifts after admission is caught by recomputing it, and a tampered plan is
-     shown to resolve a different derivation id.
+   3. **Refusal.** A one-operator mutation, a swapped-argument candidate and a
+    *declared mismatch* (a precedence disagreement, not a typo) must be refused
+    with `logos` exit 1 (different) and never reach the compiler; a subject
+    outside the OCaml-DN fragment must be exit 2 (could not compare), which the
+    loop reports as unmeasured rather than as a pass. A digest that drifts after
+    admission is caught by recomputing it, and a tampered plan is shown to
+    resolve a different derivation id.
+  4. **A generator behind the gate** (`--generate`): deterministic single-edit
+    mutants of the admitted candidates' entry functions, labelled by intent —
+    a semantics-preserving edit (redundant parentheses) must be *admitted*, and
+    a semantic change (operator, constant, argument order) must be *refused*.
+    The counts are printed, so "the gate refuses bad candidates" is a rate and
+    not an assertion.
 
-Scope, measured rather than assumed: the executable candidates are helper-free
-(constant and comparison bodies). A cell that does arithmetic imports
-`Austral.Pervasive::trappingAdd/Subtract/Multiply`, and one that uses an
-if-expression imports `__if_expr`; `avm-pkg load` refuses both on this host
-with `unresolved symbol ... (the runtime table has 0)`, so those candidates are
-admission-only here. That gap is stated, not skipped silently.
+Runtime helpers: a cell built from Austral source imports
+`Austral.Pervasive::trappingAdd/Subtract/Multiply` for arithmetic and
+`__if_expr` for an if-expression. The caller-supplied executor owns a stub page
+for exactly those and prints it with `--stubs`; the loop passes that table to
+`avm-pkg load --resolve` and checks the report's `calls` against it, so the
+resolved set is the executor's claim rather than a second copy of the offsets
+here. An executor without `--stubs` (the x86_64 image) leaves those helpers
+unresolved, and the loop then reports the load refusal instead of executing —
+unmeasured, not passed.
 
-Usage: scripts/check-synthesis-verify [--json]
+Usage: scripts/check-synthesis-verify [--json] [--generate [N]]
 Exit: 0 every expectation met; 1 a violated expectation; 2 a tool is missing.
 """
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -148,6 +159,16 @@ def witness_verdict(report):
     )
 
 
+def compare(logos, ml, austral, entry):
+    """(exit code, parsed report, verdict, reason) for one pair."""
+    code, out, err = run([logos, "iso-ocaml", ml, austral, "--entry", entry, "--json"])
+    report = json.loads(out) if out.strip().startswith("{") else {}
+    # A parseable report explains its own refusal; only an unparseable one has to
+    # be described by the front end's stderr.
+    verdict, why = witness_verdict(report) if report else ("refuse", err.strip())
+    return code, report, verdict, why
+
+
 def witness_selftest():
     """The checker must refuse the reports a broken comparison could produce."""
     good = {
@@ -188,11 +209,118 @@ def witness_selftest():
        % (len(cases), sum(1 for _, _, want in cases if want == "refuse")))
 
 
+# --- the generator ----------------------------------------------------------
+
+# One edit each, applied to the admitted candidate's *entry function* only, with
+# the intent the edit is supposed to have. Restricting the edit to the text
+# before `function main` is deliberate: the gate compares the entry, so a change
+# to `main` alone is invisible to it by construction and would say nothing.
+GENERATOR_RULES = [
+    # semantics-preserving: the same net, written differently
+    ("(x = y)", "((x = y))", "equivalent", "redundant parentheses"),
+    ("(x < y)", "((x < y))", "equivalent", "redundant parentheses"),
+    ("(x + 3)", "((x + 3))", "equivalent", "redundant parentheses"),
+    # semantic changes
+    ("x = y", "x < y", "divergent", "`=` -> `<`"),
+    ("x = y", "x <= y", "divergent", "`=` -> `<=`"),
+    ("x < y", "y < x", "divergent", "arguments swapped"),
+    ("(x + 3)", "(x + 4)", "divergent", "constant 3 -> 4"),
+    ("(x + 3) * y", "(x + 3) + y", "divergent", "`*` -> `+`"),
+]
+
+
+def generator(logos, work, manifest, limit):
+    """Mutate the admitted candidates and measure what the gate does with them."""
+    gen_dir = os.path.join(work, "generated")
+    os.makedirs(gen_dir, exist_ok=True)
+    mutants = []
+    seen = set()
+    for cand in manifest:
+        if cand["expect"] != "admit":
+            continue
+        ml = os.path.join(FIXTURES, cand["ml"])
+        aum = os.path.join(FIXTURES, cand["austral"])
+        _, seed, verdict, why = compare(logos, ml, aum, cand["entry"])
+        if verdict != "admit":
+            fail("generator: the seed %s is no longer admitted (%s)" % (cand["name"], why))
+            continue
+        with open(aum, encoding="utf-8") as fh:
+            text = fh.read()
+        # The entry function's text, up to the first `function main`.
+        cut = text.find("function main")
+        prefix, suffix = (text, "") if cut < 0 else (text[:cut], text[cut:])
+        for pattern, replacement, intent, rule in GENERATOR_RULES:
+            if pattern not in prefix:
+                continue
+            mutant = prefix.replace(pattern, replacement, 1) + suffix
+            key = (ml, mutant)
+            if mutant == text or key in seen:
+                continue
+            seen.add(key)
+            mutants.append({
+                "seed": cand["name"],
+                "intent": intent,
+                "rule": rule,
+                "ml": ml,
+                "entry": cand["entry"],
+                "text": mutant,
+                "sym_expr": seed.get("sym_expr_austral"),
+            })
+    if limit is not None:
+        mutants = mutants[:limit]
+
+    admitted = refused_exit1 = refused_other = 0
+    for i, mutant in enumerate(mutants):
+        path = os.path.join(gen_dir, "%s.m%02d.aum" % (mutant["seed"], i))
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(mutant["text"])
+        code, report, verdict, why = compare(logos, mutant["ml"], path, mutant["entry"])
+        if verdict == "admit":
+            admitted += 1
+            if mutant["intent"] == "divergent":
+                fail("generator: `%s` on %s was ADMITTED but changes meaning"
+                     % (mutant["rule"], mutant["seed"]))
+            elif report.get("sym_expr_austral") != mutant["sym_expr"]:
+                fail("generator: `%s` on %s was admitted with a different normal form"
+                     % (mutant["rule"], mutant["seed"]))
+            else:
+                ok("%s + %s: admitted, same normal form" % (mutant["seed"], mutant["rule"]))
+        else:
+            if code == 1:
+                refused_exit1 += 1
+            else:
+                refused_other += 1
+            if mutant["intent"] == "equivalent":
+                fail("generator: `%s` on %s is semantics-preserving but was refused "
+                     "(exit %d: %s)" % (mutant["rule"], mutant["seed"], code, why))
+            else:
+                ok("%s + %s: refused (exit %d)" % (mutant["seed"], mutant["rule"], code))
+
+    total = len(mutants)
+    equivalent = sum(1 for m in mutants if m["intent"] == "equivalent")
+    divergent = total - equivalent
+    if not total or not equivalent or not divergent:
+        fail("generator: the mutant set is vacuous (%d candidates, %d semantics-preserving, "
+             "%d semantic changes)" % (total, equivalent, divergent))
+    else:
+        ok("generator: %d candidates (%d semantics-preserving, %d semantic changes) — "
+           "%d admitted, %d refused (exit 1: %d, other: %d)"
+           % (total, equivalent, divergent, admitted, total - admitted,
+              refused_exit1, refused_other))
+    return total, admitted, total - admitted
+
+
 # --- the loop ---------------------------------------------------------------
 
 
 def main():
-    as_json = "--json" in sys.argv[1:]
+    argv = sys.argv[1:]
+    as_json = "--json" in argv
+    limit = None
+    if "--generate" in argv:
+        index = argv.index("--generate")
+        if index + 1 < len(argv) and argv[index + 1].isdigit():
+            limit = int(argv[index + 1])
 
     # An installed `logos` may predate `iso-ocaml` (a release build from before
     # the subcommand landed did), so the capability is probed rather than
@@ -280,15 +408,7 @@ def main():
     for cand in manifest:
         ml = os.path.join(FIXTURES, cand["ml"])
         aum = os.path.join(FIXTURES, cand["austral"])
-        code, out, err = run([logos, "iso-ocaml", ml, aum,
-                              "--entry", cand["entry"], "--json"])
-        try:
-            report = json.loads(out)
-        except ValueError:
-            report = {}
-        # A parseable report explains its own refusal; only an unparseable one
-        # has to be described by the front end's stderr.
-        verdict, why = witness_verdict(report) if report else ("refuse", err.strip())
+        code, report, verdict, why = compare(logos, ml, aum, cand["entry"])
 
         if cand["expect"] == "admit":
             if verdict == "admit":
@@ -308,6 +428,25 @@ def main():
             else:
                 ok("%s: different (exit 1), so nothing is packaged: %s"
                    % (cand["name"], why))
+
+    # The helper stubs the executor maps, as it reports them. Recorded before
+    # packaging because a candidate whose cell imports a helper can only run if
+    # the loader was told where it lives.
+    stub_resolves = []
+    code, out, _ = run([exec_image, "--stubs"])
+    if code == 0:
+        for line in out.splitlines():
+            if re.match(r"^[^=]+=0x[0-9a-f]+$", line.strip()):
+                symbol, address = line.strip().split("=", 1)
+                stub_resolves += ["--resolve", symbol + "=" + address]
+        ok("executor stub table: %d runtime helper(s) (%s)"
+           % (len(stub_resolves) // 2,
+              ", ".join(stub_resolves[1::2][i].split("=")[0]
+                        for i in range(len(stub_resolves) // 2))))
+    else:
+        print("  note: %s has no `--stubs` table, so cells that import runtime "
+              "helpers cannot be executed here; their load refusal is reported."
+              % os.path.basename(exec_image))
 
     print("== packaging (avm-pkg build --plan --for, keyed by the verified digest)")
     for cand, digest, _ in admitted:
@@ -363,12 +502,22 @@ def main():
         code, out, err = run([pkg, "--store", store, "load", cell,
                               "--policy", os.path.join(AUSTRALVM, "safestos", "pkg",
                                                       "policies", "allow.cedar"),
-                              "--base", "0x10000000",
-                              "--exec", exec_image], env=env)
+                              "--base", "0x10000000"] + stub_resolves +
+                             ["--exec", exec_image], env=env)
         if code != 0:
             fail("%s: load --exec refused: %s" % (name, (out + err).strip()[-400:]))
             continue
         report = json.loads(out)
+        # Every helper the linked cell calls has to be one the executor mapped;
+        # an unmapped one would have failed the link, so this names the path that
+        # was taken (`calls` is the loader's own list, not an inference).
+        calls = report.get("calls") or []
+        resolved = {spec.split("=", 1)[0] for spec in stub_resolves[1::2]}
+        unclear = [c for c in calls if c not in resolved]
+        if unclear:
+            fail("%s: the loader recorded calls to %s, which the executor's stub "
+                 "table does not name" % (name, unclear))
+            continue
         word = None
         for token in report.get("stdout", "").split():
             if token.startswith("x0="):
@@ -379,7 +528,9 @@ def main():
             fail("%s: executed to %d, the manifest says %d"
                  % (name, word, cand["exec_value"]))
         else:
-            ok("%s: load --exec returned x0=%d (the manifest's value)" % (name, word))
+            ok("%s: load --exec returned x0=%d (the manifest's value)%s"
+               % (name, word,
+                  "" if not calls else ", through " + ", ".join(calls)))
 
     print("== controls (the digest is load-bearing, and drift is caught)")
     # (1) A post-admission edit must change the digest, so a loop that
@@ -427,10 +578,17 @@ def main():
         fail("plan-tamper control: a tampered plan resolved the same id (%s, %s)"
              % (good_id, bad_id))
 
+    generated = None
+    if "--generate" in argv:
+        print("== generator (single-edit mutants of the admitted entry functions)")
+        generated = generator(logos, work, manifest, limit)
+
     if as_json:
         print(json.dumps({
             "admitted": [c["name"] for c, *_ in admitted],
             "refused": [c["name"] for c in manifest if c["expect"] == "refuse"],
+            "generated": None if generated is None else {
+                "total": generated[0], "admitted": generated[1], "refused": generated[2]},
             "failures": failures,
         }))
 
@@ -438,9 +596,11 @@ def main():
     if failures:
         print("check-synthesis-verify: %d failure(s)" % len(failures))
         return 1
-    print("check-synthesis-verify: %d admitted and packaged, %d refused, "
-          "controls hold (work: %s)"
-          % (len(admitted), len(manifest) - len(admitted), work))
+    summary = "%d admitted and packaged, %d refused, controls hold" % (
+        len(admitted), len(manifest) - len(admitted))
+    if generated is not None:
+        summary += ", generator: %d mutants / %d admitted / %d refused" % generated
+    print("check-synthesis-verify: %s (work: %s)" % (summary, work))
     return 0
 
 

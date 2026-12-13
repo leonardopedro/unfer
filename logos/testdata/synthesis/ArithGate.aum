@@ -1,0 +1,9 @@
+module body ArithGate is
+    function gate(x: Int64, y: Int64): Int64 is
+        return ((x + 3) * y);
+    end;
+
+    function main(): Int64 is
+        return gate(4, 5);
+    end;
+end module body.

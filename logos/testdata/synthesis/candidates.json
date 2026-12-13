@@ -8,7 +8,7 @@
    "entry": "gate",
    "expect": "admit",
    "exec_value": 1,
-   "note": "`gate x y = x = y`, `main` calls `gate(8, 8)`, so a packaged cell must execute to 1."
+   "note": "`gate x y = x = y`, `main` calls `gate(8, 8)`, so a packaged cell must execute to 1. Helper-free: the cell imports nothing from the runtime."
   },
   {
    "name": "lt_gate",
@@ -18,6 +18,33 @@
    "expect": "admit",
    "exec_value": 0,
    "note": "`lt x y = x < y`, `main` calls `lt(9, 3)`, so the cell must execute to 0 — a second admitted candidate with the other verdict, so a loop that always reads 1 fails."
+  },
+  {
+   "name": "arith_gate",
+   "ml": "arith_gate.ml",
+   "austral": "ArithGate.aum",
+   "entry": "gate",
+   "expect": "admit",
+   "exec_value": 35,
+   "note": "`gate x y = (x + 3) * y` with `gate(4, 5)`. The cell imports `Austral.Pervasive::trappingAdd` and `::trappingMultiply`, so its execution is the measurement that the executor's stub page is wired to the loader's `--resolve` table. Both operations are in range, which is the guarded path the lowering emits."
+  },
+  {
+   "name": "cond_gate",
+   "ml": "cond_gate.ml",
+   "austral": "CondGate.aum",
+   "entry": "flag",
+   "expect": "admit",
+   "exec_value": 1,
+   "note": "an if-expression in `main`: the cell imports `__if_expr`, whose three arguments are the condition and both arms (the CPS lowering has already computed them), and the condition holds here."
+  },
+  {
+   "name": "cond_gate_false",
+   "ml": "cond_gate.ml",
+   "austral": "CondGateFalse.aum",
+   "entry": "flag",
+   "expect": "admit",
+   "exec_value": 0,
+   "note": "the same subject with the condition false, so the stub's `csel` is measured in both directions rather than only where it takes the first arm."
   },
   {
    "name": "eq_gate_mutant",
@@ -36,6 +63,15 @@
    "expect": "refuse",
    "exit": 1,
    "note": "the arguments swapped in the body (`y < x`), which `=`-shaped candidates cannot detect and `<` can."
+  },
+  {
+   "name": "precedence",
+   "ml": "precedence.ml",
+   "austral": "Precedence.aum",
+   "entry": "scale",
+   "expect": "refuse",
+   "exit": 1,
+   "note": "a **declared mismatch**, not a mutation: `x + y * 2` on the Why3 side against `(x + y) * 2` on the candidate, because the Austral AST carries precedence in its shape and the translator read the infix left to right. It is the same structural disagreement `examples/nix-pkg`'s `precedence` row records, and it is here so the loop's refusal is not only ever a mutated literal."
   },
   {
    "name": "out_of_fragment",

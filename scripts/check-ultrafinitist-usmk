@@ -458,11 +458,12 @@ echo "  ok: MM0 replays (conversion witness + bounded folds) agree with the U-SM
 # `logos iso-ocaml` admits it with a complete witness, and the plan
 # `avm-pkg build --plan --for` builds it under is keyed by the comparison's own
 # digest, so the packaged cell is the compared net. The one-operator mutation,
-# the swapped-argument candidate and the out-of-fragment subject must all be
-# refused before anything is compiled. Needs `avm-pkg`, the Austral compiler
-# and `cps2cell` from `../australVM`; the script names the build command when
-# one is missing.
-if ! python3 scripts/check-synthesis-verify; then
+# the swapped-argument candidate, the declared precedence mismatch and the
+# out-of-fragment subject must all be refused before anything is compiled, and
+# `--generate` mutates the admitted entry functions so the refusal rate is a
+# measurement. Needs `avm-pkg`, the Austral compiler and `cps2cell` from
+# `../australVM`; the script names the build command when one is missing.
+if ! python3 scripts/check-synthesis-verify --generate; then
     echo "  error: the UL7b.3 synthesis-verify loop admitted or packaged a candidate it must refuse." >&2
     exit 1
 fi
