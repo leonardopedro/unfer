@@ -1,0 +1,9 @@
+module body LtGate is
+    function lt(x: Int64, y: Int64): Bool is
+        return (x < y);
+    end;
+
+    function main(): Bool is
+        return lt(9, 3);
+    end;
+end module body.

@@ -1,0 +1,9 @@
+module body EqGate is
+    function gate(x: Int64, y: Int64): Bool is
+        return (x = y);
+    end;
+
+    function main(): Bool is
+        return gate(8, 8);
+    end;
+end module body.

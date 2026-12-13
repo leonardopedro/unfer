@@ -454,6 +454,19 @@ for replay in check-deltanet-conversion check-deltanet-fold-mm0; do
     fi
 done
 echo "  ok: MM0 replays (conversion witness + bounded folds) agree with the U-SMK theory"
+# UL7b.3's admission loop: a candidate module is packaged only when
+# `logos iso-ocaml` admits it with a complete witness, and the plan
+# `avm-pkg build --plan --for` builds it under is keyed by the comparison's own
+# digest, so the packaged cell is the compared net. The one-operator mutation,
+# the swapped-argument candidate and the out-of-fragment subject must all be
+# refused before anything is compiled. Needs `avm-pkg`, the Austral compiler
+# and `cps2cell` from `../australVM`; the script names the build command when
+# one is missing.
+if ! python3 scripts/check-synthesis-verify; then
+    echo "  error: the UL7b.3 synthesis-verify loop admitted or packaged a candidate it must refuse." >&2
+    exit 1
+fi
+echo "  ok: synthesis-verify loop (admission by witness, package keyed by the verified digest, mutation/swapped/fragment refusals)"
 echo "  ok: ocaml2coreir + logos iso-ocaml (witness, mutation, swapped argument, list carrier + bounded fold, fragment refusals)"
 
 echo "[check-ultrafinitist-usmk] all checks passed"

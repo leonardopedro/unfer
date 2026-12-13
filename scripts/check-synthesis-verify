@@ -1,0 +1,448 @@
+#!/usr/bin/env python3
+"""check-synthesis-verify — the UL7b.3 admission loop, measured.
+
+The plan's UL7b.3 item is an *untrusted synthesis-verify loop*: a candidate
+AustralVM module may have been written by anything (in practice an LLM), and it
+becomes a package only if the DeltaNet comparison admits it. The generator is
+deliberately absent from this script — the candidates are files on disk, and
+this is the gate they have to pass. What is measured here is the TCB boundary
+itself:
+
+  1. **Admission.** `logos iso-ocaml` compares the Why3-side subject against the
+     candidate and must report `equivalent: true`, `verified: true`, an empty
+     `not_lowered` list, and a *complete* witness: a bijection over the wires
+     that covers every port (each parameter, and the result). A missing pair, a
+     duplicated right-hand index, or `witness: null` refuses the candidate —
+     `verified` is not taken on its own word (`witness_selftest` below feeds the
+     checker synthetic reports that must fail).
+  2. **Packaging.** Only an admitted candidate is compiled, and it is built
+     through `avm-pkg build --plan --for`, whose derivation identity is the
+     comparison's own digest (`unf_hash_ml`, the Why3-side net hash). The loop
+     asserts the built cell's `drv_hash` equals the id `avm-pkg drv-hash`
+     resolves from that plan, hydrates the cell back out of the store
+     byte-identically, and executes it under `avm-pkg load --exec`, checking the
+     returned word against the manifest.
+  3. **Refusal.** A one-operator mutation and a swapped-argument candidate must
+     be refused with `logos` exit 1 (different) and never reach the compiler; a
+     subject outside the OCaml-DN fragment must be exit 2 (could not compare),
+     which the loop reports as unmeasured rather than as a pass. A digest that
+     drifts after admission is caught by recomputing it, and a tampered plan is
+     shown to resolve a different derivation id.
+
+Scope, measured rather than assumed: the executable candidates are helper-free
+(constant and comparison bodies). A cell that does arithmetic imports
+`Austral.Pervasive::trappingAdd/Subtract/Multiply`, and one that uses an
+if-expression imports `__if_expr`; `avm-pkg load` refuses both on this host
+with `unresolved symbol ... (the runtime table has 0)`, so those candidates are
+admission-only here. That gap is stated, not skipped silently.
+
+Usage: scripts/check-synthesis-verify [--json]
+Exit: 0 every expectation met; 1 a violated expectation; 2 a tool is missing.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+UNFER = os.path.dirname(HERE)
+FIXTURES = os.path.join(UNFER, "logos", "testdata", "synthesis")
+AUSTRALVM = os.path.abspath(os.path.join(UNFER, os.pardir, "australVM"))
+
+# A test-only signing seed. It is a constant because a package's signature must
+# be reproducible in a check; it is not a secret and nothing persists it.
+SEED = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+
+failures = []
+
+
+def ok(msg):
+    print("  [ok] " + msg)
+
+
+def fail(msg):
+    failures.append(msg)
+    print("  [fail] " + msg)
+
+
+def pick(name, env, paths, hint):
+    value = os.environ.get(env)
+    if value:
+        return value
+    for path in paths:
+        if path and os.access(path, os.X_OK):
+            return path
+    print("check-synthesis-verify: %s not found.\n  %s" % (name, hint), file=sys.stderr)
+    sys.exit(2)
+
+
+def run(cmd, env=None, cwd=None):
+    proc = subprocess.run(
+        cmd,
+        env=env,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+# --- the witness checker ----------------------------------------------------
+
+
+def port_indices(ports):
+    """The wire indices the witness has to cover.
+
+    `logos iso-ocaml --json` reports ports as `p0:Int64`, `p1:Int64`, and
+    `result:Bool`; the net is laid out parameters first, so the result's wire
+    index is the parameter count. Anything else is a port vocabulary the loop
+    does not know, and it refuses rather than guessing.
+    """
+    params = []
+    has_result = False
+    for port in ports:
+        head = port.split(":", 1)[0]
+        if head == "result":
+            has_result = True
+        elif head.startswith("p") and head[1:].isdigit():
+            params.append(int(head[1:]))
+        else:
+            return None
+    if not has_result or params != list(range(len(params))):
+        return None
+    return set(params) | {len(params)}
+
+
+def witness_verdict(report):
+    """('admit'|'refuse', reason) for one `logos iso-ocaml --json` report."""
+    if not report.get("equivalent"):
+        return "refuse", "not equivalent"
+    if not report.get("verified"):
+        return "refuse", "the comparison is not verified"
+    skipped = report.get("not_lowered") or []
+    if skipped:
+        names = ", ".join(s.get("name") or "<unnamed>" for s in skipped)
+        return "refuse", "definitions outside the fragment: " + names
+    required = port_indices(report.get("ports") or [])
+    if required is None:
+        return "refuse", "unknown port vocabulary: %r" % (report.get("ports"),)
+    pairs = report.get("witness")
+    if not pairs:
+        return "refuse", "no witness"
+    lefts = [p[0] for p in pairs]
+    rights = [p[1] for p in pairs]
+    if len(set(lefts)) != len(lefts) or len(set(rights)) != len(rights):
+        return "refuse", "the witness is not a bijection"
+    if set(lefts) != set(rights):
+        return "refuse", "the witness maps two different wire sets"
+    missing = sorted(required - set(lefts))
+    if missing:
+        return "refuse", "the witness does not cover wires %s" % (missing,)
+    if report.get("unf_hash_ml") != report.get("unf_hash_austral"):
+        return "refuse", "equal nets with different digests"
+    return "admit", "equivalent with a complete witness over %s" % (
+        ",".join(report["ports"]),
+    )
+
+
+def witness_selftest():
+    """The checker must refuse the reports a broken comparison could produce."""
+    good = {
+        "equivalent": True,
+        "verified": True,
+        "not_lowered": [],
+        "ports": ["p0:Int64", "p1:Int64", "result:Bool"],
+        "witness": [[0, 0], [2, 2], [1, 1]],
+        "unf_hash_ml": "aa",
+        "unf_hash_austral": "aa",
+    }
+    cases = [
+        ("a complete witness is admitted", good, "admit"),
+        ("`witness: null` is refused", dict(good, witness=None), "refuse"),
+        ("a dropped pair is refused", dict(good, witness=[[0, 0], [2, 2]]), "refuse"),
+        ("a duplicated right index is refused",
+         dict(good, witness=[[0, 0], [2, 0], [1, 1]]), "refuse"),
+        ("a non-identity, still-bijective witness is admitted",
+         dict(good, witness=[[0, 1], [2, 2], [1, 0]]), "admit"),
+        ("`verified: false` is refused", dict(good, verified=False), "refuse"),
+        ("a `not_lowered` definition is refused",
+         dict(good, not_lowered=[{"name": "helper", "reason": "outside"}]), "refuse"),
+        ("equal nets with different digests are refused",
+         dict(good, unf_hash_austral="bb"), "refuse"),
+        ("an unknown port name is refused",
+         dict(good, ports=["a:Int64", "result:Bool"]), "refuse"),
+    ]
+    bad = []
+    for name, report, want in cases:
+        got, why = witness_verdict(report)
+        if got != want:
+            bad.append("%s: expected %s, got %s (%s)" % (name, want, got, why))
+    if bad:
+        for line in bad:
+            fail("witness self-test: " + line)
+        return
+    ok("witness self-test: %d synthetic reports judged as specified (%d refused)"
+       % (len(cases), sum(1 for _, _, want in cases if want == "refuse")))
+
+
+# --- the loop ---------------------------------------------------------------
+
+
+def main():
+    as_json = "--json" in sys.argv[1:]
+
+    # An installed `logos` may predate `iso-ocaml` (a release build from before
+    # the subcommand landed did), so the capability is probed rather than
+    # assumed from the path: a stale binary must not be read as "the bridge is
+    # missing".
+    logos = os.environ.get("LOGOS")
+    if not logos:
+        for candidate in (os.path.join(UNFER, "target", "release", "logos"),
+                          os.path.join(UNFER, "target", "debug", "logos")):
+            if not os.access(candidate, os.X_OK):
+                continue
+            _, _, err = run([candidate, "iso-ocaml"])
+            if "Unknown subcommand" not in err:
+                logos = candidate
+                break
+    if not logos:
+        print("check-synthesis-verify: no `logos` with the `iso-ocaml` subcommand.\n"
+              "  Build one with `cargo build -p logos` in %s." % UNFER, file=sys.stderr)
+        sys.exit(2)
+
+    pkg = pick(
+        "avm-pkg",
+        "AVM_PKG",
+        [os.path.join(AUSTRALVM, "safestos", "pkg", "target", "release", "avm-pkg"),
+         os.path.join(AUSTRALVM, "safestos", "pkg", "target", "debug", "avm-pkg")],
+        "build it with `cargo build` in ../australVM/safestos/pkg.",
+    )
+    austral = pick(
+        "austral",
+        "AVM_AUSTRAL",
+        [os.path.join(AUSTRALVM, "austral")],
+        "build it with `make` in ../australVM.",
+    )
+    cps2cell = pick(
+        "cps2cell",
+        "AVM_CPS2CELL",
+        [os.path.join(AUSTRALVM, "safestos", "cranelift", "target", "release", "cps2cell"),
+         os.path.join(AUSTRALVM, "safestos", "cranelift", "target", "debug", "cps2cell")],
+        "build it with `cargo build --release` in ../australVM/safestos/cranelift.",
+    )
+
+    work = os.environ.get("AVM_SYNTH_WORK") or tempfile.mkdtemp(prefix="avm-synth-")
+    os.makedirs(work, exist_ok=True)
+    store = os.path.join(work, "store")
+    prefix = os.path.join(work, "prefix")
+    cells = os.path.join(work, "cells")
+    os.makedirs(cells, exist_ok=True)
+
+    env = dict(os.environ)
+    env["AVM_AUSTRAL"] = austral
+    env["AVM_CPS2CELL"] = cps2cell
+    # The compiler loads the Cranelift bridge from the repository root.
+    env["LD_LIBRARY_PATH"] = AUSTRALVM + (
+        ":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else ""
+    )
+
+    machine = os.uname().machine
+    exec_image = os.path.join(work, "exec-image")
+    if not os.access(exec_image, os.X_OK):
+        source = ("exec-image-aarch64.rs" if machine == "aarch64" else "exec-image.rs")
+        source = os.path.join(AUSTRALVM, "examples", "nix-pkg", source)
+        if not os.path.exists(source):
+            print("check-synthesis-verify: no executor for %s (%s)" % (machine, source),
+                  file=sys.stderr)
+            sys.exit(2)
+        code, _, err = run(["rustc", "-O", "-o", exec_image, source])
+        if code != 0:
+            print("check-synthesis-verify: rustc failed on %s:\n%s" % (source, err),
+                  file=sys.stderr)
+            sys.exit(2)
+
+    code, out, err = run([pkg, "--store", store, "--prefix", prefix, "init"])
+    if code != 0:
+        print("check-synthesis-verify: `avm-pkg init` failed: %s%s" % (out, err),
+              file=sys.stderr)
+        sys.exit(2)
+
+    with open(os.path.join(FIXTURES, "candidates.json"), encoding="utf-8") as fh:
+        manifest = json.load(fh)["candidates"]
+
+    print("== admission (logos iso-ocaml: the comparison is the gate)")
+    witness_selftest()
+
+    admitted = []
+    for cand in manifest:
+        ml = os.path.join(FIXTURES, cand["ml"])
+        aum = os.path.join(FIXTURES, cand["austral"])
+        code, out, err = run([logos, "iso-ocaml", ml, aum,
+                              "--entry", cand["entry"], "--json"])
+        try:
+            report = json.loads(out)
+        except ValueError:
+            report = {}
+        # A parseable report explains its own refusal; only an unparseable one
+        # has to be described by the front end's stderr.
+        verdict, why = witness_verdict(report) if report else ("refuse", err.strip())
+
+        if cand["expect"] == "admit":
+            if verdict == "admit":
+                ok("%s: %s (digest %s)" % (cand["name"], why, report["unf_hash_ml"]))
+                admitted.append((cand, report["unf_hash_ml"], report["unf_hash_austral"]))
+            else:
+                fail("%s: expected admission, refused: %s" % (cand["name"], why))
+        else:
+            if code != cand["exit"]:
+                fail("%s: expected exit %d, got %d (%s)"
+                     % (cand["name"], cand["exit"], code, (err or why).strip()[:200]))
+            elif verdict == "admit":
+                fail("%s: expected refusal, admitted with %s" % (cand["name"], why))
+            elif code == 2:
+                ok("%s: could not compare (exit 2) — unmeasured, not a verdict: %s"
+                   % (cand["name"], (err or why).strip()[:160]))
+            else:
+                ok("%s: different (exit 1), so nothing is packaged: %s"
+                   % (cand["name"], why))
+
+    print("== packaging (avm-pkg build --plan --for, keyed by the verified digest)")
+    for cand, digest, _ in admitted:
+        name = cand["name"]
+        plan = os.path.join(work, name + ".plan.json")
+        with open(plan, "w", encoding="utf-8") as fh:
+            json.dump({"derivations": [{
+                "name": name,
+                "version": "1.0.0",
+                "builder_symbol": "austral.translate",
+                "dependencies": [],
+                # The verified Why3-side net digest. `--for` names the
+                # derivation; the loop checks the cell really is it.
+                "sources": [digest],
+                "env_vars": [],
+                "totality": "proven",
+            }]}, fh, indent=1)
+
+        aum = os.path.join(FIXTURES, cand["austral"])
+        cell = os.path.join(cells, name + ".avm")
+        code, out, err = run([pkg, "--store", store, "build", aum,
+                              "--plan", plan, "--for", name,
+                              "--name", name, "--version", "1.0.0",
+                              "--sign", SEED, "-o", cell], env=env)
+        if code != 0:
+            fail("%s: build refused: %s" % (name, (out + err).strip()[-400:]))
+            continue
+        built = json.loads(out)
+
+        code, out, _ = run([pkg, "drv-hash", plan, name])
+        resolved = json.loads(out)["target"] if code == 0 else None
+        if resolved != built.get("drv_hash"):
+            fail("%s: the cell's drv_hash %s is not the id the plan resolves (%s)"
+                 % (name, built.get("drv_hash"), resolved))
+            continue
+
+        identity = built["identity"]
+        code, _, err = run([pkg, "--store", store, "get", identity,
+                            "-o", os.path.join(work, name + ".hydrated.avm")])
+        if code != 0:
+            fail("%s: hydrate failed: %s" % (name, err.strip()))
+            continue
+        with open(cell, "rb") as fh:
+            written = fh.read()
+        with open(os.path.join(work, name + ".hydrated.avm"), "rb") as fh:
+            hydrated = fh.read()
+        if written != hydrated:
+            fail("%s: the cell did not round-trip through the store" % name)
+            continue
+        ok("%s: drv_hash %s, %d bytes, hydrated byte-identically (totality: %s)"
+           % (name, built["drv_hash"][:16] + "...", len(written), built.get("totality")))
+
+        code, out, err = run([pkg, "--store", store, "load", cell,
+                              "--policy", os.path.join(AUSTRALVM, "safestos", "pkg",
+                                                      "policies", "allow.cedar"),
+                              "--base", "0x10000000",
+                              "--exec", exec_image], env=env)
+        if code != 0:
+            fail("%s: load --exec refused: %s" % (name, (out + err).strip()[-400:]))
+            continue
+        report = json.loads(out)
+        word = None
+        for token in report.get("stdout", "").split():
+            if token.startswith("x0="):
+                word = int(token[3:], 0)
+        if word is None:
+            fail("%s: no x0 in %r" % (name, report.get("stdout")))
+        elif word != cand["exec_value"]:
+            fail("%s: executed to %d, the manifest says %d"
+                 % (name, word, cand["exec_value"]))
+        else:
+            ok("%s: load --exec returned x0=%d (the manifest's value)" % (name, word))
+
+    print("== controls (the digest is load-bearing, and drift is caught)")
+    # (1) A post-admission edit must change the digest, so a loop that
+    #     re-derives it at packaging time cannot package the edited bytes.
+    cand, digest, admitted_austral = admitted[0]
+    drifted = os.path.join(work, "drifted.aum")
+    with open(os.path.join(FIXTURES, cand["austral"]), encoding="utf-8") as fh:
+        text = fh.read()
+    with open(drifted, "w", encoding="utf-8") as fh:
+        fh.write(text.replace("x = y", "x < y"))
+    code, out, err = run([logos, "iso-ocaml", os.path.join(FIXTURES, cand["ml"]),
+                          drifted, "--entry", cand["entry"], "--json"])
+    report = json.loads(out) if out.strip().startswith("{") else {}
+    edited = report.get("unf_hash_austral")
+    verdict, why = witness_verdict(report) if report else ("refuse", err.strip())
+    if edited is None:
+        fail("drift control: the edited candidate did not compare at all")
+    elif edited == admitted_austral:
+        fail("drift control: an edited body kept the same candidate digest")
+    elif code == 0 or verdict == "admit":
+        fail("drift control: the edited candidate was still admitted")
+    else:
+        ok("drift control: one operator after admission moves the candidate's "
+           "digest (%s... -> %s...) and re-admission refuses (exit %d: %s)"
+           % (admitted_austral[:12], edited[:12], code, why))
+
+    # (2) A tampered plan resolves a different derivation id, so the loop's
+    #     `drv_hash == drv-hash(plan, name)` assertion refuses the build.
+    name = cand["name"]
+    plan = os.path.join(work, name + ".plan.json")
+    with open(plan, encoding="utf-8") as fh:
+        tampered = json.load(fh)
+    tampered["derivations"][0]["sources"] = ["0" * 64]
+    bad_plan = os.path.join(work, name + ".tampered.json")
+    with open(bad_plan, "w", encoding="utf-8") as fh:
+        json.dump(tampered, fh)
+    code, out, err = run([pkg, "drv-hash", plan, name])
+    good_id = json.loads(out)["target"] if code == 0 else None
+    code, out, err = run([pkg, "drv-hash", bad_plan, name])
+    bad_id = json.loads(out)["target"] if code == 0 else None
+    if good_id and bad_id and good_id != bad_id:
+        ok("plan-tamper control: replacing the pinned digest changes the derivation "
+           "id (%s... -> %s...)" % (good_id[:12], bad_id[:12]))
+    else:
+        fail("plan-tamper control: a tampered plan resolved the same id (%s, %s)"
+             % (good_id, bad_id))
+
+    if as_json:
+        print(json.dumps({
+            "admitted": [c["name"] for c, *_ in admitted],
+            "refused": [c["name"] for c in manifest if c["expect"] == "refuse"],
+            "failures": failures,
+        }))
+
+    print()
+    if failures:
+        print("check-synthesis-verify: %d failure(s)" % len(failures))
+        return 1
+    print("check-synthesis-verify: %d admitted and packaged, %d refused, "
+          "controls hold (work: %s)"
+          % (len(admitted), len(manifest) - len(admitted), work))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

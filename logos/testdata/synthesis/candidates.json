@@ -1,0 +1,50 @@
+{
+ "comment": "UL7b.3 synthesis-verify loop candidates. Each pair is one untrusted translation: `ml` is the Why3-side subject (what `why3 extract --driver unfer_ocaml` emits in this workspace's Phase 1 baseline), `austral` is a candidate port that nobody generated from it. `expect` is the loop's verdict, not a claim about who wrote the candidate.",
+ "candidates": [
+  {
+   "name": "eq_gate",
+   "ml": "eq_gate.ml",
+   "austral": "EqGate.aum",
+   "entry": "gate",
+   "expect": "admit",
+   "exec_value": 1,
+   "note": "`gate x y = x = y`, `main` calls `gate(8, 8)`, so a packaged cell must execute to 1."
+  },
+  {
+   "name": "lt_gate",
+   "ml": "lt_gate.ml",
+   "austral": "LtGate.aum",
+   "entry": "lt",
+   "expect": "admit",
+   "exec_value": 0,
+   "note": "`lt x y = x < y`, `main` calls `lt(9, 3)`, so the cell must execute to 0 — a second admitted candidate with the other verdict, so a loop that always reads 1 fails."
+  },
+  {
+   "name": "eq_gate_mutant",
+   "ml": "eq_gate.ml",
+   "austral": "EqGateMutant.aum",
+   "entry": "gate",
+   "expect": "refuse",
+   "exit": 1,
+   "note": "one operator: `=` -> `<=`. Still linear, still in the fragment, so the refusal is the comparison's (exit 1) and not the front end's (exit 2)."
+  },
+  {
+   "name": "lt_gate_swapped",
+   "ml": "lt_gate.ml",
+   "austral": "LtGateSwapped.aum",
+   "entry": "lt",
+   "expect": "refuse",
+   "exit": 1,
+   "note": "the arguments swapped in the body (`y < x`), which `=`-shaped candidates cannot detect and `<` can."
+  },
+  {
+   "name": "out_of_fragment",
+   "ml": "loop.ml",
+   "austral": "Loop.aum",
+   "entry": "gate",
+   "expect": "refuse",
+   "exit": 2,
+   "note": "the Why3-side subject uses a `ref` and a `while`, which `ocaml2coreir` refuses: the loop must not read a refusal to compare as a verdict about the candidate."
+  }
+ ]
+}
