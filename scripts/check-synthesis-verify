@@ -46,7 +46,12 @@ for exactly those and prints it with `--stubs`; the loop passes that table to
 resolved set is the executor's claim rather than a second copy of the offsets
 here. Both host executors (`exec-image.rs`, `exec-image-aarch64.rs`) map the
 same names and trap Int64 overflow; a Float64 cell is executed like any other
-and its result is checked as bits as well as as an integer word.
+and its result is checked as bits as well as as an integer word. The loop runs
+the host's stub page directly and, when `qemu-x86_64` is on `PATH`, the x86_64
+page through it too (static musl build, no x86_64 libc needed) —
+execution is what caught the comparison bodies that never loaded their operands,
+which byte comparison against `llvm-mc` had called correct. Without an emulator
+that half is printed as unmeasured, never as a pass.
 
 Usage: scripts/check-synthesis-verify [--json] [--generate [N]]
 Exit: 0 every expectation met; 1 a violated expectation; 2 a tool is missing.
@@ -55,6 +60,7 @@ Exit: 0 every expectation met; 1 a violated expectation; 2 a tool is missing.
 import json
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -92,9 +98,9 @@ def pick(name, env, paths, hint):
     sys.exit(2)
 
 
-def run(cmd, env=None, cwd=None):
+def run(cmd, env=None, cwd=None, prefix=()):
     proc = subprocess.run(
-        cmd,
+        list(prefix) + cmd,
         env=env,
         cwd=cwd,
         stdout=subprocess.PIPE,
@@ -258,11 +264,12 @@ STUB_CASES = [
 ]
 
 
-def stub_selftest(exec_image):
+def stub_selftest(exec_image, prefix=(), host=""):
     trapped = computed = 0
     for symbol, args, expected in STUB_CASES:
-        code, out, err = run([exec_image, "--selftest", symbol] + [str(a) for a in args])
-        label = "%s(%s)" % (symbol.split("::")[-1], ", ".join(str(a) for a in args))
+        code, out, err = run([exec_image, "--selftest", symbol] + [str(a) for a in args],
+                             prefix=prefix)
+        label = host + "%s(%s)" % (symbol.split("::")[-1], ", ".join(str(a) for a in args))
         if expected is None:
             if code == -5:  # SIGTRAP, i.e. `brk #1` in the stub
                 trapped += 1
@@ -282,8 +289,39 @@ def stub_selftest(exec_image):
                 fail("stub %s: computed %r, expected %d" % (label, word, expected))
     if trapped + computed != len(STUB_CASES):
         return
-    ok("stub bodies: %d in-range results (integer and Float64) and %d overflow traps"
-       % (computed, trapped))
+    ok("%sstub bodies: %d in-range results (integer and Float64) and %d overflow traps"
+       % (host, computed, trapped))
+
+
+def stub_selftest_x86(work):
+    """The other host's stub page, executed under emulation when that is possible.
+
+    The AArch64 host cannot run x86_64 code natively, and a page nobody runs is a
+    page nobody has checked: the comparison bodies here shipped correct-looking
+    bytes that never loaded their operands, which only execution exposed. So this
+    runs the same 21 cases against `exec-image.rs` whenever it can, and says so
+    when it cannot rather than letting silence read as a pass.
+    """
+    qemu = shutil.which("qemu-x86_64")
+    if os.uname().machine == "x86_64" or not qemu:
+        print("  note: x86_64 stub page not executed on this host (%s); its traps are "
+              "unmeasured here." % ("no qemu-x86_64" if not qemu else "this is x86_64"))
+        return
+    image = os.path.join(work, "exec-image-x86_64")
+    if not os.access(image, os.X_OK):
+        source = os.path.join(AUSTRALVM, "examples", "nix-pkg", "exec-image.rs")
+        # A static musl build: the host has no x86_64 libc to link or load.
+        code, _, err = run([
+            "rustc", "--target", "x86_64-unknown-linux-musl", "-O",
+            "-C", "linker=rust-lld", "-C", "link-self-contained=yes",
+            "-o", image, source,
+        ])
+        if code != 0:
+            first = err.strip().splitlines()[0] if err.strip() else "rustc failed"
+            print("  note: could not build the x86_64 executor (%s); its traps are "
+                  "unmeasured here." % first[:160])
+            return
+    stub_selftest(image, prefix=(qemu,), host="x86_64 via qemu: ")
 
 
 # --- the generator ----------------------------------------------------------
@@ -528,6 +566,7 @@ def main():
               % os.path.basename(exec_image))
     if stub_resolves:
         stub_selftest(exec_image)
+        stub_selftest_x86(work)
 
     print("== packaging (avm-pkg build --plan --for, keyed by the verified digest)")
     for cand, digest, _ in admitted:

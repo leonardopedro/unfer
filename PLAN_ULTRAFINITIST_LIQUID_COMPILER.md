@@ -1061,12 +1061,21 @@ recognizer have **landed** (`UL4b`).
        [examples/nix-pkg/exec-image.rs](../australVM/examples/nix-pkg/exec-image.rs) (x86_64) now maps
        the same table — same names, same bodies, `jo` → `int3` instead of `bcs` → `brk #1` — and has
        the same `--stubs`/`--selftest` modes; its first five offsets are unchanged, so `run.sh`'s and
-       `multi-cell.sh`'s existing `--resolve` lines keep pointing at the right code. **That half is
-       compiled and byte-checked but not run**: this host is AArch64, there is no `qemu-x86_64`, and
-       each hand-encoded body was instead compared byte-for-byte against `llvm-mc -triple=x86_64`
-       assembling the intended instructions (14/14 identical), with `rustc --target
-       x86_64-unknown-linux-gnu --emit=metadata` type-checking the module. Execution of the x86 stub
-       page remains unmeasured here.
+       `multi-cell.sh`'s existing `--resolve` lines keep pointing at the right code. That page is now
+       **executed**, not merely assembled: with `qemu-x86_64` 11.0.3 (unpacked from the archive under
+       `/tmp`, no system install) and a static musl build
+       (`rustc --target x86_64-unknown-linux-musl -C linker=rust-lld -C link-self-contained=yes`,
+       because the host has no x86_64 libc), all `21` `--selftest` cases pass on x86_64 as well —
+       `17` in-range results and `4` `SIGTRAP` overflow traps — so the two hosts are now measured
+       against the same table. Executing it was what found the one real defect: the six comparison
+       bodies ran `ucomisd` on `xmm0`/`xmm1` without first loading them from the CPS argument registers,
+       so `lt(1.5, 2.5)` returned `0` while `le`/`ge`/`eq`/`ne` matched their expected answers only
+       because the registers happened to be zero; the bodies now begin `movq xmm0, rdi; movq xmm1, rsi`
+       (as `exec-image-aarch64.rs` already did with `fmov d0, x0`) and all six disagree correctly.
+       `scripts/check-synthesis-verify` runs that page through `qemu-x86_64` whenever it is on `PATH`
+       and prints it as unmeasured, not as a pass, when it is not. What is still not measured is a
+       real x86_64 *cell* (`load --exec`): `cps2cell` is a host-target code generator and there is no
+       x86_64 build of the Cranelift bridge here, so the x86 evidence covers the stub page.
      - **Refusals**: the one-operator mutation (`=` → `<=`), the swapped-argument pair
        (`y < x`, which an `=`-shaped candidate could not detect) and the Float64 `*` → `+` candidate
        exit `1`, so nothing about them ever reaches the compiler; so does the **declared mismatch**
