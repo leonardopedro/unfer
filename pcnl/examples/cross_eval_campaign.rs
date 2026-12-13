@@ -78,6 +78,9 @@ const QUANT_CELLS: [(&str, u8, bool); 3] = [
     ("int4", 4, false),
     ("int4+radius", 4, true),
 ];
+// Stage 21 (declared 2026-12-13l): the two cells scored on one shared item set. One
+// training pass serves both; only the weights differ, never the items.
+const PAIRED_CELLS: [(&str, u8); 2] = [("fp32", 0), ("int4", 4)];
 
 fn dev() -> Device {
     Device::Cpu
@@ -178,6 +181,17 @@ fn lmean(v: &[f64]) -> f64 {
     v.iter().sum::<f64>() / v.len().max(1) as f64
 }
 
+/// Stage 21 (declared 2026-12-13l): one item of the shared plan — the row, the judge,
+/// the slate of proposed answers and the answer that judge picked. Every cell reads the
+/// same slot, so a per-item loss difference belongs to the served weights.
+#[derive(Clone, Debug)]
+struct PairedSlot {
+    row: usize,
+    judge: usize,
+    answers: Vec<usize>,
+    chosen: usize,
+}
+
 /// One preference arm on a weak base: every number Stage 13 and Stage 14 report.
 struct PrefArm {
     base_acc: f64,
@@ -217,6 +231,10 @@ struct PrefArm {
     // over the three members. Zero on a cell that does not quantize.
     quant_rel: f64,
     quant_rho: f64,
+    // Stage 21 (declared 2026-12-13l): each fitted map's loss on every scored item, in item
+    // order. Two cells on one shared plan produce parallel vectors.
+    cont_test_losses: Vec<f64>,
+    conf_test_losses: Vec<f64>,
 }
 
 struct FamilyReading {
@@ -323,6 +341,13 @@ struct FamilyReading {
     // Stage 20 (declared 2026-12-13k): the split-row arm at each serving cell, in
     // `QUANT_CELLS` order.
     quant: Vec<(&'static str, PrefArm)>,
+    // Stage 21 (declared 2026-12-13l): the two serving cells scored on one shared item
+    // set, in `PAIRED_CELLS` order, the per-item **logit-map** loss difference (second
+    // minus first), and the content-map difference, which the correction declares exactly
+    // zero because the content feature reads no served weight.
+    paired: Vec<(&'static str, PrefArm)>,
+    paired_diff: Vec<f64>,
+    paired_cont_diff: Vec<f64>,
     // Stage 17's premise: each member's accuracy on the third of the fit rows it trained on.
     strong_own: Vec<f64>,
 }
@@ -909,12 +934,52 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         }
         (conf, cont, cont_labels)
     };
+    // Stage 21 (declared 2026-12-13l): build items from a fixed plan. The slot fixes the
+    // slate of answers and the judge's choice; the cell supplies only its own logits.
+    let items_from_plan = |probs: &Vec<Vec<Vec<f64>>>,
+                           x: &[f32],
+                           plan: &[PairedSlot]|
+     -> (Vec<PreferenceItem>, Vec<PreferenceItem>, Vec<Vec<usize>>) {
+        let mut conf: Vec<PreferenceItem> = Vec::with_capacity(plan.len());
+        let mut cont: Vec<PreferenceItem> = Vec::with_capacity(plan.len());
+        let mut cont_labels: Vec<Vec<usize>> = Vec::with_capacity(plan.len());
+        for slot in plan {
+            let k = slot.judge;
+            let r = slot.row;
+            let cands: Vec<usize> = (0..MEMBERS).filter(|j| *j != k).collect();
+            let z: Vec<f64> = cands
+                .iter()
+                .map(|j| safe_logit(probs[*j][r][slot.answers[*j]]))
+                .collect();
+            let w: Vec<f64> = cands
+                .iter()
+                .map(|j| probs[k][r][slot.answers[*j]].max(0.0))
+                .collect();
+            if w.iter().sum::<f64>() <= 0.0 {
+                continue;
+            }
+            let cv: Vec<f64> = cands
+                .iter()
+                .map(|j| content_feature(x, r, slot.answers[*j]))
+                .collect();
+            conf.push((z, slot.chosen));
+            cont.push((cv, slot.chosen));
+            cont_labels.push(cands.iter().map(|j| slot.answers[*j]).collect());
+        }
+        (conf, cont, cont_labels)
+    };
     // Stage 13 (declared 2026-12-13e) and Stage 14 (declared 2026-12-13f) share one arm
     // builder and differ only in the member budget: 10 refinement steps in Stage 13,
     // none in Stage 14, so Stage 14's members are the weak bases themselves.
     // Stage 16 splits the builder so another arm can supply its own member weights; Stage 17
     // does exactly that. Everything after the weights is shared.
-    let arm_from = |thetas: Vec<Vec<f32>>, base_acc: f64, seed: u64| -> PrefArm {
+    // Stage 21 adds `plan`: when it is `Some`, the fit and test items come from that plan
+    // instead of a fresh draw, so two cells can be compared item by item.
+    let arm_from = |thetas: Vec<Vec<f32>>,
+                    base_acc: f64,
+                    seed: u64,
+                    plan: Option<(&[PairedSlot], &[PairedSlot])>|
+     -> PrefArm {
         let p_fit: Vec<Vec<Vec<f64>>> = thetas
             .iter()
             .map(|t| head.proba_rows(t, x_fit, n_fit).expect("weak fit probs"))
@@ -925,14 +990,27 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             .collect();
         let member_acc = lmean(&p_fit.iter().map(|p| acc_of(p, y_fit)).collect::<Vec<f64>>());
         let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
-        let (conf_items, cont_items, cont_labels) =
-            draw_items(&p_fit, x_fit, n_fit, FIT_DRAWS, &mut rng);
-        let (conf_test, cont_test, _) = draw_items(&p_test, x_test, n_test, GATE_SETS, &mut rng);
+        let (conf_items, cont_items, cont_labels) = match plan {
+            Some((fit_plan, _)) => items_from_plan(&p_fit, x_fit, fit_plan),
+            None => draw_items(&p_fit, x_fit, n_fit, FIT_DRAWS, &mut rng),
+        };
+        let (conf_test, cont_test, _) = match plan {
+            Some((_, test_plan)) => items_from_plan(&p_test, x_test, test_plan),
+            None => draw_items(&p_test, x_test, n_test, GATE_SETS, &mut rng),
+        };
         let mut conf = Preference::new();
         let conf_train = conf.fit(&conf_items, 600, 0.05);
         let conf_untrained = Preference::new().nll(&conf_test);
         let conf_hold = conf.nll(&conf_test);
         let conf_agree = conf.agreement(&conf_test);
+        // Stage 21: the fitted map's loss on each scored item, in item order.
+        let conf_test_losses: Vec<f64> = conf_test
+            .iter()
+            .map(|(z, chosen)| {
+                let p = conf.prob(z);
+                -p.get(*chosen).copied().unwrap_or(0.0).max(1e-12).ln()
+            })
+            .collect();
         let conf_shuf_items: Vec<PreferenceItem> = conf_items
             .iter()
             .map(|(z, chosen)| (z.clone(), (chosen + 1) % z.len()))
@@ -944,6 +1022,14 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         let cont_untrained = Preference::new().nll(&cont_test);
         let cont_hold = cont.nll(&cont_test);
         let cont_agree = cont.agreement(&cont_test);
+        // Stage 21: the fitted map's loss on each scored item, in item order.
+        let cont_test_losses: Vec<f64> = cont_test
+            .iter()
+            .map(|(z, chosen)| {
+                let p = cont.prob(z);
+                -p.get(*chosen).copied().unwrap_or(0.0).max(1e-12).ln()
+            })
+            .collect();
         let cont_shuf_items: Vec<PreferenceItem> = cont_items
             .iter()
             .map(|(z, chosen)| (z.clone(), (chosen + 1) % z.len()))
@@ -1034,6 +1120,8 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             cont_test_items: cont_test,
             quant_rel: 0.0,
             quant_rho: 0.0,
+            cont_test_losses,
+            conf_test_losses,
         }
     };
 
@@ -1073,7 +1161,7 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
                 })
                 .collect::<Vec<f64>>(),
         );
-        arm_from(thetas, base_acc, seed)
+        arm_from(thetas, base_acc, seed, None)
     };
 
     // Stage 17 (declared 2026-12-13h): strong members, each trained on its own third of the
@@ -1113,7 +1201,7 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             thetas.push(t);
         }
         let premise = lmean(&own);
-        Ok((arm_from(thetas, premise, seed), own))
+        Ok((arm_from(thetas, premise, seed, None), own))
     };
 
     // Stage 19 (declared 2026-12-13j): strong members whose fit-row overlap is the only
@@ -1155,14 +1243,15 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             }
         }
         let seen_acc = seen / seen_n.max(1) as f64;
-        Ok(arm_from(thetas, seen_acc, seed))
+        Ok(arm_from(thetas, seen_acc, seed, None))
     };
 
     // Stage 20 (declared 2026-12-13k): Stage 19's `parts=3` members, trained once and then
     // quantized for serving. `bits == 0` is the fp32 control. The whole flat parameter
     // vector is one tensor, biases included, block `QUANT_BLOCK`; `radius` restores each
-    // member's own Frobenius norm after quantization.
-    let quant_arm = |bits: u8, radius: bool, seed: u64| -> Result<PrefArm, Box<dyn std::error::Error>> {
+    // member's own Frobenius norm after quantization. Stage 21 reuses the two builder steps
+    // (`split_thetas`, `serve`) so one training pass can serve two cells.
+    let split_thetas = || -> Result<Vec<Vec<f32>>, Box<dyn std::error::Error>> {
         let parts = MEMBERS;
         let mut raw: Vec<Vec<f32>> = Vec::with_capacity(MEMBERS);
         for k in 0..MEMBERS {
@@ -1185,28 +1274,31 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
                 None,
             ));
         }
+        Ok(raw)
+    };
+    let serve = |raw: &[Vec<f32>], bits: u8, radius: bool| -> (Vec<Vec<f32>>, f64, f64) {
+        if bits == 0 {
+            return (raw.to_vec(), 0.0, 0.0);
+        }
         let mut rel = 0.0f64;
         let mut rho = 0.0f64;
-        let thetas: Vec<Vec<f32>> = if bits == 0 {
-            raw
-        } else {
-            raw.iter()
-                .map(|t| {
-                    let q = quantize(t, QuantSpec::new(bits, QUANT_BLOCK));
-                    rel += q.rel_err;
-                    rho += q.rho;
-                    if radius {
-                        restore_radius(&q, frobenius(t))
-                    } else {
-                        q.values.clone()
-                    }
-                })
-                .collect()
-        };
-        if bits != 0 {
-            rel /= MEMBERS as f64;
-            rho /= MEMBERS as f64;
-        }
+        let thetas: Vec<Vec<f32>> = raw
+            .iter()
+            .map(|t| {
+                let q = quantize(t, QuantSpec::new(bits, QUANT_BLOCK));
+                rel += q.rel_err;
+                rho += q.rho;
+                if radius {
+                    restore_radius(&q, frobenius(t))
+                } else {
+                    q.values.clone()
+                }
+            })
+            .collect();
+        (thetas, rel / MEMBERS as f64, rho / MEMBERS as f64)
+    };
+    let seen_acc = |thetas: &[Vec<f32>]| -> Result<f64, Box<dyn std::error::Error>> {
+        let parts = MEMBERS;
         let mut seen = 0.0f64;
         let mut seen_n = 0usize;
         for k in 0..MEMBERS {
@@ -1223,7 +1315,13 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
                 }
             }
         }
-        let mut arm = arm_from(thetas, seen / seen_n.max(1) as f64, seed);
+        Ok(seen / seen_n.max(1) as f64)
+    };
+    let quant_arm = |bits: u8, radius: bool, seed: u64| -> Result<PrefArm, Box<dyn std::error::Error>> {
+        let raw = split_thetas()?;
+        let (thetas, rel, rho) = serve(&raw, bits, radius);
+        let acc = seen_acc(&thetas)?;
+        let mut arm = arm_from(thetas, acc, seed, None);
         arm.quant_rel = rel;
         arm.quant_rho = rho;
         Ok(arm)
@@ -1246,6 +1344,80 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
     let mut quant: Vec<(&'static str, PrefArm)> = Vec::with_capacity(QUANT_CELLS.len());
     for &(label, bits, radius) in QUANT_CELLS.iter() {
         quant.push((label, quant_arm(bits, radius, family ^ 0x1818)?));
+    }
+    // Stage 21 (declared 2026-12-13l): the same members trained once and served twice, both
+    // scored on one item plan drawn from the fp32 predictive with one seed.
+    let mut paired: Vec<(&'static str, PrefArm)> = Vec::with_capacity(PAIRED_CELLS.len());
+    let paired_diff: Vec<f64>;
+    let paired_cont_diff: Vec<f64>;
+    {
+        let raw = split_thetas()?;
+        let plan_of = |probs: &Vec<Vec<Vec<f64>>>,
+                       rows: usize,
+                       draws: usize,
+                       rng: &mut rand::rngs::StdRng|
+         -> Vec<PairedSlot> {
+            let mut plan: Vec<PairedSlot> = Vec::with_capacity(rows * draws * MEMBERS);
+            for r in 0..rows {
+                for _ in 0..draws {
+                    let answers: Vec<usize> =
+                        (0..MEMBERS).map(|j| sample(rng, &probs[j][r])).collect();
+                    for k in 0..MEMBERS {
+                        let cands: Vec<usize> = (0..MEMBERS).filter(|j| *j != k).collect();
+                        let w: Vec<f64> = cands
+                            .iter()
+                            .map(|j| probs[k][r][answers[*j]].max(0.0))
+                            .collect();
+                        let total: f64 = w.iter().sum();
+                        if total <= 0.0 {
+                            continue;
+                        }
+                        let q: Vec<f64> = w.iter().map(|v| v / total).collect();
+                        let chosen = sample(rng, &q);
+                        plan.push(PairedSlot {
+                            row: r,
+                            judge: k,
+                            answers: answers.clone(),
+                            chosen,
+                        });
+                    }
+                }
+            }
+            plan
+        };
+        let fp = serve(&raw, 0, false).0;
+        let fp_fit: Vec<Vec<Vec<f64>>> = fp
+            .iter()
+            .map(|t| head.proba_rows(t, x_fit, n_fit).expect("paired fit probs"))
+            .collect();
+        let fp_test: Vec<Vec<Vec<f64>>> = fp
+            .iter()
+            .map(|t| head.proba_rows(t, x_test, n_test).expect("paired test probs"))
+            .collect();
+        let mut rng = rand::rngs::StdRng::seed_from_u64(family ^ 0x2121);
+        let fit_plan = plan_of(&fp_fit, n_fit, FIT_DRAWS, &mut rng);
+        let test_plan = plan_of(&fp_test, n_test, GATE_SETS, &mut rng);
+        for &(label, bits) in PAIRED_CELLS.iter() {
+            let (thetas, rel, rho) = serve(&raw, bits, false);
+            let acc = seen_acc(&thetas)?;
+            let mut arm = arm_from(thetas, acc, family ^ 0x2121, Some((&fit_plan, &test_plan)));
+            arm.quant_rel = rel;
+            arm.quant_rho = rho;
+            paired.push((label, arm));
+        }
+        let n = paired
+            .iter()
+            .map(|(_, a)| a.cont_test_losses.len())
+            .min()
+            .unwrap_or(0);
+        // The gate's quantity: the logit map reads the served weights. The content map's
+        // difference is kept as the identity check the correction declares.
+        paired_diff = (0..n)
+            .map(|i| paired[1].1.conf_test_losses[i] - paired[0].1.conf_test_losses[i])
+            .collect();
+        paired_cont_diff = (0..n)
+            .map(|i| paired[1].1.cont_test_losses[i] - paired[0].1.cont_test_losses[i])
+            .collect();
     }
 
     // Stage 7g (declared 2026-12-12t): the joint "two or more correct" event from the
@@ -1629,6 +1801,9 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         sweep,
         overlap,
         quant,
+        paired,
+        paired_diff,
+        paired_cont_diff,
         strong_own,
 
         d_nll_bel,
@@ -2934,6 +3109,80 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if g20c_void { "VOID" } else { pass(g20c) }
     );
 
+    // Stage 21 (declared 2026-12-13l): the two serving cells on one shared item set.
+    let pcells: Vec<&'static str> = readings
+        .first()
+        .map(|r| r.paired.iter().map(|(l, _)| *l).collect())
+        .unwrap_or_default();
+    let pr_shape = readings.iter().all(|r| r.paired.len() == PAIRED_CELLS.len());
+    let mut pr_acc: Vec<Vec<f64>> = vec![Vec::new(); PAIRED_CELLS.len()];
+    let mut pr_tied: Vec<Vec<f64>> = vec![Vec::new(); PAIRED_CELLS.len()];
+    let mut pr_b: Vec<Vec<f64>> = vec![Vec::new(); PAIRED_CELLS.len()];
+    let mut pr_hold: Vec<Vec<f64>> = vec![Vec::new(); PAIRED_CELLS.len()];
+    let mut pr_fam_diff: Vec<f64> = Vec::new();
+    let mut diff_all: Vec<f64> = Vec::new();
+    let mut loss_a: Vec<f64> = Vec::new();
+    let mut loss_b: Vec<f64> = Vec::new();
+    let mut cont_diff_all: Vec<f64> = Vec::new();
+    if pr_shape {
+        for r in &readings {
+            for (i, (_, a)) in r.paired.iter().enumerate() {
+                pr_acc[i].push(a.base_acc);
+                pr_tied[i].push(a.cont_tied);
+                pr_b[i].push(a.cont_b);
+                pr_hold[i].push(a.cont_hold);
+            }
+            pr_fam_diff.push(lmean(&r.paired_diff));
+            diff_all.extend_from_slice(&r.paired_diff);
+            cont_diff_all.extend_from_slice(&r.paired_cont_diff);
+            loss_a.extend_from_slice(&r.paired[0].1.conf_test_losses);
+            loss_b.extend_from_slice(&r.paired[1].1.conf_test_losses);
+        }
+    }
+    let g21a = pr_shape
+        && pr_acc.iter().flatten().all(|a| *a >= 0.95)
+        && pr_tied.iter().flatten().all(|t| *t < 1.0);
+    let g21_void = !pr_shape || pr_tied.iter().flatten().any(|t| *t >= 1.0);
+    let paired_diff_se = mean_se(&diff_all);
+    let paired_fam_se = mean_se(&pr_fam_diff);
+    // The same two cells' losses read without the pairing: each cell's own spread over
+    // `sqrt(n)`, combined in quadrature. G21c asks what the pairing bought.
+    let unpaired = (mean_se(&loss_a).1.powi(2) + mean_se(&loss_b).1.powi(2)).sqrt();
+    let g21b = !g21_void && !gate(paired_diff_se, false);
+    let g21c = !g21_void && unpaired > 0.0 && paired_diff_se.1 <= 0.5 * unpaired;
+    let g21d = pr_shape && cont_diff_all.iter().all(|d| d.abs() < 1e-12);
+    println!(
+        "  Stage 21 shared items: G21a {} G21b {} G21c {} G21d {}",
+        pass(g21a),
+        if g21_void { "VOID" } else { pass(g21b) },
+        if g21_void { "VOID" } else { pass(g21c) },
+        pass(g21d)
+    );
+    println!(
+        "    paired logit diff int4-fp32 {:.5}±{:.5} over {} items | family {:.5}±{:.5} | unpaired ±{:.5}",
+        paired_diff_se.0,
+        paired_diff_se.1,
+        diff_all.len(),
+        paired_fam_se.0,
+        paired_fam_se.1,
+        unpaired
+    );
+    println!(
+        "    paired content diff (identity) {:.2e}±{:.2e}",
+        mean_se(&cont_diff_all).0,
+        mean_se(&cont_diff_all).1
+    );
+    for i in 0..pcells.len() {
+        println!(
+            "    {}: member acc {:.4}, tied {:.4}, b {:.3}, NLL {:.4}",
+            pcells[i],
+            mean_se(&pr_acc[i]).0,
+            mean_se(&pr_tied[i]).0,
+            mean_se(&pr_b[i]).0,
+            mean_se(&pr_hold[i]).0
+        );
+    }
+
     // Stage 7j: the curve, with its two gates recomputed from the per-family rows.
     let mut g9p = true;
     let mut g9q = true;
@@ -3625,6 +3874,80 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     writeln!(fq, "{verdict_quant}")?;
     println!("wrote logs/pcnl_hap_gates/preference_quant.ndjson");
+
+    // Stage 21 keeps its own log.
+    let mut fp = File::create("logs/pcnl_hap_gates/preference_paired.ndjson")?;
+    for r in &readings {
+        for (label, a) in &r.paired {
+            let row = serde_json::json!({
+                "kind": "PREF_PAIRED_ROW",
+                "family": r.family,
+                "members": MEMBERS,
+                "cell": label,
+                "bits": if *label == "fp32" { 0 } else { 4 },
+                "block": QUANT_BLOCK,
+                "member_steps": MEMBER_STEPS,
+                "member_accuracy": a.base_acc,
+                "quant_rel_err": a.quant_rel,
+                "cont_b": a.cont_b,
+                "cont_holdout_nll": a.cont_hold,
+                "cont_untrained_nll": a.cont_untrained,
+                "cont_agreement": a.cont_agree,
+                "cont_tied_share": a.cont_tied,
+                "cont_test_tied_share": a.cont_test_tied,
+                "scored_items": a.cont_test_losses.len(),
+                "mean_item_loss": lmean(&a.cont_test_losses),
+                "mean_logit_item_loss": lmean(&a.conf_test_losses),
+                "void": a.cont_tied >= 1.0,
+            });
+            writeln!(fp, "{row}")?;
+        }
+        let diff = mean_se(&r.paired_diff);
+        let se_unpaired_family = (mean_se(&r.paired[0].1.conf_test_losses).1.powi(2)
+            + mean_se(&r.paired[1].1.conf_test_losses).1.powi(2))
+            .sqrt();
+        let fam = serde_json::json!({
+            "kind": "PREF_PAIRED_DIFF",
+            "family": r.family,
+            "members": MEMBERS,
+            "items": r.paired_diff.len(),
+            "mean": diff.0,
+            "se": diff.1,
+            "se_unpaired": se_unpaired_family,
+        });
+        writeln!(fp, "{fam}")?;
+    }
+    let verdict_paired = serde_json::json!({
+        "kind": "PREF_PAIRED_VERDICT",
+        "members": MEMBERS,
+        "splits": ["shared-item-set"],
+        "cells": pcells,
+        "block": QUANT_BLOCK,
+        "member_steps": MEMBER_STEPS,
+        "void": g21_void,
+        "g21a": g21a,
+        "g21b": g21b,
+        "g21c": g21c,
+        "g21d": g21d,
+        "member_accuracy": pr_acc.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "cont_tied_share": pr_tied.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "cont_b": pr_b.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "cont_holdout_nll": pr_hold.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "paired_loss_diff": paired_diff_se.0,
+        "paired_loss_diff_se": paired_diff_se.1,
+        "paired_content_diff": mean_se(&cont_diff_all).0,
+        "paired_content_max_abs": cont_diff_all.iter().fold(0.0f64, |m, d| m.max(d.abs())),
+        "paired_family_diff": paired_fam_se.0,
+        "paired_family_diff_se": paired_fam_se.1,
+        "unpaired_loss_diff_se": unpaired,
+        "family_se": mean_se(&pr_fam_diff).1,
+        "scored_items": diff_all.len(),
+        "uniform_nll": pref_uniform.0,
+        "chance": pref_chance.0,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fp, "{verdict_paired}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_paired.ndjson");
     Ok(())
 }
 

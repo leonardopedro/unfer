@@ -1214,3 +1214,83 @@ fn stage_20_serving_bit_width_verdicts_replay() {
         "{name}: the 4-bit map matches the control's to a thousandth of a nat"
     );
 }
+
+#[test]
+fn stage_21_shared_item_set_verdicts_replay() {
+    // Stage 21 scores the fp32 and int4 cells of Stage 20 on **one shared item set**, so the
+    // serving comparison is paired per item instead of per family. The first run of the
+    // declared recipe returned an exact zero because the content feature reads no served
+    // weight; the correction (declared before the second run) gates on the logit map, whose
+    // feature is the proposer's logit, and keeps the content arm as an identity check.
+    let name = "preference_paired.ndjson";
+    let all = rows(name);
+    let fam: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_PAIRED_ROW")
+        .cloned()
+        .collect();
+    let diffs: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_PAIRED_DIFF")
+        .cloned()
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_PAIRED_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    let cells: Vec<String> = v
+        .get("cells")
+        .and_then(Value::as_array)
+        .expect("cells")
+        .iter()
+        .map(|x| x.as_str().expect("cell label").to_string())
+        .collect();
+    assert_eq!(cells, vec!["fp32", "int4"], "{name}: two declared cells");
+    assert_eq!(fam.len(), 3 * cells.len(), "{name}: one row per family and cell");
+    assert_eq!(diffs.len(), 3, "{name}: one paired difference per family");
+    assert_eq!(num(&v, "block"), 32.0, "{name}: block 32 as declared");
+    assert!(
+        fam.iter().all(|r| !boolean(r, "void")),
+        "{name}: no cell is void"
+    );
+    // G21a: the premise is the recorded member accuracy and the tie share.
+    let premise = fam.iter().all(|r| num(r, "member_accuracy") >= 0.95)
+        && fam.iter().all(|r| num(r, "cont_tied_share") < 1.0);
+    assert_eq!(boolean(&v, "g21a"), premise, "{name}: g21a is the premise");
+    assert!(boolean(&v, "g21a"), "{name}: both cells keep their members");
+    // The plan is shared: paired rows of the two cells carry the same item count, and the
+    // content map's per-item difference is exactly zero (G21d).
+    for r in &fam {
+        assert!(num(r, "scored_items") > 0.0, "{name}: the plan scores items");
+    }
+    assert_eq!(
+        num(&v, "paired_content_max_abs"),
+        0.0,
+        "{name}: the content arm is invariant on a shared record"
+    );
+    assert!(boolean(&v, "g21d"), "{name}: g21d records that identity");
+    // G21b: the paired logit-map difference does not pass the stage rule.
+    let d = num(&v, "paired_loss_diff");
+    let ds = num(&v, "paired_loss_diff_se");
+    let g21b = !(d > 0.0 && d > 2.0 * ds);
+    assert_eq!(boolean(&v, "g21b"), g21b, "{name}: g21b is the stage rule");
+    assert!(boolean(&v, "g21b"), "{name}: the 4-bit cell loses nothing per item");
+    // G21c: the pairing pays, and every family row shows it.
+    let unpaired = num(&v, "unpaired_loss_diff_se");
+    assert!(
+        ds <= 0.5 * unpaired,
+        "{name}: paired se {ds} should beat half the unpaired one {unpaired}"
+    );
+    assert_eq!(boolean(&v, "g21c"), ds <= 0.5 * unpaired, "{name}: g21c");
+    assert!(boolean(&v, "g21c"), "{name}: pairing narrows the error");
+    for r in &diffs {
+        assert!(
+            num(r, "se") < num(r, "se_unpaired"),
+            "{name}: every family pairs tighter than it pools"
+        );
+    }
+    // The recorded reading: the paired difference is far inside the unpaired error.
+    assert!(d.abs() < unpaired, "{name}: the paired difference is small");
+}
