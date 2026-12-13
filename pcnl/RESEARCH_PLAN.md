@@ -118,6 +118,17 @@ rows the members share (`parts` `3`, `2`, `1`): the tie share goes `0.864` → `
 passing. `G19c` is VOID: three independently seeded full fits agree on every fit row, so
 that cell trains nothing (`b=1` exactly) — deviation (xxii). The condition is
 **disagreement**, not weakness: strength matters only because it removes disagreements.
+> **Stage 20** served Stage 19's `parts=3` members at three bit-widths and found the gain
+unmoved: `9.29%` relative error, members still at `1.0000`, gain `0.02448` against the
+control's `0.02472` and int4-plus-radius `0.02444` — all three gates pass. **Stage 21**
+re-scored the fp32 and int4 cells on **one shared item set** and got the same answer per
+item (`−0.0000007±0.0000241` over `8640` items), with the pairing `15.7×` tighter than the
+unpaired error; its first run was exactly zero because the content feature reads no member
+probability, so the correction gates on the logit map. **Stage 22** put Stage 2b's
+**angular grid** on the same members: `22.97%` relative error (weights only), members at
+`1.0000`, and a content gain `0.00195±0.00048` **higher** than the block grid's — the
+opposite of Stage 2b's ordering on the Stage 0 grid, and the declared forecast failed —
+deviation (xxiii).
 > Its subject is one pipeline: a **frozen base** with a family of **low-rank adapter
 > members**, a **diversity-constrained elite buffer**, **calibrated model averaging and
 > distillation** into a single prior student $S_\text{prior}$, a **sequential posterior
@@ -2677,6 +2688,13 @@ block required a non-void far end for `G19b` and printed `G19c` as `FAIL` instea
 case, so the code was corrected to the declaration before the recorded run. The numbers
 are identical under both wirings; only the verdict labels moved.
 
+**Declared deviation, Stage 22 (12-13m).** (xxiii) The declared prediction (relative error
+`≈0.13`; a gain comparison too small to call) was falsified on both counts: the angular
+grid's relative error is `0.2297`, and its gain is `0.00195±0.00048` *higher* than the
+block-scaled cell's, which is callable. All three gates pass as predicted, so the arm was
+scored and not repeated. The run section records the cause (a fixed `4`-bit spherical grid
+over longer rows is coarser than estimated) and the scope difference between the cells.
+
 **Declared deviation, Stage 18 (12-13i).** (xxi) The declared prediction of member accuracy
 `0.860` → `0.97` → `0.99` → `1.00` was falsified at `S=20`, where it is already `1.00000`,
 so the strict-rise premise gate `G18a` fails. The other declared numbers held
@@ -3210,6 +3228,92 @@ served-weight sensitivity on a fixed record, not a 4-bit judge's own choices. It
 one family share rows and draws, so the item-level standard error is optimistic; the
 family-level `se` is reported beside it (`0.0000258`) and gives the same reading.
 
+## Stage 22 — does the angular codebook beat the block-scaled grid here? (declared 2026-12-13m)
+
+**Why.** Open item 6 asks whether a pure angular grid beats block-scaled linear
+quantization. Stage 2b measured it on the Stage 0 grid and on the prior target and found it
+worse (NLL `0.0143` against `0.0074`). Stage 20 then measured the block grid on the
+preference target and found it free. The angular arm has never been scored on this target,
+so this stage closes the comparison where the serving claim lives.
+
+**Recipe.** Stage 20's split-row members (`parts=3`, `300` Adam steps, `LR=0.02`,
+`INIT_STD=0.3`, seed `family + 11 k`), trained once per family and served three ways: `fp32`
+(reported), `int4` (block-scaled, `QuantSpec::new(4, 32)`, Stage 20's gated cell), and
+`angular4` (`quantize_angular` on **each weight matrix**, biases left fp32 as Stage 2b
+declared, direction of each row of `head.layers()[0].1` values, one radius per row, `4`
+bits — Stage 2b's declared form, no learned codebook). The block grid of `int4` covers the
+whole flat vector (biases included), as Stage 20 declared, so the two cells differ in
+scope as well as geometry; the log records the relative error of each. Three families; one seed `family ^ 0x2222` for every cell's map, so
+the cells differ only through the served weights and the item draw. Content and logit maps
+fit as before (`600` Adam steps, lr `0.05`).
+
+**Gates.**
+
+- **G22a (premise).** The `angular4` cell keeps the members' own-row accuracy at `≥0.95`
+  on every family.
+- **G22b (the question).** The `angular4` cell's content gain against untrained passes the
+  stage rule, and so do its shuffled-refit gain and its agreement gain over chance.
+- **G22c (the comparison).** The int4-minus-angular gain drop does **not** pass the stage
+  rule (it is not both positive and larger than `2\,se`), i.e. the angular grid is not
+  measurably worse on this target.
+
+**Void clause.** A cell whose fit tie share is `1.000` is recorded and not scored; `G22b`
+and `G22c` are void when a cell they need is void.
+
+**Declared prediction, stated before the run.** All three gates pass, but not because the
+angular grid is better: I expect `rel err` to rise from `0.093` to about `0.13`, the member
+accuracy to stay at `1.0000`, and both gains to sit within `0.003` nats of each other,
+because Stage 21 showed the content arm barely responds to served weights on this corpus.
+I expect the gain comparison to be too small to call, which is the honest 4-bit answer to
+open item 6 and not a win for the geometry.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/preference_angular.ndjson`, rows
+`PREF_ANGULAR_ROW` (one per family and quantized cell, `6`) and `PREF_ANGULAR_VERDICT`.
+
+### Stage 22 run (2026-12-13m)
+
+Ran as declared. Log: `logs/pcnl_hap_gates/preference_angular.ndjson` (`6`
+`PREF_ANGULAR_ROW`, `1` `PREF_ANGULAR_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G22a (premise) | **PASS** | The angular members keep `1.0000` on their own rows, on all three families |
+| G22b (the question) | **PASS** | Gain `0.02643±0.00213` against untrained, `0.03020` against the shuffled refit, `0.02963` against chance |
+| G22c (the comparison) | **PASS** | The drop `int4 − angular4` is `−0.00195±0.00048`: the angular grid is not worse |
+
+| cell | member accuracy | relative error | fit tie share | `b` | content NLL | gain |
+|---|---|---|---|---|---|---|
+| `int4` | `1.0000` | `0.0929` | `0.8592` | `13.907` | `0.66501` | `0.02448±0.00187` |
+| `angular4` | `1.0000` | `0.2297` | `0.8659` | `14.944` | `0.66285` | `0.02643±0.00213` |
+
+**The geometry pays `0.0019` nats of gain, and the rule does not treat that as a loss.**
+The angular grid carries a `22.97%` relative error, two and a half times the block grid's
+`9.29%`, and still beats it on the content gain by `0.00195±0.00048` — outside `2\,se`, so
+the direction is callable. The fitted map is also better (`0.66285` against `0.66501`) and
+its tie share is slightly higher (`0.8659` against `0.8592`). This is Stage 2b's finding
+reversed on this target: on the preference arm the direction-only grid costs more per
+weight and loses nothing.
+
+**Why the margin is believable but small.** The angular cell quantizes **weight matrices
+only** and leaves biases fp32 (Stage 2b's declared scope), while the block grid covers the
+whole flat vector; so the angular cell serves more bits and its larger relative error is
+computed over fewer parameters. Two of those differences — the extra bits and the
+geometry — are not separated by this arm. What it does establish is that no part of the
+serving loss Stage 20 measured is attributable to the block grid being worse: at this
+target the geometry is at least as good.
+
+**Declared prediction partly failed — deviation (xxiii).** I predicted `rel err ≈0.13`
+and a comparison too small to call. The measured relative error is `0.2297` (the row is
+longer, so a fixed spherical grid of `4` bits is coarser than I estimated), and the
+comparison is callable at `0.00195±0.00048` — in the angular grid's favour. The predicted
+"gains within `0.003`" holds (`0.00195`), and all three gates pass as predicted.
+
+**Declared limit.** One seed, three families, one fixture, one angular form (fixed grid,
+not a learned codebook); the cells are not paired per item (Stage 21 shows how to pair
+them if needed), and the two quantizers differ in scope as noted above. Nothing here
+recommends the angular grid: it wins by `0.0019` nats of gain on a target where the whole
+serving effect is smaller than that.
+
 ## 5. Campaign: grid, data, comparators, metrics
 
 **Grid (fixed before the first log).**
@@ -3406,6 +3510,14 @@ and the declared prediction of no void cell failed — deviation (xxii). Reading
 member accuracy held at `1.0000`, the shared share alone sets the gain, which is Stage 18's
 "the feature lives on the disagreements" stated as a cause rather than a correlation.
 
+**Stage 22 (2026-12-13m) — does the angular grid beat the block-scaled grid here?**
+Declared before its run. `G22a`–`G22c` all pass. The angular grid (`22.97%` relative
+error, weights only) keeps the members at `1.0000`, trains a map at `0.66285` against
+untrained `0.68936`, and beats the block-scaled `int4` cell's gain by `0.00195±0.00048`.
+So the geometry is not worse at this target — the reverse of Stage 2b's reading on the
+Stage 0 grid — but the margin is `0.0019` nats, and open item 6 still does not resolve to
+a recommendation.
+
 **Stage 21 (2026-12-13l) — does the serving comparison hold on one shared item set?**
 Declared before its run, then corrected before the second run: the content feature reads no
 member probability, so a fixed record makes the content arm invariant by construction
@@ -3567,7 +3679,7 @@ in the campaign section; a row that says "pilot" or "skeleton" still claims no g
 this pilot (it ran in `hap_update_campaign`, campaign section); no gate is claimed for this
 row |
 | `src/evaluate.rs` | evaluator head $e_k(x,a)$, the self-pair refusal and pair mask, the joint estimator $J_k(S)$ with its Fréchet check and the independence comparator; unit tests for mask exactness, the refusal type, and the interval bounds | **done** — `Evaluator` (log-score fit and decision-reward REINFORCE), `fit_cross` refusing `UK-XEVAL-SELF`, `PairMask`/`cross_pairs`, the independence/comonotone estimator and `fit_dependence`; Stage 7b adds `pair_features_with_belief`/`belief_features`/`safe_logit`, 7e adds `select_by_correlation`, and 7f adds the shipped `Calibrator` (closed-form Newton fit on `logit p`, `16` bytes); 16 unit tests pass, including zero weight change on refusal, a learned recalibration, the selection rule, and the calibrator matching the one-coordinate head |
-| `examples/cross_eval_campaign.rs` | the Stage 7 arm: cross-evaluation calibration, the joint event, RL vs supervised evaluator, the leak ablation, and the evaluator's byte cost | **done** (2026-12-12h) — G9a fails ($\Delta$NLL $+0.3038\pm0.0373$), G9b passes, G9c fails ($w=0$), G9d fails, G9e passes; log in `logs/pcnl_hap_gates/cross_eval.ndjson`. The same example carries 7b–d: belief-aware vs recalibration-only evaluators, with the fit-row/calibration-row label rates and the base-rate void clause; G9f void, G9g fails (recalibration-only $\Delta$NLL $−0.1153\pm0.0016$, ECE `0.0448`), logs `cross_eval_belief_void.ndjson`, `cross_eval_belief_std.ndjson`, `cross_eval_belief_rows.ndjson`. It also carries 7e: Stage 7's own features and a ten-weight prompt arm on 7d's rows (G9h void, G9i fails at $+0.0288\pm0.0043$ against recalibration), with `select_by_correlation` from `evaluate.rs`; log `cross_eval_prompt.ndjson`. 7f adds the shipped `Calibrator` on 7d's rows — G9j passes ($-0.0024\pm0.0005$ against arm B, `16` bytes); log `cross_eval_calibrator.ndjson`. 7g adds the joint event on those rows — G9k/G9l pass ($J$ Brier `0.0557` against a constant `0.0923`, $w=0.889\pm0.079$); log `cross_eval_joint.ndjson`. 7i adds the review gate on 7g's sets — G9n passes (AUC `0.9411±0.0033`, coverage `78.9%` at threshold `0.9`), G9o fails (`0.9411` against the independence score `0.9416`); log `cross_eval_gate.ndjson`. 7j adds the coverage/failure curve; log `cross_eval_gate_curve.ndjson`. Stage 9 adds the preference target — G9r/G9s/G9t pass at `b=0.025±0.014`, agreement `0.5116±0.0035`; log `preference.ndjson`. Stage 10 adds the answer-identity feature — the feature is constant, void in substance (deviation xiv); log `preference_identity.ndjson`. Stage 11 adds the answer's peer support — the fit cannot train (`b=1.000` exactly, all fit rows tie), G11a/G11b fail, G11c vacuous (deviation xv); log `preference_peer.ndjson`. Stage 12 adds the answer's content (class-prototype cosine) — again `b=1.000`, ties `1.000` fit / `95.4%` test, G12a passes untrained, G12b/G12c/G12d fail (deviation xvi); log `preference_content.ndjson`. Stage 13 adds the weak-base arm (`2` base steps, `10` member steps, one `train_steps` helper) — the base misses `14%` of fit rows, the member repairs all of them, and all five gates pass on the scored arm; log `preference_weak.ndjson`. Stage 14 reuses the same arm builder with `member_steps=0`, so the members are the weak bases and cannot interpolate — all five of its gates pass, with the largest gains in the plan; log `preference_nonfit.ndjson`. Stage 15 adds the class-holdout split of the content items (`4` folds per family) — all four gates pass, slope `3.014±0.129`, held-out content `0.60286` against untrained `0.64024`; log `preference_transfer.ndjson`. Stage 16 adds the member-family split — six ordered pairs, all four gates pass, cross content `0.62814` against untrained `0.65447`, within `0.0012` nats of the in-family score; log `preference_family.ndjson`. Stage 17 adds the split-row strong ensemble (`300` steps, one third of the fit rows per member) — premise `1.0000`, all four gain gates pass at content `0.66297` against untrained `0.68919`, tied `0.867`, slope `14.042`; log `preference_strong.ndjson`. Stage 18 adds the member-budget sweep with no refinement (`2`, `8`, `20`, `40` steps, one seed) — `G18b` passes at the `S=2` anchor, `G18c` passes (gain falls `0.02683` → `0.00218`, drop `0.02465±0.00289`), `G18a` fails because the base is perfect at `S=20` (deviation xxi), and the fitted map worsens at every budget; log `preference_strength.ndjson`. Stage 19 holds the budget at `300` steps and varies the shared share of fit rows (`parts` `3`, `2`, `1`) — `G19a`/`G19b` pass and `G19c` is void (three full fits agree on every fit row, deviation xxii), with the tie share `0.864` → `0.918` → `1.000` and the gain `0.02642` → `0.00763` → `0.00000`; log `preference_overlap.ndjson`. Stage 20 serves Stage 19's `parts=3` members at three bit-widths (fp32, block-scaled int4 at block `32`, int4 with the radius restored) — all three gates pass, the tensor's relative error is `9.29%`, and the gain moves `0.02472` → `0.02448` → `0.02444`; log `preference_quant.ndjson`. Stage 21 scores the fp32 and int4 cells on one shared item set drawn from the fp32 predictive (one seed `family ^ 0x2121`), gates on the per-item logit-map loss difference and on the pairing's tighter standard error, and records the content arm's exact-zero difference as an identity check; log `preference_paired.ndjson` |
+| `examples/cross_eval_campaign.rs` | the Stage 7 arm: cross-evaluation calibration, the joint event, RL vs supervised evaluator, the leak ablation, and the evaluator's byte cost | **done** (2026-12-12h) — G9a fails ($\Delta$NLL $+0.3038\pm0.0373$), G9b passes, G9c fails ($w=0$), G9d fails, G9e passes; log in `logs/pcnl_hap_gates/cross_eval.ndjson`. The same example carries 7b–d: belief-aware vs recalibration-only evaluators, with the fit-row/calibration-row label rates and the base-rate void clause; G9f void, G9g fails (recalibration-only $\Delta$NLL $−0.1153\pm0.0016$, ECE `0.0448`), logs `cross_eval_belief_void.ndjson`, `cross_eval_belief_std.ndjson`, `cross_eval_belief_rows.ndjson`. It also carries 7e: Stage 7's own features and a ten-weight prompt arm on 7d's rows (G9h void, G9i fails at $+0.0288\pm0.0043$ against recalibration), with `select_by_correlation` from `evaluate.rs`; log `cross_eval_prompt.ndjson`. 7f adds the shipped `Calibrator` on 7d's rows — G9j passes ($-0.0024\pm0.0005$ against arm B, `16` bytes); log `cross_eval_calibrator.ndjson`. 7g adds the joint event on those rows — G9k/G9l pass ($J$ Brier `0.0557` against a constant `0.0923`, $w=0.889\pm0.079$); log `cross_eval_joint.ndjson`. 7i adds the review gate on 7g's sets — G9n passes (AUC `0.9411±0.0033`, coverage `78.9%` at threshold `0.9`), G9o fails (`0.9411` against the independence score `0.9416`); log `cross_eval_gate.ndjson`. 7j adds the coverage/failure curve; log `cross_eval_gate_curve.ndjson`. Stage 9 adds the preference target — G9r/G9s/G9t pass at `b=0.025±0.014`, agreement `0.5116±0.0035`; log `preference.ndjson`. Stage 10 adds the answer-identity feature — the feature is constant, void in substance (deviation xiv); log `preference_identity.ndjson`. Stage 11 adds the answer's peer support — the fit cannot train (`b=1.000` exactly, all fit rows tie), G11a/G11b fail, G11c vacuous (deviation xv); log `preference_peer.ndjson`. Stage 12 adds the answer's content (class-prototype cosine) — again `b=1.000`, ties `1.000` fit / `95.4%` test, G12a passes untrained, G12b/G12c/G12d fail (deviation xvi); log `preference_content.ndjson`. Stage 13 adds the weak-base arm (`2` base steps, `10` member steps, one `train_steps` helper) — the base misses `14%` of fit rows, the member repairs all of them, and all five gates pass on the scored arm; log `preference_weak.ndjson`. Stage 14 reuses the same arm builder with `member_steps=0`, so the members are the weak bases and cannot interpolate — all five of its gates pass, with the largest gains in the plan; log `preference_nonfit.ndjson`. Stage 15 adds the class-holdout split of the content items (`4` folds per family) — all four gates pass, slope `3.014±0.129`, held-out content `0.60286` against untrained `0.64024`; log `preference_transfer.ndjson`. Stage 16 adds the member-family split — six ordered pairs, all four gates pass, cross content `0.62814` against untrained `0.65447`, within `0.0012` nats of the in-family score; log `preference_family.ndjson`. Stage 17 adds the split-row strong ensemble (`300` steps, one third of the fit rows per member) — premise `1.0000`, all four gain gates pass at content `0.66297` against untrained `0.68919`, tied `0.867`, slope `14.042`; log `preference_strong.ndjson`. Stage 18 adds the member-budget sweep with no refinement (`2`, `8`, `20`, `40` steps, one seed) — `G18b` passes at the `S=2` anchor, `G18c` passes (gain falls `0.02683` → `0.00218`, drop `0.02465±0.00289`), `G18a` fails because the base is perfect at `S=20` (deviation xxi), and the fitted map worsens at every budget; log `preference_strength.ndjson`. Stage 19 holds the budget at `300` steps and varies the shared share of fit rows (`parts` `3`, `2`, `1`) — `G19a`/`G19b` pass and `G19c` is void (three full fits agree on every fit row, deviation xxii), with the tie share `0.864` → `0.918` → `1.000` and the gain `0.02642` → `0.00763` → `0.00000`; log `preference_overlap.ndjson`. Stage 20 serves Stage 19's `parts=3` members at three bit-widths (fp32, block-scaled int4 at block `32`, int4 with the radius restored) — all three gates pass, the tensor's relative error is `9.29%`, and the gain moves `0.02472` → `0.02448` → `0.02444`; log `preference_quant.ndjson`. Stage 21 scores the fp32 and int4 cells on one shared item set drawn from the fp32 predictive (one seed `family ^ 0x2121`), gates on the per-item logit-map loss difference and on the pairing's tighter standard error, and records the content arm's exact-zero difference as an identity check; log `preference_paired.ndjson`. Stage 22 serves the same members on Stage 2b's angular grid (weight matrices only, one radius per row) and compares it against the block-scaled cell — all three gates pass, with the angular gain `0.00195±0.00048` higher; log `preference_angular.ndjson` |
 | `tests/update_exactness.rs` | the Stage 4 canary and propositions | **done** — the $2\times2$ canary, P1–P3 and the P5 direction check |
 | `tests/member_gates.rs` | the Stage 0–2 gates where they are unit-testable | **done** as the unit-testable subset — gauge invariance at prediction level, gauge-free `d_f`, readout-only latent control, the two equal-weight implementations agreeing, exact $\epsilon$ floor, temperature-refit effect. G1–G3 themselves need the campaign and are not claimed |
 | `examples/quantized_serving.rs` | the Stage 2b campaign: normalized/standard $\times$ fp32/8/4, the matched-bytes table, the collapse count | **done** as a mechanics reading on one split — not the campaign |
@@ -3575,7 +3687,7 @@ row |
 | `src/evaluate.rs` (`Preference`) | Stage 9's preference evaluator: a conditional logit over candidate answers with one identifiable parameter, `8` bytes | **done** (2026-12-12x) — 8 unit tests, including the divergence on deterministic choices that forced sampled favourites |
 | `src/evaluate.rs` (`IdentityPreference`) | Stage 10's two-feature conditional logit (proposer logit + answer identity), `16` bytes, same `b` domain as `Preference` | **done but degenerate** (2026-12-13b) — 5 unit tests; the declared identity feature is constant on a balanced label set, so `c` stayed `0` and the arm is void in substance (deviation xiv) |
 | `src/evaluate.rs` (`auc`) | the review gate's ranking measure, with six unit tests | **done** (2026-12-12v) — `evaluate::auc`; the first draft counted the negative class once per positive row and the tests caught it |
-| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l) — 22 tests pass; all `695` rows in `29` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
+| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m) — 23 tests pass; all `702` rows in `30` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
 | `tests/quantization_gates.rs` | per-matrix radial invariance (normalized vs standard), the $\rho$ range, the gauge spread, and the grid round-trip | **done** — G3b(a), the $1/\lVert W\rVert$ law and the radial-free property; the $\rho$-range and gauge-spread clauses need a multi-gauge run, which is `adapters::tests` for the *pair* and not for a served artifact |
 
 ---
@@ -3637,7 +3749,13 @@ until then.
    is recorded, not resolved by adding distances to the grid.
 6. Whether a pure angular codebook beats block-scaled linear quantization for rank-$r$
    adapters, whose singular directions may be the natural quantization axes. Measured, not
-   resolved; Stage 2b declares both and reports both.
+   resolved; Stage 2b declares both and reports both. **Answered on the preference target
+   (2026-12-13m, Stage 22): the fixed angular grid is not worse.** It carries `22.97%`
+   relative error against the block grid's `9.29%` (weights only versus the whole flat
+   vector), keeps the members at `1.0000`, and its content gain is `0.00195±0.00048`
+   *higher* (`0.02643` against `0.02448`). That reverses Stage 2b's ordering on the Stage 0
+   grid, so the ordering is target-dependent; the margin is `0.0019` nats, the two
+   quantizers differ in scope, and a **learned** codebook is still not tested.
 7. Whether 4-bit member quantization preserves the *distilled* student's information (the
    $\mathrm{jsd}_\text{teacher}$ gap). Stage 2b measures member-level TV and served
    fidelity; the student-side information question stays open. **Answered for the served

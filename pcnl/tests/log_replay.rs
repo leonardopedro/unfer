@@ -1294,3 +1294,93 @@ fn stage_21_shared_item_set_verdicts_replay() {
     // The recorded reading: the paired difference is far inside the unpaired error.
     assert!(d.abs() < unpaired, "{name}: the paired difference is small");
 }
+
+#[test]
+fn stage_22_angular_grid_verdicts_replay() {
+    // Stage 22 puts Stage 2b's angular grid on Stage 20's split-row members and compares it
+    // against the block-scaled int4 cell. G22a is the premise (the angular members keep
+    // their own rows), G22b is the stage rule on the angular gain, and G22c is the
+    // comparison: the block grid's gain minus the angular one must not pass the stage rule
+    // in the positive direction. The recorded direction is the other way — the angular grid
+    // is `0.00195` nats *ahead* — which is why the replay checks the sign too.
+    let name = "preference_angular.ndjson";
+    let all = rows(name);
+    let fam: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_ANGULAR_ROW")
+        .cloned()
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_ANGULAR_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    let cells: Vec<String> = v
+        .get("cells")
+        .and_then(Value::as_array)
+        .expect("cells")
+        .iter()
+        .map(|x| x.as_str().expect("cell label").to_string())
+        .collect();
+    assert_eq!(cells, vec!["int4", "angular4"], "{name}: two declared cells");
+    assert_eq!(fam.len(), 3 * cells.len(), "{name}: one row per family and cell");
+    assert!(
+        fam.iter().all(|r| !boolean(r, "void")),
+        "{name}: no cell is void"
+    );
+    let int4: Vec<Value> = fam
+        .iter()
+        .filter(|r| r.get("cell").and_then(Value::as_str) == Some("int4"))
+        .cloned()
+        .collect();
+    let ang: Vec<Value> = fam
+        .iter()
+        .filter(|r| r.get("cell").and_then(Value::as_str) == Some("angular4"))
+        .cloned()
+        .collect();
+    assert_eq!(int4.len(), 3, "{name}: three families in int4");
+    assert_eq!(ang.len(), 3, "{name}: three families in angular4");
+    // The angular grid carries the larger relative error, as recorded.
+    let rel_int4 = mean_se(&column(&int4, "quant_rel_err")).0;
+    let rel_ang = mean_se(&column(&ang, "quant_rel_err")).0;
+    assert!(
+        rel_ang > rel_int4,
+        "{name}: angular {rel_ang} should exceed block {rel_int4}"
+    );
+    close(name, "quant_rel_err", num(&v, "quant_rel_err"), rel_ang);
+    // G22a: the premise, on every family.
+    let premise = ang.iter().all(|r| num(r, "member_accuracy") >= 0.95);
+    assert_eq!(boolean(&v, "g22a"), premise, "{name}: g22a is the premise");
+    assert!(boolean(&v, "g22a"), "{name}: the angular members keep their rows");
+    // G22b: the stage rule on the angular gain, its shuffled refit and chance.
+    let hold = column(&ang, "cont_holdout_nll");
+    let unt = column(&ang, "cont_untrained_nll");
+    let shuf = column(&ang, "cont_shuffled_nll");
+    let ag = column(&ang, "cont_agreement");
+    let ch = column(&ang, "chance");
+    let gain: Vec<f64> = unt.iter().zip(&hold).map(|(a, b)| a - b).collect();
+    let shuf_gain: Vec<f64> = shuf.iter().zip(&hold).map(|(a, b)| a - b).collect();
+    let agree_gain: Vec<f64> = ag.iter().zip(&ch).map(|(a, b)| a - b).collect();
+    let g = mean_se(&gain);
+    let gs = mean_se(&shuf_gain);
+    let ga = mean_se(&agree_gain);
+    close(name, "cont_gain", num(&v, "cont_gain"), g.0);
+    let g22b = g.0 > 0.0 && g.0 > 2.0 * g.1 && gs.0 > 2.0 * gs.1 && ga.0 > 2.0 * ga.1;
+    assert_eq!(boolean(&v, "g22b"), g22b, "{name}: g22b is the stage rule");
+    assert!(boolean(&v, "g22b"), "{name}: the angular cell trains a map");
+    // G22c: the drop is the block grid's gain minus the angular one.
+    let hold_i = column(&int4, "cont_holdout_nll");
+    let unt_i = column(&int4, "cont_untrained_nll");
+    let gain_i: Vec<f64> = unt_i.iter().zip(&hold_i).map(|(a, b)| a - b).collect();
+    let drop: Vec<f64> = gain_i.iter().zip(&gain).map(|(a, b)| a - b).collect();
+    let d = mean_se(&drop);
+    close(name, "drop", num(&v, "drop"), d.0);
+    close(name, "drop_se", num(&v, "drop_se"), d.1);
+    let g22c = !(d.0 > 0.0 && d.0 > 2.0 * d.1);
+    assert_eq!(boolean(&v, "g22c"), g22c, "{name}: g22c is the no-loss gate");
+    assert!(boolean(&v, "g22c"), "{name}: the angular grid is not worse");
+    // The recorded reading: the drop is negative and outside `2 se`, i.e. angular is ahead.
+    assert!(d.0 < 0.0 && d.0.abs() > 2.0 * d.1, "{name}: angular leads");
+    assert!(!boolean(&v, "g22c_void"), "{name}: no void on the comparison");
+}

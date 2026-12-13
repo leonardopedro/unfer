@@ -35,7 +35,7 @@ use pcnl::evaluate::{
 /// Stage 7j's five declared thresholds; nothing outside this table is reported.
 const TAUS: [f64; 5] = [0.5, 0.7, 0.8, 0.9, 0.95];
 
-use pcnl::quantize::{frobenius, quantize, restore_radius, QuantSpec};
+use pcnl::quantize::{frobenius, quantize, quantize_angular, restore_radius, QuantSpec};
 use pcnl::normalize::NormGrad;
 use pcnl::target::Potential;
 use pcnl::text_head::{EmbeddingTable, LossKind, MlpHeadPotential, Split};
@@ -179,6 +179,19 @@ fn mean_se(v: &[f64]) -> (f64, f64) {
 
 fn lmean(v: &[f64]) -> f64 {
     v.iter().sum::<f64>() / v.len().max(1) as f64
+}
+
+/// Stage 22 (declared 2026-12-13m): `(start, len)` of every **weight** matrix in the flat
+/// layout, skipping the bias vector that follows each one — Stage 2b's declared scope for
+/// the angular grid.
+fn weight_blocks(layers: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    for &(fin, fout) in layers {
+        out.push((at, fin * fout));
+        at += fin * fout + fout;
+    }
+    out
 }
 
 /// Stage 21 (declared 2026-12-13l): one item of the shared plan — the row, the judge,
@@ -348,6 +361,9 @@ struct FamilyReading {
     paired: Vec<(&'static str, PrefArm)>,
     paired_diff: Vec<f64>,
     paired_cont_diff: Vec<f64>,
+    // Stage 22 (declared 2026-12-13m): the same members served on the angular grid, for the
+    // comparison against Stage 20's block-scaled `int4` cell.
+    angular: PrefArm,
     // Stage 17's premise: each member's accuracy on the third of the fit rows it trained on.
     strong_own: Vec<f64>,
 }
@@ -1419,6 +1435,34 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             .map(|i| paired[1].1.cont_test_losses[i] - paired[0].1.cont_test_losses[i])
             .collect();
     }
+    // Stage 22 (declared 2026-12-13m): Stage 2b's angular grid on the same members — the
+    // direction of each row of `head.layers()[0].1` values, one radius per row, `4` bits.
+    let angular = {
+        let raw = split_thetas()?;
+        let blocks = weight_blocks(&head.layers());
+        let cols = head.layers()[0].1;
+        let mut rel = 0.0f64;
+        let mut rho = 0.0f64;
+        let thetas: Vec<Vec<f32>> = raw
+            .iter()
+            .map(|t| {
+                let mut served = t.clone();
+                for &(start, len) in &blocks {
+                    let q = quantize_angular(&t[start..start + len], cols.min(len), 4);
+                    rel += q.rel_err;
+                    rho += q.rho;
+                    served[start..start + len].copy_from_slice(&q.values);
+                }
+                served
+            })
+            .collect();
+        let acc = seen_acc(&thetas)?;
+        let mut arm = arm_from(thetas, acc, family ^ 0x2222, None);
+        let nb = (MEMBERS * blocks.len()) as f64;
+        arm.quant_rel = rel / nb;
+        arm.quant_rho = rho / nb;
+        arm
+    };
 
     // Stage 7g (declared 2026-12-12t): the joint "two or more correct" event from the
     // calibrated marginals, with the dependence weight fitted on calibration-row sets.
@@ -1804,6 +1848,7 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         paired,
         paired_diff,
         paired_cont_diff,
+        angular,
         strong_own,
 
         d_nll_bel,
@@ -3183,6 +3228,62 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
+    // Stage 22 (declared 2026-12-13m): Stage 2b's angular grid against the block-scaled
+    // `int4` cell, on Stage 20's split-row members.
+    let an_acc: Vec<f64> = readings.iter().map(|r| r.angular.base_acc).collect();
+    let an_rel: Vec<f64> = readings.iter().map(|r| r.angular.quant_rel).collect();
+    let an_tied: Vec<f64> = readings.iter().map(|r| r.angular.cont_tied).collect();
+    let an_b: Vec<f64> = readings.iter().map(|r| r.angular.cont_b).collect();
+    let an_hold: Vec<f64> = readings.iter().map(|r| r.angular.cont_hold).collect();
+    let an_untrained: Vec<f64> = readings.iter().map(|r| r.angular.cont_untrained).collect();
+    let an_gain: Vec<f64> = an_untrained.iter().zip(&an_hold).map(|(a, b)| a - b).collect();
+    let an_shuf: Vec<f64> = readings
+        .iter()
+        .map(|r| r.angular.cont_shuf - r.angular.cont_hold)
+        .collect();
+    let an_agree: Vec<f64> = readings
+        .iter()
+        .map(|r| r.angular.cont_agree - r.pref_chance)
+        .collect();
+    let an_void = readings.iter().any(|r| r.angular.cont_tied >= 1.0);
+    let g22a = !an_void && an_acc.iter().all(|a| *a >= 0.95);
+    let g22b = !an_void
+        && gate(mean_se(&an_gain), false)
+        && gate(mean_se(&an_shuf), false)
+        && gate(mean_se(&an_agree), false);
+    // The comparison: the block grid's gain minus the angular grid's gain.
+    let a_drop: Vec<f64> = qu_gain[1]
+        .iter()
+        .zip(&an_gain)
+        .map(|(a, b)| a - b)
+        .collect();
+    let a_drop_se = mean_se(&a_drop);
+    let g22c_void = an_void || q_int4_void;
+    let g22c = !g22c_void && !gate(a_drop_se, false);
+    println!(
+        "  Stage 22 angular grid: G22a {} G22b {} G22c {}",
+        pass(g22a),
+        if an_void { "VOID" } else { pass(g22b) },
+        if g22c_void { "VOID" } else { pass(g22c) }
+    );
+    println!(
+        "    angular4: member acc {:.4}, rel err {:.4}, tied {:.4}, b {:.3}, NLL {:.4} untrained {:.4}, gain {:.4}±{:.4}",
+        mean_se(&an_acc).0,
+        mean_se(&an_rel).0,
+        mean_se(&an_tied).0,
+        mean_se(&an_b).0,
+        mean_se(&an_hold).0,
+        mean_se(&an_untrained).0,
+        mean_se(&an_gain).0,
+        mean_se(&an_gain).1
+    );
+    println!(
+        "  Stage 22 gain drop int4 -> angular4: {:.4}±{:.4} | G22c {}",
+        a_drop_se.0,
+        a_drop_se.1,
+        if g22c_void { "VOID" } else { pass(g22c) }
+    );
+
     // Stage 7j: the curve, with its two gates recomputed from the per-family rows.
     let mut g9p = true;
     let mut g9q = true;
@@ -3948,6 +4049,69 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     writeln!(fp, "{verdict_paired}")?;
     println!("wrote logs/pcnl_hap_gates/preference_paired.ndjson");
+
+    // Stage 22 keeps its own log.
+    let mut fa = File::create("logs/pcnl_hap_gates/preference_angular.ndjson")?;
+    for r in &readings {
+        let angular = &r.angular;
+        let int4 = quant_ref(r, 1);
+        for (label, a) in [("int4", int4), ("angular4", angular)] {
+            let row = serde_json::json!({
+                "kind": "PREF_ANGULAR_ROW",
+                "family": r.family,
+                "members": MEMBERS,
+                "cell": label,
+                "bits": 4,
+                "block": QUANT_BLOCK,
+                "member_steps": MEMBER_STEPS,
+                "member_accuracy": a.base_acc,
+                "quant_rel_err": a.quant_rel,
+                "quant_rho": a.quant_rho,
+                "cont_b": a.cont_b,
+                "cont_holdout_nll": a.cont_hold,
+                "cont_untrained_nll": a.cont_untrained,
+                "cont_shuffled_nll": a.cont_shuf,
+                "cont_agreement": a.cont_agree,
+                "cont_tied_share": a.cont_tied,
+                "cont_test_tied_share": a.cont_test_tied,
+                "void": a.cont_tied >= 1.0,
+                "uniform_nll": r.pref_uniform_nll,
+                "chance": r.pref_chance,
+            });
+            writeln!(fa, "{row}")?;
+        }
+    }
+    let verdict_angular = serde_json::json!({
+        "kind": "PREF_ANGULAR_VERDICT",
+        "members": MEMBERS,
+        "splits": ["quantizer-geometry"],
+        "cells": ["int4", "angular4"],
+        "block": QUANT_BLOCK,
+        "member_steps": MEMBER_STEPS,
+        "void": an_void,
+        "g22a": g22a,
+        "g22b": g22b,
+        "g22b_void": an_void,
+        "g22c": g22c,
+        "g22c_void": g22c_void,
+        "member_accuracy": mean_se(&an_acc).0,
+        "quant_rel_err": mean_se(&an_rel).0,
+        "cont_gain": mean_se(&an_gain).0,
+        "cont_gain_se": mean_se(&an_gain).1,
+        "cont_gain_shuffled": mean_se(&an_shuf).0,
+        "cont_gain_chance": mean_se(&an_agree).0,
+        "cont_tied_share": mean_se(&an_tied).0,
+        "cont_b": mean_se(&an_b).0,
+        "drop": a_drop_se.0,
+        "drop_se": a_drop_se.1,
+        "drop_from": "int4",
+        "drop_to": "angular4",
+        "uniform_nll": pref_uniform.0,
+        "chance": pref_chance.0,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fa, "{verdict_angular}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_angular.ndjson");
     Ok(())
 }
 
