@@ -1156,6 +1156,23 @@ recognizer have **landed** (`UL4b`).
        `PINNED_CASES` fails the run when the number executed and the number documented diverge. Those
        two were the only closing lines in `unfer/scripts/check-*`/`verify-*` that asserted a figure the
        run did not compute (the rest either interpolate their counts or name what they skipped).
+       **The same pass over `../australVM`'s `check-*`/`verify-*` (`37` scripts) found two, and one of
+       them was a dead check.** `check-todo-ledger` closed with "every code marker is reviewed in
+       `docs/TODO_LEDGER.md`", which the gate never measured: it checks that a row *names* the file, and
+       the review is the human part, so the line now interpolates the marker and file counts and says
+       what it checked. A control in a scratch tree showed the `[stale]` half was worse than an
+       over-claim — the row pattern ended in a backslash-escaped trailing backtick, so it matched no row
+       at all (measured against a three-row ledger) and a ledger entry whose file was deleted was
+       reported by nothing; closing the pattern at the file cell's own backtick moves the count in both
+       directions
+       (`0` with the file present, `1` after deleting it), and this repo's copy of the script is the same
+       file, so it carried the same bug and the same fix. `check-verification-profile` said the evidence
+       gate "refuses every mutation" over a fixed list; it now counts and prints `accepted 2 profile(s)
+       and refused all 10 mutation(s) it tried`. The remaining closing lines in that directory either
+       interpolate their counts, name their skips, or are true in the branch that prints them
+       (`check-gpu`'s required-mode line is licensed by `kind == "physical"` plus exit `0` from both the
+       hardware corpus and the reduction lane); `check-lockfiles` prints no line at all, which is the
+       other honest shape.
      - **Refusals**: the one-operator mutation (`=` → `<=`), the swapped-argument pair
        (`y < x`, which an `=`-shaped candidate could not detect) and the Float64 `*` → `+` candidate
        exit `1`, so nothing about them ever reaches the compiler; so does the **declared mismatch**
