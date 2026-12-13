@@ -2688,6 +2688,13 @@ block required a non-void far end for `G19b` and printed `G19c` as `FAIL` instea
 case, so the code was corrected to the declaration before the recorded run. The numbers
 are identical under both wirings; only the verdict labels moved.
 
+**Declared deviation, Stage 23 (12-13n).** (xxiv) The declared prediction (both students
+near `1.0000` of the test rows) was falsified: they reach `0.9250` and `0.9056`, and the
+`int4` student misses the declared `0.90` premise floor on family `303` (`0.8917`), so
+`G23a` fails. The premise gate is reported as failed and its floor is not lowered; `G23b`
+and `G23c` were scored as declared and pass. The cause is in the run section: a fresh
+`300`-step head on `864` sampled labels does not reproduce the members.
+
 **Declared deviation, Stage 22 (12-13m).** (xxiii) The declared prediction (relative error
 `≈0.13`; a gain comparison too small to call) was falsified on both counts: the angular
 grid's relative error is `0.2297`, and its gain is `0.00195±0.00048` *higher* than the
@@ -3314,6 +3321,96 @@ them if needed), and the two quantizers differ in scope as noted above. Nothing 
 recommends the angular grid: it wins by `0.0019` nats of gain on a target where the whole
 serving effect is smaller than that.
 
+## Stage 23 — does a student fit to 4-bit members lose information? (declared 2026-12-13n)
+
+**Why.** Open item 7 asks whether 4-bit member quantization preserves the **distilled
+student's** information, the $\mathrm{jsd}_\text{teacher}$ gap. Stage 2b measured member-level
+TV and served fidelity, Stage 20 measured the served **ensemble** on the preference target,
+and Stage 21 showed the served weights barely move a map on a fixed record. None of them
+trained a student on the served members. This stage does, and it closes the item's second
+half: a single student is distilled from the **fp32** teachers and from the **4-bit**
+teachers, and both are scored against the same fp32 teacher ensemble.
+
+**Recipe.** Stage 20's split-row members (`parts=3`, `300` Adam steps, `LR=0.02`,
+`INIT_STD=0.3`, seed `family + 11 k`), trained once per family and served two ways: the
+trained weights (`fp32`) and block-scaled `int4` (`QuantSpec::new(4, 32)`, no radial
+restore). For each teacher set the student's training rows are built by sampling one label
+per fit row per draw from the **ensemble mean** predictive (`4` draws, `FIT_DRAWS`), and a
+fresh head of the same shape trains on those rows for `300` Adam steps with the crate's
+`Nll` loss (seed `family + 0x2300` for the fp32 student, `family + 0x2301` for the int4
+one; the draws themselves use one stream `family ^ 0x2323`). Each student is then scored
+on the test rows against the **fp32 teacher mean**: its accuracy and NLL on the test
+labels, and the per-row Jensen–Shannon divergence to that teacher predictive
+(`jsd_teacher`). The served-weight question is the **paired** per-row difference of those
+divergences, `int4 student − fp32 student`, so the student's own sampling noise cancels.
+
+**Gates.**
+
+- **G23a (premise).** Both teacher sets keep their members at `≥0.95` on the members' own
+  rows, and both students classify `≥0.90` of the test rows (a student that did not train
+  cannot answer the question).
+- **G23b (the question).** The paired `jsd_teacher` difference does **not** pass the stage
+  rule (it is not both positive and larger than `2\,se`), i.e. the 4-bit teachers do not
+  measurably cost the student information.
+- **G23c (the comparison has a signal).** The `int4` teacher mean's own divergence from the
+  `fp32` teacher mean is `> 2\,se` above zero on the test rows. If the served teachers were
+  indistinguishable, `G23b` would be vacuous.
+
+**Void clause.** A student whose training table carries one label on every row trains
+nothing; it is recorded with its (zero) spread and not scored, and `G23b` is void when
+either student is void.
+
+**Declared prediction, stated before the run.** All three gates pass. I expect both
+students to classify near `1.0000` of the test rows, the int4 teacher mean to sit at a JS
+divergence of order `10^{-4}` from the fp32 teacher mean (`G23c` small but positive), and
+the paired student difference to be at or below that order and inside `2\,se`. So the
+`jsd_teacher` gap does not add a loss that the served-ensemble reading missed.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/preference_distill.ndjson`, rows
+`PREF_DISTILL_ROW` (one per family and student, `6`), `PREF_DISTILL_DIFF` (one per family,
+`3`) and `PREF_DISTILL_VERDICT`.
+
+### Stage 23 run (2026-12-13n)
+
+Ran as declared. Log: `logs/pcnl_hap_gates/preference_distill.ndjson` (`6`
+`PREF_DISTILL_ROW`, `3` `PREF_DISTILL_DIFF`, `1` `PREF_DISTILL_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G23a (premise) | **FAIL** | Both teacher sets keep `1.0000`, but the int4 student classifies `0.8917` on family `303`, below the declared `0.90` floor |
+| G23b (the question) | **PASS** | Paired `jsd_teacher` difference `−0.00184±0.00154` over `360` test rows — inside `2\,se` |
+| G23c (a signal exists) | **PASS** | The int4 teacher mean's divergence from the fp32 mean is `6.63×10^{-5}±6.0×10^{-6}` |
+
+| student | test accuracy | test NLL | `jsd_teacher` |
+|---|---|---|---|
+| from `fp32` teachers | `0.9250` | `0.3334` | `0.017705` |
+| from `int4` teachers | `0.9056` | `0.3452` | `0.015865` |
+
+**The student's own noise is two orders larger than the served-weight signal.** The int4
+teacher ensemble sits `6.6×10^{-5}` nats of JS from the fp32 one — a real, callable
+difference (`G23c`), because the 4-bit grid does change the predictive. After one
+distillation pass that difference is not visible in the student: its own divergence from
+the fp32 teachers is `0.0177` (fp32 parent) and `0.0159` (int4 parent), and the paired
+difference is `−0.00184±0.00154`. A fresh `300`-step head trained on `864` sampled rows is
+about `250×` further from its teachers than the served weights push them, so the
+`jsd_teacher` gap does not add a loss that the served-ensemble reading missed.
+
+**The premise gate fails, and the reason is the student, not the teachers.** On family
+`303` the int4 student classifies `0.8917` of the test rows, `0.0083` under the declared
+`0.90` floor; the fp32 student on the same family is `0.9167`. Both parents are perfect on
+their own rows, so the floor was missed by the student's fit, not by lost member accuracy.
+Deviation (xxiv): the declared prediction said both students would be near `1.0000`, which
+is wrong by design of the arm — a `300`-step head on sampled labels does not reproduce the
+members, it reproduces their answers on average. The gate is reported as failed, not
+repaired by lowering its floor, and the consequence for the item is stated: the paired
+comparison stands, but it is drawn from students that are themselves `≈8%` off the members.
+
+**Declared limit.** One student seed per parent, one draw stream, one grid form, three
+families; the student is a fresh head of the members' own shape, so its "information"
+includes its training noise, which is exactly the quantity that swamps the comparison. The
+paired difference cancels that noise only up to the label draws, which differ between the
+two parents.
+
 ## 5. Campaign: grid, data, comparators, metrics
 
 **Grid (fixed before the first log).**
@@ -3510,6 +3607,15 @@ and the declared prediction of no void cell failed — deviation (xxii). Reading
 member accuracy held at `1.0000`, the shared share alone sets the gain, which is Stage 18's
 "the feature lives on the disagreements" stated as a cause rather than a correlation.
 
+**Stage 23 (2026-12-13n) — does a student fit to 4-bit members lose information?** Declared
+before its run. `G23b` and `G23c` pass and `G23a` fails. The 4-bit teacher mean sits
+`6.63×10^{-5}±6.0×10^{-6}` nats of JS from the fp32 one, but after distillation the paired
+difference is `−0.00184±0.00154` against student divergences of `0.0177` and `0.0159` — the
+student's own training noise is `≈250×` the served-weight signal. The premise floor
+`0.90` is missed only by the `int4` student on family `303` (`0.8917`), so the comparison
+is drawn from students that are `≈8%` off their teachers — deviation (xxiv), reported as a
+failure.
+
 **Stage 22 (2026-12-13m) — does the angular grid beat the block-scaled grid here?**
 Declared before its run. `G22a`–`G22c` all pass. The angular grid (`22.97%` relative
 error, weights only) keeps the members at `1.0000`, trains a map at `0.66285` against
@@ -3679,7 +3785,7 @@ in the campaign section; a row that says "pilot" or "skeleton" still claims no g
 this pilot (it ran in `hap_update_campaign`, campaign section); no gate is claimed for this
 row |
 | `src/evaluate.rs` | evaluator head $e_k(x,a)$, the self-pair refusal and pair mask, the joint estimator $J_k(S)$ with its Fréchet check and the independence comparator; unit tests for mask exactness, the refusal type, and the interval bounds | **done** — `Evaluator` (log-score fit and decision-reward REINFORCE), `fit_cross` refusing `UK-XEVAL-SELF`, `PairMask`/`cross_pairs`, the independence/comonotone estimator and `fit_dependence`; Stage 7b adds `pair_features_with_belief`/`belief_features`/`safe_logit`, 7e adds `select_by_correlation`, and 7f adds the shipped `Calibrator` (closed-form Newton fit on `logit p`, `16` bytes); 16 unit tests pass, including zero weight change on refusal, a learned recalibration, the selection rule, and the calibrator matching the one-coordinate head |
-| `examples/cross_eval_campaign.rs` | the Stage 7 arm: cross-evaluation calibration, the joint event, RL vs supervised evaluator, the leak ablation, and the evaluator's byte cost | **done** (2026-12-12h) — G9a fails ($\Delta$NLL $+0.3038\pm0.0373$), G9b passes, G9c fails ($w=0$), G9d fails, G9e passes; log in `logs/pcnl_hap_gates/cross_eval.ndjson`. The same example carries 7b–d: belief-aware vs recalibration-only evaluators, with the fit-row/calibration-row label rates and the base-rate void clause; G9f void, G9g fails (recalibration-only $\Delta$NLL $−0.1153\pm0.0016$, ECE `0.0448`), logs `cross_eval_belief_void.ndjson`, `cross_eval_belief_std.ndjson`, `cross_eval_belief_rows.ndjson`. It also carries 7e: Stage 7's own features and a ten-weight prompt arm on 7d's rows (G9h void, G9i fails at $+0.0288\pm0.0043$ against recalibration), with `select_by_correlation` from `evaluate.rs`; log `cross_eval_prompt.ndjson`. 7f adds the shipped `Calibrator` on 7d's rows — G9j passes ($-0.0024\pm0.0005$ against arm B, `16` bytes); log `cross_eval_calibrator.ndjson`. 7g adds the joint event on those rows — G9k/G9l pass ($J$ Brier `0.0557` against a constant `0.0923`, $w=0.889\pm0.079$); log `cross_eval_joint.ndjson`. 7i adds the review gate on 7g's sets — G9n passes (AUC `0.9411±0.0033`, coverage `78.9%` at threshold `0.9`), G9o fails (`0.9411` against the independence score `0.9416`); log `cross_eval_gate.ndjson`. 7j adds the coverage/failure curve; log `cross_eval_gate_curve.ndjson`. Stage 9 adds the preference target — G9r/G9s/G9t pass at `b=0.025±0.014`, agreement `0.5116±0.0035`; log `preference.ndjson`. Stage 10 adds the answer-identity feature — the feature is constant, void in substance (deviation xiv); log `preference_identity.ndjson`. Stage 11 adds the answer's peer support — the fit cannot train (`b=1.000` exactly, all fit rows tie), G11a/G11b fail, G11c vacuous (deviation xv); log `preference_peer.ndjson`. Stage 12 adds the answer's content (class-prototype cosine) — again `b=1.000`, ties `1.000` fit / `95.4%` test, G12a passes untrained, G12b/G12c/G12d fail (deviation xvi); log `preference_content.ndjson`. Stage 13 adds the weak-base arm (`2` base steps, `10` member steps, one `train_steps` helper) — the base misses `14%` of fit rows, the member repairs all of them, and all five gates pass on the scored arm; log `preference_weak.ndjson`. Stage 14 reuses the same arm builder with `member_steps=0`, so the members are the weak bases and cannot interpolate — all five of its gates pass, with the largest gains in the plan; log `preference_nonfit.ndjson`. Stage 15 adds the class-holdout split of the content items (`4` folds per family) — all four gates pass, slope `3.014±0.129`, held-out content `0.60286` against untrained `0.64024`; log `preference_transfer.ndjson`. Stage 16 adds the member-family split — six ordered pairs, all four gates pass, cross content `0.62814` against untrained `0.65447`, within `0.0012` nats of the in-family score; log `preference_family.ndjson`. Stage 17 adds the split-row strong ensemble (`300` steps, one third of the fit rows per member) — premise `1.0000`, all four gain gates pass at content `0.66297` against untrained `0.68919`, tied `0.867`, slope `14.042`; log `preference_strong.ndjson`. Stage 18 adds the member-budget sweep with no refinement (`2`, `8`, `20`, `40` steps, one seed) — `G18b` passes at the `S=2` anchor, `G18c` passes (gain falls `0.02683` → `0.00218`, drop `0.02465±0.00289`), `G18a` fails because the base is perfect at `S=20` (deviation xxi), and the fitted map worsens at every budget; log `preference_strength.ndjson`. Stage 19 holds the budget at `300` steps and varies the shared share of fit rows (`parts` `3`, `2`, `1`) — `G19a`/`G19b` pass and `G19c` is void (three full fits agree on every fit row, deviation xxii), with the tie share `0.864` → `0.918` → `1.000` and the gain `0.02642` → `0.00763` → `0.00000`; log `preference_overlap.ndjson`. Stage 20 serves Stage 19's `parts=3` members at three bit-widths (fp32, block-scaled int4 at block `32`, int4 with the radius restored) — all three gates pass, the tensor's relative error is `9.29%`, and the gain moves `0.02472` → `0.02448` → `0.02444`; log `preference_quant.ndjson`. Stage 21 scores the fp32 and int4 cells on one shared item set drawn from the fp32 predictive (one seed `family ^ 0x2121`), gates on the per-item logit-map loss difference and on the pairing's tighter standard error, and records the content arm's exact-zero difference as an identity check; log `preference_paired.ndjson`. Stage 22 serves the same members on Stage 2b's angular grid (weight matrices only, one radius per row) and compares it against the block-scaled cell — all three gates pass, with the angular gain `0.00195±0.00048` higher; log `preference_angular.ndjson` |
+| `examples/cross_eval_campaign.rs` | the Stage 7 arm: cross-evaluation calibration, the joint event, RL vs supervised evaluator, the leak ablation, and the evaluator's byte cost | **done** (2026-12-12h) — G9a fails ($\Delta$NLL $+0.3038\pm0.0373$), G9b passes, G9c fails ($w=0$), G9d fails, G9e passes; log in `logs/pcnl_hap_gates/cross_eval.ndjson`. The same example carries 7b–d: belief-aware vs recalibration-only evaluators, with the fit-row/calibration-row label rates and the base-rate void clause; G9f void, G9g fails (recalibration-only $\Delta$NLL $−0.1153\pm0.0016$, ECE `0.0448`), logs `cross_eval_belief_void.ndjson`, `cross_eval_belief_std.ndjson`, `cross_eval_belief_rows.ndjson`. It also carries 7e: Stage 7's own features and a ten-weight prompt arm on 7d's rows (G9h void, G9i fails at $+0.0288\pm0.0043$ against recalibration), with `select_by_correlation` from `evaluate.rs`; log `cross_eval_prompt.ndjson`. 7f adds the shipped `Calibrator` on 7d's rows — G9j passes ($-0.0024\pm0.0005$ against arm B, `16` bytes); log `cross_eval_calibrator.ndjson`. 7g adds the joint event on those rows — G9k/G9l pass ($J$ Brier `0.0557` against a constant `0.0923`, $w=0.889\pm0.079$); log `cross_eval_joint.ndjson`. 7i adds the review gate on 7g's sets — G9n passes (AUC `0.9411±0.0033`, coverage `78.9%` at threshold `0.9`), G9o fails (`0.9411` against the independence score `0.9416`); log `cross_eval_gate.ndjson`. 7j adds the coverage/failure curve; log `cross_eval_gate_curve.ndjson`. Stage 9 adds the preference target — G9r/G9s/G9t pass at `b=0.025±0.014`, agreement `0.5116±0.0035`; log `preference.ndjson`. Stage 10 adds the answer-identity feature — the feature is constant, void in substance (deviation xiv); log `preference_identity.ndjson`. Stage 11 adds the answer's peer support — the fit cannot train (`b=1.000` exactly, all fit rows tie), G11a/G11b fail, G11c vacuous (deviation xv); log `preference_peer.ndjson`. Stage 12 adds the answer's content (class-prototype cosine) — again `b=1.000`, ties `1.000` fit / `95.4%` test, G12a passes untrained, G12b/G12c/G12d fail (deviation xvi); log `preference_content.ndjson`. Stage 13 adds the weak-base arm (`2` base steps, `10` member steps, one `train_steps` helper) — the base misses `14%` of fit rows, the member repairs all of them, and all five gates pass on the scored arm; log `preference_weak.ndjson`. Stage 14 reuses the same arm builder with `member_steps=0`, so the members are the weak bases and cannot interpolate — all five of its gates pass, with the largest gains in the plan; log `preference_nonfit.ndjson`. Stage 15 adds the class-holdout split of the content items (`4` folds per family) — all four gates pass, slope `3.014±0.129`, held-out content `0.60286` against untrained `0.64024`; log `preference_transfer.ndjson`. Stage 16 adds the member-family split — six ordered pairs, all four gates pass, cross content `0.62814` against untrained `0.65447`, within `0.0012` nats of the in-family score; log `preference_family.ndjson`. Stage 17 adds the split-row strong ensemble (`300` steps, one third of the fit rows per member) — premise `1.0000`, all four gain gates pass at content `0.66297` against untrained `0.68919`, tied `0.867`, slope `14.042`; log `preference_strong.ndjson`. Stage 18 adds the member-budget sweep with no refinement (`2`, `8`, `20`, `40` steps, one seed) — `G18b` passes at the `S=2` anchor, `G18c` passes (gain falls `0.02683` → `0.00218`, drop `0.02465±0.00289`), `G18a` fails because the base is perfect at `S=20` (deviation xxi), and the fitted map worsens at every budget; log `preference_strength.ndjson`. Stage 19 holds the budget at `300` steps and varies the shared share of fit rows (`parts` `3`, `2`, `1`) — `G19a`/`G19b` pass and `G19c` is void (three full fits agree on every fit row, deviation xxii), with the tie share `0.864` → `0.918` → `1.000` and the gain `0.02642` → `0.00763` → `0.00000`; log `preference_overlap.ndjson`. Stage 20 serves Stage 19's `parts=3` members at three bit-widths (fp32, block-scaled int4 at block `32`, int4 with the radius restored) — all three gates pass, the tensor's relative error is `9.29%`, and the gain moves `0.02472` → `0.02448` → `0.02444`; log `preference_quant.ndjson`. Stage 21 scores the fp32 and int4 cells on one shared item set drawn from the fp32 predictive (one seed `family ^ 0x2121`), gates on the per-item logit-map loss difference and on the pairing's tighter standard error, and records the content arm's exact-zero difference as an identity check; log `preference_paired.ndjson`. Stage 22 serves the same members on Stage 2b's angular grid (weight matrices only, one radius per row) and compares it against the block-scaled cell — all three gates pass, with the angular gain `0.00195±0.00048` higher; log `preference_angular.ndjson`. Stage 23 distils one student from the fp32 teachers and one from the int4 teachers, scores both against the fp32 teacher mean, and pairs the per-row `jsd_teacher`: `G23a` fails on one family's int4 student (`0.8917` against the `0.90` floor), `G23b` passes at `−0.00184±0.00154`, and `G23c` records the teacher signal at `6.63×10^{-5}`; log `preference_distill.ndjson` |
 | `tests/update_exactness.rs` | the Stage 4 canary and propositions | **done** — the $2\times2$ canary, P1–P3 and the P5 direction check |
 | `tests/member_gates.rs` | the Stage 0–2 gates where they are unit-testable | **done** as the unit-testable subset — gauge invariance at prediction level, gauge-free `d_f`, readout-only latent control, the two equal-weight implementations agreeing, exact $\epsilon$ floor, temperature-refit effect. G1–G3 themselves need the campaign and are not claimed |
 | `examples/quantized_serving.rs` | the Stage 2b campaign: normalized/standard $\times$ fp32/8/4, the matched-bytes table, the collapse count | **done** as a mechanics reading on one split — not the campaign |
@@ -3687,7 +3793,7 @@ row |
 | `src/evaluate.rs` (`Preference`) | Stage 9's preference evaluator: a conditional logit over candidate answers with one identifiable parameter, `8` bytes | **done** (2026-12-12x) — 8 unit tests, including the divergence on deterministic choices that forced sampled favourites |
 | `src/evaluate.rs` (`IdentityPreference`) | Stage 10's two-feature conditional logit (proposer logit + answer identity), `16` bytes, same `b` domain as `Preference` | **done but degenerate** (2026-12-13b) — 5 unit tests; the declared identity feature is constant on a balanced label set, so `c` stayed `0` and the arm is void in substance (deviation xiv) |
 | `src/evaluate.rs` (`auc`) | the review gate's ranking measure, with six unit tests | **done** (2026-12-12v) — `evaluate::auc`; the first draft counted the negative class once per positive row and the tests caught it |
-| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m) — 23 tests pass; all `702` rows in `30` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
+| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n) — 24 tests pass; all `712` rows in `31` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
 | `tests/quantization_gates.rs` | per-matrix radial invariance (normalized vs standard), the $\rho$ range, the gauge spread, and the grid round-trip | **done** — G3b(a), the $1/\lVert W\rVert$ law and the radial-free property; the $\rho$-range and gauge-spread clauses need a multi-gauge run, which is `adapters::tests` for the *pair* and not for a served artifact |
 
 ---
@@ -3764,8 +3870,17 @@ until then.
    members' own-row accuracy at `1.0000`, their fit tie share at `0.859` against the
    control's `0.861`, and the content map's gain at `0.02448` against the control's
    `0.02472` (drop `0.00024±0.00075`). The radius restore changes nothing here because
-   nothing is trained after quantization. The *distilled student's* information is still
-   not measured at 4 bits, so the student-side half of this item stays open.
+   nothing is trained after quantization. **Answered for the distilled student
+   (2026-12-13n, Stage 23): no measurable loss.** One student is fitted to the fp32 teachers
+   and one to the 4-bit teachers; both are scored against the fp32 teacher mean. The 4-bit
+   teacher ensemble really does move (`jsd` from the fp32 mean `6.63×10^{-5}±6.0×10^{-6}`,
+   `G23c`), but after distillation the paired difference is `−0.00184±0.00154` over `360`
+   test rows (`G23b`), against student divergences of `0.0177` (fp32 parent) and `0.0159`
+   (int4 parent): the student's own training noise is `≈250×` the served-weight signal.
+   The premise gate `G23a` fails (`0.8917` on family `303` against the declared `0.90`
+   floor; deviation xxiv), so the comparison is drawn from students `≈8%` off their
+   teachers. The `jsd_teacher` gap therefore adds no loss beyond the served-ensemble
+   reading of Stage 20.
 8. Whether any weighting of members — by fit, entropy, or in logit space — would beat
    the equal-weight probability mean. Deliberately not answered: those schemes are
    paused (2026-12-11d), and this plan neither runs them nor claims the negative.

@@ -1384,3 +1384,92 @@ fn stage_22_angular_grid_verdicts_replay() {
     assert!(d.0 < 0.0 && d.0.abs() > 2.0 * d.1, "{name}: angular leads");
     assert!(!boolean(&v, "g22c_void"), "{name}: no void on the comparison");
 }
+
+#[test]
+fn stage_23_distilled_student_verdicts_replay() {
+    // Stage 23 closes open item 7's second half: one student is distilled from the fp32
+    // teachers and one from the int4 teachers, and both are scored against the fp32 teacher
+    // ensemble. G23a is the premise (both students classify at least 0.90 of the test rows),
+    // G23b is the stage rule on the paired jsd_teacher difference, G23c requires the served
+    // teachers themselves to be distinguishable. The recorded reading is that the premise
+    // FAILS on one family (int4 student 0.8917) while the other two gates pass — the failure
+    // is reproduced here from the per-student rows, not assumed.
+    let name = "preference_distill.ndjson";
+    let all = rows(name);
+    let fam: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_DISTILL_ROW")
+        .cloned()
+        .collect();
+    let diffs: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_DISTILL_DIFF")
+        .cloned()
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_DISTILL_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    assert_eq!(fam.len(), 6, "{name}: one row per family and student");
+    assert_eq!(diffs.len(), 3, "{name}: one paired difference per family");
+    let fp32: Vec<Value> = fam
+        .iter()
+        .filter(|r| r.get("student").and_then(Value::as_str) == Some("fp32"))
+        .cloned()
+        .collect();
+    let int4: Vec<Value> = fam
+        .iter()
+        .filter(|r| r.get("student").and_then(Value::as_str) == Some("int4"))
+        .cloned()
+        .collect();
+    assert_eq!(fp32.len(), 3, "{name}: three families from fp32 teachers");
+    assert_eq!(int4.len(), 3, "{name}: three families from int4 teachers");
+    // G23a: the declared premise, including the family that misses the floor.
+    let acc_ok = fp32.iter().chain(&int4).all(|r| num(r, "test_accuracy") >= 0.90);
+    assert_eq!(boolean(&v, "g23a"), acc_ok, "{name}: g23a is the premise");
+    assert!(!boolean(&v, "g23a"), "{name}: the recorded premise fails");
+    assert!(
+        int4.iter().any(|r| num(r, "test_accuracy") < 0.90),
+        "{name}: the int4 student misses the floor on a family"
+    );
+    assert!(
+        fp32.iter().all(|r| num(r, "test_accuracy") >= 0.90),
+        "{name}: the fp32 student does not"
+    );
+    // G23b: the paired divergence difference does not pass the stage rule.
+    let d = num(&v, "paired_jsd_diff");
+    let ds = num(&v, "paired_jsd_diff_se");
+    let g23b = !(d > 0.0 && d > 2.0 * ds);
+    assert_eq!(boolean(&v, "g23b"), g23b, "{name}: g23b is the stage rule");
+    assert!(boolean(&v, "g23b"), "{name}: the int4 student is not measurably worse");
+    assert!(d.abs() < 2.0 * ds, "{name}: the paired difference is inside 2 se");
+    // Every family's paired difference agrees with the two students' own columns.
+    for (r, (a, b)) in diffs.iter().zip(fp32.iter().zip(&int4)) {
+        let row_diff = num(b, "jsd_teacher") - num(a, "jsd_teacher");
+        close(name, "family diff", num(r, "mean"), row_diff);
+        assert!(
+            num(r, "teacher_jsd") > 0.0,
+            "{name}: the served teachers are distinguishable in every family"
+        );
+    }
+    // G23c: the served teachers are distinguishable, and the student noise dwarfs them.
+    let t = num(&v, "teacher_jsd");
+    let ts = num(&v, "teacher_jsd_se");
+    let g23c = t > 0.0 && t > 2.0 * ts;
+    assert_eq!(boolean(&v, "g23c"), g23c, "{name}: g23c is the signal gate");
+    assert!(boolean(&v, "g23c"), "{name}: the 4-bit teachers do move");
+    let js: Vec<f64> = v
+        .get("jsd_teacher")
+        .and_then(Value::as_array)
+        .expect("jsd columns")
+        .iter()
+        .map(|x| x.as_f64().expect("jsd"))
+        .collect();
+    assert_eq!(js.len(), 2, "{name}: one jsd column per student");
+    assert!(
+        js.iter().all(|j| *j > 100.0 * t),
+        "{name}: student noise is two orders above the teacher signal"
+    );
+}

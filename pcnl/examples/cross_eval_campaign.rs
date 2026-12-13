@@ -181,6 +181,44 @@ fn lmean(v: &[f64]) -> f64 {
     v.iter().sum::<f64>() / v.len().max(1) as f64
 }
 
+/// Stage 23 (declared 2026-12-13n): Jensen–Shannon divergence between two distributions on
+/// the same candidate set, in nats, base `2` halves. Symmetric, so the comparison does not
+/// depend on which side is named first.
+fn js_divergence(p: &[f64], q: &[f64]) -> f64 {
+    let kl = |a: &[f64], b: &[f64]| -> f64 {
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| {
+                let x = x.max(1e-12);
+                let y = y.max(1e-12);
+                x * (x / y).ln()
+            })
+            .sum::<f64>()
+    };
+    let m: Vec<f64> = p.iter().zip(q).map(|(a, b)| 0.5 * (a + b)).collect();
+    0.5 * kl(p, &m) + 0.5 * kl(q, &m)
+}
+
+/// Stage 23: the ensemble mean predictive of one row set — the teacher a student is fitted
+/// to and the reference it is scored against.
+fn mean_probs(probs: &[Vec<Vec<f64>>], rows: usize) -> Vec<Vec<f64>> {
+    let mut out = vec![vec![0.0; probs[0][0].len()]; rows];
+    for p in probs {
+        for (r, row) in p.iter().enumerate() {
+            for (c, v) in row.iter().enumerate() {
+                out[r][c] += v;
+            }
+        }
+    }
+    let n = probs.len().max(1) as f64;
+    for row in out.iter_mut() {
+        for v in row.iter_mut() {
+            *v /= n;
+        }
+    }
+    out
+}
+
 /// Stage 22 (declared 2026-12-13m): `(start, len)` of every **weight** matrix in the flat
 /// layout, skipping the bias vector that follows each one — Stage 2b's declared scope for
 /// the angular grid.
@@ -248,6 +286,18 @@ struct PrefArm {
     // order. Two cells on one shared plan produce parallel vectors.
     cont_test_losses: Vec<f64>,
     conf_test_losses: Vec<f64>,
+}
+
+/// Stage 23 (declared 2026-12-13n): one distilled student, scored against the fp32 teacher
+/// ensemble that its own teachers were compared with.
+struct StudentArm {
+    label: &'static str,
+    /// Accuracy on the test labels.
+    acc: f64,
+    /// NLL of the test labels under the student's own predictive.
+    nll: f64,
+    /// Per-test-row `jsd_teacher` against the fp32 teacher mean.
+    js: Vec<f64>,
 }
 
 struct FamilyReading {
@@ -364,6 +414,10 @@ struct FamilyReading {
     // Stage 22 (declared 2026-12-13m): the same members served on the angular grid, for the
     // comparison against Stage 20's block-scaled `int4` cell.
     angular: PrefArm,
+    // Stage 23 (declared 2026-12-13n): the two distilled students (`fp32` teachers, `int4`
+    // teachers) and the per-test-row divergence of the int4 teacher mean from the fp32 one.
+    students: Vec<StudentArm>,
+    teacher_js: Vec<f64>,
     // Stage 17's premise: each member's accuracy on the third of the fit rows it trained on.
     strong_own: Vec<f64>,
 }
@@ -1463,6 +1517,93 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         arm.quant_rho = rho / nb;
         arm
     };
+    // Stage 23 (declared 2026-12-13n): one student per teacher set, both scored against the
+    // fp32 teacher ensemble. The student sees sampled labels from the teacher mean, so the
+    // served weights reach it only through what the teachers propose.
+    let (students, teacher_js) = {
+        let raw = split_thetas()?;
+        let fp = serve(&raw, 0, false).0;
+        let q4 = serve(&raw, 4, false).0;
+        let fit_of = |thetas: &[Vec<f32>]| -> Vec<Vec<Vec<f64>>> {
+            thetas
+                .iter()
+                .map(|t| {
+                    head.proba_rows(t, x_fit, n_fit)
+                        .expect("teacher fit probs")
+                })
+                .collect()
+        };
+        let test_of = |thetas: &[Vec<f32>]| -> Vec<Vec<Vec<f64>>> {
+            thetas
+                .iter()
+                .map(|t| {
+                    head.proba_rows(t, x_test, n_test)
+                        .expect("teacher test probs")
+                })
+                .collect()
+        };
+        let fp_fit_mean = mean_probs(&fit_of(&fp), n_fit);
+        let q4_fit_mean = mean_probs(&fit_of(&q4), n_fit);
+        let fp_test_mean = mean_probs(&test_of(&fp), n_test);
+        let q4_test_mean = mean_probs(&test_of(&q4), n_test);
+        let distill = |teacher: &[Vec<f64>], seed: u64| -> Result<Vec<f32>, Box<dyn std::error::Error>> {
+            let mut rng = rand::rngs::StdRng::seed_from_u64(family ^ 0x2323);
+            let mut rows: Vec<(Vec<f32>, u32, bool)> = Vec::with_capacity(n_fit * FIT_DRAWS);
+            for r in 0..n_fit {
+                for _ in 0..FIT_DRAWS {
+                    let a = sample(&mut rng, &teacher[r]);
+                    rows.push((x_fit[r * dim..(r + 1) * dim].to_vec(), a as u32, false));
+                }
+            }
+            // The split needs a non-empty test side; these rows are flagged and the training
+            // loop reads only the train split, exactly as the member tables above.
+            for r in 0..n_test {
+                rows.push((x_test[r * dim..(r + 1) * dim].to_vec(), y_test[r], true));
+            }
+            let subset = EmbeddingTable::from_rows(dim, classes, &rows)?;
+            let h = MlpHeadPotential::new_with_loss(&subset, &HIDDEN, LossKind::Nll)?;
+            Ok(train_steps(&h, h.flat_size(), seed, MEMBER_STEPS, None))
+        };
+        let mut students: Vec<StudentArm> = Vec::with_capacity(2);
+        for (label, teacher, seed) in [
+            ("fp32", &fp_fit_mean, family + 0x2300),
+            ("int4", &q4_fit_mean, family + 0x2301),
+        ] {
+            let t = distill(teacher, seed)?;
+            let p = head.proba_rows(&t, x_test, n_test)?;
+            let acc = acc_of(&p, y_test);
+            let nll = p
+                .iter()
+                .enumerate()
+                .map(|(r, row)| {
+                    -row
+                        .get(y_test[r] as usize)
+                        .copied()
+                        .unwrap_or(0.0)
+                        .max(1e-12)
+                        .ln()
+                })
+                .sum::<f64>()
+                / n_test.max(1) as f64;
+            let js = p
+                .iter()
+                .enumerate()
+                .map(|(r, row)| js_divergence(row, &fp_test_mean[r]))
+                .collect();
+            students.push(StudentArm {
+                label,
+                acc,
+                nll,
+                js,
+            });
+        }
+        let teacher_js = q4_test_mean
+            .iter()
+            .enumerate()
+            .map(|(r, row)| js_divergence(row, &fp_test_mean[r]))
+            .collect();
+        (students, teacher_js)
+    };
 
     // Stage 7g (declared 2026-12-12t): the joint "two or more correct" event from the
     // calibrated marginals, with the dependence weight fitted on calibration-row sets.
@@ -1849,6 +1990,8 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         paired_diff,
         paired_cont_diff,
         angular,
+        students,
+        teacher_js,
         strong_own,
 
         d_nll_bel,
@@ -3284,6 +3427,65 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if g22c_void { "VOID" } else { pass(g22c) }
     );
 
+    // Stage 23 (declared 2026-12-13n): the distilled student's information at 4 bits,
+    // measured as its divergence from the fp32 teacher ensemble.
+    let st_shape = readings.iter().all(|r| r.students.len() == 2);
+    let mut st_acc: Vec<Vec<f64>> = vec![Vec::new(); 2];
+    let mut st_nll: Vec<Vec<f64>> = vec![Vec::new(); 2];
+    let mut st_js: Vec<Vec<f64>> = vec![Vec::new(); 2];
+    let mut st_teacher_js: Vec<f64> = Vec::new();
+    let mut d_all: Vec<f64> = Vec::new();
+    if st_shape {
+        for r in &readings {
+            for (i, s) in r.students.iter().enumerate() {
+                st_acc[i].push(s.acc);
+                st_nll[i].push(s.nll);
+                st_js[i].push(lmean(&s.js));
+            }
+            let d: Vec<f64> = r.students[1]
+                .js
+                .iter()
+                .zip(&r.students[0].js)
+                .map(|(a, b)| a - b)
+                .collect();
+            d_all.extend(d);
+            st_teacher_js.push(lmean(&r.teacher_js));
+        }
+    }
+    let g23a = st_shape
+        && readings
+            .iter()
+            .all(|r| r.paired.iter().all(|(_, a)| a.base_acc >= 0.95))
+        && st_acc.iter().flatten().all(|a| *a >= 0.90);
+    let paired_js = mean_se(&d_all);
+    let teacher_js_se = mean_se(&st_teacher_js);
+    let g23_void = !st_shape;
+    let g23b = !g23_void && !gate(paired_js, false);
+    let g23c = !g23_void && gate(teacher_js_se, false);
+    println!(
+        "  Stage 23 distilled students: G23a {} G23b {} G23c {}",
+        pass(g23a),
+        if g23_void { "VOID" } else { pass(g23b) },
+        if g23_void { "VOID" } else { pass(g23c) }
+    );
+    for i in 0..2 {
+        println!(
+            "    student {}: test acc {:.4}, NLL {:.4}, jsd_teacher {:.6}",
+            if i == 0 { "fp32" } else { "int4" },
+            mean_se(&st_acc[i]).0,
+            mean_se(&st_nll[i]).0,
+            mean_se(&st_js[i]).0
+        );
+    }
+    println!(
+        "    paired jsd diff int4-fp32 {:.7}±{:.7} over {} rows | teacher jsd {:.7}±{:.7}",
+        paired_js.0,
+        paired_js.1,
+        d_all.len(),
+        teacher_js_se.0,
+        teacher_js_se.1
+    );
+
     // Stage 7j: the curve, with its two gates recomputed from the per-family rows.
     let mut g9p = true;
     let mut g9q = true;
@@ -4112,6 +4314,70 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     writeln!(fa, "{verdict_angular}")?;
     println!("wrote logs/pcnl_hap_gates/preference_angular.ndjson");
+
+    // Stage 23 keeps its own log.
+    let mut fd = File::create("logs/pcnl_hap_gates/preference_distill.ndjson")?;
+    for r in &readings {
+        for s in &r.students {
+            let row = serde_json::json!({
+                "kind": "PREF_DISTILL_ROW",
+                "family": r.family,
+                "members": MEMBERS,
+                "student": s.label,
+                "teacher_bits": if s.label == "fp32" { 0 } else { 4 },
+                "block": QUANT_BLOCK,
+                "member_steps": MEMBER_STEPS,
+                "fit_draws": FIT_DRAWS,
+                "test_accuracy": s.acc,
+                "test_nll": s.nll,
+                "jsd_teacher": lmean(&s.js),
+                "scored_rows": s.js.len(),
+            });
+            writeln!(fd, "{row}")?;
+        }
+        let d = mean_se(&r.students[1]
+            .js
+            .iter()
+            .zip(&r.students[0].js)
+            .map(|(a, b)| a - b)
+            .collect::<Vec<f64>>());
+        let diff = serde_json::json!({
+            "kind": "PREF_DISTILL_DIFF",
+            "family": r.family,
+            "members": MEMBERS,
+            "rows": r.students[1].js.len(),
+            "mean": d.0,
+            "se": d.1,
+            "teacher_jsd": lmean(&r.teacher_js),
+        });
+        writeln!(fd, "{diff}")?;
+    }
+    let verdict_distill = serde_json::json!({
+        "kind": "PREF_DISTILL_VERDICT",
+        "members": MEMBERS,
+        "splits": ["student-teacher-bits"],
+        "students": ["fp32", "int4"],
+        "block": QUANT_BLOCK,
+        "member_steps": MEMBER_STEPS,
+        "void": g23_void,
+        "g23a": g23a,
+        "g23b": g23b,
+        "g23b_void": g23_void,
+        "g23c": g23c,
+        "g23c_void": g23_void,
+        "test_accuracy": st_acc.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "test_nll": st_nll.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "jsd_teacher": st_js.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "paired_jsd_diff": paired_js.0,
+        "paired_jsd_diff_se": paired_js.1,
+        "teacher_jsd": teacher_js_se.0,
+        "teacher_jsd_se": teacher_js_se.1,
+        "scored_rows": d_all.len(),
+        "uniform_nll": pref_uniform.0,
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fd, "{verdict_distill}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_distill.ndjson");
     Ok(())
 }
 
