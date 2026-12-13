@@ -209,6 +209,53 @@ def witness_selftest():
        % (len(cases), sum(1 for _, _, want in cases if want == "refuse")))
 
 
+# --- the executor's stub bodies ---------------------------------------------
+
+# Calls the executor makes into its own stub page. They cannot be reached from a
+# zero-argument cell (the lowered guard folds and keeps arithmetic inline), so
+# the trap on overflow is measured here by calling each helper directly.
+STUB_CASES = [
+    ("Austral.Pervasive::trappingAdd", [2, 3], 5),
+    ("Austral.Pervasive::trappingAdd", [9223372036854775807, 1], None),
+    ("Austral.Pervasive::trappingSubtract", [7, 4], 3),
+    ("Austral.Pervasive::trappingSubtract", [-9223372036854775808, 1], None),
+    ("Austral.Pervasive::trappingMultiply", [6, 7], 42),
+    ("Austral.Pervasive::trappingMultiply", [4611686018427387904, 4], None),
+    # INT64_MIN * -1 is the case a divide-back check misses; the high-half check
+    # does not, which is why the stub uses `smulh`.
+    ("Austral.Pervasive::trappingMultiply", [-9223372036854775808, -1], None),
+    ("__if_expr", [0, 11, 22], 22),
+    ("__if_expr", [1, 11, 22], 11),
+]
+
+
+def stub_selftest(exec_image):
+    trapped = computed = 0
+    for symbol, args, expected in STUB_CASES:
+        code, out, err = run([exec_image, "--selftest", symbol] + [str(a) for a in args])
+        label = "%s(%s)" % (symbol.split("::")[-1], ", ".join(str(a) for a in args))
+        if expected is None:
+            if code == -5:  # SIGTRAP, i.e. `brk #1` in the stub
+                trapped += 1
+                ok("stub %s: trapped (SIGTRAP) instead of wrapping" % label)
+            else:
+                fail("stub %s: expected a trap, got exit %s (%s)"
+                     % (label, code, (out + err).strip()[:120]))
+        else:
+            word = None
+            for token in out.split():
+                if token.startswith("result="):
+                    word = int(token[7:])
+            if word == expected:
+                computed += 1
+                ok("stub %s: %d" % (label, word))
+            else:
+                fail("stub %s: computed %r, expected %d" % (label, word, expected))
+    if trapped + computed != len(STUB_CASES):
+        return
+    ok("stub bodies: %d in-range results and %d overflow traps" % (computed, trapped))
+
+
 # --- the generator ----------------------------------------------------------
 
 # One edit each, applied to the admitted candidate's *entry function* only, with
@@ -447,6 +494,8 @@ def main():
         print("  note: %s has no `--stubs` table, so cells that import runtime "
               "helpers cannot be executed here; their load refusal is reported."
               % os.path.basename(exec_image))
+    if stub_resolves:
+        stub_selftest(exec_image)
 
     print("== packaging (avm-pkg build --plan --for, keyed by the verified digest)")
     for cand, digest, _ in admitted:
@@ -530,7 +579,7 @@ def main():
         else:
             ok("%s: load --exec returned x0=%d (the manifest's value)%s"
                % (name, word,
-                  "" if not calls else ", through " + ", ".join(calls)))
+                  "" if not calls else ", imports " + ", ".join(calls)))
 
     print("== controls (the digest is load-bearing, and drift is caught)")
     # (1) A post-admission edit must change the digest, so a loop that

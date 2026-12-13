@@ -1030,7 +1030,13 @@ recognizer have **landed** (`UL4b`).
        the arithmetic stubs changes nothing — in range the lowered guard computes inline, and an
        intentionally overflowing cell still wrapped to `-2^63` with the stub bodies mutated. The
        arithmetic helpers are therefore a **link-time** requirement for these cells (without the
-       table the loader refuses them), not an observed runtime call, and none of the stubs traps.
+       table the loader refuses them), not an observed runtime call. Because a zero-argument cell
+       cannot reach them, the executor carries `--selftest SYMBOL A B [C]`, which calls a stub
+       directly, and the loop uses it: measured `9` cases — `5` in-range results (`5`, `3`, `42`, and
+       `__if_expr` both ways) and `4` overflows that die of **`SIGTRAP`** (`brk #1`) instead of
+       wrapping: `INT64_MAX + 1`, `INT64_MIN - 1`, `2^62 · 4`, and `INT64_MIN · -1` (the case a
+       divide-back check misses, which is why the multiply stub compares `smulh`'s high half against
+       the sign of the low half).
        `bti-exec-selfcheck.sh` still holds (`4` cases) with the stub page installed. An executor
        without `--stubs` (the x86_64 image) leaves those helpers unresolved and the loop reports the
        `load` refusal rather than executing — unmeasured, not passed.
@@ -1053,7 +1059,10 @@ recognizer have **landed** (`UL4b`).
        re-admission refuses (exit `1`); replacing the plan's pinned digest changes the derivation id,
        so the `drv_hash` equality is load-bearing rather than decorative.
        `TotalityCheck`/`UltrafinitistGate`/`HardwareBoundsGate` run inside the compiler invocation
-       the build performs (`--pkg-totality`, recorded `totality: proven`).
+       the build performs (`--pkg-totality`, recorded `totality: proven`), but they are a second net
+       rather than the one that removes untrusted code: the fragment has no `var`, `while` or
+       recursion, so a candidate using one is refused **before** the compiler — measured, `var` in
+       `main` is exit `2` — and an admitted module is already one the totality pass cannot reject.
      - **Not landed**: a Why3-direct admission path (`logos iso-why3`) is still blocked on the same
        `../why3` printer as `UL7b.2b`, and the generator is deterministic rather than an LLM: an
        untrusted generator's own value is that its candidates are *not* labelled, which no local
