@@ -333,6 +333,35 @@ if [ -f "$TENT_ANCHOR" ]; then
 else
     echo "  note: $TENT_ANCHOR is absent; the tent2m anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
 fi
+
+# The fifth `UL7b.4` anchor: A3's `decideGram`, on the `2x2` instance the integer
+# form of the carrier can state — `G = [[a, b], [b, d]]` positive semidefinite by
+# the two principal minors, rank by LDLᵀ's pivots, the second of them the
+# cross-multiplied `a*d - b*b`. It is the first anchor whose body is a branch
+# chain (`Ite` twice) and the first to need `begin ... end`, which Why3's
+# extraction writes around the second `else`. The mutant admits a rank-2 matrix
+# at `R = 1` — the Rust leg's `RankExceeded` — and has to be *different* (exit 1).
+GRAM_ANCHOR="../australVM/lib/gram_decide.ml"
+if [ -f "$GRAM_ANCHOR" ]; then
+    if ! cmp -s "$GRAM_ANCHOR" logos/testdata/ocaml_iso/gram_decide.ml; then
+        echo "  error: logos/testdata/ocaml_iso/gram_decide.ml is not the pinned extraction." >&2
+        exit 1
+    fi
+    "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$GRAM_ANCHOR" \
+        logos/testdata/ocaml_iso/GramDecide.aum --entry gram_decide >/dev/null
+    set +e
+    "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$GRAM_ANCHOR" \
+        logos/testdata/ocaml_iso/GramDecideMutant.aum --entry gram_decide >/dev/null 2>&1
+    GRAM_MUTANT_STATUS=$?
+    set -e
+    if [ "$GRAM_MUTANT_STATUS" -ne 1 ]; then
+        echo "  error: the gram mutant exited $GRAM_MUTANT_STATUS; expected 1 (different)." >&2
+        exit 1
+    fi
+    echo "  ok: the gram_decide anchor compares (principal-minor decision, 18 duplicator copies); the mutant is exit 1"
+else
+    echo "  note: $GRAM_ANCHOR is absent; the gram_decide anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
+fi
 # N13.4's ledger entry lives in `../australVM`, and its consumer script replays
 # the pinned report there (ports, both hashes, the witness pair list, the
 # not-lowered list) plus its own mutation controls. Run it from here so the

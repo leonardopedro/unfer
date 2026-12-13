@@ -111,6 +111,19 @@
    "austral": "Tent2MMutant.aum",
    "entry": "tent_mehler_ok",
    "expect": "different"
+  },
+  {
+   "name": "gram-decide",
+   "ocaml": "gram_decide.ml",
+   "austral": "GramDecide.aum",
+   "entry": "gram_decide"
+  },
+  {
+   "name": "gram-decide-mutant",
+   "ocaml": "gram_decide.ml",
+   "austral": "GramDecideMutant.aum",
+   "entry": "gram_decide",
+   "expect": "different"
   }
  ]
 }

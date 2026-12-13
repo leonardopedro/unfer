@@ -40,6 +40,10 @@
 //!     a nullary term and every read of the name is inlined at link time, so
 //!     the two sides agree on the wire (the literal) without a constant table
 //!     and without the front end having to invent a global cell;
+//!   • **`begin … end`** — Why3's extraction wraps a branch that needs
+//!     grouping in it. It is the grouping `( … )` already gives, so it lowers
+//!     to the same term; a `;` inside is still refused, not read as a
+//!     sequence;
 //!   • **sharing** — OCaml may read a binder more than once, where a net has
 //!     one wire per binder. The front end inserts the duplicator for it: the
 //!     second and later reads get fresh names fed by nested `CoreIR::Clone`
@@ -1086,6 +1090,21 @@ impl Parser {
                 Ok(list)
             }
             Some(Tok::Ident(name)) => {
+                if name == "begin" {
+                    // Why3's extraction wraps a branch that needs grouping in
+                    // `begin … end`. It is the grouping this fragment already
+                    // has as parentheses, written the way the extractor writes
+                    // it, so it lowers to the same term — and a `;` inside it
+                    // is still not a sequence, which is what the `end`
+                    // expectation below refuses.
+                    let inner = self.parse_expr(env, defined)?;
+                    return match self.bump() {
+                        Some(Tok::Ident(word)) if word == "end" => Ok(inner),
+                        other => Err(self.syntax(format!(
+                            "`begin` is only grouping in the OCaml-DN fragment: it has to be closed by `end` and hold a single expression, found {other:?}"
+                        ))),
+                    };
+                }
                 if name == "true" {
                     return Ok(CoreIR::Lit(Literal::Bool(true)));
                 }
@@ -1673,6 +1692,7 @@ fn is_keyword(word: &str) -> bool {
             | "if"
             | "then"
             | "else"
+            | "begin"
             | "match"
             | "with"
             | "fun"
@@ -2091,6 +2111,26 @@ fn body_uses(term: &CoreIR, name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Why3's extraction groups an `else` branch in `begin … end`. That is the
+    /// same grouping `( … )` already gives, so it has to lower to the same term
+    /// rather than be read as a value name.
+    #[test]
+    fn a_begin_end_block_is_the_grouping_parentheses_are() {
+        let parenthesised =
+            parse_function("let f (x: int) : int = (if x = 0 then 0 else 1)").unwrap();
+        let blocked =
+            parse_function("let f (x: int) : int = begin if x = 0 then 0 else 1 end").unwrap();
+        assert_eq!(parenthesised.term, blocked.term);
+    }
+
+    /// A `;` inside `begin … end` is a sequence, which the fragment does not
+    /// have: it must be refused with that reason, not read as grouping.
+    #[test]
+    fn a_begin_end_holding_a_sequence_is_refused() {
+        let err = parse_function("let f (x: int) : int = begin x; x + 1 end").unwrap_err();
+        assert!(err.to_string().contains("`begin` is only grouping"), "{err}");
+    }
 
     #[test]
     fn a_two_parameter_function_lowers_to_a_curried_lambda() {
