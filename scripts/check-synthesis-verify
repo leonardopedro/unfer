@@ -53,6 +53,7 @@ Exit: 0 every expectation met; 1 a violated expectation; 2 a tool is missing.
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -211,6 +212,11 @@ def witness_selftest():
 
 # --- the executor's stub bodies ---------------------------------------------
 
+def f64_bits(value):
+    """The 64-bit pattern `--selftest` takes and returns for a Float64 helper."""
+    return struct.unpack("<q", struct.pack("<d", value))[0]
+
+
 # Calls the executor makes into its own stub page. They cannot be reached from a
 # zero-argument cell (the lowered guard folds and keeps arithmetic inline), so
 # the trap on overflow is measured here by calling each helper directly.
@@ -226,6 +232,13 @@ STUB_CASES = [
     ("Austral.Pervasive::trappingMultiply", [-9223372036854775808, -1], None),
     ("__if_expr", [0, 11, 22], 22),
     ("__if_expr", [1, 11, 22], 11),
+    # Float64 helpers: the CPS one-word ABI means the value is the bit pattern, so
+    # the expected result is the pattern of the exact arithmetic result (`3.75`
+    # from four different operand pairs, `3.0` from a division).
+    ("au_fadd", [f64_bits(1.5), f64_bits(2.25)], f64_bits(3.75)),
+    ("au_fsub", [f64_bits(5.0), f64_bits(1.25)], f64_bits(3.75)),
+    ("au_fmul", [f64_bits(1.5), f64_bits(2.5)], f64_bits(3.75)),
+    ("au_fdiv", [f64_bits(7.5), f64_bits(2.5)], f64_bits(3.0)),
 ]
 
 
@@ -253,7 +266,8 @@ def stub_selftest(exec_image):
                 fail("stub %s: computed %r, expected %d" % (label, word, expected))
     if trapped + computed != len(STUB_CASES):
         return
-    ok("stub bodies: %d in-range results and %d overflow traps" % (computed, trapped))
+    ok("stub bodies: %d in-range results (integer and Float64) and %d overflow traps"
+       % (computed, trapped))
 
 
 # --- the generator ----------------------------------------------------------

@@ -1036,7 +1036,12 @@ recognizer have **landed** (`UL4b`).
        `__if_expr` both ways) and `4` overflows that die of **`SIGTRAP`** (`brk #1`) instead of
        wrapping: `INT64_MAX + 1`, `INT64_MIN - 1`, `2^62 · 4`, and `INT64_MIN · -1` (the case a
        divide-back check misses, which is why the multiply stub compares `smulh`'s high half against
-       the sign of the low half).
+       the sign of the low half). The page also carries the Float64 helpers
+       (`au_fadd`/`au_fsub`/`au_fmul`/`au_fdiv`), measured on their bit patterns (`1.5 + 2.25`,
+       `5.0 - 1.25`, `1.5 × 2.5` → `3.75`; `7.5 / 2.5` → `3.0`). **A Float64 cell cannot enter the
+       loop yet**: `ocaml2coreir` refuses float arithmetic outright ("the OCaml-DN fragment has int
+       arithmetic only``), so such a candidate is exit `2`, which is why the float helpers are
+       measured at the stub and not through a packaged cell.
        `bti-exec-selfcheck.sh` still holds (`4` cases) with the stub page installed. An executor
        without `--stubs` (the x86_64 image) leaves those helpers unresolved and the loop reports the
        `load` refusal rather than executing — unmeasured, not passed.
