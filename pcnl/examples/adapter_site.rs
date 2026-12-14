@@ -30,8 +30,9 @@
 //! `48` and `32`, Stage 44 re-runs the `128` dip on two other base seeds, Stage 45 does the
 //! same for the `512` turnover, and Stage 46 takes `32` and `48` onto those seeds, while Stage
 //! 47 puts `96` and `128` on a fourth base seed (`5501`) to test the crossing's upper end and
-//! the `128` dip on a seed no earlier stage used. The reading
-//! is in `docs/PCNL_ADAPTER_SITE.md`.
+//! the `128` dip on a seed no earlier stage used. Stage 48 adds no arm and trains nothing: it
+//! re-reads the deployed-arm logs of Stages 36-47 and counts how many cells turn positive and
+//! how far inside the `0.02` tolerance they sit. The reading is in `docs/PCNL_ADAPTER_SITE.md`.
 //!
 //! ```text
 //! cargo run --offline -p pcnl --example adapter_site              # stage 35
@@ -40,6 +41,7 @@
 //! cargo run --offline -p pcnl --example adapter_site -- 39 40 41
 //! cargo run --offline -p pcnl --example adapter_site -- 42 43 44 45
 //! cargo run --offline -p pcnl --example adapter_site -- 46
+//! cargo run --offline -p pcnl --example adapter_site -- 48     # the census (no training)
 //! ```
 
 use std::time::Instant;
@@ -841,6 +843,169 @@ fn run_arm_strong_seeded(
     Ok(())
 }
 
+/// Stage 48's declared log list: the deployed arm (`BASE_STEPS = 300`) on the
+/// 20NG4 fixture, Stages 36-47. Stage 41 is excluded because it reads the AG News
+/// fixture; Stages 33 and 34 because their base budgets are `12` and `2`.
+const CENSUS_LOGS: [&str; 11] = [
+    "logs/pcnl_hap_gates/stage36_site_half_base.ndjson",
+    "logs/pcnl_hap_gates/stage37_site_crossing.ndjson",
+    "logs/pcnl_hap_gates/stage38_site_wide.ndjson",
+    "logs/pcnl_hap_gates/stage39_site_cross_left.ndjson",
+    "logs/pcnl_hap_gates/stage40_site_plateau.ndjson",
+    "logs/pcnl_hap_gates/stage42_site_low.ndjson",
+    "logs/pcnl_hap_gates/stage43_site_floor.ndjson",
+    "logs/pcnl_hap_gates/stage44_site_reseed.ndjson",
+    "logs/pcnl_hap_gates/stage45_site_turnover.ndjson",
+    "logs/pcnl_hap_gates/stage46_site_floor_reseed.ndjson",
+    "logs/pcnl_hap_gates/stage47_site_upper_reseed.ndjson",
+];
+
+/// Stage 48 (declared 2026-12-14r): the sign census over every committed cell.
+/// It re-reads the deployed-arm logs and counts; it trains nothing.
+fn run_census(stage: u32, log: &str) -> Result<(), Box<dyn std::error::Error>> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let started = Instant::now();
+    std::fs::create_dir_all("logs/pcnl_hap_gates")?;
+    std::fs::write(log, "")?;
+
+    // (base_seed, width) -> (site, family) -> (ens_nll, log stage)
+    let mut cells: BTreeMap<(u64, usize), BTreeMap<(String, u64), (f64, u32)>> = BTreeMap::new();
+    // (base_seed, width) -> (base_fit_acc sum, rows)
+    let mut base_acc: BTreeMap<(u64, usize), (f64, usize)> = BTreeMap::new();
+    for path in CENSUS_LOGS {
+        let text = std::fs::read_to_string(path)?;
+        for line in text.lines() {
+            let row: serde_json::Value = serde_json::from_str(line)?;
+            let kind = row["kind"].as_str().unwrap_or_default();
+            if !kind.ends_with("ROW") || kind.ends_with("BASE_ROW") {
+                continue;
+            }
+            let site = row["site"].as_str().unwrap_or_default();
+            if !matches!(site, "site1" | "readout" | "full") {
+                continue;
+            }
+            if row["base_steps"].as_u64() != Some(DEPLOYED_BASE_STEPS as u64) {
+                continue;
+            }
+            let seed = row["base_seed"].as_u64().unwrap_or(BASE_SEED);
+            let width = row["width"].as_u64().unwrap() as usize;
+            let family = row["family"].as_u64().unwrap();
+            let nll = row["ens_nll"].as_f64().unwrap();
+            let src = row["stage"].as_u64().unwrap() as u32;
+            cells
+                .entry((seed, width))
+                .or_default()
+                .insert((site.to_string(), family), (nll, src));
+            let acc = row["base_fit_acc"].as_f64().unwrap();
+            let e = base_acc.entry((seed, width)).or_insert((0.0, 0));
+            *e = (e.0 + acc, e.1 + 1);
+        }
+    }
+
+    let arms = ["site1", "readout"];
+    let mut scored = 0usize;
+    let mut dropped: Vec<(u64, usize, &'static str)> = Vec::new();
+    let mut positive: Vec<(u64, usize, &'static str, f64)> = Vec::new();
+    let mut worst_adapter: Option<(u64, usize, f64)> = None;
+    let mut rows: Vec<(u64, usize, &'static str, f64, f64, u32)> = Vec::new();
+
+    for (&(seed, width), by) in &cells {
+        let (acc_sum, acc_n) = base_acc[&(seed, width)];
+        let acc = acc_sum / acc_n as f64;
+        for arm in arms {
+            let complete = FAMILIES
+                .iter()
+                .all(|f| by.contains_key(&(arm.to_string(), *f)) && by.contains_key(&("full".to_string(), *f)));
+            if !complete {
+                dropped.push((seed, width, arm));
+                continue;
+            }
+            let diff = FAMILIES
+                .iter()
+                .map(|f| {
+                    by[&(arm.to_string(), *f)].0 - by[&("full".to_string(), *f)].0
+                })
+                .sum::<f64>()
+                / FAMILIES.len() as f64;
+            let src = by[&(arm.to_string(), FAMILIES[0])].1;
+            rows.push((seed, width, arm, diff, acc, src));
+            if acc >= 1.0 {
+                continue;
+            }
+            if diff > 0.0 {
+                positive.push((seed, width, arm, diff));
+            }
+            if arm == "site1" && worst_adapter.map(|w| diff > w.2).unwrap_or(true) {
+                worst_adapter = Some((seed, width, diff));
+            }
+        }
+        if acc < 1.0 {
+            scored += 1;
+        }
+    }
+
+    println!("\n# Stage {stage} census ({} logs, tol {G1_TOL})", CENSUS_LOGS.len());
+    println!("\n| seed | width | arm | diff | base fit acc | from |");
+    println!("|---|---|---|---|---|---|");
+    for (seed, width, arm, diff, acc, src) in &rows {
+        println!("| `{seed}` | `{width}` | `{arm}` | `{diff:+.4}` | `{acc:.4}` | {src} |");
+    }
+    for (seed, width, arm) in &dropped {
+        println!("dropped: seed `{seed}` width `{width}` arm `{arm}` (incomplete family set)");
+    }
+
+    let flipping: BTreeSet<(u64, usize)> = positive.iter().map(|p| (p.0, p.1)).collect();
+    let a_ok = flipping.len() <= 1;
+    let b_ok = positive.iter().all(|p| p.3 <= G1_TOL);
+    let c_ok = scored >= 20;
+    let (verdict_a, verdict_b, verdict_c) = (
+        if a_ok { "PASS" } else { "FAIL" },
+        if b_ok { "PASS" } else { "FAIL" },
+        if c_ok { "PASS" } else { "FAIL" },
+    );
+    println!(
+        "\nG{stage}a positive cells share one (seed, width): {:?} -> {verdict_a};
+         G{stage}b every positive cell <= {G1_TOL}: {:.4} max -> {verdict_b};
+         G{stage}c scored cells {} >= 20 -> {verdict_c}",
+        flipping,
+        positive.iter().map(|p| p.3).fold(f64::NEG_INFINITY, f64::max),
+        scored,
+    );
+    println!(
+        "adapter's largest cell: {:?}; positive cells: {:?}",
+        worst_adapter, positive
+    );
+
+    for (seed, width, arm, diff, acc, src) in &rows {
+        append(
+            log,
+            &json!({
+                "kind": "SITE_CENSUS_ROW", "stage": stage, "source_stage": src,
+                "base_seed": seed, "width": width, "site": arm, "diff": diff,
+                "base_fit_acc": acc, "tol": G1_TOL, "void": *acc >= 1.0,
+            }),
+        )?;
+    }
+    append(
+        log,
+        &json!({
+            "kind": "SITE_CENSUS_VERDICT", "stage": stage, "logs": CENSUS_LOGS.len(),
+            "tol": G1_TOL, "cells": scored, "arm_cells": rows.len(),
+            "dropped": dropped.iter().map(|(s, w, a)| json!({"base_seed": s, "width": w, "site": a})).collect::<Vec<_>>(),
+            "positive": positive.iter().map(|(s, w, a, d)| json!({"base_seed": s, "width": w, "site": a, "diff": d})).collect::<Vec<_>>(),
+            "flipping": flipping.iter().map(|(s, w)| json!({"base_seed": s, "width": w})).collect::<Vec<_>>(),
+            "adapter_max": worst_adapter.map(|w| json!({"base_seed": w.0, "width": w.1, "diff": w.2})),
+            "a": verdict_a, "b": verdict_b, "c": verdict_c,
+            "wall_seconds": started.elapsed().as_secs_f64(),
+        }),
+    )?;
+    println!(
+        "\nwrote {log} ({:.1}s)",
+        started.elapsed().as_secs_f64()
+    );
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let table = EmbeddingTable::load(std::path::Path::new(FIXTURE_20NG4))?;
     let stages: Vec<u32> = match std::env::args().nth(1) {
@@ -850,6 +1015,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .collect::<Result<Vec<_>, _>>()?,
         None => vec![35],
     };
+    if stages.contains(&48) {
+        // Stage 48 (declared 2026-12-14r): the sign census over every committed cell.
+        run_census(48, "logs/pcnl_hap_gates/stage48_site_census.ndjson")?;
+    }
     if stages.contains(&33) || stages.contains(&34) {
         let (fit, _cal, _) = table.calibration_split(6, BASE_SEED, 0.0)?;
         if stages.contains(&33) {

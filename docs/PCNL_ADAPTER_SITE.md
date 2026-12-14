@@ -10,11 +10,12 @@ Run it with:
 
 ```text
 cargo run --offline -p pcnl --example adapter_site -- 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47
+cargo run --offline -p pcnl --example adapter_site -- 48     # the census, no training
 ```
 
 Each stage writes its own log under `logs/pcnl_hap_gates/`. Stages `37`–`43` truncate their
 log first; Stages `44`, `45` and `46` append one log per base seed, and Stage `47` writes one
-log for its single new seed.
+log for its single new seed. Stage `48` writes one log and reads the others; it trains nothing.
 
 ## The three sites
 
@@ -47,6 +48,7 @@ full-fit arm.
 | 45 | `300` steps, `120` of `240`, base seeds `3301`/`4401` | `384`, `512` | all gates **PASS** on both seeds; the `512` turnover appears on neither |
 | 46 | `300` steps, `120` of `240`, base seeds `3301`/`4401` | `32`, `48` | all gates **PASS** on both seeds; every readout cell is negative, the bottom slope moves with the seed |
 | 47 | `300` steps, `120` of `240`, base seed `5501` (new) | `96`, `128` | all gates **PASS**; the readout is still better at `96` and narrows at `128`, so both declared clauses hold |
+| 48 | re-read of the eleven deployed-arm logs (no training) | every width above | all three gates **PASS**; `52` of `54` arm cells keep a cheap site ahead, the `2` exceptions are `4401`/`96` and inside tolerance |
 
 Measured differences, nats of test ensemble NLL (negative = cheap site better):
 
@@ -155,8 +157,9 @@ The `512` turnover from Stage 40 does not survive a reseed either. Stage 45 repe
 (`−0.022`→`−0.175` and `−0.019`→`−0.078`), not smaller. So the turnover is one base's
 feature: it appears on neither reseed seed, while the `128` dip appears on three seeds of four.
 
-What is left is the **sign**: in every scored cell of these stages the cheap sites beat the
-full-fit arm. The size of the margin is not a function of the width. At one width, across three
+What is left is the **sign**: the cheap sites beat the full-fit arm in `52` of `54` arm cells
+(Stage 48 counts them below), and the two exceptions are one base at one width. The size of the
+margin is not a function of the width. At one width, across three
 seeds, the readout's edge ranges from `−0.019` to `−0.269`, which is wider than the whole width
 trend on one seed. Two of the new `384` cells are near the `0.02` tolerance, so on those bases
 the full-fit arm is nearly as good at that width.
@@ -181,6 +184,39 @@ therefore not a width: it is below `96` on three of the four bases measured and 
 in the sense that no measured cell above `96` is positive. A reader who wants one number must
 quote it with its base seed.
 
+## Every cell, counted (Stage 48)
+
+Stage 48 reads the eleven deployed-arm logs of Stages 36–47 at once and counts; it trains
+nothing. A *cell* is one base seed at one width. Each cell holds two differences, `site1 − full`
+and `readout − full`, each the plain mean over the three families, `0.02` tolerance unchanged.
+
+| | count |
+|---|---|
+| cells (base seed × width) | `27` |
+| arm cells (cells × two cheap arms) | `54` |
+| arm cells with a cheap site ahead | `52` |
+| arm cells with the full-fit arm ahead | `2` |
+| seeds covered | `2201`, `3301`, `4401`, `5501` |
+| widths covered | `32`, `48`, `64`, `96`, `128`, `160`, `192`, `256`, `320`, `384`, `512` |
+
+Both exceptions are the **same seed at the same width**:
+
+| seed | width | `site1 − full` | `readout − full` | inside `0.02`? |
+|---|---|---|---|---|
+| `4401` | `96` | `+0.0008` | `+0.0111` | yes, both |
+
+The adapter's largest cell over the whole census is `+0.0008`, so the worst the rank-4 site ever
+does is `0.0008` nats worse than training the whole first layer. Six arm cells sit inside the
+`0.02` tolerance: the two above, plus `4401`/`384` (`−0.0101`, `−0.0190`), `4401`/`32`
+(`−0.0199`) and `3301`/`384` (`−0.0060`).
+
+The census corrects two sentences that earlier sections carried. It is **not** true that "no
+measured cell turns positive" (two do, both at `4401`/`96`), and it is **not** true that the
+adapter arm has no exception (it has one, `+0.0008`, at the same cell). The correct closing
+statement is the count: on every base and width measured, the two cheap sites are better than
+the full-fit arm except at one seed and one width, where the full-fit arm leads by less than the
+tolerance.
+
 ## Two limits
 
 * **The readout arm is one model, not an ensemble.** Its only parameters are the readout,
@@ -197,15 +233,16 @@ quote it with its base seed.
   shows that end is one-sided: the cheap sites win at `96` on three of four seeds, and only
   `4401` has the full-fit arm ahead at `96`. Stage 46 also shows that the shape between `32`
   and `48` moves with the seed (`3301` is widest at `32`, `4401` at `48`), so a slope read from
-  one base is not a width result.
+  one base is not a width result. Stage 48's census names the exceptions the limit rests on:
+  `2` of `54` arm cells, both at `4401`/`96`, both inside the `0.02` tolerance.
 * **Two corpora, not two datasets.** Both fixtures are `60`-per-class subsets of `240` train
   rows. AG News agrees on the signs at `160` and `256`, which shows the ordering is not
   specific to 20NG4; it does not show it holds on the full datasets.
 
 ## Other documents
 
-* [`pcnl/RESEARCH_PLAN.md`](../pcnl/RESEARCH_PLAN.md) — Stage 33–47 declarations, run
-  sections and deviations (xxxiv–xli).
+* [`pcnl/RESEARCH_PLAN.md`](../pcnl/RESEARCH_PLAN.md) — Stage 33–48 declarations, run
+  sections and deviations (xxxiv–xlii).
 * `pcnl/tests/log_replay.rs` — the replay tests that recompute every verdict in these
   logs from their own rows.
 * [`docs/PCNL_STATUS.md`](PCNL_STATUS.md) — the pCNL sampler record; a different track,

@@ -2907,6 +2907,93 @@ fn stage_47_site_upper_reseed_verdicts_replay() {
 }
 
 #[test]
+fn stage_48_site_census_verdicts_replay() {
+    // Stage 48 reads the eleven deployed-arm logs and counts. It trains nothing, so this test
+    // re-derives the count from the census rows: 27 cells, 54 arm cells, and the only positive
+    // cells are seed 4401 at h = 96, both inside the 0.02 tolerance.
+    let name = "stage48_site_census.ndjson";
+    let all = rows(name);
+    let cells: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_CENSUS_ROW")
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_CENSUS_VERDICT")
+        .collect();
+    assert_eq!(cells.len(), 54, "{name}: 27 cells times two arms");
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict");
+    let v = verdicts[0].clone();
+    assert_eq!(num(&v, "stage"), 48.0, "{name}: stage number");
+    assert_eq!(num(&v, "logs"), 11.0, "{name}: the declared log list");
+    assert_eq!(num(&v, "cells"), 27.0, "{name}: scored cells");
+    assert_eq!(num(&v, "arm_cells"), 54.0, "{name}: scored arm cells");
+    let tol = num(&v, "tol");
+    assert!((tol - 0.02).abs() < TOL, "{name}: G1's tolerance");
+    assert!(v["dropped"].as_array().unwrap().is_empty(), "{name}: nothing dropped");
+
+    let positive: Vec<&Value> = cells
+        .iter()
+        .copied()
+        .filter(|r| num(r, "diff") > 0.0)
+        .collect();
+    assert_eq!(positive.len(), 2, "{name}: two positive arm cells");
+    let mut where_: Vec<(u64, u64, String)> = positive
+        .iter()
+        .map(|r| {
+            (
+                r["base_seed"].as_u64().expect("seed"),
+                num(r, "width") as u64,
+                r["site"].as_str().expect("site").to_string(),
+            )
+        })
+        .collect();
+    where_.sort();
+    assert_eq!(
+        where_,
+        vec![
+            (4401, 96, "readout".to_string()),
+            (4401, 96, "site1".to_string())
+        ],
+        "{name}: the flips are one seed at one width (G48a)"
+    );
+    for r in &positive {
+        assert!(
+            num(r, "diff") <= tol,
+            "{name}: the flip stays inside tolerance (G48b)"
+        );
+        assert!(!boolean(r, "void"), "{name}: the cell is scored");
+    }
+    let adapter = positive
+        .iter()
+        .find(|r| r["site"].as_str() == Some("site1"))
+        .expect("adapter cell");
+    let readout = positive
+        .iter()
+        .find(|r| r["site"].as_str() == Some("readout"))
+        .expect("readout cell");
+    assert!(
+        (num(adapter, "diff") - 0.0007642703053592123).abs() < 1e-12,
+        "{name}: the adapter's largest cell is +0.0008"
+    );
+    assert!(
+        num(readout, "diff") > num(adapter, "diff"),
+        "{name}: the readout's flip is the larger one"
+    );
+    assert_eq!(v["a"].as_str(), Some("PASS"), "{name}: G48a");
+    assert_eq!(v["b"].as_str(), Some("PASS"), "{name}: G48b");
+    assert_eq!(v["c"].as_str(), Some("PASS"), "{name}: G48c");
+    assert_eq!(
+        v["flipping"].as_array().unwrap().len(),
+        1,
+        "{name}: one flipping cell"
+    );
+    let amax = v["adapter_max"].clone();
+    assert_eq!(amax["base_seed"].as_u64(), Some(4401), "{name}: adapter max seed");
+    assert_eq!(num(&amax, "width"), 96.0, "{name}: adapter max width");
+}
+
+#[test]
 fn stage_45_site_turnover_verdicts_replay() {
     // Stage 45 repeated 384/512 on base seeds 3301 and 4401. The turnover from Stage 40 (a
     // smaller readout edge at 512 than at 384) appears on neither seed, so it is base-specific.
