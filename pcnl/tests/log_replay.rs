@@ -2172,3 +2172,90 @@ fn stage_31_served_set_verdicts_replay() {
         close(name, "weak loss", loss[i], loss_mean);
     }
 }
+
+#[test]
+fn stage_32_anchor_verdicts_replay() {
+    // Stage 32 measured the arm's power with one control far from the trained vector: an
+    // untrained member set. The recorded verdict is that the arm responds (43.5 se) and that
+    // int4 stays under the rule, so every earlier int4 null is bounded, not untested.
+    let name = "preference_anchor.ndjson";
+    let all = rows(name);
+    let cells: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_ANCHOR_ROW")
+        .cloned()
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_ANCHOR_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    assert_eq!(cells.len(), 6, "{name}: three families, two cells");
+    let read = |key: &str| -> Vec<f64> {
+        v.get(key)
+            .and_then(Value::as_array)
+            .expect("array")
+            .iter()
+            .map(|x| x.as_f64().expect("number"))
+            .collect()
+    };
+    let loss = read("mean_anchor_loss");
+    let diff = read("paired_loss_diff");
+    let se = read("paired_loss_se");
+    assert_eq!(loss.len(), 7, "{name}: seven cells recorded");
+    assert_eq!(num(&v, "scored_items"), 1080.0, "{name}: 1080 paired items");
+    assert!(!boolean(&v, "void"), "{name}: the premise held");
+    // G32a is the stage rule on the anchor cell, and it passes.
+    assert_eq!(
+        boolean(&v, "g32a"),
+        diff[6] > 0.0 && diff[6] > 2.0 * se[6],
+        "{name}: g32a is the stage rule"
+    );
+    assert!(boolean(&v, "g32a"), "{name}: the power gate passes");
+    assert!(diff[6] > 40.0 * se[6], "{name}: the anchor is far outside noise");
+    // The ladder and the serving null are scored, because the premise held.
+    assert!(boolean(&v, "g32b"), "{name}: the ladder holds");
+    assert!(boolean(&v, "g32c"), "{name}: int4 stays under the rule");
+    assert!(!boolean(&v, "g32b_void"), "{name}: g32b is scored");
+    assert!(!boolean(&v, "g32c_void"), "{name}: g32c is scored");
+    assert!(diff[1] <= diff[2] && diff[2] <= diff[3], "{name}: int8 <= int4 <= int2");
+    assert!(diff[4] <= diff[6], "{name}: weak <= random");
+    assert!(diff[2] < 2.0 * se[2], "{name}: int4 is inside 2 se");
+    for r in &cells {
+        assert!(boolean(r, "aligned"), "{name}: aligned item sets");
+        assert_eq!(num(r, "scored_items"), 360.0, "{name}: 360 items per family");
+        let anchor = boolean(r, "anchor");
+        assert_eq!(
+            num(r, "anchor_steps") == 0.0,
+            anchor,
+            "{name}: only the anchor carries zero steps"
+        );
+    }
+    // Each family sees the anchor rise, and the means agree with the verdict row.
+    for (i, label) in ["fp32", "random"].iter().enumerate() {
+        let sub: Vec<&Value> = cells
+            .iter()
+            .filter(|r| r.get("cell").and_then(Value::as_str) == Some(*label))
+            .collect();
+        assert_eq!(sub.len(), 3, "{name}: three families for {label}");
+        let m = sub.iter().map(|r| num(r, "mean_anchor_loss")).sum::<f64>() / 3.0;
+        close(name, "anchor loss", loss[if i == 0 { 0 } else { 6 }], m);
+    }
+    for f in [101.0, 202.0, 303.0] {
+        let get = |cell: &str| -> f64 {
+            cells
+                .iter()
+                .find(|r| {
+                    num(r, "family") == f
+                        && r.get("cell").and_then(Value::as_str) == Some(cell)
+                })
+                .map(|r| num(r, "mean_anchor_loss"))
+                .expect("cell row")
+        };
+        assert!(
+            get("random") > get("fp32"),
+            "{name}: family {f} does not see the anchor"
+        );
+    }
+}

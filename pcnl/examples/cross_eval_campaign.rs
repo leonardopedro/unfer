@@ -1935,13 +1935,24 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             .enumerate()
             .map(|(j, _)| raw[(j + 1) % MEMBERS].clone())
             .collect();
-        let cells: [(&'static str, Vec<Vec<f32>>); 6] = [
+        let cells: [(&'static str, Vec<Vec<f32>>); 7] = [
             ("fp32", fp.clone()),
             ("int8", serve(&raw, 8, false).0),
             ("int4", serve(&raw, 4, false).0),
             ("int2", serve(&raw, 2, false).0),
             ("weak", weak_thetas),
             ("swap", swapped),
+            // Stage 32 (declared 2026-12-14a): the arm's sensitivity anchor. Zero training
+            // steps, so the members serve the initialisation noise only. No one would serve
+            // this; it exists to show that the arm responds at all.
+            (
+                "random",
+                (0..MEMBERS)
+                    .map(|k| {
+                        train_steps(&head, head.flat_size(), family + 11 * k as u64, 0, None)
+                    })
+                    .collect(),
+            ),
         ];
         let mut out: Vec<(&'static str, Vec<f64>)> = Vec::with_capacity(cells.len());
         for (label, thetas) in cells {
@@ -4432,12 +4443,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     const WEAK_LABELS: [&str; 6] = ["fp32", "int8", "int4", "int2", "weak", "swap"];
     let wk_aligned = readings
         .iter()
-        .all(|r| r.weakmodel_aligned && r.weakmodel.len() == 6);
+        .all(|r| r.weakmodel_aligned && r.weakmodel.len() == 7);
     let mut wk_loss: Vec<Vec<f64>> = vec![Vec::new(); 6];
     let mut wk_diff: Vec<Vec<f64>> = vec![Vec::new(); 6];
     if wk_aligned {
         for r in &readings {
-            for (i, (_, losses)) in r.weakmodel.iter().enumerate() {
+            for (i, (_, losses)) in r.weakmodel.iter().take(6).enumerate() {
                 wk_loss[i].push(lmean(losses));
                 if i > 0 {
                     wk_diff[i].extend(
@@ -4475,6 +4486,54 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 mean_se(&wk_loss[i]).0,
                 wk_se[i].0,
                 wk_se[i].1
+            );
+        }
+    }
+
+    // Stage 32 (declared 2026-12-14a): the arm's sensitivity anchor. `G32a` asks whether a
+    // completely untrained member set is visible at all; only then is a serving null scored.
+    const ANCHOR_LABELS: [&str; 7] = ["fp32", "int8", "int4", "int2", "weak", "swap", "random"];
+    let g32_void = wk_void;
+    let mut an_loss: Vec<Vec<f64>> = vec![Vec::new(); 7];
+    let mut an_diff: Vec<Vec<f64>> = vec![Vec::new(); 7];
+    if !g32_void {
+        for r in &readings {
+            for (i, (_, losses)) in r.weakmodel.iter().enumerate() {
+                an_loss[i].push(lmean(losses));
+                if i > 0 {
+                    an_diff[i].extend(
+                        losses
+                            .iter()
+                            .zip(&r.weakmodel[0].1)
+                            .map(|(a, b)| a - b),
+                    );
+                }
+            }
+        }
+    }
+    let an_se: Vec<(f64, f64)> = an_diff
+        .iter()
+        .map(|v| if v.is_empty() { (0.0, 0.0) } else { mean_se(v) })
+        .collect();
+    let g32a = gate(an_se[6], g32_void);
+    let g32b = g32a
+        && an_se[1].0 <= an_se[2].0
+        && an_se[2].0 <= an_se[3].0
+        && an_se[4].0 <= an_se[6].0;
+    let g32c = g32a && !gate(an_se[2], g32_void);
+    println!(
+        "  Stage 32 anchor: G32a {} G32b {} G32c {}",
+        if g32_void { "VOID" } else { pass(g32a) },
+        if g32_void || !g32a { "VOID" } else { pass(g32b) },
+        if g32_void || !g32a { "VOID" } else { pass(g32c) }
+    );
+    if !g32_void {
+        for (i, label) in ANCHOR_LABELS.iter().enumerate() {
+            println!(
+                "    {label}: anchor loss {:.6}, diff {:.6}±{:.6}",
+                mean_se(&an_loss[i]).0,
+                an_se[i].0,
+                an_se[i].1
             );
         }
     }
@@ -5759,7 +5818,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Stage 31 keeps its own log.
     let mut fwk = File::create("logs/pcnl_hap_gates/preference_served_set.ndjson")?;
     for r in &readings {
-        for (j, (label, losses)) in r.weakmodel.iter().enumerate() {
+        for (j, (label, losses)) in r.weakmodel.iter().take(6).enumerate() {
             let d: Vec<f64> = losses
                 .iter()
                 .zip(&r.weakmodel[0].1)
@@ -5809,6 +5868,61 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     writeln!(fwk, "{verdict_weak}")?;
     println!("wrote logs/pcnl_hap_gates/preference_served_set.ndjson");
+
+    // Stage 32 keeps its own log: the reference and the anchor, per family.
+    let mut fan = File::create("logs/pcnl_hap_gates/preference_anchor.ndjson")?;
+    for r in &readings {
+        for (j, label) in ["fp32", "random"].iter().enumerate() {
+            // Index 0 is the reference; the anchor is the last cell of the list.
+            let idx = if j == 0 { 0 } else { r.weakmodel.len().saturating_sub(1) };
+            let losses = &r.weakmodel[idx].1;
+            let d: Vec<f64> = losses
+                .iter()
+                .zip(&r.weakmodel[0].1)
+                .map(|(a, b)| a - b)
+                .collect();
+            let ds = mean_se(&d);
+            let row = serde_json::json!({
+                "kind": "PREF_ANCHOR_ROW",
+                "family": r.family,
+                "members": MEMBERS,
+                "cell": *label,
+                "anchor": j == 1,
+                "anchor_steps": if j == 1 { 0 } else { MEMBER_STEPS },
+                "label": "true-class",
+                "mean_anchor_loss": mean_se(losses).0,
+                "paired_loss_diff": ds.0,
+                "paired_loss_se": ds.1,
+                "scored_items": losses.len(),
+                "map_b": r.weakmodel_map_b,
+                "aligned": r.weakmodel_aligned,
+                "uniform_nll": (MEMBERS as f64 - 1.0).ln(),
+            });
+            writeln!(fan, "{row}")?;
+        }
+    }
+    let verdict_anchor = serde_json::json!({
+        "kind": "PREF_ANCHOR_VERDICT",
+        "members": MEMBERS,
+        "cells": ANCHOR_LABELS,
+        "label": "true-class",
+        "anchor_steps": 0,
+        "void": g32_void,
+        "g32a": g32a,
+        "g32b": g32b,
+        "g32c": g32c,
+        "g32b_void": g32_void || !g32a,
+        "g32c_void": g32_void || !g32a,
+        "mean_anchor_loss": an_loss.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "paired_loss_diff": an_se.iter().map(|v| v.0).collect::<Vec<f64>>(),
+        "paired_loss_se": an_se.iter().map(|v| v.1).collect::<Vec<f64>>(),
+        "map_b": readings.iter().map(|r| r.weakmodel_map_b).collect::<Vec<f64>>(),
+        "scored_items": an_diff[6].len(),
+        "uniform_nll": (MEMBERS as f64 - 1.0).ln(),
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fan, "{verdict_anchor}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_anchor.ndjson");
     Ok(())
 }
 

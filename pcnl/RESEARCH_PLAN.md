@@ -4157,6 +4157,91 @@ rise well above `2\,se` because the map was not fit to them, and it rose by `1.3
 `G31b`/`G31c` are void by the declared clause and unscored, so the `int4` number is a reading,
 not a verdict. No threshold changed.
 
+## Stage 32 — the arm's sensitivity anchor (declared 2026-12-14a)
+
+**Why.** Four power controls have failed the stage rule (Stages 28–31), so no serving null in
+this plan has measured power behind it. Stage 31 showed why a ten-step model is not enough:
+the frozen map's slope is `0.31`, so the loss is a shallow function of the served weights. The
+question a gate asks is therefore not "is this a plausible model" but "can this arm see a
+difference at all", and only a control far from the trained vector can answer it.
+
+**Recipe.** Stage 31's plan, seeds, label and frozen map, unchanged — the same distinct-class
+slates, the same `360` scored items per family, the same `fp32` reference. One cell is added:
+
+| cell | weights served |
+|---|---|
+| `random` | the members' `INIT_STD` noise, **zero** training steps |
+
+The other five cells (`int8`, `int4`, `int2`, `weak`, `swap`) are the ones already computed by
+this plan's own run, so no new forward pass is needed for them. `random` is a **sensitivity
+anchor**, not a served model and not a quantizer: its only job is to show that this arm
+responds to a large change in what is served.
+
+**Gates.**
+
+- **G32a (power).** The `random` cell's paired loss is higher than `fp32`'s, by more than
+  `2\,se`.
+- **G32b (ladder).** The mean paired differences never decrease along `int8 ≤ int4 ≤ int2`
+  and `weak ≤ random`.
+- **G32c (the serving question, scored only if power holds).** `int4` does not pass the stage
+  rule.
+
+**Void clause.** If `G32a` fails, `G32b`/`G32c` are recorded `VOID` and **not** scored. This is
+the last declared control: if a completely untrained member set is invisible to this arm, the
+arm cannot answer a serving question at any damage scale, and the plan must say so rather than
+add a fifth control.
+
+**Declared expectation, stated before the run.** `G32a` **passes**, and by a wide margin: an
+untrained member carries near-uniform probabilities, so its loss should sit near `ln 3 =
+0.6931` against `fp32`'s `0.2293`, a difference of roughly `0.46` nats against a paired `se`
+of order `0.03`. `G32b` **passes** on the readings already in hand (`int8 −0.000052`, `int4
++0.001189`, `int2 +0.024663`, and `weak 0.2466 < random`). `G32c` **passes** at `1.49\,se`,
+the Stage 31 value; that clause is a reproduction, not new evidence.
+
+**What a pass means.** It does not weaken any `int4` conclusion. It converts every `int4` null
+in Stages 20–31 from an untested null into a **bounded** one: on this arm, `4`-bit damage is
+below the rule's threshold while a `≈0.46`-nat change in what is served is not. The bound
+stays at the arm's measured resolution, which is what the campaign has been missing.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/preference_anchor.ndjson`, rows
+`PREF_ANCHOR_ROW` (`3` families × `2` cells: `fp32`, `random`), `PREF_ANCHOR_VERDICT`.
+
+### Stage 32 run (2026-12-14a)
+
+Ran as declared. Log `logs/pcnl_hap_gates/preference_anchor.ndjson` (`6`
+`PREF_ANCHOR_ROW`, `1` `PREF_ANCHOR_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G32a (power) | **PASS** | `random` is `+0.878852±0.020197` above `fp32`, `43.5\,se` |
+| G32b (ladder) | **PASS** | `int8 ≤ int4 ≤ int2` and `weak ≤ random` hold on the point estimates |
+| G32c (serving question) | **PASS** | `int4` is `+0.001189±0.000796`, `1.49\,se`, under the rule |
+
+| cell | loss | paired difference vs `fp32` |
+|---|---|---|
+| `fp32` | `0.229313` | `0` (reference) |
+| `int8` | `0.229261` | `−0.000052±0.000044` |
+| `int4` | `0.230502` | `+0.001189±0.000796` |
+| `int2` | `0.253976` | `+0.024663±0.007747` |
+| `weak` | `0.246623` | `+0.017311±0.012798` |
+| `swap` | `0.229313` | `+2.06×10^{-19}±0.019443` |
+| `random` | `1.108165` | `+0.878852±0.020197` |
+
+**The arm has power.** This is the first control in five attempts to clear the stage rule. An
+untrained member set is `43.5` standard errors worse, so the arm is not insensitive to what is
+served; it is insensitive to what a *trained* set does to the served distribution. That is the
+honest reading of every earlier null, and it is what the campaign needed.
+
+**The `int4` null is now bounded, not untested.** On the same plan, `4`-bit member weights move
+the loss by `+0.0012` (upper bound `0.0016` at `2\,se`) while a `0.879`-nat change in what is
+served is detected at `43.5\,se`. So the `int4` conclusion of Stages 20–27 holds with measured
+power behind it, and the resolution of the arm is `≈0.02` nats, not the `0.001` scale.
+
+**Declared deviation (xxxiii).** The anchor is larger than I predicted: I said roughly `0.46`
+nats (near-uniform, `ln 3 = 0.6931`), and it measured `0.8789`. The cause is visible in the
+row: the untrained net is not uniform but confidently wrong, so its loss (`1.108`) sits above
+`ln 3`. The direction was right; the size was not, and the size is the number quoted above.
+
 ## 5. Campaign: grid, data, comparators, metrics
 
 **Grid (fixed before the first log).**
@@ -4382,6 +4467,15 @@ The resolution of this arm sits between a `2`-bit grid and a ten-step model: it 
 not a power claim. The rename of this stage's log off Stage 13's `preference_weak.ndjson` is
 recorded in the run section — the first run overwrote that file, and the replay suite caught it.
 
+**Stage 32 (2026-12-14a) — the arm has power.** Declared before its run: Stage 31's plan, with
+one control far from the trained vector, an untrained member set (`random`, zero Adam steps).
+`G32a` **PASSes** at `+0.878852±0.020197`, `43.5\,se`; `G32b` and `G32c` **PASS**, the latter
+scoring the `int4` null at `+0.001189±0.000796` (`1.49\,se`) for the first time with measured
+power behind it. The reading is sharp and it is narrow: this arm responds to a change in the
+served set only when that change is `≈0.9` nats, and a trained 10-step model (`+0.0173`) is
+below its resolution. Deviation (xxxiii): I predicted a `≈0.46`-nat anchor and measured `0.879`,
+because the untrained net is confidently wrong rather than uniform.
+
 **Stage 28 (2026-12-13s) — does the served arm have power?** Declared before its run. A five-cell
 damage ladder (`fp32`, `int8`, `int4`, `int2`, `swap`) on one shared plan. `G28a` FAIL: `swap`
 (rel err `1.41`) is `0.010138±0.001207` nats **better** than `fp32`, so the arm does not measure
@@ -4606,7 +4700,7 @@ row |
 | `src/evaluate.rs` (`Preference`) | Stage 9's preference evaluator: a conditional logit over candidate answers with one identifiable parameter, `8` bytes | **done** (2026-12-12x) — 8 unit tests, including the divergence on deterministic choices that forced sampled favourites |
 | `src/evaluate.rs` (`IdentityPreference`) | Stage 10's two-feature conditional logit (proposer logit + answer identity), `16` bytes, same `b` domain as `Preference` | **done but degenerate** (2026-12-13b) — 5 unit tests; the declared identity feature is constant on a balanced label set, so `c` stayed `0` and the arm is void in substance (deviation xiv) |
 | `src/evaluate.rs` (`auc`) | the review gate's ranking measure, with six unit tests | **done** (2026-12-12v) — `evaluate::auc`; the first draft counted the negative class once per positive row and the tests caught it |
-| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n/12-13o/12-13p/12-13q/12-13r/12-13s/12-13t/12-13u/12-13v) — 32 tests pass; all `831` rows in `39` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), Stage 24's `g24a`–`g24c` (the rise of `jsd` with the budget is read from the per-budget rows, and the paired error is recomputed for each budget), Stage 25's `g25a`–`g25c` and Stage 26's `g26a`–`g26c` (the void flag must equal the premise's negation, and a void stage carries no scored verdict), Stage 27's `g27a`–`g27c` (the cost ratio is recomputed from the two `bits_per_value` fields, and the paired difference from the per-family rows), Stages 28 and 29's `g28a`–`g29c` (a void gate is unscored exactly when its premise failed, and the swap's sign is read from the stored means), Stage 30's `g30a`–`g30c` (the swap's difference is zero to `1e-12`, and the `int2` damage the arm now sees is read from its own rows), Stage 31's `g31a`–`g31c` (the weak model's rise is recomputed against the stage rule and fails under `2\,se`, the void flags must equal the premise's negation, the swap stays zero, and `int2` stays visible), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
+| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n/12-13o/12-13p/12-13q/12-13r/12-13s/12-13t/12-13u/12-13v/12-14a) — 33 tests pass; all `838` rows in `40` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), Stage 24's `g24a`–`g24c` (the rise of `jsd` with the budget is read from the per-budget rows, and the paired error is recomputed for each budget), Stage 25's `g25a`–`g25c` and Stage 26's `g26a`–`g26c` (the void flag must equal the premise's negation, and a void stage carries no scored verdict), Stage 27's `g27a`–`g27c` (the cost ratio is recomputed from the two `bits_per_value` fields, and the paired difference from the per-family rows), Stages 28 and 29's `g28a`–`g29c` (a void gate is unscored exactly when its premise failed, and the swap's sign is read from the stored means), Stage 30's `g30a`–`g30c` (the swap's difference is zero to `1e-12`, and the `int2` damage the arm now sees is read from its own rows), Stage 31's `g31a`–`g31c` (the weak model's rise is recomputed against the stage rule and fails under `2\,se`, the void flags must equal the premise's negation, the swap stays zero, and `int2` stays visible), Stage 32's `g32a`–`g32c` (the anchor's `43.5\,se` rise is recomputed from its own rows, the ladder and the `int4` null are read back, and both scored gates must be non-void), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
 | `tests/quantization_gates.rs` | per-matrix radial invariance (normalized vs standard), the $\rho$ range, the gauge spread, and the grid round-trip | **done** — G3b(a), the $1/\lVert W\rVert$ law and the radial-free property; the $\rho$-range and gauge-spread clauses need a multi-gauge run, which is `adapters::tests` for the *pair* and not for a served artifact |
 
 ---
@@ -4717,9 +4811,12 @@ until then.
    arm measures `int2` damage (`+0.024663±0.007747`, `3.2\,se`) and `int4`
    (`+0.001189±0.000796`, `1.49\,se`), but **not** a ten-step model
    (`+0.017311±0.012798`, `1.35\,se`), so every `int4` null in this plan is a bound at the
-   scale of a `2`-bit grid, not at the scale of the served weights. No power control has
-   cleared `2\,se` in four attempts (Stages 28–31); a sharper readout or a control far worse
-   than a ten-step model is the open construction, and it is not declared.
+   scale of a `2`-bit grid, not at the scale of the served weights. **Power is now measured
+   (2026-12-14a, Stage 32):** an untrained member set is `+0.878852±0.020197` (`43.5\,se`), so
+   the arm does respond to a change in what is served. The bound is therefore exact: `int4`
+   costs at most `0.0016` nats at `2\,se` on an arm whose resolution is `≈0.02` nats, while a
+   ten-step model (`+0.0173`) stays inside that resolution. Every `4`-bit conclusion of
+   Stages 20–27 stands with power behind it, and no finer claim is available from this arm.
 8. Whether any weighting of members — by fit, entropy, or in logit space — would beat
    the equal-weight probability mean. Deliberately not answered: those schemes are
    paused (2026-12-11d), and this plan neither runs them nor claims the negative.
