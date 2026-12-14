@@ -1,0 +1,1192 @@
+#!/usr/bin/env python3
+"""check-synthesis-verify — the UL7b.3 admission loop, measured.
+
+The plan's UL7b.3 item is an *untrusted synthesis-verify loop*: a candidate
+AustralVM module may have been written by anything (in practice an LLM), and it
+becomes a package only if the DeltaNet comparison admits it. The generator is
+deliberately absent from this script — the candidates are files on disk, and
+this is the gate they have to pass. What is measured here is the TCB boundary
+itself:
+
+  1. **Admission.** `logos iso-ocaml` compares the Why3-side subject against the
+     candidate and must report `equivalent: true`, `verified: true`, an empty
+     `not_lowered` list, and a *complete* witness: a bijection over the wires
+     that covers every port (each parameter, and the result). A missing pair, a
+     duplicated right-hand index, or `witness: null` refuses the candidate —
+     `verified` is not taken on its own word (`witness_selftest` below feeds the
+     checker synthetic reports that must fail).
+  2. **Packaging.** Only an admitted candidate is compiled, and it is built
+     through `avm-pkg build --plan --for`, whose derivation identity is the
+     comparison's own digest (`unf_hash_ml`, the Why3-side net hash). The loop
+     asserts the built cell's `drv_hash` equals the id `avm-pkg drv-hash`
+     resolves from that plan, hydrates the cell back out of the store
+     byte-identically, and executes it under `avm-pkg load --exec`, checking the
+     returned word against the manifest.
+   3. **Refusal.** A one-operator mutation, a swapped-argument candidate and a
+    *declared mismatch* (a precedence disagreement, not a typo) must be refused
+    with `logos` exit 1 (different) and never reach the compiler; a subject
+    outside the OCaml-DN fragment must be exit 2 (could not compare), which the
+    loop reports as unmeasured rather than as a pass. A digest that drifts after
+    admission is caught by recomputing it, and a tampered plan is shown to
+    resolve a different derivation id.
+  4. **A generator behind the gate** (`--generate`): deterministic single-edit
+    mutants of the admitted candidates' entry functions, labelled by intent —
+    a semantics-preserving edit (redundant parentheses) must be *admitted*, and
+    a semantic change (operator, constant, argument order) must be *refused*.
+    The counts are printed, so "the gate refuses bad candidates" is a rate and
+    not an assertion.
+
+Runtime helpers: a cell built from Austral source imports
+`Austral.Pervasive::trappingAdd/Subtract/Multiply` for Int64 arithmetic,
+`__if_expr` for an if-expression, and the bridge's `au_f64_add/subtract/
+multiply/divide` plus `au_f64_lt/le/gt/ge/eq/ne` for Float64 (the value is the
+IEEE bit pattern in one word). The caller-supplied executor owns a stub page
+for exactly those and prints it with `--stubs`; the loop passes that table to
+`avm-pkg load --resolve` and checks the report's `calls` against it, so the
+resolved set is the executor's claim rather than a second copy of the offsets
+here. Both host executors (`exec-image.rs`, `exec-image-aarch64.rs`) map the
+same names and trap Int64 overflow; a Float64 cell is executed like any other
+and its result is checked as bits as well as as an integer word. The loop runs
+the host's stub page directly and the *other* architecture's page under an
+emulator it provisions itself (static musl build, so no foreign libc is needed):
+the x86_64 page under `qemu-x86_64` on an AArch64 host, the AArch64 page under
+`qemu-aarch64` on an x86_64 host. Execution is what caught the comparison bodies
+that never loaded their operands, which byte comparison against `llvm-mc` had
+called correct. Without an emulator that half is printed as unmeasured, never as
+a pass.
+
+The final line is composed by `summary_line` from the run's own counts and its
+controls' verdicts, and `summary_selftest` pins those compositions in
+`logos/testdata/synthesis/summary_cases.json` — a control that could not run is
+named as unmeasured instead of being folded into "controls hold".
+
+Usage: scripts/check-synthesis-verify [--json] [--generate [N]] [--summary-selftest]
+       (--summary-selftest checks the pinned summary compositions alone and needs
+       no tools)
+Exit: 0 every expectation met; 1 a violated expectation; 2 a tool is missing.
+"""
+
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+UNFER = os.path.dirname(HERE)
+FIXTURES = os.path.join(UNFER, "logos", "testdata", "synthesis")
+AUSTRALVM = os.path.abspath(os.path.join(UNFER, os.pardir, "australVM"))
+
+# A test-only signing seed. It is a constant because a package's signature must
+# be reproducible in a check; it is not a secret and nothing persists it.
+SEED = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+
+failures = []
+
+
+def ok(msg):
+    print("  [ok] " + msg)
+
+
+def fail(msg):
+    failures.append(msg)
+    print("  [fail] " + msg)
+
+
+def pick(name, env, paths, hint):
+    value = os.environ.get(env)
+    if value:
+        return value
+    for path in paths:
+        if path and os.access(path, os.X_OK):
+            return path
+    print("check-synthesis-verify: %s not found.\n  %s" % (name, hint), file=sys.stderr)
+    sys.exit(2)
+
+
+def run(cmd, env=None, cwd=None, prefix=()):
+    proc = subprocess.run(
+        list(prefix) + cmd,
+        env=env,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+# --- the summary line -------------------------------------------------------
+
+# The last line is the sentence a reader quotes, so it is composed from the run's
+# own counts rather than written next to them. This is not a style preference: a
+# label that outruns its measurements is how an x86_64 CI runner reported the
+# cross-host half "on both hosts" while only one host had executed anything.
+# Every claim names the controls whose verdict it depends on, and a control that
+# did not run (`"gap"`) or did not hold (`"fail"`) is printed as unmeasured
+# instead of being folded into "controls hold".
+
+def summary_line(admitted, refused, controls):
+    """`N admitted and packaged, M refused, ...` from the counts and verdicts.
+
+    `controls` maps a control's name to `"ok"`, `"fail"` or `"gap"`. Only the
+    `"ok"` ones are claimed; the rest are named, because an unmeasured control is
+    a gap in the run and not a line to leave out.
+    """
+    parts = ["%d admitted and packaged" % admitted, "%d refused" % refused]
+    held = sorted(name for name, verdict in controls.items() if verdict == "ok")
+    missing = sorted(name for name, verdict in controls.items() if verdict != "ok")
+    if held:
+        parts.append("controls hold (%s)" % ", ".join(held))
+    if missing:
+        parts.append("unmeasured controls: %s" % ", ".join(missing))
+    return ", ".join(parts)
+
+
+def summary_selftest():
+    """Pin `summary_line`'s compositions to the fixture, including the gaps.
+
+    The cases are pinned text, not recomputed expectations: a changed word in the
+    label has to be changed in the fixture too, which is the review this exists to
+    force.
+    """
+    path = os.path.join(FIXTURES, "summary_cases.json")
+    with open(path, encoding="utf-8") as fh:
+        cases = json.load(fh)["cases"]
+    bad = []
+    for case in cases:
+        got = summary_line(case["admitted"], case["refused"], case["controls"])
+        if got != case["expect"]:
+            bad.append("%s: %r, pinned %r" % (case["why"], got, case["expect"]))
+    if bad:
+        for line in bad:
+            fail("summary self-test: " + line)
+        return
+    gaps = sum(1 for c in cases if any(v != "ok" for v in c["controls"].values()))
+    ok("summary self-test: %d pinned compositions (%d of them with an unmeasured "
+       "control)" % (len(cases), gaps))
+
+
+# --- the witness checker ----------------------------------------------------
+
+
+def port_indices(ports):
+    """The wire indices the witness has to cover.
+
+    `logos iso-ocaml --json` reports ports as `p0:Int64`, `p1:Int64`, and
+    `result:Bool`; the net is laid out parameters first, so the result's wire
+    index is the parameter count. Anything else is a port vocabulary the loop
+    does not know, and it refuses rather than guessing.
+    """
+    params = []
+    has_result = False
+    for port in ports:
+        head = port.split(":", 1)[0]
+        if head == "result":
+            has_result = True
+        elif head.startswith("p") and head[1:].isdigit():
+            params.append(int(head[1:]))
+        else:
+            return None
+    if not has_result or params != list(range(len(params))):
+        return None
+    return set(params) | {len(params)}
+
+
+def witness_verdict(report):
+    """('admit'|'refuse', reason) for one `logos iso-ocaml --json` report."""
+    if not report.get("equivalent"):
+        return "refuse", "not equivalent"
+    if not report.get("verified"):
+        return "refuse", "the comparison is not verified"
+    skipped = report.get("not_lowered") or []
+    if skipped:
+        names = ", ".join(s.get("name") or "<unnamed>" for s in skipped)
+        return "refuse", "definitions outside the fragment: " + names
+    required = port_indices(report.get("ports") or [])
+    if required is None:
+        return "refuse", "unknown port vocabulary: %r" % (report.get("ports"),)
+    pairs = report.get("witness")
+    if not pairs:
+        return "refuse", "no witness"
+    lefts = [p[0] for p in pairs]
+    rights = [p[1] for p in pairs]
+    if len(set(lefts)) != len(lefts) or len(set(rights)) != len(rights):
+        return "refuse", "the witness is not a bijection"
+    if set(lefts) != set(rights):
+        return "refuse", "the witness maps two different wire sets"
+    missing = sorted(required - set(lefts))
+    if missing:
+        return "refuse", "the witness does not cover wires %s" % (missing,)
+    if report.get("unf_hash_ml") != report.get("unf_hash_austral"):
+        return "refuse", "equal nets with different digests"
+    return "admit", "equivalent with a complete witness over %s" % (
+        ",".join(report["ports"]),
+    )
+
+
+def compare(logos, ml, austral, entry):
+    """(exit code, parsed report, verdict, reason) for one pair."""
+    code, out, err = run([logos, "iso-ocaml", ml, austral, "--entry", entry, "--json"])
+    report = json.loads(out) if out.strip().startswith("{") else {}
+    # A parseable report explains its own refusal; only an unparseable one has to
+    # be described by the front end's stderr.
+    verdict, why = witness_verdict(report) if report else ("refuse", err.strip())
+    return code, report, verdict, why
+
+
+def witness_selftest():
+    """The checker must refuse the reports a broken comparison could produce."""
+    good = {
+        "equivalent": True,
+        "verified": True,
+        "not_lowered": [],
+        "ports": ["p0:Int64", "p1:Int64", "result:Bool"],
+        "witness": [[0, 0], [2, 2], [1, 1]],
+        "unf_hash_ml": "aa",
+        "unf_hash_austral": "aa",
+    }
+    cases = [
+        ("a complete witness is admitted", good, "admit"),
+        ("`witness: null` is refused", dict(good, witness=None), "refuse"),
+        ("a dropped pair is refused", dict(good, witness=[[0, 0], [2, 2]]), "refuse"),
+        ("a duplicated right index is refused",
+         dict(good, witness=[[0, 0], [2, 0], [1, 1]]), "refuse"),
+        ("a non-identity, still-bijective witness is admitted",
+         dict(good, witness=[[0, 1], [2, 2], [1, 0]]), "admit"),
+        ("`verified: false` is refused", dict(good, verified=False), "refuse"),
+        ("a `not_lowered` definition is refused",
+         dict(good, not_lowered=[{"name": "helper", "reason": "outside"}]), "refuse"),
+        ("equal nets with different digests are refused",
+         dict(good, unf_hash_austral="bb"), "refuse"),
+        ("an unknown port name is refused",
+         dict(good, ports=["a:Int64", "result:Bool"]), "refuse"),
+    ]
+    bad = []
+    for name, report, want in cases:
+        got, why = witness_verdict(report)
+        if got != want:
+            bad.append("%s: expected %s, got %s (%s)" % (name, want, got, why))
+    if bad:
+        for line in bad:
+            fail("witness self-test: " + line)
+        return
+    ok("witness self-test: %d synthetic reports judged as specified (%d refused)"
+       % (len(cases), sum(1 for _, _, want in cases if want == "refuse")))
+
+
+# --- the executor's stub bodies ---------------------------------------------
+
+def f64_bits(value):
+    """The 64-bit pattern `--selftest` takes and returns for a Float64 helper."""
+    return struct.unpack("<q", struct.pack("<d", value))[0]
+
+
+# Calls the executor makes into its own stub page. They cannot be reached from a
+# zero-argument cell (the lowered guard folds and keeps arithmetic inline), so
+# the trap on overflow is measured here by calling each helper directly.
+STUB_CASES = [
+    ("Austral.Pervasive::trappingAdd", [2, 3], 5),
+    ("Austral.Pervasive::trappingAdd", [9223372036854775807, 1], None),
+    ("Austral.Pervasive::trappingSubtract", [7, 4], 3),
+    ("Austral.Pervasive::trappingSubtract", [-9223372036854775808, 1], None),
+    ("Austral.Pervasive::trappingMultiply", [6, 7], 42),
+    ("Austral.Pervasive::trappingMultiply", [4611686018427387904, 4], None),
+    # INT64_MIN * -1 is the case a divide-back check misses; the high-half check
+    # does not, which is why the stub uses `smulh`.
+    ("Austral.Pervasive::trappingMultiply", [-9223372036854775808, -1], None),
+    ("__if_expr", [0, 11, 22], 22),
+    ("__if_expr", [1, 11, 22], 11),
+    # Float64 helpers: the CPS one-word ABI means the value is the bit pattern, so
+    # the expected result is the pattern of the exact arithmetic result (`3.75`
+    # from four different operand pairs, `3.0` from a division). The names are the
+    # bridge's remote names — a built cell imports `au_f64_multiply`, not
+    # `au_fmul`, so these are the spellings the executor has to map.
+    ("au_f64_add", [f64_bits(1.5), f64_bits(2.25)], f64_bits(3.75)),
+    ("au_f64_subtract", [f64_bits(5.0), f64_bits(1.25)], f64_bits(3.75)),
+    ("au_f64_multiply", [f64_bits(1.5), f64_bits(2.5)], f64_bits(3.75)),
+    ("au_f64_divide", [f64_bits(7.5), f64_bits(2.5)], f64_bits(3.0)),
+    # The comparisons return the Bool word 0/1, and each must be false when the
+    # pair is unordered (NaN), which is what the ordered `mi`/`ls`/`gt`/`ge`
+    # conditions buy. `0.0 = -0.0` is 1 and `0.0 <> -0.0` is 0, so the equality
+    # path is measured against the sign bit rather than against a literal.
+    ("au_f64_lt", [f64_bits(1.5), f64_bits(2.5)], 1),
+    ("au_f64_le", [f64_bits(2.5), f64_bits(2.5)], 1),
+    ("au_f64_gt", [f64_bits(1.5), f64_bits(2.5)], 0),
+    ("au_f64_ge", [f64_bits(2.5), f64_bits(2.5)], 1),
+    ("au_f64_eq", [f64_bits(0.0), f64_bits(-0.0)], 1),
+    ("au_f64_ne", [f64_bits(0.0), f64_bits(-0.0)], 0),
+    ("au_f64_gt", [f64_bits(float("nan")), f64_bits(1.0)], 0),
+    ("au_f64_lt", [f64_bits(float("nan")), f64_bits(1.0)], 0),
+]
+
+
+def stub_selftest(exec_image, prefix=(), host=""):
+    trapped = computed = 0
+    for symbol, args, expected in STUB_CASES:
+        code, out, err = run([exec_image, "--selftest", symbol] + [str(a) for a in args],
+                             prefix=prefix)
+        label = host + "%s(%s)" % (symbol.split("::")[-1], ", ".join(str(a) for a in args))
+        if expected is None:
+            if code == -5:  # SIGTRAP, i.e. `brk #1` in the stub
+                trapped += 1
+                ok("stub %s: trapped (SIGTRAP) instead of wrapping" % label)
+            else:
+                fail("stub %s: expected a trap, got exit %s (%s)"
+                     % (label, code, (out + err).strip()[:120]))
+        else:
+            word = None
+            for token in out.split():
+                if token.startswith("result="):
+                    word = int(token[7:])
+            if word == expected:
+                computed += 1
+                ok("stub %s: %d" % (label, word))
+            else:
+                fail("stub %s: computed %r, expected %d" % (label, word, expected))
+    if trapped + computed != len(STUB_CASES):
+        return
+    ok("%sstub bodies: %d in-range results (integer and Float64) and %d overflow traps"
+       % (host, computed, trapped))
+
+
+# --- the other host ---------------------------------------------------------
+
+# Neither the emulator nor a cross std is assumed to be installed: both are
+# provisioned into the crate's own `target/synth-tools`, so the coverage of this
+# check does not depend on what a particular machine happens to have in `/tmp`.
+
+def host_arch():
+    """`x86_64` or `aarch64` (`uname -m` prints `arm64` on some systems)."""
+    machine = os.uname().machine
+    return "aarch64" if machine in ("aarch64", "arm64") else machine
+
+
+# The two executors map the same stub names, and each is built for its own arch.
+PAGE_SOURCE = {"x86_64": "exec-image.rs", "aarch64": "exec-image-aarch64.rs"}
+PAGE_TRIPLE = {"x86_64": "x86_64-unknown-linux-musl",
+               "aarch64": "aarch64-unknown-linux-musl"}
+
+
+def page_arch():
+    """`(native, other)`: the arch of the page this host does *not* run natively.
+
+    `AVM_SYNTH_PAGE_ARCH` forces the direction, so the branch a machine does not
+    take by default is still measurable on that machine (an AArch64 host can run
+    the AArch64 page under `qemu-aarch64`, which is what an x86_64 host would do).
+    """
+    native = host_arch()
+    forced = os.environ.get("AVM_SYNTH_PAGE_ARCH")
+    if forced:
+        return native, forced
+    return native, ("aarch64" if native == "x86_64" else "x86_64")
+
+
+def ensure_qemu(arch="x86_64"):
+    """`qemu-<arch>` for this host, installing the distro package locally if needed.
+
+    Order: `AVM_SYNTH_QEMU` (it names the *x86_64* emulator, so it is used for
+    that page only), then `PATH`, then a `qemu-user` package unpacked into
+    `target/synth-tools` (`apt-get download` + `dpkg-deb -x` — no root, no system
+    install, and the same bytes `apt-get install` would place; one `qemu-user`
+    package carries both `qemu-x86_64` and `qemu-aarch64`). Returns
+    `(path, None)` or `(None, why-not)`; a caller prints the reason and reports the
+    dependent measurement as a gap rather than skipping it silently.
+    """
+    override = os.environ.get("AVM_SYNTH_QEMU")
+    if override and arch == "x86_64":
+        return override, None
+    found = shutil.which("qemu-" + arch)
+    if found:
+        return found, None
+    root = os.path.join(UNFER, "target", "synth-tools", "qemu-user")
+    qemu = os.path.join(root, "usr", "bin", "qemu-" + arch)
+    if os.access(qemu, os.X_OK):
+        return qemu, None
+    os.makedirs(root, exist_ok=True)
+    if not shutil.which("apt-get") or not shutil.which("dpkg-deb"):
+        return None, "no qemu-%s, and no apt-get/dpkg-deb to provision one" % arch
+    code, out, err = run(["apt-get", "download", "qemu-user"], cwd=root)
+    debs = [n for n in os.listdir(root) if n.endswith(".deb")]
+    if code != 0 and not debs:
+        return None, "no qemu-%s, and `apt-get download qemu-user` failed (%s)" % (
+            arch,
+            (err or out).strip().splitlines()[-1][:120] if (err or out).strip() else "no package")
+    # A package already downloaded by an earlier run is still the one to unpack,
+    # so a second offline run does not need apt's index.
+    code, out, err = run(["dpkg-deb", "-x", os.path.join(root, debs[0]), root])
+    if code != 0 or not os.access(qemu, os.X_OK):
+        return None, "no qemu-%s, and unpacking %s failed (%s)" % (
+            arch, debs[0], (err or out).strip()[:120])
+    return qemu, None
+
+
+def ensure_musl_std(target):
+    """The `--target` musl std, via rustup, so a static build is possible.
+
+    A static link is what makes an executor runnable on a host without that
+    architecture's libc. Returns `(None)` when the std is already there, else a
+    reason.
+    """
+    libdir = None
+    code, out, _ = run(["rustc", "--print", "target-libdir", "--target", target])
+    if code == 0 and os.path.isdir(out.strip()) and any(
+            n.startswith("libstd-") for n in os.listdir(out.strip())):
+        return None
+    if not shutil.which("rustup"):
+        return "the %s std is missing and there is no rustup to add it" % target
+    code, out, err = run(["rustup", "target", "add", target])
+    if code != 0:
+        return "`rustup target add %s` failed (%s)" % (
+            target, (err or out).strip().splitlines()[-1][:140] if (err or out).strip() else "")
+    code, out, _ = run(["rustc", "--print", "target-libdir", "--target", target])
+    libdir = out.strip()
+    if code != 0 or not os.path.isdir(libdir) or not any(
+            n.startswith("libstd-") for n in os.listdir(libdir)):
+        return "the %s std is still missing after rustup" % target
+    return None
+
+
+def page_image(work, arch):
+    """A static executor for `arch` in `work`: `(path, None)` or `(None, why)`."""
+    image = os.path.join(work, "exec-image-" + arch)
+    if os.access(image, os.X_OK):
+        return image, None
+    why = ensure_musl_std(PAGE_TRIPLE[arch])
+    if why:
+        return None, why
+    source = os.path.join(AUSTRALVM, "examples", "nix-pkg", PAGE_SOURCE[arch])
+    code, _, err = run([
+        "rustc", "--target", PAGE_TRIPLE[arch], "-O",
+        "-C", "linker=rust-lld", "-C", "link-self-contained=yes",
+        "-o", image, source,
+    ])
+    if code != 0:
+        first = err.strip().splitlines()[0] if err.strip() else "rustc failed"
+        return None, "could not build the %s executor (%s)" % (arch, first[:160])
+    return image, None
+
+
+def other_toolchain(work):
+    """`(arch, triple, qemu, image, None)` for the other architecture, or `why`.
+
+    A host cannot run the other architecture natively, and a page nobody runs is a
+    page nobody has checked: the x86_64 comparison bodies shipped correct-looking
+    bytes that never loaded their operands, which only execution exposed. The same
+    holds for the whole cells, so the direction rotates with the host exactly as
+    the stub page does, and `AVM_SYNTH_PAGE_ARCH` forces one.
+    """
+    native, arch = page_arch()
+    forced = bool(os.environ.get("AVM_SYNTH_PAGE_ARCH"))
+    if arch == native and not forced:
+        return arch, None, None, None, (
+            "this host is %s, so the %s cells are the native ones" % (native, arch))
+    qemu, why = ensure_qemu(arch)
+    if qemu is None:
+        return arch, None, None, None, why
+    image, why = page_image(work, arch)
+    if image is None:
+        return arch, None, None, None, why
+    return arch, arch + "-unknown-linux-gnu", qemu, image, None
+
+
+def stub_selftest_other(work):
+    """The other architecture's stub page, executed under an emulator.
+
+    Both directions are measured the same way — a static musl build of the other
+    executor, run through the emulator this script provisions — because the page
+    that is native here is the one that is not native on a machine of the other
+    architecture, and each page has to be seen executing somewhere.
+    """
+    native, arch = page_arch()
+    forced = bool(os.environ.get("AVM_SYNTH_PAGE_ARCH"))
+    if arch == native and not forced:
+        print("  note: the %s stub page is this host's native page; the selftest above "
+              "already ran it." % arch)
+        return
+    qemu, why = ensure_qemu(arch)
+    if qemu is None:
+        print("  note: the %s stub page is unmeasured here (%s)." % (arch, why))
+        return
+    image, why = page_image(work, arch)
+    if image is None:
+        print("  note: the %s stub page is unmeasured here (%s)." % (arch, why))
+        return
+    stub_selftest(image, prefix=(qemu,), host="%s via qemu: " % arch)
+
+
+def one_word(stdout):
+    """`(word, f64_bits)` from an executor's `rax=`/`x0=` (or `--selftest`) line."""
+    word = bits = None
+    for token in stdout.split():
+        key, _, value = token.partition("=")
+        if key in ("x0", "rax", "result"):
+            word = int(value, 0)
+        elif key == "f64_bits":
+            bits = int(value, 16) if value.startswith("0x") else f64_bits(float(value))
+    return word, bits
+
+
+def verdict_of_exec(stdout, cand):
+    """`('ok'|'fail', reason)` for one executed cell against its manifest entry.
+
+    The one-word ABI means a Float64 result arrives as its bit pattern, so the
+    integer word matching is not enough: `f64_bits` is the executor's own reading
+    of that word and a manifest that declares it has to be checked there too.
+    """
+    word, bits = one_word(stdout)
+    if word is None:
+        return "fail", "no rax/x0 in %r" % stdout
+    if word != cand["exec_value"]:
+        return "fail", "executed to %d, the manifest says %d" % (word, cand["exec_value"])
+    want = cand.get("exec_f64_bits")
+    if want is not None and bits != int(want, 16):
+        return "fail", "the loader reported f64_bits=%r, the manifest says %s" % (
+            None if bits is None else "0x%016x" % bits, want)
+    return "ok", None
+
+
+def bits_control(admitted):
+    """A matching integer word with the wrong Float64 bits must still be refused.
+
+    `verdict_of_exec` compares the float reading as well as the word, and this
+    proves the branch is load-bearing: the same `rax` with one mantissa bit flipped
+    has to fail *for the bits*, while the unflipped string has to pass (otherwise
+    a check that rejected everything would satisfy the control).
+    """
+    cand = next((c for c, *_ in admitted if c.get("exec_f64_bits")), None)
+    if cand is None:
+        print("  note: no admitted candidate declares f64_bits, so the bits check has "
+              "nothing to discriminate.")
+        return "gap"
+    good = "rax=%d f64_bits=%s" % (cand["exec_value"], cand["exec_f64_bits"])
+    flipped = int(cand["exec_f64_bits"], 16) ^ 1
+    bad = "rax=%d f64_bits=0x%016x" % (cand["exec_value"], flipped)
+    verdict_good, _ = verdict_of_exec(good, cand)
+    verdict_bad, why = verdict_of_exec(bad, cand)
+    if verdict_good != "ok":
+        fail("bits control: the manifest's own reading was refused (%s)" % verdict_good)
+        return "fail"
+    if verdict_bad != "fail":
+        fail("bits control: a wrong f64_bits passed because rax matched — the bits "
+             "check is not load-bearing")
+        return "fail"
+    if "f64_bits" not in (why or ""):
+        fail("bits control: the refusal did not name f64_bits (%r)" % why)
+        return "fail"
+    ok("bits control: rax=%d with f64_bits %s instead of %s is refused for the "
+       "bits, though the integer word matches"
+       % (cand["exec_value"], "0x%016x" % flipped, cand["exec_f64_bits"]))
+    return "ok"
+
+
+def cross_host_exec(austral, cps2cell, pkg, store, env, arch, triple, qemu, image,
+                    cand, digest, work):
+    """The same admitted cell, captured for the other architecture and run there.
+
+    `cps2cell` takes a target triple, so the cell is captured on this host with
+    Cranelift's backend for that architecture and only the *execution* is
+    emulated: this measures a whole cell's text, relocations and stub link on the
+    other architecture, not just the page. Both directions run this one path.
+    """
+    name = cand["name"]
+    cps = os.path.join(work, name + "." + arch + ".cps")
+    code, out, err = run([austral, "compile", os.path.join(FIXTURES, cand["austral"]),
+                          "--target-type=c", "--no-entrypoint",
+                          "--output=" + os.path.join(work, name + "." + arch + ".c"),
+                          "--use-cps-jit", "--allow-all", "--emit-cps=" + cps], env=env)
+    if code != 0 or not os.path.exists(cps):
+        fail("%s: austral emitted no CPS for the %s cell: %s"
+             % (name, arch, (err or out).strip()[-300:]))
+        return
+    avce = os.path.join(work, name + "." + arch + ".avce")
+    code, out, err = run([cps2cell, cps, avce, triple], env=env)
+    if code != 0:
+        print("  note: cps2cell cannot capture %s here (%s); the cross-host cell is "
+              "unmeasured. Build the bridge with cranelift-codegen's `%s` feature."
+              % (arch, (err or out).strip()[-160:], "x86" if arch == "x86_64" else "arm64"))
+        return
+    cell = os.path.join(work, name + "." + arch + ".avm")
+    code, out, err = run([pkg, "--store", store, "build", avce, "--drv", digest,
+                          "--name", name, "--version", "1.0.0", "--sign", SEED,
+                          "-o", cell], env=env)
+    if code != 0:
+        fail("%s: the %s pack refused: %s" % (name, arch, (out + err).strip()[-300:]))
+        return
+    built = json.loads(out)
+    if built.get("arch") != arch:
+        fail("%s: the cell's arch is %r, not %s" % (name, built.get("arch"), arch))
+        return
+    code, out, _ = run([image, "--stubs"], prefix=(qemu,))
+    if code != 0:
+        fail("%s: the %s executor printed no stub table" % (name, arch))
+        return
+    resolves = []
+    for line in out.splitlines():
+        line = line.strip()
+        if re.match(r"^[^=]+=0x[0-9a-f]+$", line):
+            resolves += ["--resolve", line]
+    # The loader spawns the program it is given, so the wrapper is what puts the
+    # emulator in front of the other architecture's executor.
+    wrapper = os.path.join(work, "exec-" + arch + ".sh")
+    with open(wrapper, "w", encoding="utf-8") as fh:
+        fh.write("#!/bin/sh\nexec %s %s \"$@\"\n" % (qemu, image))
+    os.chmod(wrapper, 0o755)
+    code, out, err = run([pkg, "--store", store, "load", cell,
+                          "--policy", os.path.join(AUSTRALVM, "safestos", "pkg",
+                                                  "policies", "allow.cedar"),
+                          "--base", "0x10000000"] + resolves +
+                         ["--exec", wrapper], env=env)
+    if code != 0:
+        fail("%s: %s load --exec refused: %s"
+             % (name, arch, (out + err).strip()[-400:]))
+        return
+    report = json.loads(out)
+    resolved = {spec.split("=", 1)[0] for spec in resolves[1::2]}
+    unclear = [c for c in (report.get("calls") or []) if c not in resolved]
+    word, _ = one_word(report.get("stdout", ""))
+    result, why = verdict_of_exec(report.get("stdout", ""), cand)
+    want_bits = cand.get("exec_f64_bits")
+    register = "x0" if arch == "aarch64" else "rax"
+    if unclear:
+        fail("%s: the %s loader recorded calls to %s, which the stub table does not "
+             "name" % (name, arch, unclear))
+    elif result != "ok":
+        fail("%s: the %s cell %s" % (name, arch, why))
+    else:
+        ok("%s: an %s cell (arch %s, %d bytes) executed under qemu to %s=%d%s%s"
+           % (name, arch, built["arch"], built["cell_bytes"], register, word,
+              " (f64_bits %s)" % want_bits if want_bits is not None else "",
+              ", imports " + ", ".join(report.get("calls") or [])
+              if report.get("calls") else ""))
+
+
+# --- the negative control ---------------------------------------------------
+
+COMPARE_LOAD = ("        0x66, 0x48, 0x0f, 0x6e, 0xc7, // movq xmm0, rdi\n"
+                "        0x66, 0x48, 0x0f, 0x6e, 0xce, // movq xmm1, rsi\n")
+
+
+def stub_negative_control(work):
+    """Re-run one case against a page with the operand load removed.
+
+    The point is not that the bug existed; it is that this check can see that
+    class of bug at all. A comparison body that reads whatever is in
+    `xmm0`/`xmm1` still compiles and still returns *a* Bool, so only a case whose
+    answer is not the register default separates the two — the `lt` pair does.
+
+    The mutant is `exec-image.rs`, which is x86_64-only, so it is built for that
+    arch and run under `qemu-x86_64` unless this host is x86_64. That emulator is
+    asked for here rather than taken from the caller: the page rotation may point
+    at the other architecture, and this control is never about that one.
+    """
+    native = host_arch() == "x86_64"
+    qemu = None
+    if not native:
+        qemu, why = ensure_qemu("x86_64")
+        if qemu is None:
+            print("  note: the mutated page needs an x86_64 host or qemu-x86_64 (%s); "
+                  "this control is unmeasured here." % why)
+            return "gap"
+    prefix = () if native else (qemu,)
+    source_path = os.path.join(AUSTRALVM, "examples", "nix-pkg", "exec-image.rs")
+    with open(source_path, encoding="utf-8") as fh:
+        source = fh.read()
+    start = source.find("const fn compare_stub(set: u8) -> [u8; 27] {")
+    end = source.find("const fn compare_ne_stub", start)
+    if start < 0 or end < 0 or COMPARE_LOAD not in source[start:end]:
+        print("  note: the comparison bodies no longer begin with the operand load, so "
+              "this control does not apply; review it rather than deleting it.")
+        return "gap"
+    # The ten `nop`s (the two `movq`s are five bytes each) keep the array at its
+    # declared length, so the only change is the missing load: the mutant has to
+    # be a defect the check could plausibly miss, not a compile error the compiler
+    # would catch for us anyway.
+    body = (source[start:end].replace(COMPARE_LOAD, "").replace(
+        "        0xc3, // ret\n    ]",
+        "        0xc3, // ret\n        0x90, 0x90, 0x90, 0x90, 0x90, // padding past the `ret`\n"
+        "        0x90, 0x90, 0x90, 0x90, 0x90,\n    ]"))
+    broken = source[:start] + body + source[end:]
+    path = os.path.join(work, "exec-image-broken.rs")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(broken)
+    image = os.path.join(work, "exec-image-broken")
+    build = ["rustc", "-O", "-o", image, path]
+    if not native:
+        build = ["rustc", "--target", "x86_64-unknown-linux-musl", "-O",
+                 "-C", "linker=rust-lld", "-C", "link-self-contained=yes",
+                 "-o", image, path]
+    code, _, err = run(build)
+    if code != 0:
+        fail("negative control: the mutated executor did not compile: %s"
+             % err.strip()[-300:])
+        return "fail"
+    args = [str(f64_bits(1.5)), str(f64_bits(2.5))]
+    code, out, err = run([image, "--selftest", "au_f64_lt"] + args, prefix=prefix)
+    word, _ = one_word(out)
+    if word is None:
+        fail("negative control: the mutated executor printed no result (%s)"
+             % (out + err).strip()[:200])
+        return "fail"
+    if word != 1:
+        ok("negative control: with the operand load removed, au_f64_lt(1.5, 2.5) answers "
+           "%d instead of 1 — so the stub selftest discriminates" % word)
+        return "ok"
+    fail("negative control: au_f64_lt still answered 1 without its operand load, so "
+         "the stub selftest cannot see that defect")
+    return "fail"
+
+
+# --- the generator ----------------------------------------------------------
+
+# One edit each, applied to the admitted candidate's *entry function* only, with
+# the intent the edit is supposed to have. Restricting the edit to the text
+# before `function main` is deliberate: the gate compares the entry, so a change
+# to `main` alone is invisible to it by construction and would say nothing.
+GENERATOR_RULES = [
+    # semantics-preserving: the same net, written differently
+    ("(x = y)", "((x = y))", "equivalent", "redundant parentheses"),
+    ("(x < y)", "((x < y))", "equivalent", "redundant parentheses"),
+    ("(x + 3)", "((x + 3))", "equivalent", "redundant parentheses"),
+    ("(x * y)", "((x * y))", "equivalent", "redundant parentheses"),
+    # semantic changes
+    ("x = y", "x < y", "divergent", "`=` -> `<`"),
+    ("x = y", "x <= y", "divergent", "`=` -> `<=`"),
+    ("x < y", "y < x", "divergent", "arguments swapped"),
+    ("(x + 3)", "(x + 4)", "divergent", "constant 3 -> 4"),
+    ("(x + 3) * y", "(x + 3) + y", "divergent", "`*` -> `+`"),
+    ("(x * y)", "(x * (y * 2.0))", "divergent", "an extra Float64 factor"),
+]
+
+
+def generator(logos, work, manifest, limit):
+    """Mutate the admitted candidates and measure what the gate does with them."""
+    gen_dir = os.path.join(work, "generated")
+    os.makedirs(gen_dir, exist_ok=True)
+    mutants = []
+    seen = set()
+    for cand in manifest:
+        if cand["expect"] != "admit":
+            continue
+        ml = os.path.join(FIXTURES, cand["ml"])
+        aum = os.path.join(FIXTURES, cand["austral"])
+        _, seed, verdict, why = compare(logos, ml, aum, cand["entry"])
+        if verdict != "admit":
+            fail("generator: the seed %s is no longer admitted (%s)" % (cand["name"], why))
+            continue
+        with open(aum, encoding="utf-8") as fh:
+            text = fh.read()
+        # The entry function's text, up to the first `function main`.
+        cut = text.find("function main")
+        prefix, suffix = (text, "") if cut < 0 else (text[:cut], text[cut:])
+        for pattern, replacement, intent, rule in GENERATOR_RULES:
+            if pattern not in prefix:
+                continue
+            mutant = prefix.replace(pattern, replacement, 1) + suffix
+            key = (ml, mutant)
+            if mutant == text or key in seen:
+                continue
+            seen.add(key)
+            mutants.append({
+                "seed": cand["name"],
+                "intent": intent,
+                "rule": rule,
+                "ml": ml,
+                "entry": cand["entry"],
+                "text": mutant,
+                "sym_expr": seed.get("sym_expr_austral"),
+            })
+    if limit is not None:
+        mutants = mutants[:limit]
+
+    admitted = refused_exit1 = refused_other = 0
+    for i, mutant in enumerate(mutants):
+        path = os.path.join(gen_dir, "%s.m%02d.aum" % (mutant["seed"], i))
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(mutant["text"])
+        code, report, verdict, why = compare(logos, mutant["ml"], path, mutant["entry"])
+        if verdict == "admit":
+            admitted += 1
+            if mutant["intent"] == "divergent":
+                fail("generator: `%s` on %s was ADMITTED but changes meaning"
+                     % (mutant["rule"], mutant["seed"]))
+            elif report.get("sym_expr_austral") != mutant["sym_expr"]:
+                fail("generator: `%s` on %s was admitted with a different normal form"
+                     % (mutant["rule"], mutant["seed"]))
+            else:
+                ok("%s + %s: admitted, same normal form" % (mutant["seed"], mutant["rule"]))
+        else:
+            if code == 1:
+                refused_exit1 += 1
+            else:
+                refused_other += 1
+            if mutant["intent"] == "equivalent":
+                fail("generator: `%s` on %s is semantics-preserving but was refused "
+                     "(exit %d: %s)" % (mutant["rule"], mutant["seed"], code, why))
+            else:
+                ok("%s + %s: refused (exit %d)" % (mutant["seed"], mutant["rule"], code))
+
+    total = len(mutants)
+    equivalent = sum(1 for m in mutants if m["intent"] == "equivalent")
+    divergent = total - equivalent
+    if not total or not equivalent or not divergent:
+        fail("generator: the mutant set is vacuous (%d candidates, %d semantics-preserving, "
+             "%d semantic changes)" % (total, equivalent, divergent))
+    else:
+        ok("generator: %d candidates (%d semantics-preserving, %d semantic changes) — "
+           "%d admitted, %d refused (exit 1: %d, other: %d)"
+           % (total, equivalent, divergent, admitted, total - admitted,
+              refused_exit1, refused_other))
+    return total, admitted, total - admitted
+
+
+# --- the loop ---------------------------------------------------------------
+
+
+def main():
+    argv = sys.argv[1:]
+    as_json = "--json" in argv
+    limit = None
+    if "--generate" in argv:
+        index = argv.index("--generate")
+        if index + 1 < len(argv) and argv[index + 1].isdigit():
+            limit = int(argv[index + 1])
+
+    # The summary's own compositions are checked before any tool is looked for:
+    # they are pure, and a pinned case that no longer composes is a defect in the
+    # gate's reporting, not in the run it is about to make.
+    if "--summary-selftest" in argv:
+        summary_selftest()
+        return 1 if failures else 0
+    summary_selftest()
+
+    # An installed `logos` may predate `iso-ocaml` (a release build from before
+    # the subcommand landed did), so the capability is probed rather than
+    # assumed from the path: a stale binary must not be read as "the bridge is
+    # missing".
+    logos = os.environ.get("LOGOS")
+    if not logos:
+        for candidate in (os.path.join(UNFER, "target", "release", "logos"),
+                          os.path.join(UNFER, "target", "debug", "logos")):
+            if not os.access(candidate, os.X_OK):
+                continue
+            _, _, err = run([candidate, "iso-ocaml"])
+            if "Unknown subcommand" not in err:
+                logos = candidate
+                break
+    if not logos:
+        print("check-synthesis-verify: no `logos` with the `iso-ocaml` subcommand.\n"
+              "  Build one with `cargo build -p logos` in %s." % UNFER, file=sys.stderr)
+        sys.exit(2)
+
+    pkg = pick(
+        "avm-pkg",
+        "AVM_PKG",
+        [os.path.join(AUSTRALVM, "safestos", "pkg", "target", "release", "avm-pkg"),
+         os.path.join(AUSTRALVM, "safestos", "pkg", "target", "debug", "avm-pkg")],
+        "build it with `cargo build` in ../australVM/safestos/pkg.",
+    )
+    austral = pick(
+        "austral",
+        "AVM_AUSTRAL",
+        [os.path.join(AUSTRALVM, "austral")],
+        "build it with `make` in ../australVM.",
+    )
+    cps2cell = pick(
+        "cps2cell",
+        "AVM_CPS2CELL",
+        [os.path.join(AUSTRALVM, "safestos", "cranelift", "target", "release", "cps2cell"),
+         os.path.join(AUSTRALVM, "safestos", "cranelift", "target", "debug", "cps2cell")],
+        "build it with `cargo build --release` in ../australVM/safestos/cranelift.",
+    )
+
+    work = os.environ.get("AVM_SYNTH_WORK") or tempfile.mkdtemp(prefix="avm-synth-")
+    os.makedirs(work, exist_ok=True)
+    store = os.path.join(work, "store")
+    prefix = os.path.join(work, "prefix")
+    cells = os.path.join(work, "cells")
+    os.makedirs(cells, exist_ok=True)
+
+    env = dict(os.environ)
+    env["AVM_AUSTRAL"] = austral
+    env["AVM_CPS2CELL"] = cps2cell
+    # The compiler loads the Cranelift bridge from the repository root.
+    env["LD_LIBRARY_PATH"] = AUSTRALVM + (
+        ":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else ""
+    )
+
+    machine = host_arch()
+    exec_image = os.path.join(work, "exec-image")
+    if not os.access(exec_image, os.X_OK):
+        source = PAGE_SOURCE.get(machine, PAGE_SOURCE["x86_64"])
+        source = os.path.join(AUSTRALVM, "examples", "nix-pkg", source)
+        if not os.path.exists(source):
+            print("check-synthesis-verify: no executor for %s (%s)" % (machine, source),
+                  file=sys.stderr)
+            sys.exit(2)
+        code, _, err = run(["rustc", "-O", "-o", exec_image, source])
+        if code != 0:
+            print("check-synthesis-verify: rustc failed on %s:\n%s" % (source, err),
+                  file=sys.stderr)
+            sys.exit(2)
+
+    code, out, err = run([pkg, "--store", store, "--prefix", prefix, "init"])
+    if code != 0:
+        print("check-synthesis-verify: `avm-pkg init` failed: %s%s" % (out, err),
+              file=sys.stderr)
+        sys.exit(2)
+
+    with open(os.path.join(FIXTURES, "candidates.json"), encoding="utf-8") as fh:
+        manifest = json.load(fh)["candidates"]
+
+    print("== admission (logos iso-ocaml: the comparison is the gate)")
+    witness_selftest()
+
+    admitted = []
+    for cand in manifest:
+        ml = os.path.join(FIXTURES, cand["ml"])
+        aum = os.path.join(FIXTURES, cand["austral"])
+        code, report, verdict, why = compare(logos, ml, aum, cand["entry"])
+
+        if cand["expect"] == "admit":
+            if verdict == "admit":
+                ok("%s: %s (digest %s)" % (cand["name"], why, report["unf_hash_ml"]))
+                admitted.append((cand, report["unf_hash_ml"], report["unf_hash_austral"]))
+            else:
+                fail("%s: expected admission, refused: %s" % (cand["name"], why))
+        else:
+            if code != cand["exit"]:
+                fail("%s: expected exit %d, got %d (%s)"
+                     % (cand["name"], cand["exit"], code, (err or why).strip()[:200]))
+            elif verdict == "admit":
+                fail("%s: expected refusal, admitted with %s" % (cand["name"], why))
+            elif code == 2:
+                ok("%s: could not compare (exit 2) — unmeasured, not a verdict: %s"
+                   % (cand["name"], (err or why).strip()[:160]))
+            else:
+                ok("%s: different (exit 1), so nothing is packaged: %s"
+                   % (cand["name"], why))
+
+    # The helper stubs the executor maps, as it reports them. Recorded before
+    # packaging because a candidate whose cell imports a helper can only run if
+    # the loader was told where it lives.
+    stub_resolves = []
+    code, out, _ = run([exec_image, "--stubs"])
+    if code == 0:
+        for line in out.splitlines():
+            if re.match(r"^[^=]+=0x[0-9a-f]+$", line.strip()):
+                symbol, address = line.strip().split("=", 1)
+                stub_resolves += ["--resolve", symbol + "=" + address]
+        ok("executor stub table: %d runtime helper(s) (%s)"
+           % (len(stub_resolves) // 2,
+              ", ".join(stub_resolves[1::2][i].split("=")[0]
+                        for i in range(len(stub_resolves) // 2))))
+    else:
+        print("  note: %s has no `--stubs` table, so cells that import runtime "
+              "helpers cannot be executed here; their load refusal is reported."
+              % os.path.basename(exec_image))
+    if stub_resolves:
+        stub_selftest(exec_image)
+        stub_selftest_other(work)
+
+    print("== packaging (avm-pkg build --plan --for, keyed by the verified digest)")
+    for cand, digest, _ in admitted:
+        name = cand["name"]
+        plan = os.path.join(work, name + ".plan.json")
+        with open(plan, "w", encoding="utf-8") as fh:
+            json.dump({"derivations": [{
+                "name": name,
+                "version": "1.0.0",
+                "builder_symbol": "austral.translate",
+                "dependencies": [],
+                # The verified Why3-side net digest. `--for` names the
+                # derivation; the loop checks the cell really is it.
+                "sources": [digest],
+                "env_vars": [],
+                "totality": "proven",
+            }]}, fh, indent=1)
+
+        aum = os.path.join(FIXTURES, cand["austral"])
+        cell = os.path.join(cells, name + ".avm")
+        code, out, err = run([pkg, "--store", store, "build", aum,
+                              "--plan", plan, "--for", name,
+                              "--name", name, "--version", "1.0.0",
+                              "--sign", SEED, "-o", cell], env=env)
+        if code != 0:
+            fail("%s: build refused: %s" % (name, (out + err).strip()[-400:]))
+            continue
+        built = json.loads(out)
+
+        code, out, _ = run([pkg, "drv-hash", plan, name])
+        resolved = json.loads(out)["target"] if code == 0 else None
+        if resolved != built.get("drv_hash"):
+            fail("%s: the cell's drv_hash %s is not the id the plan resolves (%s)"
+                 % (name, built.get("drv_hash"), resolved))
+            continue
+
+        identity = built["identity"]
+        code, _, err = run([pkg, "--store", store, "get", identity,
+                            "-o", os.path.join(work, name + ".hydrated.avm")])
+        if code != 0:
+            fail("%s: hydrate failed: %s" % (name, err.strip()))
+            continue
+        with open(cell, "rb") as fh:
+            written = fh.read()
+        with open(os.path.join(work, name + ".hydrated.avm"), "rb") as fh:
+            hydrated = fh.read()
+        if written != hydrated:
+            fail("%s: the cell did not round-trip through the store" % name)
+            continue
+        ok("%s: drv_hash %s, %d bytes, hydrated byte-identically (totality: %s)"
+           % (name, built["drv_hash"][:16] + "...", len(written), built.get("totality")))
+
+        code, out, err = run([pkg, "--store", store, "load", cell,
+                              "--policy", os.path.join(AUSTRALVM, "safestos", "pkg",
+                                                      "policies", "allow.cedar"),
+                              "--base", "0x10000000"] + stub_resolves +
+                             ["--exec", exec_image], env=env)
+        if code != 0:
+            fail("%s: load --exec refused: %s" % (name, (out + err).strip()[-400:]))
+            continue
+        report = json.loads(out)
+        # Every helper the linked cell calls has to be one the executor mapped;
+        # an unmapped one would have failed the link, so this names the path that
+        # was taken (`calls` is the loader's own list, not an inference).
+        calls = report.get("calls") or []
+        resolved = {spec.split("=", 1)[0] for spec in stub_resolves[1::2]}
+        unclear = [c for c in calls if c not in resolved]
+        if unclear:
+            fail("%s: the loader recorded calls to %s, which the executor's stub "
+                 "table does not name" % (name, unclear))
+            continue
+        # The AArch64 executor prints `x0=`, the x86_64 one `rax=`; both carry
+        # the same one-word ABI value. `f64_bits=` is the executor's own reading
+        # of that word — hex on AArch64, the decimal float on x86_64 — so a
+        # Float64 candidate is checked against the bits, not only the integer.
+        stdout = report.get("stdout", "")
+        word, _ = one_word(stdout)
+        want_bits = cand.get("exec_f64_bits")
+        result, why = verdict_of_exec(stdout, cand)
+        if result != "ok":
+            fail("%s: %s" % (name, why))
+        else:
+            ok("%s: load --exec returned x0=%d%s (the manifest's value)%s"
+               % (name, word,
+                  " (f64_bits %s)" % want_bits if want_bits is not None else "",
+                  "" if not calls else ", imports " + ", ".join(calls)))
+
+    # Every verdict below is recorded, not just printed: the final line is composed
+    # from these names (`summary_line`), so a half that did not run cannot be
+    # summarised as if it had.
+    controls = {}
+
+    # The direction rotates with the host, like the stub page: an x86_64 host
+    # captures the admitted cells for AArch64 under `qemu-aarch64` and an AArch64
+    # host captures them for x86_64 under `qemu-x86_64`. `AVM_SYNTH_PAGE_ARCH`
+    # forces a direction, so both are measurable on one machine.
+    xarch, triple, qemu, ximage, why = other_toolchain(work)
+    print("== cross-host execution (every admitted cell captured for %s, run there)"
+          % xarch)
+    if not admitted:
+        print("  note: nothing was admitted, so no cell is executed on the other host.")
+        controls["cross_host"] = "gap"
+    elif qemu is None:
+        print("  note: %s; the %s cells are unmeasured here."
+              % (why or "no usable %s executor" % xarch, xarch))
+        controls["cross_host"] = "gap"
+    else:
+        before = len(failures)
+        for cand, digest, _ in admitted:
+            cross_host_exec(austral, cps2cell, pkg, store, env, xarch, triple, qemu,
+                            ximage, cand, digest, work)
+        controls["cross_host"] = "ok" if len(failures) == before else "fail"
+
+    print("== controls (the digest is load-bearing, and drift is caught)")
+    # (1) A post-admission edit must change the digest, so a loop that
+    #     re-derives it at packaging time cannot package the edited bytes.
+    cand, digest, admitted_austral = admitted[0]
+    drifted = os.path.join(work, "drifted.aum")
+    with open(os.path.join(FIXTURES, cand["austral"]), encoding="utf-8") as fh:
+        text = fh.read()
+    with open(drifted, "w", encoding="utf-8") as fh:
+        fh.write(text.replace("x = y", "x < y"))
+    code, out, err = run([logos, "iso-ocaml", os.path.join(FIXTURES, cand["ml"]),
+                          drifted, "--entry", cand["entry"], "--json"])
+    report = json.loads(out) if out.strip().startswith("{") else {}
+    edited = report.get("unf_hash_austral")
+    verdict, why = witness_verdict(report) if report else ("refuse", err.strip())
+    if edited is None:
+        fail("drift control: the edited candidate did not compare at all")
+        controls["admission_drift"] = "fail"
+    elif edited == admitted_austral:
+        fail("drift control: an edited body kept the same candidate digest")
+        controls["admission_drift"] = "fail"
+    elif code == 0 or verdict == "admit":
+        fail("drift control: the edited candidate was still admitted")
+        controls["admission_drift"] = "fail"
+    else:
+        ok("drift control: one operator after admission moves the candidate's "
+           "digest (%s... -> %s...) and re-admission refuses (exit %d: %s)"
+           % (admitted_austral[:12], edited[:12], code, why))
+        controls["admission_drift"] = "ok"
+
+    # (2) A tampered plan resolves a different derivation id, so the loop's
+    #     `drv_hash == drv-hash(plan, name)` assertion refuses the build.
+    name = cand["name"]
+    plan = os.path.join(work, name + ".plan.json")
+    with open(plan, encoding="utf-8") as fh:
+        tampered = json.load(fh)
+    tampered["derivations"][0]["sources"] = ["0" * 64]
+    bad_plan = os.path.join(work, name + ".tampered.json")
+    with open(bad_plan, "w", encoding="utf-8") as fh:
+        json.dump(tampered, fh)
+    code, out, err = run([pkg, "drv-hash", plan, name])
+    good_id = json.loads(out)["target"] if code == 0 else None
+    code, out, err = run([pkg, "drv-hash", bad_plan, name])
+    bad_id = json.loads(out)["target"] if code == 0 else None
+    if good_id and bad_id and good_id != bad_id:
+        ok("plan-tamper control: replacing the pinned digest changes the derivation "
+           "id (%s... -> %s...)" % (good_id[:12], bad_id[:12]))
+        controls["plan_tamper"] = "ok"
+    else:
+        fail("plan-tamper control: a tampered plan resolved the same id (%s, %s)"
+             % (good_id, bad_id))
+        controls["plan_tamper"] = "fail"
+
+    print("== negative controls (each check has to be able to fail)")
+    controls["bits"] = bits_control(admitted)
+    controls["operand_load"] = stub_negative_control(work)
+
+    generated = None
+    if "--generate" in argv:
+        print("== generator (single-edit mutants of the admitted entry functions)")
+        generated = generator(logos, work, manifest, limit)
+
+    summary = summary_line(len(admitted), len(manifest) - len(admitted), controls)
+    if generated is not None:
+        summary += ", generator: %d mutants / %d admitted / %d refused" % generated
+
+    if as_json:
+        print(json.dumps({
+            "admitted": [c["name"] for c, *_ in admitted],
+            "refused": [c["name"] for c in manifest if c["expect"] == "refuse"],
+            "generated": None if generated is None else {
+                "total": generated[0], "admitted": generated[1], "refused": generated[2]},
+            "controls": controls,
+            "summary": summary,
+            "failures": failures,
+        }))
+
+    print()
+    if failures:
+        print("check-synthesis-verify: %d failure(s)" % len(failures))
+        return 1
+    print("check-synthesis-verify: %s (work: %s)" % (summary, work))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

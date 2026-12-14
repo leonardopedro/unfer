@@ -191,8 +191,138 @@ pub struct SourceComparison {
     pub witness: Option<deltanet::IsomorphismWitness>,
 }
 
+/// The UL7b comparison: a `why3 extract`-shaped OCaml source against an
+/// AustralVM source. The two sides are lowered by different front ends
+/// (`ocaml2coreir` / `austral2coreir`), reduced to their unique normal forms,
+/// and related by the same checked witness `SourceComparison` uses.
+///
+/// `ports` is the ordered port list the witness is indexed by — the OCaml
+/// function's parameters in declaration order followed by its result — so a
+/// report can name the port a disagreement was found at instead of printing a
+/// pair of digests.
+pub struct OcamlComparison {
+    pub ml: UnfTranslation,
+    pub austral: UnfTranslation,
+    pub witness: Option<deltanet::IsomorphismWitness>,
+    pub ports: Vec<String>,
+    /// Definitions of the OCaml module that are outside the fragment, with
+    /// the reason. They are *not* part of the subject: a call to one is
+    /// refused by name, so only unreachable definitions appear here, and the
+    /// report prints them instead of dropping them.
+    pub skipped: Vec<crate::ocaml_front::Skipped>,
+}
+
+impl OcamlComparison {
+    /// Both reductions reproduced their own normal form. A comparison of two
+    /// unreduced terms is not a claim, so callers report this separately from
+    /// `witness.is_some()`.
+    pub fn verified(&self) -> bool {
+        self.ml.verified && self.austral.verified
+    }
+}
+
+/// Lower both sides and compare. The OCaml side is the closed `OCaml-DN`
+/// fragment ([`crate::ocaml_front`]); anything outside it is an error, never
+/// a silently smaller subject. The two signature trees must agree port for
+/// port (UL7b.2's A1 discipline): `int`/`Int64` are the same width here, and a
+/// mismatch of sort is a call that could not compare, not a verdict of
+/// "different".
+pub fn compare_ocaml_austral(
+    ml_src: &str,
+    austral_src: &str,
+    entry: Option<&str>,
+) -> Result<OcamlComparison, String> {
+    let (functions, skipped) = crate::ocaml_front::parse_module_recovering(ml_src)
+        .map_err(|e| format!("ocaml2coreir: {e}"))?;
+    if functions.is_empty() {
+        // Nothing was lowered, so the refusal that explains why is the error —
+        // not "0 functions", which would hide the construct's name.
+        let reason = skipped
+            .first()
+            .map(|s| s.reason.clone())
+            .unwrap_or_else(|| "no `let` binding found".to_string());
+        return Err(format!("ocaml2coreir: {reason}"));
+    }
+    let selected = match entry {
+        Some(name) => match functions.iter().position(|f| f.name == name) {
+            Some(index) => index,
+            None => {
+                if let Some(skip) = skipped.iter().find(|s| s.name.as_deref() == Some(name)) {
+                    return Err(format!(
+                        "OCaml entry `{name}` is outside the OCaml-DN fragment: {}",
+                        skip.reason
+                    ));
+                }
+                return Err(format!("OCaml module has no function `{name}`"));
+            }
+        },
+        None => match functions.iter().position(|f| f.name == "main") {
+            Some(index) => index,
+            None if functions.len() == 1 => 0,
+            None => {
+                return Err(format!(
+                    "OCaml module defines {} functions; name one with --entry",
+                    functions.len()
+                ));
+            }
+        },
+    };
+    let signature = functions[selected].signature.clone();
+    let term = link_at(
+        &functions
+            .iter()
+            .map(|f| (f.name.clone(), f.term.clone()))
+            .collect::<Vec<_>>(),
+        selected,
+    );
+    let ml = translate_coreir(&term)?;
+
+    let (austral, austral_signature) = austral_subject(austral_src, entry)?;
+    if let Some(austral_signature) = &austral_signature {
+        let inputs = austral_signature.inputs();
+        let expected: Vec<&str> = signature.inputs.iter().map(|s| s.name()).collect();
+        if inputs.len() != expected.len()
+            || inputs.iter().zip(&expected).any(|(declared, got)| declared != got)
+            || austral_signature.result() != signature.result.name()
+        {
+            return Err(format!(
+                "incompatible ports: OCaml {} vs Austral ({}) -> {}",
+                signature.describe(),
+                inputs.join(", "),
+                austral_signature.result()
+            ));
+        }
+    }
+
+    let witness = check_equivalence(&ml, &austral)?;
+    Ok(OcamlComparison {
+        ml,
+        austral,
+        witness,
+        ports: signature.ports(),
+        skipped,
+    })
+}
+
 pub(crate) fn conversion_subject(
     src: &str,
+) -> Result<
+    (
+        UnfTranslation,
+        Option<crate::austral_codegen::parser::Signature>,
+    ),
+    String,
+> {
+    austral_subject(src, None)
+}
+
+/// The Austral half of a conversion subject, with an optional module entry
+/// name. A bare `function …` declaration is its own subject; a `module body …`
+/// links its declarations and reduces the named function (`main` by default),
+/// so the OCaml-DN side can be pointed at the same one.
+pub(crate) fn austral_subject(
+    src: &str,
+    entry: Option<&str>,
 ) -> Result<
     (
         UnfTranslation,
@@ -204,6 +334,13 @@ pub(crate) fn conversion_subject(
     let src = src.trim_start();
     if src.starts_with("function") {
         let (name, term, signature) = parse_declaration(src)?;
+        if let Some(entry) = entry
+            && entry != name
+        {
+            return Err(format!(
+                "entry `{entry}` is not the declared function `{name}`"
+            ));
+        }
         validate_body(&[name.clone()].into(), &name, &term)?;
         return Ok((translate_coreir(&term)?, Some(signature)));
     }
@@ -217,13 +354,21 @@ pub(crate) fn conversion_subject(
         if funcs.is_empty() {
             return Err("module has no entry function to compare".into());
         }
-        let entry = funcs
-            .iter()
-            .position(|(name, _)| name == "main")
-            .unwrap_or(0);
+        let selected = match entry {
+            Some(name) => funcs
+                .iter()
+                .position(|(n, _)| n == name)
+                .ok_or_else(|| format!("module has no function `{name}`"))?,
+            None => funcs
+                .iter()
+                .position(|(name, _)| name == "main")
+                .unwrap_or(0),
+        };
+        // `link_at` reduces the selected function, so a module that also has a
+        // function literally named `main` cannot shadow the named entry.
         return Ok((
-            translate_coreir(&link_functions(&funcs))?,
-            Some(signatures.swap_remove(entry)),
+            translate_coreir(&link_at(&funcs, selected))?,
+            Some(signatures.swap_remove(selected)),
         ));
     }
     Ok((translate_austral_any(src)?, None))
@@ -346,11 +491,13 @@ fn rename_free(term: &CoreIR, from: &str, to: &str) -> CoreIR {
                     .map(|(p, b)| (p.clone(), go(b, from, to)))
                     .collect(),
             ),
-            CoreIR::Fold(f, i, l) => CoreIR::Fold(
-                Box::new(go(f, from, to)),
-                Box::new(go(i, from, to)),
-                Box::new(go(l, from, to)),
-            ),
+            CoreIR::Fold(f, i, l) | CoreIR::Ite(f, i, l) => {
+                let (f, i, l) = (go(f, from, to), go(i, from, to), go(l, from, to));
+                match t {
+                    CoreIR::Ite(..) => CoreIR::Ite(Box::new(f), Box::new(i), Box::new(l)),
+                    _ => CoreIR::Fold(Box::new(f), Box::new(i), Box::new(l)),
+                }
+            }
             CoreIR::Clone(id, a, b, body) => CoreIR::Clone(
                 if id == from {
                     to.to_owned()
@@ -473,6 +620,11 @@ fn subst(term: &CoreIR, name: &str, arg: &CoreIR, counter: &mut usize) -> CoreIR
             Box::new(subst(i, name, arg, counter)),
             Box::new(subst(l, name, arg, counter)),
         ),
+        CoreIR::Ite(cond, yes, no) => CoreIR::Ite(
+            Box::new(subst(cond, name, arg, counter)),
+            Box::new(subst(yes, name, arg, counter)),
+            Box::new(subst(no, name, arg, counter)),
+        ),
         CoreIR::Clone(id, a, b, body) => CoreIR::Clone(
             id.clone(),
             a.clone(),
@@ -502,12 +654,23 @@ fn beta_apply(func: &CoreIR, arg: &CoreIR) -> CoreIR {
 /// binder. The subset is non-recursive, so substitution terminates. Returns the
 /// linked `main` (or the first function when no `main` is defined).
 pub fn link_functions(funcs: &[(String, CoreIR)]) -> CoreIR {
+    let entry = funcs
+        .iter()
+        .position(|(n, _)| n == "main")
+        .unwrap_or(0);
+    link_at(funcs, entry)
+}
+
+/// Link a module whose entry function is selected by position.
+///
+/// `link_functions` prefers a function literally named `main`; a conversion
+/// subject can instead name its entry (`--entry`), and then the position is
+/// the entry — a second, differently named function must not shadow it.
+pub fn link_at(funcs: &[(String, CoreIR)], entry: usize) -> CoreIR {
     let funcs = uniquify_params(funcs);
     let env: HashMap<String, CoreIR> = funcs.iter().cloned().collect();
     let main = funcs
-        .iter()
-        .find(|(n, _)| n == "main")
-        .or_else(|| funcs.first())
+        .get(entry)
         .map(|(_, t)| t.clone())
         .unwrap_or_else(|| CoreIR::Lit(Literal::Int64(0)));
     rewrite_calls(&main, &env)
@@ -570,6 +733,11 @@ fn rewrite_calls(term: &CoreIR, env: &HashMap<String, CoreIR>) -> CoreIR {
             Box::new(rewrite_calls(f, env)),
             Box::new(rewrite_calls(i, env)),
             Box::new(rewrite_calls(l, env)),
+        ),
+        CoreIR::Ite(cond, yes, no) => CoreIR::Ite(
+            Box::new(rewrite_calls(cond, env)),
+            Box::new(rewrite_calls(yes, env)),
+            Box::new(rewrite_calls(no, env)),
         ),
         CoreIR::Clone(id, id1, id2, body) => CoreIR::Clone(
             id.clone(),
@@ -720,6 +888,44 @@ mod tests {
         let is_pos = tail.find("is\n").unwrap();
         let end_pos = tail.find("end;").unwrap();
         module[start + is_pos + 3..start + end_pos].to_string()
+    }
+
+    /// A `match` on each side of the bridge, applied to a constructor, has to
+    /// *evaluate*: the arm is chosen by tag, the payload is spliced onto the
+    /// binder, and the projection's discarded field reaches an `Era`. Both
+    /// fronts emit the same `Match` agent, so an applied split is a value and
+    /// not a stuck term with two equal hashes.
+    #[test]
+    fn an_applied_match_reduces_to_the_selected_arm() {
+        let src = "module body TagPick is\n\
+                   function pick(v: verdict, fallback: Int64): Int64 is\n\
+                       return match v with\n\
+                           | Tag 0 -> fallback\n\
+                           | Tag 1(code) -> code\n\
+                           end;\n\
+                   end;\n\
+                   function main(): Int64 is\n\
+                       return pick(Tag 1(7), 0);\n\
+                   end;\n\
+                   end module body.\n";
+        let module = translate_austral_module(src).unwrap();
+        assert_eq!(module.main.value, Some(Literal::Int64(7)));
+        assert!(module.main.verified);
+
+        // The other arm, and a projection that drops one field.
+        let src = "module body TagZero is\n\
+                   function pick(v: verdict, fallback: Int64): Int64 is\n\
+                       return match v with\n\
+                           | Tag 0 -> fallback\n\
+                           | Tag 1(code) -> code\n\
+                           end;\n\
+                   end;\n\
+                   function main(): Int64 is\n\
+                       return pick(Tag 0, 5);\n\
+                   end;\n\
+                   end module body.\n";
+        let module = translate_austral_module(src).unwrap();
+        assert_eq!(module.main.value, Some(Literal::Int64(5)));
     }
 
     #[test]

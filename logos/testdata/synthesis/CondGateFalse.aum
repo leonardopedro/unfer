@@ -1,0 +1,11 @@
+module body CondGateFalse is
+    function flag(x: Int64, y: Int64): Bool is
+        return (x = y);
+    end;
+
+    function main(): Int64 is
+        let same: Int64 := 1;
+        let diff: Int64 := 0;
+        return if flag(8, 9) then same else diff;
+    end;
+end module body.

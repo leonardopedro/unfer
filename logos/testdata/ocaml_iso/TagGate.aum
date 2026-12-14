@@ -1,0 +1,14 @@
+module body TagGate is
+    function buffer_size(buf: tag_buffer): Int64 is
+        return match buf with
+            | Tag 0(size, _) -> size
+            end;
+    end;
+
+    function verdict_code(v: tag_verdict, fallback: Int64): Int64 is
+        return match v with
+            | Tag 0 -> fallback
+            | Tag 1(code) -> code
+            end;
+    end;
+end module body.

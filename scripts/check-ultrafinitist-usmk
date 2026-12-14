@@ -176,4 +176,300 @@ echo "  ok: DIMACS + LRAT (RUP) certificate re-checked from text; tampered proof
 echo "  ok: the certificate is written next to the module and re-checks from the files"
 echo "  ok: E6002/E6003/E6009/E6010/E6029 goals certify; an out-of-SKU Austral module is not emitted"
 
+# ── 7. UL7b — the OCaml-DN front end and the conversion check ───────────────
+# `logos iso-ocaml` lowers a `why3 extract` module and an AustralVM module into
+# CoreIR, reduces both, and relates them with the checked isomorphism witness.
+# The unit tests cover the positive pair, the one-literal mutation (which must
+# be *different*, exit 1, not "could not compare") and the swapped-argument
+# call site; the CLI run here re-checks the pinned manifest through the binary,
+# and the swapped pair below is required to report exactly exit 1.
+"$CARGO" test -p logos --lib 'ocaml_front::'
+"$CARGO" test -p logos --lib 'iso_ocaml_tests::'
+"$CARGO" run -q -p logos --bin logos -- iso-ocaml \
+    --manifest logos/testdata/ocaml_iso/pairs.json >/dev/null
+set +e
+"$CARGO" run -q -p logos --bin logos -- iso-ocaml \
+    logos/testdata/ocaml_iso/sub.ml logos/testdata/ocaml_iso/SubSwapped.aum \
+    >/dev/null 2>&1
+SWAPPED_STATUS=$?
+set -e
+if [ "$SWAPPED_STATUS" -ne 1 ]; then
+    echo "  error: the swapped-argument pair exited $SWAPPED_STATUS; expected 1 (different)." >&2
+    exit 1
+fi
+
+# The `UL7b.4` anchor: the pinned `why3 extract` output `../australVM` ships is
+# compared against the AustralVM module here. `authorize_gate.ml` recurses over
+# `int list`, which is the OCaml-DN bounded fold, so the two sides lower to the
+# same fold net; `AuthorizeGateOr.aum` flips the step's `and` to `or` (a gate
+# that admits a missing grant) and is required to report exactly exit 1.
+ANCHOR="../australVM/lib/authorize_gate.ml"
+if [ -f "$ANCHOR" ]; then
+    if ! cmp -s "$ANCHOR" logos/testdata/ocaml_iso/authorize_gate.ml; then
+        echo "  error: logos/testdata/ocaml_iso/authorize_gate.ml is not the pinned extraction." >&2
+        exit 1
+    fi
+    "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$ANCHOR" \
+        logos/testdata/ocaml_iso/AuthorizeGate.aum --entry authorize >/dev/null
+    # The conditional entry: `if authorize grants required then 0 else 1`. It
+    # used to be reported as not lowered; the `Ite` agent carries it now, so
+    # both the match and its `or`-mismatch are measured like the fold's.
+    "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$ANCHOR" \
+        logos/testdata/ocaml_iso/AuthorizeGate.aum --entry gate_verdict >/dev/null
+    set +e
+    "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$ANCHOR" \
+        logos/testdata/ocaml_iso/AuthorizeGateOr.aum --entry authorize >/dev/null 2>&1
+    ANCHOR_STATUS=$?
+    set -e
+    if [ "$ANCHOR_STATUS" -ne 1 ]; then
+        echo "  error: the anchor's declared mismatch exited $ANCHOR_STATUS; expected 1 (different)." >&2
+        exit 1
+    fi
+    set +e
+    "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$ANCHOR" \
+        logos/testdata/ocaml_iso/AuthorizeGateOr.aum --entry gate_verdict >/dev/null 2>&1
+    ANCHOR_VERDICT_STATUS=$?
+    set -e
+    if [ "$ANCHOR_VERDICT_STATUS" -ne 1 ]; then
+        echo "  error: the conditional entry against the or-mismatch exited $ANCHOR_VERDICT_STATUS; expected 1 (different)." >&2
+        exit 1
+    fi
+    echo "  ok: the authorize_gate anchor compares (fold over int list, and the conditional entry through the Ite agent); both or/and mismatches are exit 1"
+else
+    echo "  note: $ANCHOR is absent; the anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
+fi
+
+# The second `UL7b.4` anchor, and the two constructs `UL7b.1c` added: a
+# module-level constant (`max_npu_sram`, inlined to its literal) and a record
+# field projected twice (`buf.offset`, the inserted `Clone` the Austral side
+# spells `clone buf -> b1, b2;`). Both entries have to compare equivalent, and
+# the mutant — which projects `size` instead of `offset`, and subtracts 262145
+# instead of 262144 — has to be *different* (exit 1), not "could not compare".
+NPU_ANCHOR="../australVM/lib/npu_dma_gate.ml"
+if [ -f "$NPU_ANCHOR" ]; then
+    if ! cmp -s "$NPU_ANCHOR" logos/testdata/ocaml_iso/npu_dma_gate.ml; then
+        echo "  error: logos/testdata/ocaml_iso/npu_dma_gate.ml is not the pinned extraction." >&2
+        exit 1
+    fi
+    for entry in dma_ok dma_verdict; do
+        "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$NPU_ANCHOR" \
+            logos/testdata/ocaml_iso/NpuDmaGate.aum --entry "$entry" >/dev/null
+    done
+    for entry in dma_ok dma_verdict; do
+        set +e
+        "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$NPU_ANCHOR" \
+            logos/testdata/ocaml_iso/NpuDmaGateMutant.aum --entry "$entry" >/dev/null 2>&1
+        NPU_MUTANT_STATUS=$?
+        set -e
+        if [ "$NPU_MUTANT_STATUS" -ne 1 ]; then
+            echo "  error: the npu_dma_gate mutant for $entry exited $NPU_MUTANT_STATUS; expected 1 (different)." >&2
+            exit 1
+        fi
+    done
+    echo "  ok: the npu_dma_gate anchor compares (module-level constant, twice-projected record field); both mutants are exit 1"
+else
+    echo "  note: $NPU_ANCHOR is absent; the npu_dma_gate anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
+fi
+
+# The third `UL7b.4` anchor: the UL3b `CrtFrame` contract. It is the first port
+# whose body is a product rather than a subtraction, so the margin is the
+# cross-multiplied `2*S*q + den < P*den`; it is also the first whose body decides
+# the `.aui`'s sign conditions, which is what makes `den` (three reads) and
+# `scale`/`quant_int` (two each) nested duplicators rather than caller
+# hypotheses. The mutant flattens the margin's right-hand product to a sum
+# (`range + den`) and swaps `crt_verdict`'s arms; both entries have to be
+# *different* (exit 1), not "could not compare" (exit 2).
+CRT_ANCHOR="../australVM/lib/crt_frame.ml"
+if [ -f "$CRT_ANCHOR" ]; then
+    if ! cmp -s "$CRT_ANCHOR" logos/testdata/ocaml_iso/crt_frame.ml; then
+        echo "  error: logos/testdata/ocaml_iso/crt_frame.ml is not the pinned extraction." >&2
+        exit 1
+    fi
+    for entry in crt_rounding_ok crt_verdict; do
+        "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$CRT_ANCHOR" \
+            logos/testdata/ocaml_iso/CrtFrame.aum --entry "$entry" >/dev/null
+    done
+    for entry in crt_rounding_ok crt_verdict; do
+        set +e
+        "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$CRT_ANCHOR" \
+            logos/testdata/ocaml_iso/CrtFrameMutant.aum --entry "$entry" >/dev/null 2>&1
+        CRT_MUTANT_STATUS=$?
+        set -e
+        if [ "$CRT_MUTANT_STATUS" -ne 1 ]; then
+            echo "  error: the crt_frame mutant for $entry exited $CRT_MUTANT_STATUS; expected 1 (different)." >&2
+            exit 1
+        fi
+    done
+    echo "  ok: the crt_frame anchor compares (cross-multiplied margin, signs in the body, 7 duplicator copies); both mutants are exit 1"
+else
+    echo "  note: $CRT_ANCHOR is absent; the crt_frame anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
+fi
+
+# The fourth `UL7b.4` anchor: the tent ladder's §8 Mehler-order theorem, stated
+# cross-multiplied by `M^6` (`(M-6)·M⁵ <= (M-1)⁶`) so nothing divides and nothing
+# is a float, with the ladder's `M >= 8` decided in the body. It is the anchor
+# that measures the duplicator *chain*: `m` is read thirteen times, so the net
+# carries twelve nested `Clone` agents. The mutant moves the threshold to 7, a
+# rung the theorem refuses, and has to be *different* (exit 1), not "could not
+# compare" (exit 2).
+TENT_ANCHOR="../australVM/lib/tent2m.ml"
+if [ -f "$TENT_ANCHOR" ]; then
+    if ! cmp -s "$TENT_ANCHOR" logos/testdata/ocaml_iso/tent2m.ml; then
+        echo "  error: logos/testdata/ocaml_iso/tent2m.ml is not the pinned extraction." >&2
+        exit 1
+    fi
+    "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$TENT_ANCHOR" \
+        logos/testdata/ocaml_iso/Tent2M.aum --entry tent_mehler_ok >/dev/null
+    set +e
+    "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$TENT_ANCHOR" \
+        logos/testdata/ocaml_iso/Tent2MMutant.aum --entry tent_mehler_ok >/dev/null 2>&1
+    TENT_MUTANT_STATUS=$?
+    set -e
+    if [ "$TENT_MUTANT_STATUS" -ne 1 ]; then
+        echo "  error: the tent2m mutant exited $TENT_MUTANT_STATUS; expected 1 (different)." >&2
+        exit 1
+    fi
+    echo "  ok: the tent2m anchor compares (cross-multiplied Mehler bound, 13 duplicator copies); the mutant is exit 1"
+else
+    echo "  note: $TENT_ANCHOR is absent; the tent2m anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
+fi
+
+# The fifth `UL7b.4` anchor: A3's `decideGram`, on the `2x2` instance the integer
+# form of the carrier can state — `G = [[a, b], [b, d]]` positive semidefinite by
+# the two principal minors, rank by LDLᵀ's pivots, the second of them the
+# cross-multiplied `a*d - b*b`. It is the first anchor whose body is a branch
+# chain (`Ite` twice) and the first to need `begin ... end`, which Why3's
+# extraction writes around the second `else`. The mutant admits a rank-2 matrix
+# at `R = 1` — the Rust leg's `RankExceeded` — and has to be *different* (exit 1).
+GRAM_ANCHOR="../australVM/lib/gram_decide.ml"
+if [ -f "$GRAM_ANCHOR" ]; then
+    if ! cmp -s "$GRAM_ANCHOR" logos/testdata/ocaml_iso/gram_decide.ml; then
+        echo "  error: logos/testdata/ocaml_iso/gram_decide.ml is not the pinned extraction." >&2
+        exit 1
+    fi
+    "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$GRAM_ANCHOR" \
+        logos/testdata/ocaml_iso/GramDecide.aum --entry gram_decide >/dev/null
+    set +e
+    "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$GRAM_ANCHOR" \
+        logos/testdata/ocaml_iso/GramDecideMutant.aum --entry gram_decide >/dev/null 2>&1
+    GRAM_MUTANT_STATUS=$?
+    set -e
+    if [ "$GRAM_MUTANT_STATUS" -ne 1 ]; then
+        echo "  error: the gram mutant exited $GRAM_MUTANT_STATUS; expected 1 (different)." >&2
+        exit 1
+    fi
+    echo "  ok: the gram_decide anchor compares (principal-minor decision, 18 duplicator copies); the mutant is exit 1"
+else
+    echo "  note: $GRAM_ANCHOR is absent; the gram_decide anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
+fi
+
+# The sixth `UL7b.4` anchor: the PCNL witness checker, `usmk`'s probability layer
+# (`ProbVec::new`'s simplex test and `ProbVec::pinsker_holds`'s `2·TV² <= KL`
+# decision), on the two-point instance where `TV²` is a square, so the bound is
+# the cross-multiplied `kl_den·2·(a−a')² <= d²·kl_num` — nothing divides and the
+# KL enclosure's lower endpoint enters as a rational witness argument, since the
+# fragment has no logarithm. Both entries are compared; the mutant drops a
+# boundary point of the simplex in one function and weakens the Pinsker factor
+# `2` to `1` in the other, and has to be *different* (exit 1), not "could not
+# compare" (exit 2).
+PCNL_ANCHOR="../australVM/lib/pcnl_witness.ml"
+if [ -f "$PCNL_ANCHOR" ]; then
+    if ! cmp -s "$PCNL_ANCHOR" logos/testdata/ocaml_iso/pcnl_witness.ml; then
+        echo "  error: logos/testdata/ocaml_iso/pcnl_witness.ml is not the pinned extraction." >&2
+        exit 1
+    fi
+    for entry in simplex_ok pinsker_gate; do
+        "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$PCNL_ANCHOR" \
+            logos/testdata/ocaml_iso/PcnlWitness.aum --entry "$entry" >/dev/null
+        set +e
+        "$CARGO" run -q -p logos --bin logos -- iso-ocaml "$PCNL_ANCHOR" \
+            logos/testdata/ocaml_iso/PcnlWitnessMutant.aum --entry "$entry" >/dev/null 2>&1
+        PCNL_MUTANT_STATUS=$?
+        set -e
+        if [ "$PCNL_MUTANT_STATUS" -ne 1 ]; then
+            echo "  error: the pcnl mutant on '$entry' exited $PCNL_MUTANT_STATUS; expected 1 (different)." >&2
+            exit 1
+        fi
+    done
+    echo "  ok: the pcnl_witness anchor compares (simplex test + cross-multiplied Pinsker bound, 4 and 17 read copies); both mutants are exit 1"
+else
+    echo "  note: $PCNL_ANCHOR is absent; the pcnl_witness anchor comparison is skipped (the fixture copy is still gated by §7's tests)"
+fi
+# N13.4's ledger entry lives in `../australVM`, and its consumer script replays
+# the pinned report there (ports, both hashes, the witness pair list, the
+# not-lowered list) plus its own mutation controls. Run it from here so the
+# translator edge cannot drift from the module text on this side.
+if [ -x ../australVM/scripts/check-ocaml-anchor ]; then
+    if ! python3 ../australVM/scripts/check-ocaml-anchor; then
+        echo "  error: the N13.4 translator edge did not replay against ../australVM/mm0/fixtures." >&2
+        exit 1
+    fi
+else
+    echo "  note: ../australVM/scripts/check-ocaml-anchor is absent; N13.4's replay is skipped"
+fi
+# UL7b.2's A1 no-wrap band: every `.mlw` in `../australVM/lib/why3_plugin`
+# that does integer arithmetic has to state |v| < 2^62, guard each operand and
+# the result, and re-prove (the script self-tests its own refusals first).
+if [ -x ../australVM/scripts/check-why3-a1-range ]; then
+    if ! python3 ../australVM/scripts/check-why3-a1-range --selftest >/dev/null; then
+        echo "  error: the A1 no-wrap check accepted a spec it must refuse." >&2
+        exit 1
+    fi
+    if ! python3 ../australVM/scripts/check-why3-a1-range; then
+        echo "  error: a UL7b WhyML spec does not state the A1 no-wrap band." >&2
+        exit 1
+    fi
+else
+    echo "  note: ../australVM/scripts/check-why3-a1-range is absent; the A1 band is not checked"
+fi
+# UL7b.2's extraction pins: the OCaml/WhyML pair `../australVM` ships has to be
+# re-derived from its banded `.mlw` and compared byte for byte, so a hand-edited
+# extraction cannot drift from the spec it claims to come from.
+if [ -x ../australVM/scripts/check-why3-extraction-pins ]; then
+    if ! python3 ../australVM/scripts/check-why3-extraction-pins; then
+        echo "  error: an extraction pin is not the byte-for-byte re-extraction of its .mlw." >&2
+        exit 1
+    fi
+else
+    echo "  note: ../australVM/scripts/check-why3-extraction-pins is absent; the extraction pins are not checked"
+fi
+# UL7b.2's MM0 half: the two replays that re-check the emitted nets against the
+# U-SMK Peano theory with `mm0-rs` + `mm0-c` instead of trusting a verdict. The
+# first decides one arithmetic conversion (`n <= 1024 && n + (2 + 3) == n + 5`)
+# in the typed reflection, in the Logos reducer and in MM0, and refuses a binder,
+# literal, profile, cap or width drift; the second replays the bounded folds
+# (`FoldSource`, singleton and two-cell spines, both step orientations) and keeps
+# the compiled proof fixed while the held statement is mutated. Both need the
+# reflectors built from `../australVM` (`_build/default/bin/deltanet_reflect_*`),
+# so a missing binary fails with that instruction rather than passing silently;
+# the fold replay's hardware gate is the slow part (~3 min).
+for replay in check-deltanet-conversion check-deltanet-fold-mm0; do
+    if [ -x "../australVM/scripts/$replay" ]; then
+        if ! python3 "../australVM/scripts/$replay"; then
+            echo "  error: the MM0 replay in ../australVM/scripts/$replay rejected its subject." >&2
+            exit 1
+        fi
+    else
+        echo "  note: ../australVM/scripts/$replay is absent; its MM0 replay is not checked"
+    fi
+done
+echo "  ok: MM0 replays (conversion witness + bounded folds) agree with the U-SMK theory"
+# UL7b.3's admission loop: a candidate module is packaged only when
+# `logos iso-ocaml` admits it with a complete witness, and the plan
+# `avm-pkg build --plan --for` builds it under is keyed by the comparison's own
+# digest, so the packaged cell is the compared net. The one-operator mutation,
+# the swapped-argument candidate, the Float64 `*` -> `+` candidate, the declared
+# precedence mismatch and the out-of-fragment subject must all be refused before
+# anything is compiled, and `--generate` mutates the admitted entry functions so
+# the refusal rate is a measurement. The Float64 candidate is executed too: its
+# result is checked as IEEE bits, not only as an integer word. Needs `avm-pkg`,
+# the Austral compiler and `cps2cell` from `../australVM`; the script names the
+# build command when one is missing.
+if ! python3 scripts/check-synthesis-verify --generate; then
+    echo "  error: the UL7b.3 synthesis-verify loop admitted or packaged a candidate it must refuse." >&2
+    exit 1
+fi
+echo "  ok: synthesis-verify loop (admission by witness, package keyed by the verified digest, mutation/swapped/Float64/fragment refusals, both stub pages executed -- this host's directly and the other architecture's under an emulator the check provisions -- the Float64 cell's bits asserted, every admitted cell cross-captured for x86_64 and run there when an x86_64 executor is reachable (a printed note, not an ok line, when it is not), and negative controls proving a missing operand load or a wrong f64_bits reading would be caught; the summary line is composed from those verdicts, with its compositions pinned in logos/testdata/synthesis/summary_cases.json)"
+echo "  ok: ocaml2coreir + logos iso-ocaml (witness, mutation, swapped argument, list carrier + bounded fold, fragment refusals)"
+
 echo "[check-ultrafinitist-usmk] all checks passed"

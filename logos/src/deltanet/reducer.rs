@@ -16,6 +16,22 @@ pub fn reduce(net: &mut Net) -> Result<(), String> {
         // never forms a principal-to-principal active pair, so we detect it
         // directly. This is the "numerical operations" path of the reducer.
         eval_ready_prims(net);
+        // A branch whose condition has collapsed to a `Bool` literal picks its
+        // arm and erases the other one. Like the `Prim` pass above this cannot
+        // be an `interact` rule: the condition is an *auxiliary* wire of the
+        // `Ite` agent, so the pair never forms principal-to-principal.
+        eval_ready_ites(net);
+        // The same is true of a `match`: its scrutinee sits on aux 1, so
+        // `Con >< Match` is never a principal-to-principal pair either.
+        eval_ready_matches(net)?;
+
+        // A pass above can *create* a redex rather than find one: the branch's
+        // discarded arm is handed to a fresh `Era`, whose partner only becomes
+        // a pair once the wiring exists. Collecting here before deciding the
+        // net is finished is what keeps that from leaving a live `Era`.
+        if net.active_pairs.is_empty() {
+            net.collect_active_pairs();
+        }
 
         if let Some((a, b)) = net.active_pairs.pop() {
             if net.is_freed(a) || net.is_freed(b) {
@@ -97,6 +113,149 @@ fn eval_ready_prims(net: &mut Net) {
             break;
         }
     }
+}
+
+/// Fire every `Ite` whose condition has become a `Bool` literal.
+///
+/// The agent is `Ite` with the result on its principal port and
+/// `(condition, then, else)` on aux 1–3 — the same polarities as `Fold`, whose
+/// list is an aux wire too. So, like the `Prim` pass, the redex is found by
+/// looking at the aux connections: the taken arm's value is handed to whatever
+/// the principal port fed, and the other arm is wired to a fresh `Era` so it is
+/// erased rather than left dangling. A condition that is not a literal yet (an
+/// open application, say) leaves the node alone.
+fn eval_ready_ites(net: &mut Net) {
+    loop {
+        let mut fired = false;
+        for i in 0..net.nodes.len() {
+            if net.is_freed(i as NodeId) {
+                continue;
+            }
+            if !matches!(
+                net.nodes[i].as_ref().map(|n| &n.kind),
+                Some(AgentKind::Ite)
+            ) {
+                continue;
+            }
+            let condition = match net.get_connected_lit(i as NodeId, 1) {
+                Some(Literal::Bool(value)) => value,
+                _ => continue,
+            };
+            let (taken, dropped) = if condition { (2u8, 3u8) } else { (3u8, 2u8) };
+            let (branch, dead) = match (
+                net.get_aux(i as NodeId, taken),
+                net.get_aux(i as NodeId, dropped),
+            ) {
+                // Resolve first: the arm on the far side may already have been
+                // rewritten by the `Prim` pass, and wiring an `Era` to a stale
+                // hole left the era live with no partner.
+                (Ok(branch), Ok(dead)) => {
+                    (net.resolve_port(&branch), net.resolve_port(&dead))
+                }
+                _ => continue,
+            };
+            let era = net.alloc_node(AgentKind::Era);
+            net.wire(dead, Port::principal(era));
+            if let Some(out) = net.nodes[i].as_ref().and_then(|n| n.ports[0].clone()) {
+                net.wire(out, branch);
+            } else {
+                net.root = branch;
+            }
+            net.free_node(i as NodeId);
+            fired = true;
+        }
+        if !fired {
+            break;
+        }
+    }
+}
+
+/// Fire every `Match` whose scrutinee has become a constructor.
+///
+/// The agent is `Match[(tag, arity)…]` with the result on its principal port,
+/// the scrutinee on aux 1, the arm bodies on aux 2..=m+1 and the binders
+/// after them — the same polarity as `Ite` and `Fold`, whose inputs are aux
+/// wires too. Firing picks the arm whose tag *and* arity match the
+/// constructor the scrutinee reduced to, splices the constructor's fields
+/// onto that arm's binder sites (so a field the arm does not use reaches its
+/// `Era`), and hands the arm's body to whatever the principal port fed.
+///
+/// A scrutinee that is not a constructor yet — an open application, an
+/// `Entity` — leaves the node alone. A constructor no arm covers is an
+/// error: the fronts check exhaustiveness, so reaching it means the two sides
+/// of the seam disagreed about the type's tag numbering.
+fn eval_ready_matches(net: &mut Net) -> Result<(), String> {
+    loop {
+        let mut fired = false;
+        for i in 0..net.nodes.len() {
+            if net.is_freed(i as NodeId) {
+                continue;
+            }
+            let arms = match net.nodes[i].as_ref().map(|n| &n.kind) {
+                Some(AgentKind::Match(arms)) => arms.clone(),
+                _ => continue,
+            };
+            let scrutinee = match net.get_aux(i as NodeId, 1) {
+                Ok(port) => net.resolve_port(&port),
+                Err(_) => continue,
+            };
+            let Some(other) = net
+                .nodes
+                .get(scrutinee.node as usize)
+                .and_then(|n| n.as_ref())
+                .filter(|n| !n.freed)
+            else {
+                continue;
+            };
+            let (tag, arity) = match other.kind {
+                AgentKind::Con(tag, arity) => (tag, arity),
+                _ => continue,
+            };
+            // The constructor must point back at this node's scrutinee slot.
+            // Without the check the pass could steal a constructor that is
+            // already committed to another consumer.
+            let points_back = other
+                .ports
+                .first()
+                .and_then(|p| p.as_ref())
+                .is_some_and(|p| net.resolve_port(p).node == i as NodeId);
+            if !points_back {
+                continue;
+            }
+            let Some(arm) = arms
+                .iter()
+                .position(|(arm_tag, arm_arity)| *arm_tag == tag && *arm_arity == arity)
+            else {
+                return Err(format!(
+                    "the net matches a constructor Tag {tag} of arity {arity}, but its `Match` \
+                     agent has no such arm ({} arm(s)) — the two sides of the comparison disagree \
+                     about the type's tag numbering",
+                    arms.len()
+                ));
+            };
+            let mut base = arms.len() as u8 + 2;
+            for (_, binders) in &arms[..arm] {
+                base += *binders;
+            }
+            for j in 0..arity {
+                let field = net.get_aux(scrutinee.node, j + 1)?;
+                let site = net.get_aux(i as NodeId, base + j)?;
+                net.wire(net.resolve_port(&field), net.resolve_port(&site));
+            }
+            let body = net.resolve_port(&net.get_aux(i as NodeId, (arm + 2) as u8)?);
+            match net.nodes[i].as_ref().and_then(|n| n.ports[0].clone()) {
+                Some(out) => net.wire(net.resolve_port(&out), body),
+                None => net.root = body,
+            }
+            net.free_node(scrutinee.node);
+            net.free_node(i as NodeId);
+            fired = true;
+        }
+        if !fired {
+            break;
+        }
+    }
+    Ok(())
 }
 
 fn interact(net: &mut Net, a: NodeId, b: NodeId) -> Result<(), String> {
@@ -394,6 +553,105 @@ fn eval_prim(op: PrimOp, a: &Literal, b: &Literal) -> Option<Literal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core_ir::CoreIR;
+
+    /// The `Ite` agent: a literal condition picks an arm and drives the other
+    /// one into an `Era`, so nothing is left dangling and the result is the
+    /// chosen value — not merely a `(ite …)` readback.
+    #[test]
+    fn a_literal_condition_collapses_a_branch() {
+        for (condition, expected) in [(true, 7i64), (false, 2)] {
+            let term = CoreIR::Ite(
+                Box::new(CoreIR::Lit(Literal::Bool(condition))),
+                Box::new(CoreIR::Lit(Literal::Int64(7))),
+                Box::new(CoreIR::Prim(
+                    PrimOp::Add64,
+                    vec![
+                        CoreIR::Lit(Literal::Int64(1)),
+                        CoreIR::Lit(Literal::Int64(1)),
+                    ],
+                )),
+            );
+            let mut net = crate::deltanet::compiler::compile_to_net(&term).unwrap();
+            reduce(&mut net).unwrap();
+            let printed = crate::deltanet::readback::readback(&net).unwrap();
+            assert_eq!(printed, expected.to_string(), "condition {condition}");
+            // The discarded arm is gone, not merely unreachable: the net keeps
+            // no live `Ite` and no live `Era` waiting for a partner.
+            let live: Vec<String> = net
+                .nodes
+                .iter()
+                .flatten()
+                .filter(|n| !n.freed)
+                .filter(|n| matches!(n.kind, AgentKind::Ite | AgentKind::Era))
+                .map(|n| n.kind.to_string())
+                .collect();
+            assert!(live.is_empty(), "a discarded arm left {live:?} live");
+        }
+    }
+
+    /// The `Match` agent: a scrutinee that is already a constructor picks its
+    /// arm, splices the payload onto that arm's binders, and hands the body to
+    /// whatever the principal port fed.
+    #[test]
+    fn a_constructor_scrutinee_picks_its_arm() {
+        use crate::core_ir::Pattern;
+        let term = CoreIR::Match(
+            Box::new(CoreIR::Con(1, vec![CoreIR::Lit(Literal::Int64(9))])),
+            vec![
+                (Pattern::Tag(0, vec![]), CoreIR::Lit(Literal::Int64(1))),
+                (Pattern::Tag(1, vec!["n".into()]), CoreIR::Var("n".into())),
+            ],
+        );
+        let mut net = crate::deltanet::compiler::compile_to_net(&term).unwrap();
+        reduce(&mut net).unwrap();
+        assert_eq!(crate::deltanet::readback::readback(&net).unwrap(), "9");
+        let live: Vec<String> = net
+            .nodes
+            .iter()
+            .flatten()
+            .filter(|n| !n.freed)
+            .filter(|n| matches!(n.kind, AgentKind::Match(_) | AgentKind::Era))
+            .map(|n| n.kind.to_string())
+            .collect();
+        assert!(live.is_empty(), "the fired match left {live:?} live");
+    }
+
+    /// A field the chosen arm does not use still has to reach an `Era`: that is
+    /// exactly the record-projection shape, where the record is destructured
+    /// and one field is kept.
+    #[test]
+    fn an_unused_binder_is_erased_rather_than_left_dangling() {
+        use crate::core_ir::Pattern;
+        let term = CoreIR::Match(
+            Box::new(CoreIR::Con(
+                0,
+                vec![
+                    CoreIR::Lit(Literal::Int64(1)),
+                    CoreIR::Lit(Literal::Int64(2)),
+                ],
+            )),
+            vec![(
+                Pattern::Tag(0, vec!["unused".into(), "kept".into()]),
+                CoreIR::Var("kept".into()),
+            )],
+        );
+        let mut net = crate::deltanet::compiler::compile_to_net(&term).unwrap();
+        reduce(&mut net).unwrap();
+        assert_eq!(crate::deltanet::readback::readback(&net).unwrap(), "2");
+    }
+
+    #[test]
+    fn a_tag_with_no_arm_is_refused() {
+        use crate::core_ir::Pattern;
+        let term = CoreIR::Match(
+            Box::new(CoreIR::Con(2, vec![])),
+            vec![(Pattern::Tag(0, vec![]), CoreIR::Lit(Literal::Int64(0)))],
+        );
+        let mut net = crate::deltanet::compiler::compile_to_net(&term).unwrap();
+        let err = reduce(&mut net).unwrap_err();
+        assert!(err.contains("no such arm"), "{err}");
+    }
 
     #[test]
     fn test_reduce_identity() {

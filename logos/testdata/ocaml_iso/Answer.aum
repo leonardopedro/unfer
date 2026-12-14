@@ -1,0 +1,3 @@
+function answer(): Int64 is
+    return 42;
+end;

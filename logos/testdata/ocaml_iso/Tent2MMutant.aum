@@ -1,0 +1,17 @@
+module body Tent2MMutant is
+    function tent_mehler_ok(m: Int64): Bool is
+        clone m -> a1, s2;
+        clone s2 -> a2, s3;
+        clone s3 -> a3, s4;
+        clone s4 -> a4, s5;
+        clone s5 -> a5, s6;
+        clone s6 -> a6, s7;
+        clone s7 -> a7, s8;
+        clone s8 -> a8, s9;
+        clone s9 -> a9, s10;
+        clone s10 -> a10, s11;
+        clone s11 -> a11, s12;
+        clone s12 -> a12, a13;
+        return ((7 <= a1) and (((((((a2 - 6) * a3) * a4) * a5) * a6) * a7) <= ((((((a8 - 1) * (a9 - 1)) * (a10 - 1)) * (a11 - 1)) * (a12 - 1)) * (a13 - 1))));
+    end;
+end module body.

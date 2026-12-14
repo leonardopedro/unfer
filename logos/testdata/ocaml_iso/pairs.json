@@ -1,0 +1,155 @@
+{
+ "pairs": [
+  {
+   "name": "add",
+   "ocaml": "add.ml",
+   "austral": "Add.aum"
+  },
+  {
+   "name": "answer",
+   "ocaml": "answer.ml",
+   "austral": "Answer.aum"
+  },
+  {
+   "name": "sub-swapped",
+   "ocaml": "sub.ml",
+   "austral": "SubSwapped.aum",
+   "expect": "different"
+  },
+  {
+   "name": "authorize-gate-anchor",
+   "ocaml": "authorize_gate.ml",
+   "austral": "AuthorizeGate.aum",
+   "entry": "authorize"
+  },
+  {
+   "name": "authorize-gate-verdict",
+   "ocaml": "authorize_gate.ml",
+   "austral": "AuthorizeGate.aum",
+   "entry": "gate_verdict"
+  },
+  {
+   "name": "authorize-gate-or",
+   "ocaml": "authorize_gate.ml",
+   "austral": "AuthorizeGateOr.aum",
+   "entry": "authorize",
+   "expect": "different"
+  },
+  {
+   "name": "tag-gate-projection",
+   "ocaml": "tag_gate.ml",
+   "austral": "TagGate.aum",
+   "entry": "buffer_size"
+  },
+  {
+   "name": "tag-gate-variant",
+   "ocaml": "tag_gate.ml",
+   "austral": "TagGate.aum",
+   "entry": "verdict_code"
+  },
+  {
+   "name": "npu-dma-ok",
+   "ocaml": "npu_dma_gate.ml",
+   "austral": "NpuDmaGate.aum",
+   "entry": "dma_ok"
+  },
+  {
+   "name": "npu-dma-verdict",
+   "ocaml": "npu_dma_gate.ml",
+   "austral": "NpuDmaGate.aum",
+   "entry": "dma_verdict"
+  },
+  {
+   "name": "npu-dma-ok-mutant",
+   "ocaml": "npu_dma_gate.ml",
+   "austral": "NpuDmaGateMutant.aum",
+   "entry": "dma_ok",
+   "expect": "different"
+  },
+  {
+   "name": "npu-dma-verdict-mutant",
+   "ocaml": "npu_dma_gate.ml",
+   "austral": "NpuDmaGateMutant.aum",
+   "entry": "dma_verdict",
+   "expect": "different"
+  },
+  {
+   "name": "crt-rounding-ok",
+   "ocaml": "crt_frame.ml",
+   "austral": "CrtFrame.aum",
+   "entry": "crt_rounding_ok"
+  },
+  {
+   "name": "crt-verdict",
+   "ocaml": "crt_frame.ml",
+   "austral": "CrtFrame.aum",
+   "entry": "crt_verdict"
+  },
+  {
+   "name": "crt-rounding-ok-mutant",
+   "ocaml": "crt_frame.ml",
+   "austral": "CrtFrameMutant.aum",
+   "entry": "crt_rounding_ok",
+   "expect": "different"
+  },
+  {
+   "name": "crt-verdict-mutant",
+   "ocaml": "crt_frame.ml",
+   "austral": "CrtFrameMutant.aum",
+   "entry": "crt_verdict",
+   "expect": "different"
+  },
+  {
+   "name": "tent2m-mehler",
+   "ocaml": "tent2m.ml",
+   "austral": "Tent2M.aum",
+   "entry": "tent_mehler_ok"
+  },
+  {
+   "name": "tent2m-mehler-mutant",
+   "ocaml": "tent2m.ml",
+   "austral": "Tent2MMutant.aum",
+   "entry": "tent_mehler_ok",
+   "expect": "different"
+  },
+  {
+   "name": "gram-decide",
+   "ocaml": "gram_decide.ml",
+   "austral": "GramDecide.aum",
+   "entry": "gram_decide"
+  },
+  {
+   "name": "gram-decide-mutant",
+   "ocaml": "gram_decide.ml",
+   "austral": "GramDecideMutant.aum",
+   "entry": "gram_decide",
+   "expect": "different"
+  },
+  {
+   "name": "pcnl-simplex",
+   "ocaml": "pcnl_witness.ml",
+   "austral": "PcnlWitness.aum",
+   "entry": "simplex_ok"
+  },
+  {
+   "name": "pcnl-pinsker",
+   "ocaml": "pcnl_witness.ml",
+   "austral": "PcnlWitness.aum",
+   "entry": "pinsker_gate"
+  },
+  {
+   "name": "pcnl-simplex-mutant",
+   "ocaml": "pcnl_witness.ml",
+   "austral": "PcnlWitnessMutant.aum",
+   "entry": "simplex_ok",
+   "expect": "different"
+  },
+  {
+   "name": "pcnl-pinsker-mutant",
+   "ocaml": "pcnl_witness.ml",
+   "austral": "PcnlWitnessMutant.aum",
+   "entry": "pinsker_gate",
+   "expect": "different"
+  }
+ ]
+}

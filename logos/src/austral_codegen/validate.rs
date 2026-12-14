@@ -133,10 +133,20 @@ impl Validator<'_> {
                 self.walk(scrutinee)?;
                 for (pat, body) in arms {
                     for binder in pattern_binders(pat) {
+                        // `_` is the drop spelling: the field is destructured
+                        // and discarded (the compiler wires it to an `Era`),
+                        // which is what a record projection does with the
+                        // fields it does not keep. A *named* binder is still
+                        // required to be used, so a typo cannot silently drop
+                        // a value.
+                        if binder == "_" {
+                            continue;
+                        }
                         let uses = count_uses(body, &binder);
                         if uses == 0 {
                             return Err(format!(
-                                "{}: linearity violation: pattern variable `{binder}` is never used",
+                                "{}: linearity violation: pattern variable `{binder}` is never used \
+                                 (bind it as `_` to drop it)",
                                 self.context
                             ));
                         }
@@ -158,6 +168,14 @@ impl Validator<'_> {
                 self.walk(f)?;
                 self.walk(init)?;
                 self.walk(list)
+            }
+            CoreIR::Ite(cond, yes, no) => {
+                // Both branches are consumed: the agent erases the one the
+                // condition does not pick, so neither may be dropped early and
+                // both are walked here.
+                self.walk(cond)?;
+                self.walk(yes)?;
+                self.walk(no)
             }
             CoreIR::Prim(_, args) => {
                 for a in args {
@@ -282,7 +300,7 @@ fn count_uses(term: &CoreIR, id: &str) -> usize {
             }
             n
         }
-        CoreIR::Fold(f, init, list) => {
+        CoreIR::Fold(f, init, list) | CoreIR::Ite(f, init, list) => {
             count_uses(f, id) + count_uses(init, id) + count_uses(list, id)
         }
         CoreIR::Prim(_, args) => args.iter().map(|a| count_uses(a, id)).sum(),

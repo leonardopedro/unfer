@@ -1,0 +1,19 @@
+module body GramDecide is
+    function gram_decide(a: Int64, b: Int64, d: Int64, bound: Int64): Bool is
+        clone a -> a1, sa2;
+        clone sa2 -> a2, sa3;
+        clone sa3 -> a3, sa4;
+        clone sa4 -> a4, a5;
+        clone b -> b1, sb2;
+        clone sb2 -> b2, sb3;
+        clone sb3 -> b3, sb4;
+        clone sb4 -> b4, sb5;
+        clone sb5 -> b5, b6;
+        clone d -> d1, sd2;
+        clone sd2 -> d2, sd3;
+        clone sd3 -> d3, d4;
+        clone bound -> bound1, sbound2;
+        clone sbound2 -> bound2, bound3;
+        return (if (((a1 == 0) and (b1 == 0)) and (d1 == 0)) then (0 <= bound1) else if ((0 < a2) and (0 < ((a3 * d2) - (b2 * b3)))) then (1 < bound2) else (((0 <= ((a4 * d3) - (b4 * b5))) and ((0 < a5) or ((b6 == 0) and (0 < d4)))) and (0 < bound3)));
+    end;
+end module body.

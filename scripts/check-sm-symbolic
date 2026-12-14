@@ -37,4 +37,21 @@ for module in sm_gauge_fixed_hamiltonian faris_lavine_n_sm sm_momentum_nested; d
     fi
     echo "[ok] $module: $found CHECK rows (scope as documented)"
 done
-echo "[ok] full SM: 163 coordinates, 40 momenta, 49 forms, 96 CAR coordinates, 1152 matter entries; LaTeX fixture exact"
+# The five totals are the module's own `SM_COMPLETE` line, read back out of the
+# output that was just compared byte for byte with the fixture. They used to be
+# written into this echo, which is how a label outruns its run: the comparison
+# would still catch a moved number, but the sentence could state one the module
+# never printed.
+complete=$(grep -m1 '^SM_COMPLETE|' "$work_dir/full.latex" || true)
+if [ -z "$complete" ]; then
+    echo "The full SM output has no SM_COMPLETE line, so its totals are unmeasured." >&2
+    exit 1
+fi
+IFS='|' read -r _tag coordinates momenta forms car matter <<< "$complete"
+for value in "$coordinates" "$momenta" "$forms" "$car" "$matter"; do
+    if ! [[ "$value" =~ ^[0-9]+$ ]]; then
+        echo "Malformed SM_COMPLETE line: $complete" >&2
+        exit 1
+    fi
+done
+echo "[ok] full SM: $coordinates coordinates, $momenta momenta, $forms forms, $car CAR coordinates, $matter matter entries; LaTeX fixture exact"

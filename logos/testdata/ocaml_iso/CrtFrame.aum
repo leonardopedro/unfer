@@ -1,0 +1,26 @@
+module body CrtFrame is
+    function crt_rounding_ok(quant_int: Int64, den: Int64, scale: Int64, range: Int64): Bool is
+        clone quant_int -> q1, q2;
+        clone den -> d1, dm;
+        clone dm -> d2, d3;
+        clone scale -> s1, s2;
+        return ((((0 < d1) and (0 < s1)) and (0 <= q1)) and ((((2 * s2) * q2) + d2) < (range * d3)));
+    end;
+
+    function crt_divisibility_ok(den: Int64, quotient: Int64, scale: Int64): Bool is
+        clone den -> d1, d2;
+        clone quotient -> q1, q2;
+        return (((0 < d1) and (0 <= q1)) and ((d2 * q2) == scale));
+    end;
+
+    function crt_rank_budget_ok(rank: Int64, f0: Int64, scale: Int64): Bool is
+        clone rank -> r1, r2;
+        clone f0 -> f1, f2;
+        clone scale -> s1, s2;
+        return ((((0 < r1) and (0 < f1)) and (0 < s1)) and (r2 <= (f2 * s2)));
+    end;
+
+    function crt_verdict(den: Int64, quotient: Int64, scale: Int64): Int64 is
+        return if (den * quotient) == scale then 0 else 1;
+    end;
+end module body.

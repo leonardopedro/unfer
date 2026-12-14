@@ -45,7 +45,7 @@ pub fn run_cli(args: Vec<String>) {
     if args.len() < 2 {
         eprintln!("Usage: logos <subcommand> [args]");
         eprintln!(
-            "Subcommands: parse, run, verify, hash, l1, unf, iso, extract-word, formalize, mm0"
+            "Subcommands: parse, run, verify, hash, l1, unf, iso, iso-ocaml, extract-word, formalize, mm0"
         );
         process::exit(1);
     }
@@ -58,13 +58,14 @@ pub fn run_cli(args: Vec<String>) {
         "l1" => cmd_l1(&args[2..]),
         "unf" => cmd_unf(&args[2..]),
         "iso" => cmd_iso(&args[2..]),
+        "iso-ocaml" => cmd_iso_ocaml(&args[2..]),
         "extract-word" => cmd_extract_word(&args[2..]),
         "formalize" => process::exit(formalize::run(&args[2..])),
         "mm0" => process::exit(crate::mm0::run(&args[2..])),
         _ => {
             eprintln!("Unknown subcommand: {}", args[1]);
             eprintln!(
-                "Subcommands: parse, run, verify, hash, l1, unf, iso, extract-word, formalize, mm0"
+                "Subcommands: parse, run, verify, hash, l1, unf, iso, iso-ocaml, extract-word, formalize, mm0"
             );
             process::exit(1);
         }
@@ -443,6 +444,292 @@ fn cmd_extract_word(args: &[String]) {
     }
 }
 
+/// `logos iso-ocaml <a.ml> <b.aum> [--entry f] [--json]` — the UL7b bridge's
+/// comparison of a `why3 extract` OCaml module against an AustralVM module.
+///
+/// Exit codes follow the `dnx-verify` convention the plan's translation
+/// workflow quotes, not `iso`'s: 0 = equivalent (with a witness), 1 = both
+/// compiled but **different**, 2 = could not compare (a source outside the
+/// `OCaml-DN` fragment, or ports that do not match). A mutated literal
+/// therefore reports 1, which is what N13.4 requires, and a construct the
+/// front end refuses reports 2 rather than being approximated.
+fn iso_ocaml_report(
+    ml: &str,
+    austral: &str,
+    entry: Option<&str>,
+    json: bool,
+) -> Result<(String, i32), (String, i32)> {
+    let fail = |e: String| (format!("error: {e}"), 2);
+    let comparison =
+        crate::translate::compare_ocaml_austral(ml, austral, entry).map_err(fail)?;
+    let equivalent = comparison.witness.is_some();
+    let pairs: Vec<(u32, u32)> = comparison
+        .witness
+        .as_ref()
+        .map(|w| w.pairs.clone())
+        .unwrap_or_default();
+    let line = if json {
+        let report = serde_json::json!({
+            "equivalent": equivalent,
+            "verified": comparison.verified(),
+            "ports": comparison.ports,
+            "unf_hash_ml": comparison.ml.unf_hash,
+            "unf_hash_austral": comparison.austral.unf_hash,
+            "sym_expr_ml": comparison.ml.sym_expr.to_prefix_string(),
+            "sym_expr_austral": comparison.austral.sym_expr.to_prefix_string(),
+            // Definitions of the module that are outside the fragment and are
+            // therefore *not* part of the subject. A call to one is refused by
+            // name, so these are unreachable from the entry by construction;
+            // they are listed rather than dropped.
+            "not_lowered": comparison
+                .skipped
+                .iter()
+                .map(|skip| {
+                    serde_json::json!({
+                        "name": skip.name,
+                        "reason": skip.reason,
+                    })
+                })
+                .collect::<Vec<_>>(),
+            // null (not []) when not equivalent: an absent certificate is a
+            // different statement than an empty one.
+            "witness": if equivalent {
+                serde_json::Value::from(
+                    pairs
+                        .iter()
+                        .map(|(a, b)| serde_json::json!([a, b]))
+                        .collect::<Vec<_>>(),
+                )
+            } else {
+                serde_json::Value::Null
+            },
+        });
+        serde_json::to_string(&report).expect("a report of strings and pairs serializes")
+    } else {
+        let witness = if equivalent {
+            pairs
+                .iter()
+                .map(|(a, b)| format!("{a}>{b}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        } else {
+            "-".to_string()
+        };
+        let not_lowered = comparison
+            .skipped
+            .iter()
+            .map(|skip| {
+                format!(
+                    "{} ({})",
+                    skip.name.as_deref().unwrap_or("<unnamed>"),
+                    skip.reason
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            equivalent,
+            comparison.verified(),
+            comparison.ports.join(","),
+            comparison.ml.unf_hash,
+            comparison.austral.unf_hash,
+            if witness.is_empty() { "-" } else { &witness },
+            if not_lowered.is_empty() {
+                "-".to_string()
+            } else {
+                not_lowered
+            },
+        )
+    };
+    Ok((line, if equivalent { 0 } else { 1 }))
+}
+
+/// The manifest form: `pairs.json` lists `{name, ocaml, austral, entry?,
+/// expect?}` and every path is relative to the manifest. `expect` is
+/// `"equivalent"` by default, or `"different"` for the declared-mismatch
+/// control. Exit: 0 all expectations met, 2 a pair could not be compared,
+/// 1 an expectation was violated (which is how a 1-literal mutation or a
+/// swapped-argument pair reports).
+fn iso_ocaml_manifest(path: &str, json: bool) -> Result<(String, i32), (String, i32)> {
+    let fail = |e: String| (format!("error: {e}"), 2);
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| fail(format!("cannot read manifest `{path}`: {e}")))?;
+    let manifest: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| fail(format!("manifest `{path}` is not JSON: {e}")))?;
+    let base = std::path::Path::new(path).parent().unwrap_or_else(|| ".".as_ref());
+    let pairs = manifest
+        .get("pairs")
+        .and_then(|p| p.as_array())
+        .ok_or_else(|| fail("manifest has no `pairs` array".to_string()))?;
+    let mut rows = Vec::new();
+    let mut text_rows: Vec<(String, String, String, bool)> = Vec::new();
+    let (mut equivalent, mut different, mut errors, mut violated) = (0usize, 0usize, 0usize, 0usize);
+    for pair in pairs {
+        let name = pair
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("<unnamed>")
+            .to_string();
+        let expect = pair
+            .get("expect")
+            .and_then(|v| v.as_str())
+            .unwrap_or("equivalent")
+            .to_string();
+        let entry = pair.get("entry").and_then(|v| v.as_str());
+        let read = |key: &str| -> Result<String, String> {
+            let rel = pair
+                .get(key)
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| format!("pair `{name}` has no `{key}`"))?;
+            let full = base.join(rel);
+            std::fs::read_to_string(&full)
+                .map_err(|e| format!("pair `{name}`: cannot read `{}`: {e}", full.display()))
+        };
+        let outcome = read("ocaml").and_then(|ml| {
+            read("austral").and_then(|au| {
+                crate::translate::compare_ocaml_austral(&ml, &au, entry)
+                    .map_err(|e| format!("pair `{name}`: {e}"))
+            })
+        });
+        let (verdict, verified, ok) = match outcome {
+            Ok(c) => {
+                let equal = c.witness.is_some();
+                if equal {
+                    equivalent += 1;
+                } else {
+                    different += 1;
+                }
+                let wanted = expect != "different";
+                let ok = equal == wanted;
+                if !ok {
+                    violated += 1;
+                }
+                (
+                    if equal { "equivalent" } else { "different" },
+                    c.verified(),
+                    ok,
+                )
+            }
+            Err(e) => {
+                errors += 1;
+                text_rows.push((name.clone(), "error".into(), expect.clone(), false));
+                rows.push(serde_json::json!({
+                    "name": name,
+                    "verdict": "error",
+                    "expect": expect,
+                    "ok": false,
+                    "detail": e,
+                }));
+                continue;
+            }
+        };
+        text_rows.push((name.clone(), verdict.to_string(), expect.clone(), ok));
+        rows.push(serde_json::json!({
+            "name": name,
+            "verdict": verdict,
+            "expect": expect,
+            "ok": ok,
+            "verified": verified,
+        }));
+    }
+    let met = errors == 0 && violated == 0;
+    let line = if json {
+        serde_json::to_string(&serde_json::json!({
+            "equivalent": equivalent,
+            "different": different,
+            "errors": errors,
+            "expectations_met": met,
+            "pairs": rows,
+        }))
+        .expect("a report of counts and rows serializes")
+    } else {
+        let mut line = format!(
+            "{} pair(s): {equivalent} equivalent, {different} different, {errors} error(s); \
+             expectations {}",
+            pairs.len(),
+            if met { "met" } else { "NOT met" }
+        );
+        for (name, verdict, expect, ok) in &text_rows {
+            line.push_str(&format!(
+                "\n{name}\t{verdict}\t{expect}\t{}",
+                if *ok { "ok" } else { "FAIL" }
+            ));
+        }
+        line
+    };
+    Ok((line, if errors > 0 { 2 } else if violated > 0 { 1 } else { 0 }))
+}
+
+fn cmd_iso_ocaml(args: &[String]) {
+    let mut json = false;
+    let mut manifest: Option<String> = None;
+    let mut entry: Option<String> = None;
+    let mut positional: Vec<String> = Vec::new();
+    let mut iter = args.iter();
+    while let Some(a) = iter.next() {
+        match a.as_str() {
+            "--json" => json = true,
+            "--manifest" => {
+                manifest = Some(
+                    iter.next()
+                        .cloned()
+                        .unwrap_or_else(|| usage_iso_ocaml()),
+                );
+            }
+            "--entry" => {
+                entry = Some(
+                    iter.next()
+                        .cloned()
+                        .unwrap_or_else(|| usage_iso_ocaml()),
+                );
+            }
+            "-h" | "--help" => usage_iso_ocaml(),
+            other => positional.push(other.to_string()),
+        }
+    }
+    let outcome = match &manifest {
+        Some(path) => {
+            if !positional.is_empty() || entry.is_some() {
+                eprintln!("--manifest takes no sources and no --entry");
+                process::exit(2);
+            }
+            iso_ocaml_manifest(path, json)
+        }
+        None => {
+            if positional.len() != 2 {
+                usage_iso_ocaml()
+            }
+            match (
+                std::fs::read_to_string(&positional[0]),
+                std::fs::read_to_string(&positional[1]),
+            ) {
+                (Ok(ml), Ok(au)) => iso_ocaml_report(&ml, &au, entry.as_deref(), json),
+                (Err(e), _) | (_, Err(e)) => Err((format!("error: {e}"), 2)),
+            }
+        }
+    };
+    match outcome {
+        Ok((line, 0)) => println!("{line}"),
+        Ok((line, code)) => {
+            println!("{line}");
+            process::exit(code);
+        }
+        Err((msg, code)) => {
+            eprintln!("{msg}");
+            process::exit(code);
+        }
+    }
+}
+
+fn usage_iso_ocaml() -> ! {
+    eprintln!(
+        "Usage: logos iso-ocaml <a.ml> <b.aum> [--entry NAME] [--json]\n\
+         \x20      logos iso-ocaml --manifest pairs.json [--json]"
+    );
+    process::exit(2);
+}
+
 fn cmd_iso(args: &[String]) {
     let mut json = false;
     let mut positional: Vec<String> = Vec::new();
@@ -626,6 +913,302 @@ mod iso_tests {
         let (msg, code) = iso_report("(x + 1)", "@@@ nonsense @@@", true).unwrap_err();
         assert_eq!(code, 1);
         assert!(msg.starts_with("error:"), "{msg}");
+    }
+}
+
+#[cfg(test)]
+mod iso_ocaml_tests {
+    use super::{iso_ocaml_manifest, iso_ocaml_report};
+
+    const ADD_ML: &str = "let add (x: int) (y: int) : int = x + y";
+    const ADD_AU: &str =
+        "function add(x: Int64, y: Int64): Int64 is return (x + y); end;";
+
+    #[test]
+    fn an_equivalent_pair_is_zero_with_a_witness_and_ports() {
+        let (line, code) = iso_ocaml_report(ADD_ML, ADD_AU, None, true).unwrap();
+        assert_eq!(code, 0, "{line}");
+        let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(v["equivalent"], true);
+        assert_eq!(v["verified"], true);
+        assert_eq!(
+            v["ports"],
+            serde_json::json!(["p0:Int64", "p1:Int64", "result:Int64"])
+        );
+        let witness = v["witness"].as_array().expect("a witness is present");
+        assert!(!witness.is_empty());
+        // The plain line carries the same witness in `g1>g2` form.
+        let (plain, code) = iso_ocaml_report(ADD_ML, ADD_AU, None, false).unwrap();
+        assert_eq!(code, 0);
+        let fields: Vec<&str> = plain.split('\t').collect();
+        // equivalent, verified, ports, hash_ml, hash_austral, witness, not_lowered
+        assert_eq!(fields.len(), 7, "{plain}");
+        assert_eq!(fields[0], "true");
+        assert_eq!(fields[1], "true");
+        assert_eq!(fields[2], "p0:Int64,p1:Int64,result:Int64");
+        assert!(fields[5].contains('>'), "{plain}");
+        // Nothing was skipped for a source that is entirely in the fragment.
+        assert_eq!(fields[6], "-", "{plain}");
+    }
+
+    /// N13.4: a one-literal change must be reported *different* (exit 1), not
+    /// as "could not compare" (exit 2).
+    #[test]
+    fn a_one_literal_mutation_reports_different_with_exit_one() {
+        let mutated = ADD_AU.replace("x + y", "x + y + 1");
+        let (line, code) = iso_ocaml_report(ADD_ML, &mutated, None, false).unwrap();
+        assert_eq!(code, 1, "{line}");
+        assert!(line.starts_with("false\t"), "{line}");
+    }
+
+    /// N13.4: a call site that swaps two arguments is caught even though the
+    /// callee and the parameter names are byte-identical.
+    #[test]
+    fn a_swapped_argument_call_site_is_caught() {
+        let ml = "let h (p0: int) (p1: int) : int = p0 - p1\n\
+                  let combine (p0: int) (p1: int) : int = h p0 p1";
+        let in_order = "module body Pair is\n\
+            function h(p0: Int64, p1: Int64): Int64 is return (p0 - p1); end;\n\
+            function combine(p0: Int64, p1: Int64): Int64 is return h(p0, p1); end;\n\
+            end module body.";
+        let swapped = in_order.replace("h(p0, p1)", "h(p1, p0)");
+        assert_eq!(
+            iso_ocaml_report(ml, in_order, Some("combine"), false)
+                .unwrap()
+                .1,
+            0
+        );
+        assert_eq!(
+            iso_ocaml_report(ml, &swapped, Some("combine"), false)
+                .unwrap()
+                .1,
+            1
+        );
+    }
+
+    /// A port-sort disagreement is a type error — exit 2, and never a claim
+    /// that the two functions compute different things.
+    #[test]
+    fn incompatible_ports_could_not_compare() {
+        let au = "function add(x: Bool): Bool is return x; end;";
+        let (msg, code) = iso_ocaml_report(ADD_ML, au, None, true).unwrap_err();
+        assert_eq!(code, 2);
+        assert!(msg.contains("incompatible ports"), "{msg}");
+    }
+
+    /// A construct outside the fragment is refused by name at exit 2, so a
+    /// caller can tell "did not run" from "ran and disagreed".
+    #[test]
+    fn an_out_of_fragment_source_is_exit_two() {
+        for (ml, needle) in [
+            ("let f (x: int) : int = match x with _ -> 1", "match"),
+            ("let rec f (x: int) : int = f x", "recursion"),
+        ] {
+            let au = "function f(x: Int64): Int64 is return x; end;";
+            let (msg, code) = iso_ocaml_report(ml, au, None, true).unwrap_err();
+            assert_eq!(code, 2, "{msg}");
+            assert!(msg.contains("ocaml2coreir"), "{msg}");
+            assert!(msg.contains(needle), "{msg}");
+        }
+    }
+
+    #[test]
+    fn a_manifest_runs_its_pairs_and_its_declared_mismatch() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/ocaml_iso");
+        let (line, code) = iso_ocaml_manifest(&format!("{dir}/pairs.json"), false).unwrap();
+        assert_eq!(code, 0, "{line}");
+        assert!(line.starts_with("24 pair(s): 14 equivalent, 10 different, 0 error(s)"), "{line}");
+        assert!(line.contains("sub-swapped\tdifferent\tdifferent\tok"), "{line}");
+        assert!(line.contains("authorize-gate-anchor\tequivalent\tequivalent\tok"), "{line}");
+        assert!(
+            line.contains("authorize-gate-verdict\tequivalent\tequivalent\tok"),
+            "{line}"
+        );
+        assert!(line.contains("authorize-gate-or\tdifferent\tdifferent\tok"), "{line}");
+        assert!(
+            line.contains("tag-gate-projection\tequivalent\tequivalent\tok"),
+            "{line}"
+        );
+        assert!(line.contains("tag-gate-variant\tequivalent\tequivalent\tok"), "{line}");
+        assert!(
+            line.contains("npu-dma-ok\tequivalent\tequivalent\tok"),
+            "{line}"
+        );
+        assert!(
+            line.contains("npu-dma-verdict\tequivalent\tequivalent\tok"),
+            "{line}"
+        );
+        // Both declared mismatches are *differences* (exit 1), not "could not
+        // compare": the record field and the literal are load-bearing.
+        assert!(
+            line.contains("npu-dma-ok-mutant\tdifferent\tdifferent\tok"),
+            "{line}"
+        );
+        assert!(
+            line.contains("npu-dma-verdict-mutant\tdifferent\tdifferent\tok"),
+            "{line}"
+        );
+        assert!(
+            line.contains("crt-rounding-ok\tequivalent\tequivalent\tok"),
+            "{line}"
+        );
+        assert!(line.contains("crt-verdict\tequivalent\tequivalent\tok"), "{line}");
+        assert!(
+            line.contains("crt-rounding-ok-mutant\tdifferent\tdifferent\tok"),
+            "{line}"
+        );
+        assert!(
+            line.contains("crt-verdict-mutant\tdifferent\tdifferent\tok"),
+            "{line}"
+        );
+        assert!(
+            line.contains("tent2m-mehler\tequivalent\tequivalent\tok"),
+            "{line}"
+        );
+        assert!(
+            line.contains("tent2m-mehler-mutant\tdifferent\tdifferent\tok"),
+            "{line}"
+        );
+        assert!(
+            line.contains("gram-decide\tequivalent\tequivalent\tok"),
+            "{line}"
+        );
+        assert!(
+            line.contains("gram-decide-mutant\tdifferent\tdifferent\tok"),
+            "{line}"
+        );
+        assert!(
+            line.contains("pcnl-simplex\tequivalent\tequivalent\tok"),
+            "{line}"
+        );
+        assert!(
+            line.contains("pcnl-pinsker\tequivalent\tequivalent\tok"),
+            "{line}"
+        );
+        assert!(
+            line.contains("pcnl-simplex-mutant\tdifferent\tdifferent\tok"),
+            "{line}"
+        );
+        assert!(
+            line.contains("pcnl-pinsker-mutant\tdifferent\tdifferent\tok"),
+            "{line}"
+        );
+        let (json, code) = iso_ocaml_manifest(&format!("{dir}/pairs.json"), true).unwrap();
+        assert_eq!(code, 0);
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["expectations_met"], true);
+        assert_eq!(v["pairs"].as_array().unwrap().len(), 24);
+    }
+
+    /// The UL7b.4 anchor: the real pinned extraction (`authorize_gate.ml`,
+    /// two `let rec` functions over `int list` plus a conditional) against the
+    /// AustralVM module that spells the same folds and the same branch. Nothing
+    /// in it is now outside the fragment, so `not_lowered` must be empty — and
+    /// the branch is compared through the `Ite` agent, not dropped.
+    #[test]
+    fn the_authorize_gate_anchor_compares_through_the_conditional_agent() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/ocaml_iso");
+        let ml = std::fs::read_to_string(format!("{dir}/authorize_gate.ml")).unwrap();
+        let au = std::fs::read_to_string(format!("{dir}/AuthorizeGate.aum")).unwrap();
+        let (line, code) = iso_ocaml_report(&ml, &au, Some("authorize"), false).unwrap();
+        assert_eq!(code, 0, "{line}");
+        assert!(line.ends_with("\t-"), "nothing is skipped any more: {line}");
+        let (json, _) = iso_ocaml_report(&ml, &au, Some("authorize"), true).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["equivalent"], true, "{json}");
+        assert_eq!(v["verified"], true, "{json}");
+        assert_eq!(v["not_lowered"], serde_json::json!([]), "{json}");
+        assert_eq!(
+            v["ports"],
+            serde_json::json!(["p0:[Int64]", "p1:[Int64]", "result:Bool"]),
+            "{json}"
+        );
+
+        // The conditional entry: `if authorize grants required then 0 else 1`,
+        // with the folds inlined on both sides.
+        let (json, code) = iso_ocaml_report(&ml, &au, Some("gate_verdict"), true).unwrap();
+        assert_eq!(code, 0, "{json}");
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["equivalent"], true, "{json}");
+        assert_eq!(v["verified"], true, "{json}");
+        assert_eq!(
+            v["ports"],
+            serde_json::json!(["p0:[Int64]", "p1:[Int64]", "result:Int64"]),
+            "{json}"
+        );
+
+        // The same extraction against an `or` step (a gate that admits a
+        // missing grant) is *different*, not "could not compare".
+        let wrong = std::fs::read_to_string(format!("{dir}/AuthorizeGateOr.aum")).unwrap();
+        let (line, code) = iso_ocaml_report(&ml, &wrong, Some("gate_verdict"), false).unwrap();
+        assert_eq!(code, 1, "{line}");
+        assert!(line.starts_with("false\t"), "{line}");
+        let (line, code) = iso_ocaml_report(&ml, &wrong, Some("authorize"), false).unwrap();
+        assert_eq!(code, 1, "{line}");
+    }
+
+    /// The `npu_dma_gate` anchor: the second pinned extraction, which reads a
+    /// module-level constant and projects the same record field twice. Both
+    /// used to be refusals; now the constant is inlined and the repeated read
+    /// is the same `Clone` agent the Austral side spells `clone`, so the two
+    /// modules reduce to one UNF and the mutants stay *differences*.
+    #[test]
+    fn the_npu_dma_gate_anchor_compares_through_projection_and_sharing() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/ocaml_iso");
+        let ml = std::fs::read_to_string(format!("{dir}/npu_dma_gate.ml")).unwrap();
+        let au = std::fs::read_to_string(format!("{dir}/NpuDmaGate.aum")).unwrap();
+        for (entry, ports) in [
+            (
+                "dma_ok",
+                serde_json::json!(["p0:npu_buffer", "p1:Int64", "result:Bool"]),
+            ),
+            (
+                "dma_verdict",
+                serde_json::json!(["p0:Int64", "p1:Int64", "result:Int64"]),
+            ),
+        ] {
+            let (json, code) = iso_ocaml_report(&ml, &au, Some(entry), true).unwrap();
+            assert_eq!(code, 0, "{entry}: {json}");
+            let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+            assert_eq!(v["equivalent"], true, "{entry}: {json}");
+            assert_eq!(v["verified"], true, "{entry}: {json}");
+            assert_eq!(v["not_lowered"], serde_json::json!([]), "{entry}: {json}");
+            assert_eq!(v["ports"], ports, "{entry}: {json}");
+        }
+
+        // A mutant that swaps the projected field, and one that shifts the
+        // constant by one: both differ (exit 1) rather than failing to
+        // compare (exit 2).
+        let mutant = std::fs::read_to_string(format!("{dir}/NpuDmaGateMutant.aum")).unwrap();
+        for entry in ["dma_ok", "dma_verdict"] {
+            let (line, code) = iso_ocaml_report(&ml, &mutant, Some(entry), false).unwrap();
+            assert_eq!(code, 1, "{entry}: {line}");
+            assert!(line.starts_with("false\t"), "{entry}: {line}");
+        }
+    }
+
+    /// A definition the front end cannot lower is *reported* by name (with the
+    /// construct), and naming it as the entry is a refusal with that reason —
+    /// never a silently dropped function that a call could then reach.
+    #[test]
+    fn a_definition_outside_the_fragment_is_reported_not_dropped() {
+        let ml = "let ok (x: int) : int = x + 1\n\
+                  let uses_exn (x: int) : int = try x with Failure _ -> 0";
+        let au = "function ok(x: Int64): Int64 is return (x + 1); end;";
+        let (json, code) = iso_ocaml_report(ml, au, Some("ok"), true).unwrap();
+        assert_eq!(code, 0, "{json}");
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert!(v["not_lowered"][0]["reason"].as_str().is_some(), "{json}");
+        assert!(
+            v["not_lowered"][0]["reason"]
+                .as_str()
+                .unwrap()
+                .contains("`try`"),
+            "{json}"
+        );
+        let (msg, code) = iso_ocaml_report(ml, au, Some("uses_exn"), false).unwrap_err();
+        assert_eq!(code, 2, "{msg}");
+        assert!(msg.contains("outside the OCaml-DN fragment"), "{msg}");
     }
 }
 

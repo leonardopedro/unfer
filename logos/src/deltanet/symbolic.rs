@@ -40,6 +40,8 @@ pub enum SymExpr {
     Abs(String, Box<SymExpr>),
     /// An irreducible fold `fold f init list`.
     Fold(Box<SymExpr>, Box<SymExpr>, Box<SymExpr>),
+    /// An irreducible branch `if cond then yes else no`.
+    Ite(Box<SymExpr>, Box<SymExpr>, Box<SymExpr>),
     /// Any other irreducible remainder (`Dup`/`Era` leftovers, stuck
     /// constructor pairs). Carries a short description.
     Stuck(String),
@@ -56,7 +58,9 @@ impl SymExpr {
             SymExpr::App(f, a) => f.is_closed() && a.is_closed(),
             SymExpr::Con(_, args) => args.iter().all(SymExpr::is_closed),
             SymExpr::Abs(_, body) => body.is_closed(),
-            SymExpr::Fold(f, i, l) => f.is_closed() && i.is_closed() && l.is_closed(),
+            SymExpr::Fold(f, i, l) | SymExpr::Ite(f, i, l) => {
+                f.is_closed() && i.is_closed() && l.is_closed()
+            }
             SymExpr::Stuck(_) => false,
         }
     }
@@ -111,6 +115,12 @@ impl SymExpr {
                 f.to_prefix_string(),
                 i.to_prefix_string(),
                 l.to_prefix_string()
+            ),
+            SymExpr::Ite(cond, yes, no) => format!(
+                "(ite {} {} {})",
+                cond.to_prefix_string(),
+                yes.to_prefix_string(),
+                no.to_prefix_string()
             ),
             SymExpr::Stuck(what) => format!("<{what}>"),
         }
@@ -232,11 +242,20 @@ fn readback_port(
             let l = readback_port(net, &net.get_aux(port.node, 3)?, visited, depth + 1)?;
             Ok(SymExpr::Fold(Box::new(f), Box::new(i), Box::new(l)))
         }
+        AgentKind::Ite => {
+            let cond = readback_port(net, &net.get_aux(port.node, 1)?, visited, depth + 1)?;
+            let yes = readback_port(net, &net.get_aux(port.node, 2)?, visited, depth + 1)?;
+            let no = readback_port(net, &net.get_aux(port.node, 3)?, visited, depth + 1)?;
+            Ok(SymExpr::Ite(Box::new(cond), Box::new(yes), Box::new(no)))
+        }
         AgentKind::Prim(op) => {
             let a = readback_port(net, &net.get_aux(port.node, 1)?, visited, depth + 1)?;
             let b = readback_port(net, &net.get_aux(port.node, 2)?, visited, depth + 1)?;
             Ok(SymExpr::Prim(*op, Box::new(a), Box::new(b)))
         }
+        // A live `Match` means its scrutinee never became a constructor, so
+        // the split is unresolved — the same status as a stuck `Fold`.
+        AgentKind::Match(_) => Ok(SymExpr::Stuck("match".to_string())),
         AgentKind::Dup(_) => Ok(SymExpr::Stuck("dup".to_string())),
         AgentKind::Era => Ok(SymExpr::Stuck("era".to_string())),
     }

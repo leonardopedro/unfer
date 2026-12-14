@@ -1,0 +1,9 @@
+module body Precedence is
+    function scale(x: Int64, y: Int64): Int64 is
+        return ((x + y) * 2);
+    end;
+
+    function main(): Int64 is
+        return scale(1, 2);
+    end;
+end module body.

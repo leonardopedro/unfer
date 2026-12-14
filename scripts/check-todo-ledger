@@ -34,8 +34,10 @@ hits="$(grep -rInE '\b(TODO|FIXME|HACK|XXX)\b' \
     . 2>/dev/null || true)"
 
 FAILED=0
+MARKERS=0
 while IFS= read -r line; do
     [ -n "$line" ] || continue
+    MARKERS=$((MARKERS + 1))
     f="${line%%:*}"
     f="${f#./}"
     if grep -qE "^\|\s+\`$f\`" "$LEDGER"; then
@@ -46,16 +48,33 @@ while IFS= read -r line; do
     fi
 done <<< "$hits"
 
+# Distinct files, so the closing line counts files rather than markers: three
+# ledgered markers in one file are one ledger row, not three.
+files=$(printf '%s\n' "$hits" | grep -v '^$' | cut -d: -f1 | sort -u | grep -c . || true)
+
 # Stale entries: ledger rows whose file now carries no marker at all.
+STALE=0
 while IFS= read -r row; do
     f="$(printf '%s' "$row" | sed -E 's/^\|\s+`([^`]*)`.*/\1/')"
     [ -n "$f" ] || continue
     if ! printf '%s\n' "$hits" | grep -q "^\./$f:\|^[^:]*/$f:"; then
         echo "[stale] ledger row for $f — no marker remains; remove the row"
+        STALE=$((STALE + 1))
     fi
-done < <(grep -E '^\|\s+`[^`]+\`' "$LEDGER" 2>/dev/null || true)
+# The row pattern ends at the closing backtick of the file cell. An escaped
+# trailing backtick here matches nothing at all (measured: the scan reported no
+# stale row even for a row whose file was deleted), so the pipe is a bracket
+# expression and the cell is closed by a plain backtick.
+done < <(grep -E '^[|][[:space:]]+`[^`]+`' "$LEDGER" 2>/dev/null || true)
 
 if [ "$FAILED" -eq 0 ]; then
-    echo "check-todo-ledger: green (every code marker is reviewed in docs/TODO_LEDGER.md)"
+    # What the scan measured: every marker sits in a file that a ledger row
+    # names. Whether the row's stated reason still applies is the human review,
+    # which this script cannot perform, so the line does not claim it.
+    if [ "$MARKERS" -eq 0 ]; then
+        echo "check-todo-ledger: green (the scan found no code marker in scope, so nothing needs a ledger row; $STALE stale row(s) reported)"
+    else
+        echo "check-todo-ledger: green ($MARKERS code marker(s) in $files file(s), every file named by a docs/TODO_LEDGER.md row; $STALE stale row(s) reported)"
+    fi
 fi
 exit "$FAILED"

@@ -73,11 +73,15 @@ fn parse_body(p: &mut Parser<'_>) -> Result<CoreIR, String> {
             let id = p.parse_ident()?;
             p.skip_ws();
             p.expect_char(':')?;
-            // Type annotation: skip to the `=` (types are not carried in
-            // CoreIR).
+            // Type annotation: the term does not carry types, but a `Float64`
+            // annotation is what makes the operator family of a later `x * y`
+            // decidable, so that one name is recorded and the rest of the
+            // annotation is skipped.
+            let start = p.pos;
             while !p.at_end() && p.peek() != '=' {
                 p.bump();
             }
+            p.note_binder_sort(&id, &p.src[start..p.pos]);
             p.expect_char('=')?;
             p.skip_ws();
             let value = p.parse_expr()?;
@@ -166,6 +170,16 @@ pub(crate) struct Signature {
 }
 
 impl Signature {
+    /// The declared input type names, in parameter order.
+    pub(crate) fn inputs(&self) -> &[String] {
+        &self.inputs
+    }
+
+    /// The declared result type name.
+    pub(crate) fn result(&self) -> &str {
+        &self.result
+    }
+
     pub(crate) fn returns_literal(&self, value: Option<&Literal>) -> bool {
         self.inputs.is_empty()
             && matches!(
@@ -247,8 +261,10 @@ fn parse_function_in_scope(
     p.bump_word("is");
     p.shadowed.clone_from(module_intrinsics);
     p.shadow(&name);
-    for id in &params {
+    p.float_binders.clear();
+    for (id, ty) in params.iter().zip(&inputs) {
         p.shadow(id);
+        p.note_binder_sort(id, ty);
     }
     let body = parse_body(&mut p)?;
     if p.starts_with("end;") {
@@ -289,6 +305,44 @@ pub fn parse_austral_module(src: &str) -> Result<(String, Vec<(String, CoreIR)>)
 
 type Declarations = Vec<(String, CoreIR, Signature)>;
 
+/// The byte just past the `end;` that closes the declaration starting at
+/// `start`, counting `match … end` nesting so a nested terminator is not
+/// mistaken for the declaration's. `end module body.` is never a candidate: it
+/// is not followed by `;`.
+fn function_end(src: &str, start: usize) -> Option<usize> {
+    let bytes = src.as_bytes();
+    let mut i = start;
+    let mut depth = 0usize;
+    while i < bytes.len() {
+        let c = bytes[i] as char;
+        if c.is_alphanumeric() || c == '_' {
+            let from = i;
+            while i < bytes.len()
+                && ((bytes[i] as char).is_alphanumeric() || bytes[i] == b'_')
+            {
+                i += 1;
+            }
+            match &src[from..i] {
+                "match" => depth += 1,
+                "end" if depth > 0 => depth -= 1,
+                "end" => {
+                    let mut next = i;
+                    while next < bytes.len() && (bytes[next] as char).is_whitespace() {
+                        next += 1;
+                    }
+                    if next < bytes.len() && bytes[next] == b';' {
+                        return Some(next + 1);
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        i += 1;
+    }
+    None
+}
+
 pub(crate) fn parse_module_declarations(src: &str) -> Result<(String, Declarations), String> {
     let mut p = Parser::new(src);
     p.skip_ws();
@@ -328,10 +382,12 @@ pub(crate) fn parse_module_declarations(src: &str) -> Result<(String, Declaratio
         }
         if p.keyword("function") {
             let start = p.pos;
-            let rel = p.src[start..]
-                .find("end;")
+            // Not a plain `find("end;")`: an expression `match … end` closes
+            // with the same word, and slicing at the first one truncated the
+            // declaration. The scan tracks `match` nesting and takes the
+            // `end;` that is at depth zero.
+            let end = function_end(p.src, start)
                 .ok_or_else(|| "function declaration missing its terminating `end;`".to_string())?;
-            let end = start + rel + 4;
             p.bump_word("function");
             let function_name = p.parse_ident()?;
             p.shadow(&function_name);
@@ -361,6 +417,12 @@ struct Parser<'a> {
     src: &'a str,
     pos: usize,
     shadowed: HashSet<String>,
+    /// Names known to hold a Float64 word, from the parameter list and from
+    /// `let … : Float64 = …`. `+`/`-`/`*`/`/` and the comparisons are typed by
+    /// their operands so that `x * y` on two Float64 parameters is `MulF64`,
+    /// exactly as the OCaml front types it; without this the two sides would
+    /// disagree about a program neither of them can typecheck alone.
+    float_binders: HashSet<String>,
 }
 
 impl<'a> Parser<'a> {
@@ -369,6 +431,18 @@ impl<'a> Parser<'a> {
             src,
             pos: 0,
             shadowed: HashSet::new(),
+            float_binders: HashSet::new(),
+        }
+    }
+
+    /// Record (or clear) a binder's arithmetic family from its surface type
+    /// annotation. Only `Float64` is distinguished: everything else stays
+    /// unknown/Int64, which is the parser's default typing.
+    fn note_binder_sort(&mut self, name: &str, annotation: &str) {
+        if annotation.trim() == "Float64" {
+            self.float_binders.insert(name.to_owned());
+        } else {
+            self.float_binders.remove(name);
         }
     }
 
@@ -457,7 +531,7 @@ impl<'a> Parser<'a> {
             match self.try_binop() {
                 Some(tok) => {
                     let right = self.parse_operand()?;
-                    let op = resolve_op(tok, &left, &right);
+                    let op = resolve_op(tok, &left, &right, &self.float_binders);
                     left = CoreIR::Prim(op, vec![left, right]);
                 }
                 None => break,
@@ -493,6 +567,98 @@ impl<'a> Parser<'a> {
             self.bump();
             return Ok(inner);
         }
+        // `match e with | Tag N -> e | Tag M(x) -> e end` — the tag split.
+        //
+        // Patterns are tag numbers, not constructor names, because this parser
+        // carries no type table: the number *is* the wire-level constructor
+        // identity, the same way `Tag 100`/`Tag 101` are the list's. The OCaml
+        // front end derives the numbers from its `type` declaration, so a
+        // pair agrees as long as the two sides number their constructors in
+        // the same order.
+        if self.keyword("match") {
+            self.bump_word("match");
+            let scrutinee = self.parse_expr()?;
+            if !self.keyword("with") {
+                return Err(format!(
+                    "expected `with` after the subject of `match` at byte {}",
+                    self.pos
+                ));
+            }
+            self.bump_word("with");
+            let mut arms: Vec<(crate::core_ir::Pattern, CoreIR)> = Vec::new();
+            loop {
+                self.skip_ws();
+                if self.peek() == '|' {
+                    self.bump();
+                    self.skip_ws();
+                }
+                if !self.starts_with("Tag") {
+                    return Err(format!(
+                        "expected a `Tag <n>` pattern at byte {} (found `{}`)",
+                        self.pos,
+                        self.rest_preview()
+                    ));
+                }
+                self.bump_word("Tag");
+                self.skip_ws();
+                let start = self.pos;
+                while !self.at_end() && self.peek().is_ascii_digit() {
+                    self.bump();
+                }
+                let tag_text = &self.src[start..self.pos];
+                if tag_text.is_empty() {
+                    return Err(format!(
+                        "expected a tag number after `Tag` at byte {}",
+                        self.pos
+                    ));
+                }
+                let tag: u32 = tag_text
+                    .parse()
+                    .map_err(|_| "tag number overflow".to_string())?;
+                let mut binders: Vec<String> = Vec::new();
+                self.skip_ws();
+                if self.peek() == '(' {
+                    self.bump();
+                    self.skip_ws();
+                    if self.peek() != ')' {
+                        loop {
+                            binders.push(self.parse_ident()?);
+                            self.skip_ws();
+                            if self.peek() == ',' {
+                                self.bump();
+                                self.skip_ws();
+                                continue;
+                            }
+                            break;
+                        }
+                    }
+                    self.expect_char(')')?;
+                }
+                self.skip_ws();
+                if !self.starts_with("->") {
+                    return Err(format!(
+                        "expected `->` after the pattern `Tag {tag}` at byte {}",
+                        self.pos
+                    ));
+                }
+                self.bump_word("->");
+                let body = self.parse_expr()?;
+                arms.push((crate::core_ir::Pattern::Tag(tag, binders), body));
+                self.skip_ws();
+                if self.peek() == '|' {
+                    continue;
+                }
+                break;
+            }
+            if !self.keyword("end") {
+                return Err(format!(
+                    "expected `end` after the arms of `match` at byte {}",
+                    self.pos
+                ));
+            }
+            self.bump_word("end");
+            return Ok(CoreIR::Match(Box::new(scrutinee), arms));
+        }
         if self.keyword("not") {
             self.bump_word("not");
             let arg = self.parse_expr()?;
@@ -501,11 +667,44 @@ impl<'a> Parser<'a> {
                 vec![arg, CoreIR::Lit(Literal::Bool(false))],
             ));
         }
+        // `if cond then yes else no` — the same `Ite` agent the OCaml front end
+        // lowers to, so a module with a branch is comparable instead of being
+        // one-sided. Both arms are ordinary expressions; the reducer picks one
+        // and erases the other once the condition is a `Bool` literal.
+        if self.keyword("if") {
+            self.bump_word("if");
+            let condition = self.parse_expr()?;
+            if !self.keyword("then") {
+                return Err(format!(
+                    "expected `then` after the condition of `if` at byte {}",
+                    self.pos
+                ));
+            }
+            self.bump_word("then");
+            let yes = self.parse_expr()?;
+            if !self.keyword("else") {
+                return Err(format!(
+                    "expected `else` after the `then` arm of `if` at byte {}",
+                    self.pos
+                ));
+            }
+            self.bump_word("else");
+            let no = self.parse_expr()?;
+            return Ok(CoreIR::Ite(
+                Box::new(condition),
+                Box::new(yes),
+                Box::new(no),
+            ));
+        }
         if let Some(lit) = self.try_literal() {
             return Ok(CoreIR::Lit(lit));
         }
         if self.starts_with("Tag") {
             self.bump_word("Tag");
+            // `Tag1(…)` and `Tag 1(…)` are the same constructor; the emitter
+            // writes the first, and a pattern in a `match` reads better as
+            // the second.
+            self.skip_ws();
             let start = self.pos;
             while !self.at_end() && self.peek().is_ascii_digit() {
                 self.bump();
@@ -724,10 +923,13 @@ enum BinOpTok {
 }
 
 /// Resolve a lexed operator to a `PrimOp`, typing it by the operands: if
-/// either operand is a float literal the F64 family is used (the emitter
-/// prints `+` for both `Add64` and `AddF64`), otherwise the Int64 family.
-/// Unknowns default to the Int64 family (the emitter's default typing).
-fn resolve_op(tok: BinOpTok, a: &CoreIR, b: &CoreIR) -> PrimOp {
+/// either operand is Float64 the F64 family is used (the emitter prints `+`
+/// for both `Add64` and `AddF64`), otherwise the Int64 family. A Float64
+/// operand is a float literal, a term already in the F64 family, or a binder
+/// the declaration annotated `Float64` — the same rule the OCaml front end
+/// applies to the same program. Unknowns default to the Int64 family (the
+/// emitter's default typing).
+fn resolve_op(tok: BinOpTok, a: &CoreIR, b: &CoreIR, floats: &HashSet<String>) -> PrimOp {
     let is_float = |term: &CoreIR| {
         matches!(
             term,
@@ -736,7 +938,7 @@ fn resolve_op(tok: BinOpTok, a: &CoreIR, b: &CoreIR) -> PrimOp {
                     PrimOp::AddF64 | PrimOp::SubF64 | PrimOp::MulF64 | PrimOp::DivF64,
                     _
                 )
-        )
+        ) || matches!(term, CoreIR::Var(name) if floats.contains(name))
     };
     let float = is_float(a) || is_float(b);
     match (tok, float) {
@@ -933,6 +1135,45 @@ mod tests {
             parse_austral_function("function f(x: Int64): Int64 is return (x + 1); end;").unwrap();
         assert_eq!(name, "f");
         assert!(matches!(term, CoreIR::Lam(..)));
+    }
+
+    #[test]
+    fn a_float_parameter_types_the_operator() {
+        // A literal does not have to appear for the F64 family to be the right
+        // one: the declared parameter types are enough, and that is what makes
+        // `x * y` on two Float64 parameters the same term the OCaml front end
+        // builds for `x *. y`.
+        let (_, term) = parse_austral_function(
+            "function f(x: Float64, y: Float64): Float64 is return (x * y); end;",
+        )
+        .unwrap();
+        let CoreIR::Lam(_, rest) = &term else {
+            panic!("a parameter is a lambda, got {term}");
+        };
+        let CoreIR::Lam(_, body) = rest.as_ref() else {
+            panic!("the second parameter is the second lambda, got {rest}");
+        };
+        assert!(matches!(body.as_ref(), CoreIR::Prim(PrimOp::MulF64, _)));
+
+        // The same spelling on Int64 parameters is still the Int64 op, and a
+        // `let` annotation carries the family too.
+        let (_, term) = parse_austral_function(
+            "function f(x: Int64, y: Int64): Int64 is return (x * y); end;",
+        )
+        .unwrap();
+        let CoreIR::Lam(_, rest) = &term else { panic!("lambda") };
+        let CoreIR::Lam(_, body) = rest.as_ref() else { panic!("lambda") };
+        assert!(matches!(body.as_ref(), CoreIR::Prim(PrimOp::Mul64, _)));
+
+        let (_, term) = parse_austral_function(
+            "function f(n: Int64): Float64 is let q: Float64 = 1.5; return (q * 2.0); end;",
+        )
+        .unwrap();
+        let CoreIR::Lam(_, body) = &term else { panic!("lambda") };
+        let CoreIR::Let(_, _, ret) = body.as_ref() else {
+            panic!("a let binding is a Let, got {body}")
+        };
+        assert!(matches!(ret.as_ref(), CoreIR::Prim(PrimOp::MulF64, _)));
     }
 
     #[test]

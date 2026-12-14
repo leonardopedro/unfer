@@ -46,7 +46,7 @@ fn free_vars(term: &CoreIR, bound: &mut Vec<String>, out: &mut std::collections:
                 bound.truncate(depth);
             }
         }
-        CoreIR::Fold(f, i, l) => {
+        CoreIR::Fold(f, i, l) | CoreIR::Ite(f, i, l) => {
             free_vars(f, bound, out);
             free_vars(i, bound, out);
             free_vars(l, bound, out);

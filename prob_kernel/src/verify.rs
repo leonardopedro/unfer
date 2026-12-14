@@ -590,12 +590,15 @@ mod tests {
     /// The GPU-federation layout proof (`timepiece/Layout/Layout.lean`, T2.1
     /// of the GPU_FEDERATION_PLAN), exported to lean4export NDJSON 3.1.0 by
     /// the official tool on the pinned Lean 4.28.0 toolchain and pinned here.
-    /// Eight `rfl` certificates: StateDictionary layout bijectivity (injectivity
-    /// of `state ↦ index`, inverse `index_to_state`, `get_or_insert` stability
-    /// and append) and the GPU.md bank-conflict theorem (the collision pair
-    /// `2x + 4y ≡ 0 (mod 32)` at x = 0,16 — swizzle-invariant since equality
-    /// is preserved by any bank re-labelling — the parity obstruction, and the
-    /// pigeonhole image-size 16 < 32, including the full 32×32 grid).
+    /// Twelve certificates: eight `rfl` computations (StateDictionary layout
+    /// bijectivity — injectivity of `state ↦ index`, inverse `index_to_state`,
+    /// `get_or_insert` stability and append — and the GPU.md bank-conflict
+    /// theorem: the collision pair `2x + 4y ≡ 0 (mod 32)` at x = 0,16,
+    /// swizzle-invariant since equality is preserved by any bank re-labelling,
+    /// the parity obstruction, and the pigeonhole image-size 16 < 32, including
+    /// the full 32×32 grid), two general formulas over every `(a, b, m)` with
+    /// `0 < m` (`row_image_eq`, `grid_image_eq`), and two `rfl` composition
+    /// certificates (bank rotations and their action on the image).
     /// Regenerate with the header comment of `Layout/Layout.lean`.
     #[test]
     fn layout_proof_verifies_in_nanoda() {

@@ -66,6 +66,11 @@ pub fn insert_linearity(term: CoreIR) -> CoreIR {
             Box::new(insert_linearity(*init)),
             Box::new(insert_linearity(*list)),
         ),
+        CoreIR::Ite(cond, yes, no) => CoreIR::Ite(
+            Box::new(insert_linearity(*cond)),
+            Box::new(insert_linearity(*yes)),
+            Box::new(insert_linearity(*no)),
+        ),
         CoreIR::Match(scrutinee, arms) => CoreIR::Match(
             Box::new(insert_linearity(*scrutinee)),
             arms.into_iter()
@@ -179,6 +184,11 @@ fn rename_uses_rec(term: &CoreIR, id: &str, names: &[String], next: &mut usize) 
             Box::new(rename_uses_rec(init, id, names, next)),
             Box::new(rename_uses_rec(list, id, names, next)),
         ),
+        CoreIR::Ite(cond, yes, no) => CoreIR::Ite(
+            Box::new(rename_uses_rec(cond, id, names, next)),
+            Box::new(rename_uses_rec(yes, id, names, next)),
+            Box::new(rename_uses_rec(no, id, names, next)),
+        ),
         CoreIR::Match(scrutinee, arms) => CoreIR::Match(
             Box::new(rename_uses_rec(scrutinee, id, names, next)),
             arms.iter()
@@ -259,7 +269,7 @@ fn count_uses(id: &str, term: &CoreIR) -> usize {
                     })
                     .sum::<usize>()
         }
-        CoreIR::Fold(f, init, list) => {
+        CoreIR::Fold(f, init, list) | CoreIR::Ite(f, init, list) => {
             count_uses(id, f) + count_uses(id, init) + count_uses(id, list)
         }
         CoreIR::Prim(_, args) => args.iter().map(|a| count_uses(id, a)).sum(),
@@ -352,7 +362,7 @@ fn check_linearity_inner(
             }
             Ok(())
         }
-        CoreIR::Fold(f, init, list) => {
+        CoreIR::Fold(f, init, list) | CoreIR::Ite(f, init, list) => {
             check_linearity_inner(f, ctx)?;
             check_linearity_inner(init, ctx)?;
             check_linearity_inner(list, ctx)?;

@@ -24,7 +24,16 @@ pub enum AgentKind {
     App,
     Abs,
     Con(TagId, u8),
+    /// A finite-tag case split. Aux 1 is the scrutinee, aux 2..=m+1 are the
+    /// arm bodies in source order, and the remaining slots are each arm's
+    /// binders (in arm order, in pattern order). The vector records
+    /// `(constructor tag, binder count)` per arm, because the payload arity
+    /// is what the scrutinee's constructor has to agree with. Principal = the
+    /// result, the same polarity as `Fold` and `Ite`.
+    Match(Vec<(TagId, u8)>),
     Fold,
+    /// `if`: principal = the `Bool` condition, aux 1 = then, aux 2 = else.
+    Ite,
     Dup(u16),
     Era,
     Prim(PrimOp),
@@ -38,7 +47,11 @@ impl AgentKind {
             AgentKind::App => 2,
             AgentKind::Abs => 2,
             AgentKind::Con(_, arity) => *arity,
+            AgentKind::Match(arms) => {
+                1 + arms.len() as u8 + arms.iter().map(|(_, n)| *n).sum::<u8>()
+            }
             AgentKind::Fold => 3,
+            AgentKind::Ite => 3,
             AgentKind::Dup(_) => 2,
             AgentKind::Era => 0,
             AgentKind::Prim(_) => 2,
@@ -54,7 +67,15 @@ impl fmt::Display for AgentKind {
             AgentKind::App => write!(f, "App"),
             AgentKind::Abs => write!(f, "Abs"),
             AgentKind::Con(tag, _) => write!(f, "Con({})", tag),
+            AgentKind::Match(arms) => {
+                let arms: Vec<String> = arms
+                    .iter()
+                    .map(|(tag, n)| format!("{tag}/{n}"))
+                    .collect();
+                write!(f, "Match[{}]", arms.join(","))
+            }
             AgentKind::Fold => write!(f, "Fold"),
+            AgentKind::Ite => write!(f, "Ite"),
             AgentKind::Dup(level) => write!(f, "Dup({})", level),
             AgentKind::Era => write!(f, "Era"),
             AgentKind::Prim(op) => write!(f, "{:?}", op),
@@ -267,6 +288,28 @@ impl Net {
 
     pub fn bind_var(&mut self, name: &str, port: Port) {
         self.var_bindings.insert(name.to_string(), port);
+    }
+
+    /// Bind `name` and hand back what it was bound to before, so a binder can
+    /// shadow an enclosing one **inside its scope only**. Without this, a
+    /// nested binder of the same name left its own port in place after the
+    /// scope ended, and every later use of the outer name read the inner wire
+    /// (measured: the inlined `authorize_gate` step's accumulator pointed back
+    /// into the nested fold, so the readback printed `<cycle>`).
+    pub fn replace_var(&mut self, name: &str, port: Port) -> Option<Port> {
+        self.var_bindings.insert(name.to_string(), port)
+    }
+
+    /// Undo a [`Net::replace_var`] once the binder's scope is over.
+    pub fn restore_var(&mut self, name: &str, previous: Option<Port>) {
+        match previous {
+            Some(port) => {
+                self.var_bindings.insert(name.to_string(), port);
+            }
+            None => {
+                self.var_bindings.remove(name);
+            }
+        }
     }
 
     pub fn lookup_var_port(&self, name: &str) -> Result<Port, String> {

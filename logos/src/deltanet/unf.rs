@@ -54,6 +54,13 @@ mod tag {
     pub const ABSENT: u8 = 0xFF;
     pub const ENTRY_SLOT: u8 = 0x0C;
     pub const EXPLICIT_PRINCIPAL: u8 = 0x0D;
+    /// `Ite` — appended, so every tag above keeps its byte and no existing
+    /// term's hash moves.
+    pub const ITE: u8 = 0x0E;
+    /// The finite-tag case split. The label is `MATCH` followed by the arm
+    /// count and, per arm, its constructor tag and binder count, so two nets
+    /// that split on different tag numbers never hash alike.
+    pub const MATCH: u8 = 0x0F;
 }
 
 /// Depth bound on the walk.
@@ -153,6 +160,14 @@ fn encode_label(node: &Node, out: &mut Vec<u8>) {
             out.extend_from_slice(&constructor.to_le_bytes());
             out.push(*arity);
         }
+        AgentKind::Match(arms) => {
+            out.push(tag::MATCH);
+            out.push(arms.len() as u8);
+            for (arm_tag, binders) in arms {
+                out.extend_from_slice(&arm_tag.to_le_bytes());
+                out.push(*binders);
+            }
+        }
         AgentKind::Entity(name) => {
             out.push(tag::ENTITY);
             out.extend_from_slice(&(name.len() as u32).to_le_bytes());
@@ -161,6 +176,7 @@ fn encode_label(node: &Node, out: &mut Vec<u8>) {
         AgentKind::App
         | AgentKind::Abs
         | AgentKind::Fold
+        | AgentKind::Ite
         | AgentKind::Dup(_)
         | AgentKind::Era
         | AgentKind::Prim(_) => {
@@ -180,11 +196,13 @@ fn agent_tag(kind: &AgentKind) -> u8 {
         AgentKind::App => tag::APP,
         AgentKind::Abs => tag::ABS,
         AgentKind::Fold => tag::FOLD,
+        AgentKind::Ite => tag::ITE,
+        AgentKind::Match(_) => tag::MATCH,
         AgentKind::Dup(_) => tag::DUP,
         AgentKind::Era => tag::ERA,
         AgentKind::Prim(_) => tag::PRIM,
         AgentKind::Lit(_) | AgentKind::Con(..) | AgentKind::Entity(_) => {
-            unreachable!("literal, constructor and entity tags are emitted by their own arms")
+            unreachable!("literal, constructor, match and entity tags are emitted by their own arms")
         }
     }
 }
