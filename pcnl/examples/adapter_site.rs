@@ -1,0 +1,616 @@
+//! Stage 33 of `pcnl/RESEARCH_PLAN.md` — one adapter site at larger widths,
+//! declared 2026-12-14b.
+//!
+//! Open item 1 of the plan asks whether a *single* shared adapter site is enough
+//! at larger widths; Stage 0 measures capacity at `h = 32` only, and G1 does not
+//! search sites. This arm holds Stage 0's recipe fixed (`12` base steps, `60`
+//! member steps, three seeds, the 20NG4 ID split) and varies two axes declared
+//! before the run:
+//!
+//! * `h in {32, 64, 128}` — the MLP head's hidden width.
+//! * the site — `site1` (rank-4 adapter on `W_1` + refit readout), `readout`
+//!   (`Delta W_1 = 0` + refit readout, Stage 0 item 3's control), `full` (the
+//!   whole `W_1` trainable + refit readout, the matched full-fit comparator).
+//!
+//! Gates (declared): G33a/G33b are G1's `0.02` tolerance for `site1 - full` and
+//! `readout - full` at each width; G33c is `site1`'s pairwise TV >= `full`'s at
+//! each width. A width whose base already fits every fit row is recorded `VOID`
+//! and not scored.
+//!
+//! ```text
+//! cargo run --offline -p pcnl --example adapter_site
+//! ```
+
+use std::time::Instant;
+
+use candle_core::{D, Device, Tensor, Var};
+use nalgebra::DMatrix;
+use pcnl::normalize::NormGrad;
+use pcnl::target::Potential;
+use pcnl::text_head::{EmbeddingTable, LossKind, MlpHeadPotential, Split};
+use serde_json::json;
+
+const WIDTHS: [usize; 3] = [32, 64, 128];
+const RANK: usize = 4;
+const MEMBER_STEPS: usize = 60;
+const LR_BASE: f64 = 0.02;
+const LR_MEMBER: f64 = 0.005;
+const INIT_STD: f64 = 0.3;
+const ADAPTER_STD: f64 = 0.02;
+const BASE_SEED: u64 = 2201;
+const FAMILIES: [u64; 3] = [101, 202, 303];
+const M: usize = 3;
+/// G1's predeclared capacity tolerance, reused unchanged.
+const G1_TOL: f64 = 0.02;
+
+fn dev() -> Device {
+    Device::Cpu
+}
+
+fn init_flat(n: usize, std: f64, seed: u64) -> Vec<f32> {
+    use rand::SeedableRng;
+    use rand_distr::{Distribution, StandardNormal};
+    let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
+    let normal = StandardNormal;
+    (0..n)
+        .map(|_| (std * <StandardNormal as Distribution<f64>>::sample(&normal, &mut rng)) as f32)
+        .collect()
+}
+
+fn to_f64(v: &[f32]) -> Vec<f64> {
+    v.iter().map(|x| f64::from(*x)).collect()
+}
+
+fn to_f32(v: &[f64]) -> Vec<f32> {
+    v.iter().map(|x| *x as f32).collect()
+}
+
+fn family_stats(values: &[f64]) -> (f64, f64) {
+    let n = values.len() as f64;
+    let mean = values.iter().sum::<f64>() / n;
+    if values.len() < 2 {
+        return (mean, f64::NAN);
+    }
+    let var = values.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / (n - 1.0);
+    (mean, (var / n).sqrt())
+}
+
+fn train_base(head: &MlpHeadPotential, n: usize, seed: u64, steps: usize) -> Vec<f32> {
+    let (b1, b2, eps) = (0.9f64, 0.999f64, 1e-8f64);
+    let mut theta = init_flat(n, INIT_STD, seed);
+    let (mut m, mut v) = (vec![0.0f64; n], vec![0.0f64; n]);
+    for t in 1..=steps {
+        let t_theta = Tensor::from_vec(theta.clone(), n, &dev()).expect("theta");
+        let Some(grad) = head.mean_grad_with(&t_theta, NormGrad::Exact) else {
+            break;
+        };
+        let g = grad.to_vec1::<f32>().expect("grad");
+        let bc1 = 1.0 - b1.powi(t as i32);
+        let bc2 = 1.0 - b2.powi(t as i32);
+        for i in 0..n {
+            let gi = f64::from(g[i]);
+            m[i] = b1 * m[i] + (1.0 - b1) * gi;
+            v[i] = b2 * v[i] + (1.0 - b2) * gi * gi;
+            theta[i] =
+                (f64::from(theta[i]) - LR_BASE * (m[i] / bc1) / ((v[i] / bc2).sqrt() + eps)) as f32;
+        }
+    }
+    theta
+}
+
+struct Base {
+    w1: Vec<f32>,
+    b1: Vec<f32>,
+    w2: Vec<f32>,
+    b2: Vec<f32>,
+    din: usize,
+    hid: usize,
+    classes: usize,
+}
+
+impl Base {
+    fn from_flat(theta: &[f32], layers: &[(usize, usize)]) -> Self {
+        let (din, hid) = layers[0];
+        let (_, classes) = layers[1];
+        let at = din * hid;
+        Self {
+            w1: theta[..at].to_vec(),
+            b1: theta[at..at + hid].to_vec(),
+            w2: theta[at + hid..at + hid + hid * classes].to_vec(),
+            b2: theta[at + hid + hid * classes..].to_vec(),
+            din,
+            hid,
+            classes,
+        }
+    }
+}
+
+struct Member {
+    delta: DMatrix<f64>,
+    w2: Vec<f32>,
+    b2: Vec<f32>,
+}
+
+struct Adam {
+    m: Vec<f64>,
+    v: Vec<f64>,
+    t: usize,
+}
+
+impl Adam {
+    fn new(n: usize) -> Self {
+        Self {
+            m: vec![0.0; n],
+            v: vec![0.0; n],
+            t: 0,
+        }
+    }
+
+    fn step(&mut self, params: &mut [f64], grad: &[f64], lr: f64) {
+        assert_eq!(params.len(), grad.len());
+        self.t += 1;
+        let (b1, b2, eps) = (0.9f64, 0.999f64, 1e-8f64);
+        let bc1 = 1.0 - b1.powi(self.t as i32);
+        let bc2 = 1.0 - b2.powi(self.t as i32);
+        for i in 0..params.len() {
+            let g = grad[i];
+            self.m[i] = b1 * self.m[i] + (1.0 - b1) * g;
+            self.v[i] = b2 * self.v[i] + (1.0 - b2) * g * g;
+            params[i] -= lr * (self.m[i] / bc1) / ((self.v[i] / bc2).sqrt() + eps);
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Site {
+    First,
+    Readout,
+    Full,
+}
+
+impl Site {
+    fn label(self) -> &'static str {
+        match self {
+            Site::First => "site1",
+            Site::Readout => "readout",
+            Site::Full => "full",
+        }
+    }
+}
+
+/// Train one member at one site. Every arm starts the readout at the base's
+/// `(W_2, b_2)` and refits it; `Full` trains the whole `W_1` delta, `First` a
+/// rank-`RANK` factorization of it, and `Readout` leaves `W_1` fixed.
+fn train_member(
+    site: Site,
+    seed: u64,
+    base: &Base,
+    x_fit: &[f32],
+    y_fit: &[u32],
+    rows: usize,
+) -> Member {
+    let (din, hid) = (base.din, base.hid);
+    let classes = base.classes;
+    let mut w2 = to_f64(&base.w2);
+    let mut b2 = to_f64(&base.b2);
+    let mut adam_w2 = Adam::new(w2.len());
+    let mut adam_b2 = Adam::new(b2.len());
+
+    let x_t = Tensor::from_vec(x_fit.to_vec(), (rows, din), &dev()).expect("x");
+    let y_t = Tensor::from_vec(y_fit.to_vec(), rows, &dev()).expect("y");
+    let w1_base = Tensor::from_vec(base.w1.clone(), (din, hid), &dev()).expect("w1");
+    let b1_t = Tensor::from_vec(base.b1.clone(), hid, &dev()).expect("b1");
+
+    let mut u = Vec::new();
+    let mut v = Vec::new();
+    let mut dflat = Vec::new();
+    let mut adam_u = Adam::new(0);
+    let mut adam_v = Adam::new(0);
+    let mut adam_d = Adam::new(0);
+    match site {
+        Site::First => {
+            u = to_f64(&init_flat(din * RANK, ADAPTER_STD, seed));
+            v = to_f64(&init_flat(
+                RANK * hid,
+                ADAPTER_STD,
+                seed.wrapping_add(999_983),
+            ));
+            adam_u = Adam::new(u.len());
+            adam_v = Adam::new(v.len());
+        }
+        Site::Full => {
+            dflat = to_f64(&init_flat(din * hid, ADAPTER_STD, seed));
+            adam_d = Adam::new(dflat.len());
+        }
+        Site::Readout => {}
+    }
+
+    let grab = |grads: &candle_core::backprop::GradStore, ten: &Tensor| -> Vec<f64> {
+        let g = grads.get(ten).expect("grad present");
+        to_f64(
+            &g.to_vec2::<f32>()
+                .map(|r| r.concat())
+                .unwrap_or_else(|_| g.to_vec1::<f32>().expect("grad vec")),
+        )
+    };
+
+    for _ in 0..MEMBER_STEPS {
+        // Build the site's forward graph. `delta_var` is `None` for the
+        // readout-only arm, which has no first-layer parameter at all.
+        let forward = |w1_delta: Option<&Tensor>| -> (Tensor, Vec<Var>) {
+            let w1 = match w1_delta {
+                Some(d) => w1_base.broadcast_add(d).expect("w1+delta"),
+                None => w1_base.clone(),
+            };
+            let hid_t = x_t
+                .matmul(&w1)
+                .and_then(|z| z.broadcast_add(&b1_t))
+                .and_then(|z| z.tanh())
+                .expect("hidden");
+            let w2_var = Var::from_tensor(
+                &Tensor::from_vec(to_f32(&w2), (hid, classes), &dev()).expect("w2"),
+            )
+            .expect("w2 var");
+            let b2_var =
+                Var::from_tensor(&Tensor::from_vec(to_f32(&b2), classes, &dev()).expect("b2"))
+                    .expect("b2 var");
+            let logits = hid_t
+                .matmul(w2_var.as_tensor())
+                .and_then(|z| z.broadcast_add(b2_var.as_tensor()))
+                .expect("logits");
+            (logits, vec![w2_var, b2_var])
+        };
+
+        match site {
+            Site::First => {
+                let u_var =
+                    Var::from_tensor(&Tensor::from_vec(to_f32(&u), (din, RANK), &dev()).expect("u"))
+                        .expect("u var");
+                let v_var =
+                    Var::from_tensor(&Tensor::from_vec(to_f32(&v), (RANK, hid), &dev()).expect("v"))
+                        .expect("v var");
+                let delta = u_var
+                    .as_tensor()
+                    .matmul(v_var.as_tensor())
+                    .expect("delta");
+                let (logits, vars) = forward(Some(&delta));
+                let loss = candle_nn::loss::cross_entropy(&logits, &y_t).expect("nll");
+                let grads = loss.backward().expect("backward");
+                let gu = grab(&grads, u_var.as_tensor());
+                let gv = grab(&grads, v_var.as_tensor());
+                let gw2 = grab(&grads, vars[0].as_tensor());
+                let gb2 = grab(&grads, vars[1].as_tensor());
+                adam_u.step(&mut u, &gu, LR_MEMBER);
+                adam_v.step(&mut v, &gv, LR_MEMBER);
+                adam_w2.step(&mut w2, &gw2, LR_MEMBER);
+                adam_b2.step(&mut b2, &gb2, LR_MEMBER);
+            }
+            Site::Full => {
+                let d_var = Var::from_tensor(
+                    &Tensor::from_vec(to_f32(&dflat), (din, hid), &dev()).expect("d"),
+                )
+                .expect("d var");
+                let (logits, vars) = forward(Some(d_var.as_tensor()));
+                let loss = candle_nn::loss::cross_entropy(&logits, &y_t).expect("nll");
+                let grads = loss.backward().expect("backward");
+                let gd = grab(&grads, d_var.as_tensor());
+                let gw2 = grab(&grads, vars[0].as_tensor());
+                let gb2 = grab(&grads, vars[1].as_tensor());
+                adam_d.step(&mut dflat, &gd, LR_MEMBER);
+                adam_w2.step(&mut w2, &gw2, LR_MEMBER);
+                adam_b2.step(&mut b2, &gb2, LR_MEMBER);
+            }
+            Site::Readout => {
+                let (logits, vars) = forward(None);
+                let loss = candle_nn::loss::cross_entropy(&logits, &y_t).expect("nll");
+                let grads = loss.backward().expect("backward");
+                let gw2 = grab(&grads, vars[0].as_tensor());
+                let gb2 = grab(&grads, vars[1].as_tensor());
+                adam_w2.step(&mut w2, &gw2, LR_MEMBER);
+                adam_b2.step(&mut b2, &gb2, LR_MEMBER);
+            }
+        }
+    }
+
+    let delta = match site {
+        Site::First => {
+            let um = DMatrix::from_row_slice(din, RANK, &u);
+            let vm = DMatrix::from_row_slice(RANK, hid, &v);
+            &um * &vm
+        }
+        Site::Full => DMatrix::from_row_slice(din, hid, &dflat),
+        Site::Readout => DMatrix::zeros(din, hid),
+    };
+    Member {
+        delta,
+        w2: to_f32(&w2),
+        b2: to_f32(&b2),
+    }
+}
+
+fn probs(member: &Member, base: &Base, x: &[f32], rows: usize) -> Vec<Vec<f64>> {
+    let mut w1 = base.w1.clone();
+    for i in 0..base.din {
+        for j in 0..base.hid {
+            w1[i * base.hid + j] = (f64::from(w1[i * base.hid + j]) + member.delta[(i, j)]) as f32;
+        }
+    }
+    let x_t = Tensor::from_vec(x.to_vec(), (rows, base.din), &dev()).expect("x");
+    let w1_t = Tensor::from_vec(w1, (base.din, base.hid), &dev()).expect("w1");
+    let b1_t = Tensor::from_vec(base.b1.clone(), base.hid, &dev()).expect("b1");
+    let hidden = x_t
+        .matmul(&w1_t)
+        .and_then(|z| z.broadcast_add(&b1_t))
+        .and_then(|z| z.tanh())
+        .expect("hidden");
+    let w2_t = Tensor::from_vec(member.w2.clone(), (base.hid, base.classes), &dev()).expect("w2");
+    let b2_t = Tensor::from_vec(member.b2.clone(), base.classes, &dev()).expect("b2");
+    let logits = hidden
+        .matmul(&w2_t)
+        .and_then(|z| z.broadcast_add(&b2_t))
+        .expect("logits");
+    candle_nn::ops::softmax(&logits, D::Minus1)
+        .and_then(|p| p.to_vec2::<f32>())
+        .expect("probs")
+        .into_iter()
+        .map(|r| r.into_iter().map(f64::from).collect())
+        .collect()
+}
+
+fn ensemble(probs: &[Vec<Vec<f64>>]) -> Vec<Vec<f64>> {
+    let rows = probs[0].len();
+    let classes = probs[0][0].len();
+    (0..rows)
+        .map(|r| {
+            let mut acc = vec![0.0; classes];
+            for p in probs {
+                for (a, v) in acc.iter_mut().zip(&p[r]) {
+                    *a += v / probs.len() as f64;
+                }
+            }
+            acc
+        })
+        .collect()
+}
+
+fn nll(probs: &[Vec<f64>], y: &[u32]) -> f64 {
+    probs
+        .iter()
+        .zip(y)
+        .map(|(p, &t)| -p[t as usize].max(1e-12).ln())
+        .sum::<f64>()
+        / y.len() as f64
+}
+
+fn accuracy(probs: &[Vec<f64>], y: &[u32]) -> f64 {
+    let mut hit = 0usize;
+    for (p, &t) in probs.iter().zip(y) {
+        let arg = p
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+            .map(|(i, _)| i)
+            .unwrap_or(0);
+        if arg == t as usize {
+            hit += 1;
+        }
+    }
+    hit as f64 / y.len() as f64
+}
+
+fn mean_pairwise_tv(member_probs: &[Vec<Vec<f64>>]) -> f64 {
+    let (mut sum, mut count) = (0.0, 0usize);
+    for i in 0..member_probs.len() {
+        for j in (i + 1)..member_probs.len() {
+            let tv: f64 = member_probs[i]
+                .iter()
+                .zip(&member_probs[j])
+                .map(|(a, b)| 0.5 * a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum::<f64>())
+                .sum::<f64>()
+                / member_probs[i].len() as f64;
+            sum += tv;
+            count += 1;
+        }
+    }
+    if count == 0 { 0.0 } else { sum / count as f64 }
+}
+
+fn append(
+    log: &str,
+    value: &serde_json::Value,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)?;
+    writeln!(f, "{value}")?;
+    Ok(())
+}
+
+/// Run one declared arm. `base_steps` is the only constant that differs between
+/// Stage 33 (`12`, the Stage 0 base) and Stage 34 (`2`, Stage 6's weak base).
+fn run_arm(
+    stage: u32,
+    base_steps: usize,
+    log: &str,
+    row_kind: &str,
+    verdict_kind: &str,
+    table: &EmbeddingTable,
+    fit: &EmbeddingTable,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let started = Instant::now();
+    std::fs::create_dir_all("logs/pcnl_hap_gates")?;
+    // Truncate: the arm is reproducible, and one log holds one run.
+    std::fs::write(log, "")?;
+    let fit_x = fit.x(Split::Train).to_vec();
+    let fit_y = fit.y(Split::Train).to_vec();
+    let n_fit = fit_y.len();
+    let test_x = table.x(Split::Test).to_vec();
+    let test_y = table.y(Split::Test).to_vec();
+    let n_test = test_y.len();
+    println!(
+        "\n=== stage {stage}: base_steps {base_steps} | fit {n_fit} / test {n_test} | widths {WIDTHS:?} ==="
+    );
+
+    let mut diffs_a: Vec<Vec<f64>> = Vec::new();
+    let mut diffs_b: Vec<Vec<f64>> = Vec::new();
+    let mut tv_pairs: Vec<Vec<(f64, f64)>> = Vec::new();
+    let mut void: Vec<bool> = Vec::new();
+
+    for &h in &WIDTHS {
+        let head = MlpHeadPotential::new_with_loss(fit, &[h], LossKind::Nll)?;
+        let theta = train_base(&head, head.flat_size(), BASE_SEED, base_steps);
+        let base = Base::from_flat(&theta, &head.layers());
+
+        // Headroom: the frozen base's own fit accuracy, before any member.
+        let base_member = Member {
+            delta: DMatrix::zeros(base.din, base.hid),
+            w2: base.w2.clone(),
+            b2: base.b2.clone(),
+        };
+        let base_fit = probs(&base_member, &base, &fit_x, n_fit);
+        let base_acc = accuracy(&base_fit, &fit_y);
+        let base_nll = nll(&base_fit, &fit_y);
+        let is_void = base_acc >= 1.0;
+        void.push(is_void);
+        println!(
+            "\n## h={h}: base fit NLL {base_nll:.4}, acc {base_acc:.4}{}",
+            if is_void { " -> VOID (no headroom)" } else { "" }
+        );
+
+        let mut arm_rows: Vec<(Site, u64, f64, f64, f64)> = Vec::new();
+        let mut da: Vec<f64> = Vec::new();
+        let mut db: Vec<f64> = Vec::new();
+        let mut tvs: Vec<(f64, f64)> = Vec::new();
+        for &family in &FAMILIES {
+            let seeds: Vec<u64> = (0..M as u64).map(|k| family + 11 * k).collect();
+            let mut arm_ens: Vec<(Site, f64)> = Vec::new();
+            for &site in &[Site::First, Site::Readout, Site::Full] {
+                let members: Vec<Member> = seeds
+                    .iter()
+                    .map(|&s| train_member(site, s, &base, &fit_x, &fit_y, n_fit))
+                    .collect();
+                let test_probs: Vec<Vec<Vec<f64>>> = members
+                    .iter()
+                    .map(|m| probs(m, &base, &test_x, n_test))
+                    .collect();
+                let ens = ensemble(&test_probs);
+                let ens_nll = nll(&ens, &test_y);
+                let ens_acc = accuracy(&ens, &test_y);
+                let tv = mean_pairwise_tv(&test_probs);
+                let member_nll = test_probs
+                    .iter()
+                    .map(|p| nll(p, &test_y))
+                    .sum::<f64>()
+                    / test_probs.len() as f64;
+                println!(
+                    "  [h{h} F{family} {site:?}] ens NLL {ens_nll:.4} acc {ens_acc:.4} member NLL {member_nll:.4} TV {tv:.5}"
+                );
+                arm_rows.push((site, family, ens_nll, ens_acc, tv));
+                arm_ens.push((site, ens_nll));
+                append(
+                    log,
+                    &json!({
+                        "kind": row_kind, "stage": stage, "width": h, "site": site.label(),
+                        "family": family, "base_steps": base_steps,
+                        "base_fit_acc": base_acc, "base_fit_nll": base_nll,
+                        "ens_nll": ens_nll, "ens_acc": ens_acc, "member_nll": member_nll,
+                        "pairwise_tv": tv, "members": M, "rank": RANK,
+                    }),
+                )?;
+            }
+            let first = arm_ens.iter().find(|(s, _)| *s == Site::First).unwrap().1;
+            let readout = arm_ens.iter().find(|(s, _)| *s == Site::Readout).unwrap().1;
+            let full = arm_ens.iter().find(|(s, _)| *s == Site::Full).unwrap().1;
+            da.push(first - full);
+            db.push(readout - full);
+            let tv_first = arm_rows
+                .iter()
+                .find(|r| r.0 == Site::First && r.1 == family)
+                .unwrap()
+                .4;
+            let tv_full = arm_rows
+                .iter()
+                .find(|r| r.0 == Site::Full && r.1 == family)
+                .unwrap()
+                .4;
+            tvs.push((tv_first, tv_full));
+        }
+        diffs_a.push(da);
+        diffs_b.push(db);
+        tv_pairs.push(tvs);
+    }
+
+    let mut ga: Vec<serde_json::Value> = Vec::new();
+    let mut gb: Vec<serde_json::Value> = Vec::new();
+    let mut gc: Vec<serde_json::Value> = Vec::new();
+    println!("\n# Gate verdicts (family-clustered, 3 families)");
+    for (w, &h) in WIDTHS.iter().enumerate() {
+        let (ma, sa) = family_stats(&diffs_a[w]);
+        let (mb, sb) = family_stats(&diffs_b[w]);
+        let tv_ok = tv_pairs[w].iter().all(|(a, b)| a >= b);
+        let (verdict_a, verdict_b, verdict_c) = if void[w] {
+            ("VOID", "VOID", "VOID")
+        } else {
+            (
+                if ma <= G1_TOL { "PASS" } else { "FAIL" },
+                if mb <= G1_TOL { "PASS" } else { "FAIL" },
+                if tv_ok { "PASS" } else { "FAIL" },
+            )
+        };
+        println!(
+            "h={h}: G{stage}a site1-full {ma:+.4} +- {sa:.4} (tol {G1_TOL}) -> {verdict_a}; \
+             G{stage}b readout-full {mb:+.4} +- {sb:.4} -> {verdict_b}; G{stage}c TV(TV1,TVfull) {:?} -> {verdict_c}",
+            tv_pairs[w]
+        );
+        ga.push(json!({"width": h, "diff": ma, "se": sa, "verdict": verdict_a}));
+        gb.push(json!({"width": h, "diff": mb, "se": sb, "verdict": verdict_b}));
+        gc.push(json!({"width": h, "pairs": tv_pairs[w], "verdict": verdict_c}));
+    }
+    let all_void = void.iter().all(|v| *v);
+    append(
+        log,
+        &json!({
+            "kind": verdict_kind, "stage": stage, "base_steps": base_steps,
+            "tol": G1_TOL, "all_void": all_void,
+            "void": WIDTHS.iter().zip(&void).map(|(h, v)| json!({"width": h, "void": v})).collect::<Vec<_>>(),
+            "a": ga, "b": gb, "c": gc,
+            "wall_seconds": started.elapsed().as_secs_f64(),
+        }),
+    )?;
+    println!(
+        "\nwrote {log} ({} rows, {:.1}s, all_void {all_void})",
+        WIDTHS.len() * FAMILIES.len() * 3,
+        started.elapsed().as_secs_f64()
+    );
+    Ok(())
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let table = EmbeddingTable::load(std::path::Path::new(
+        "docs/fixtures/ultrabert_20ng4_embeddings.safetensors",
+    ))?;
+    let (fit, _cal, _) = table.calibration_split(6, BASE_SEED, 0.0)?;
+    // Stage 33 (declared 2026-12-14b): the Stage 0 base.
+    run_arm(
+        33,
+        12,
+        "logs/pcnl_hap_gates/stage33_site_width.ndjson",
+        "SITE_ROW",
+        "SITE_VERDICT",
+        &table,
+        &fit,
+    )?;
+    // Stage 34 (declared 2026-12-14c): Stage 6's weak base.
+    run_arm(
+        34,
+        2,
+        "logs/pcnl_hap_gates/stage34_site_weak.ndjson",
+        "SITE_WEAK_ROW",
+        "SITE_WEAK_VERDICT",
+        &table,
+        &fit,
+    )?;
+    Ok(())
+}

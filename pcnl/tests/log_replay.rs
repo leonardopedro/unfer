@@ -2259,3 +2259,184 @@ fn stage_32_anchor_verdicts_replay() {
         );
     }
 }
+
+#[test]
+fn stage_33_site_width_is_void() {
+    // Stage 33 declared a void clause for a base with no fit headroom. The 12-step base
+    // classifies every fit row at all three widths, so the stage is void and unscored.
+    let name = "stage33_site_width.ndjson";
+    let all = rows(name);
+    let cells: Vec<&Value> = all.iter().filter(|r| kind(r) == "SITE_ROW").collect();
+    let verdicts: Vec<&Value> = all.iter().filter(|r| kind(r) == "SITE_VERDICT").collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    assert_eq!(cells.len(), 27, "{name}: three widths x three sites x three families");
+    let v = verdicts[0].clone();
+    assert_eq!(num(&v, "stage"), 33.0, "{name}: stage 33");
+    assert_eq!(num(&v, "base_steps"), 12.0, "{name}: the Stage 0 base");
+    assert!(boolean(&v, "all_void"), "{name}: the void clause fired at every width");
+    for w in [32.0, 64.0, 128.0] {
+        let sub: Vec<&&Value> = cells.iter().filter(|r| num(r, "width") == w).collect();
+        assert_eq!(sub.len(), 9, "{name}: nine cells at h={w}");
+        for r in &sub {
+            assert_eq!(
+                num(r, "base_fit_acc"),
+                1.0,
+                "{name}: h={w} base has no headroom"
+            );
+        }
+        // The readout arm's three members depend on the base, not on the seed.
+        for r in cells.iter().filter(|r| {
+            num(r, "width") == w && r.get("site").and_then(Value::as_str) == Some("readout")
+        }) {
+            assert_eq!(
+                num(r, "pairwise_tv"),
+                0.0,
+                "{name}: h={w} readout members are identical"
+            );
+        }
+        // The verdict row marks this width void and void at every gate.
+        let void_at = v
+            .get("void")
+            .and_then(Value::as_array)
+            .expect("void array")
+            .iter()
+            .find(|e| num(e, "width") == w)
+            .expect("width entry");
+        assert!(boolean(void_at, "void"), "{name}: h={w} is void");
+        for key in ["a", "b", "c"] {
+            let gate = v
+                .get(key)
+                .and_then(Value::as_array)
+                .expect("gate array")
+                .iter()
+                .find(|e| num(e, "width") == w)
+                .expect("gate entry");
+            assert_eq!(
+                gate.get("verdict").and_then(Value::as_str),
+                Some("VOID"),
+                "{name}: h={w} {key} is void"
+            );
+        }
+    }
+}
+
+#[test]
+fn stage_34_site_weak_verdicts_replay() {
+    // Stage 34 ran Stage 33's three gates on the 2-step base, where the base does leave
+    // headroom. The first-layer site passes at every width; the readout site does not
+    // substitute at 32 or 64; the site1 arm keeps its diversity everywhere.
+    let name = "stage34_site_weak.ndjson";
+    let all = rows(name);
+    let cells: Vec<&Value> = all.iter().filter(|r| kind(r) == "SITE_WEAK_ROW").collect();
+    let verdicts: Vec<&Value> = all.iter().filter(|r| kind(r) == "SITE_WEAK_VERDICT").collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    assert_eq!(cells.len(), 27, "{name}: three widths x three sites x three families");
+    let v = verdicts[0].clone();
+    assert_eq!(num(&v, "stage"), 34.0, "{name}: stage 34");
+    assert_eq!(num(&v, "base_steps"), 2.0, "{name}: the weak base");
+    assert!(!boolean(&v, "all_void"), "{name}: at least one width is scored");
+    let tol = num(&v, "tol");
+    let gate = |key: &str, w: f64| -> Value {
+        v.get(key)
+            .and_then(Value::as_array)
+            .expect("gate array")
+            .iter()
+            .find(|e| num(e, "width") == w)
+            .expect("gate entry")
+            .clone()
+    };
+    let nll_at = |w: f64, site: &str, f: f64| -> f64 {
+        cells
+            .iter()
+            .find(|r| {
+                num(r, "width") == w
+                    && r.get("site").and_then(Value::as_str) == Some(site)
+                    && num(r, "family") == f
+            })
+            .map(|r| num(r, "ens_nll"))
+            .expect("cell row")
+    };
+    for w in [32.0, 64.0, 128.0] {
+        let sub: Vec<&&Value> = cells.iter().filter(|r| num(r, "width") == w).collect();
+        assert_eq!(sub.len(), 9, "{name}: nine cells at h={w}");
+        for r in &sub {
+            assert!(
+                num(r, "base_fit_acc") < 1.0,
+                "{name}: h={w} base must leave headroom to be scored"
+            );
+        }
+        let da: Vec<f64> = [101.0, 202.0, 303.0]
+            .iter()
+            .map(|&f| nll_at(w, "site1", f) - nll_at(w, "full", f))
+            .collect();
+        let db: Vec<f64> = [101.0, 202.0, 303.0]
+            .iter()
+            .map(|&f| nll_at(w, "readout", f) - nll_at(w, "full", f))
+            .collect();
+        let (ma, sa) = mean_se(&da);
+        let (mb, sb) = mean_se(&db);
+        let ga = gate("a", w);
+        let gb = gate("b", w);
+        close(name, &format!("h={w} site1-full"), num(&ga, "diff"), ma);
+        close(name, &format!("h={w} readout-full"), num(&gb, "diff"), mb);
+        assert!(
+            (num(&ga, "se") - sa).abs() <= 1e-9,
+            "{name}: h={w} site1 se"
+        );
+        assert!(
+            (num(&gb, "se") - sb).abs() <= 1e-9,
+            "{name}: h={w} readout se"
+        );
+        // Both capacity gates are the predeclared tolerance, and the verdict follows it.
+        for (g, d) in [(&ga, ma), (&gb, mb)] {
+            let want = if d <= tol { "PASS" } else { "FAIL" };
+            assert_eq!(
+                g.get("verdict").and_then(Value::as_str),
+                Some(want),
+                "{name}: h={w} verdict does not follow the tolerance"
+            );
+        }
+        assert_eq!(
+            ga.get("verdict").and_then(Value::as_str),
+            Some("PASS"),
+            "{name}: the first-layer site is enough at h={w}"
+        );
+        // G34c: the site1 TV must be at least the full-fit TV in every family.
+        let tv = |site: &str, f: f64| -> f64 {
+            cells
+                .iter()
+                .find(|r| {
+                    num(r, "width") == w
+                        && r.get("site").and_then(Value::as_str) == Some(site)
+                        && num(r, "family") == f
+                })
+                .map(|r| num(r, "pairwise_tv"))
+                .expect("cell row")
+        };
+        let pairs = gate("c", w);
+        let recorded = pairs.get("pairs").and_then(Value::as_array).expect("pairs");
+        for (i, &f) in [101.0, 202.0, 303.0].iter().enumerate() {
+            let pair = recorded[i].as_array().expect("pair");
+            close(name, "site1 TV", pair[0].as_f64().expect("f64"), tv("site1", f));
+            close(name, "full TV", pair[1].as_f64().expect("f64"), tv("full", f));
+            assert!(tv("site1", f) >= tv("full", f), "{name}: h={w} family {f} TV");
+        }
+        assert_eq!(
+            pairs.get("verdict").and_then(Value::as_str),
+            Some("PASS"),
+            "{name}: diversity holds at h={w}"
+        );
+    }
+    // The recorded readout results: it substitutes only at 128.
+    let rb: Vec<String> = [32.0, 64.0, 128.0]
+        .iter()
+        .map(|&w| {
+            gate("b", w)
+                .get("verdict")
+                .and_then(Value::as_str)
+                .expect("verdict")
+                .to_string()
+        })
+        .collect();
+    assert_eq!(rb, vec!["FAIL", "FAIL", "PASS"], "{name}: readout-site verdicts");
+}
