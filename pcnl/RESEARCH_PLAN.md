@@ -4066,6 +4066,97 @@ member index, and the paired difference compares items in an order that permutat
 changes. The `int4` number is kept **only** as a reading
 (`+0.001189±0.000796`, `1.49\,se`, inside `2\,se`), not as a verdict, per the void clause.
 
+## Stage 31 — a power control that changes the served set, not its order (declared 2026-12-13v)
+
+**Why.** Stage 30's power control could not work, and the reason is exact: the `swap` cell
+serves the **same three weight vectors** at different positions, while every judge scores
+every candidate. The item set is therefore closed under that permutation, and the paired
+difference is zero by construction, not by measurement. A power control must change the
+**set** of served models. This stage keeps Stage 30's sound label (the true class) and
+replaces the control with a model that is genuinely different.
+
+**Recipe.** Stage 30's plan, seeds and constructions, unchanged — the distinct-class slates,
+the frozen map fit on the fp32 fit rows, `360` scored items per family. The cell list grows
+from five to six:
+
+| cell | weights served |
+|---|---|
+| `fp32` | the trained vector (the reference) |
+| `int8` / `int4` / `int2` | block-scaled `8` / `4` / `2`-bit, block `32` |
+| `weak` | the same three members trained from the same seeds for `WEAK_MEMBER_STEPS = 10` instead of `300` |
+| `swap` | member `j` serves member `(j+1) mod 3` — kept as a **diagnostic** row |
+
+**Gates.**
+
+- **G31a (power).** The `weak` cell's paired loss is higher than `fp32`'s and by more than
+  `2\,se`. A different model, not a relabelling, must show.
+- **G31b (ladder).** The mean paired losses never decrease: `int8 ≤ int4 ≤ int2 ≤ weak`.
+- **G31c (the serving question).** `int4`'s paired difference does not pass the stage rule.
+
+**Void clause.** If `G31a` fails, `G31b`/`G31c` are recorded `VOID` and **not** scored.
+
+**Declared expectation, stated before the run.** `swap` will read exactly zero again
+(`|diff| < 10^{-12}`) because it permutes the members and the judge loop covers every
+candidate. It is a diagnostic row and carries **no gate**. `G31a` passes: the weak members'
+probabilities were not those the frozen map was fit to, so their loss must rise well above
+`2\,se`. `G31b` passes. `G31c` I expect to **pass** (the `int4` difference is not measurably
+worse): Stage 30 measured `+0.001189±0.000796`, `1.49\,se`, and this stage repeats that
+construction, so it must reproduce it. A `G31c` pass keeps the `4`-bit reading, now on an arm
+that has demonstrated it can see a different model. If `G31c` instead fails, Stages 20–27's
+`4`-bit conclusions must be revised.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/preference_served_set.ndjson`, rows
+`PREF_SERVED_SET_ROW` (per family and cell, `18`), `PREF_SERVED_SET_VERDICT`. The declaration
+first named `preference_weak.ndjson` and the kinds `PREF_WEAK_*`; that is **Stage 13's** log and
+kind, and the first run of this stage overwrote it (found and recorded below). The path and the
+kinds were renamed before the recorded run; the construction and every gate are unchanged.
+
+### Stage 31 run (2026-12-13v)
+
+Ran as declared. Log `logs/pcnl_hap_gates/preference_served_set.ndjson` (`18`
+`PREF_SERVED_SET_ROW`, `1` `PREF_SERVED_SET_VERDICT`).
+
+**Defect found by the replay test and fixed.** The first run wrote this stage to
+`logs/pcnl_hap_gates/preference_weak.ndjson` with the `PREF_WEAK_*` kinds, which are
+**Stage 13's**. That run silently replaced Stage 13's log. The suite caught it
+(`stage_13_weak_base_verdicts_replay` failed on `18` rows where it expects `3`), Stage 13's
+log was restored from `HEAD`, this stage's log and kinds were renamed, and the whole example
+was re-run. Every other log reproduced key-by-key (only `wall_seconds` differs), and this
+stage's numbers below are from the re-run and are identical to the first run's.
+
+| Gate | Result | Measured |
+|---|---|---|
+| G31a (power) | **FAIL** | The `weak` difference is `+0.017311±0.012798`, `1.35\,se` — below the stage rule |
+| G31b (ladder) | **VOID** | Void by the declared clause; not scored |
+| G31c (the serving question) | **VOID** | Void by the declared clause; not scored |
+
+| cell | loss | paired difference vs `fp32` |
+|---|---|---|
+| `fp32` | `0.229313` | `0` (reference) |
+| `int8` | `0.229261` | `−0.000052±0.000044` |
+| `int4` | `0.230502` | `+0.001189±0.000796` |
+| `int2` | `0.253976` | `+0.024663±0.007747` |
+| `weak` | `0.246623` | `+0.017311±0.012798` |
+| `swap` | `0.229313` | `+2.06×10^{-19}±0.019443` |
+
+**The construction check held.** The `fp32`/`int8`/`int4`/`int2` rows reproduce Stage 30 to
+the last digit (`0.2136645960956463` and `0.21562479312679905` in family `101`), because the
+slates are drawn from the same seed in the same order. The `swap` row is exactly zero again,
+as declared, and carries no gate.
+
+**A ten-step model is invisible, and one family says it is better.** The weak members cost
+`+0.0173` nats against `fp32`, and the sign is not even stable across families (`+0.0291`,
+`−0.0087`, `+0.0316`). The frozen map's slope is `0.31`, so the loss compresses the served
+distribution and is a shallow function of the weights. The arm **does** see `2`-bit
+quantization (`+0.0247` at `3.2\,se`) on the same plan, so its resolution sits between a
+`2`-bit grid and a ten-step model — coarser than the campaign assumed, and not enough for a
+power claim.
+
+**Declared deviation (xxxii).** The prediction failed: I said the weak members' loss would
+rise well above `2\,se` because the map was not fit to them, and it rose by `1.35\,se` only.
+`G31b`/`G31c` are void by the declared clause and unscored, so the `int4` number is a reading,
+not a verdict. No threshold changed.
+
 ## 5. Campaign: grid, data, comparators, metrics
 
 **Grid (fixed before the first log).**
@@ -4279,6 +4370,17 @@ member index, and the paired order does not line the matched items up. The arm n
 see `int2` damage (`+0.024663±0.007747`) and `int4` (`+0.001189±0.000796`); both are readings
 only, void as verdicts — deviation (xxxi). A construction that pools over the member index
 is not declared here.
+
+**Stage 31 (2026-12-13v) — a control that changes the served set.** Declared before its run.
+Stage 30's label and plan, with `weak` (the same seeds, ten Adam steps) in place of a
+permutation: a **different** model, so the invariance argument cannot hide it. `G31a` still
+FAILs — the weak members cost `+0.017311±0.012798`, `1.35\,se`, and one family says they are
+better (`−0.0087`) — so `G31b`/`G31c` are void. The arm does see `2`-bit damage on the same
+plan (`+0.024663±0.007747`, `3.2\,se`), and the `swap` row is zero to `1e-19` again, as
+declared. Deviation (xxxii): my prediction that a ten-step model would clear `2\,se` failed.
+The resolution of this arm sits between a `2`-bit grid and a ten-step model: it is a bound,
+not a power claim. The rename of this stage's log off Stage 13's `preference_weak.ndjson` is
+recorded in the run section — the first run overwrote that file, and the replay suite caught it.
 
 **Stage 28 (2026-12-13s) — does the served arm have power?** Declared before its run. A five-cell
 damage ladder (`fp32`, `int8`, `int4`, `int2`, `swap`) on one shared plan. `G28a` FAIL: `swap`
@@ -4504,7 +4606,7 @@ row |
 | `src/evaluate.rs` (`Preference`) | Stage 9's preference evaluator: a conditional logit over candidate answers with one identifiable parameter, `8` bytes | **done** (2026-12-12x) — 8 unit tests, including the divergence on deterministic choices that forced sampled favourites |
 | `src/evaluate.rs` (`IdentityPreference`) | Stage 10's two-feature conditional logit (proposer logit + answer identity), `16` bytes, same `b` domain as `Preference` | **done but degenerate** (2026-12-13b) — 5 unit tests; the declared identity feature is constant on a balanced label set, so `c` stayed `0` and the arm is void in substance (deviation xiv) |
 | `src/evaluate.rs` (`auc`) | the review gate's ranking measure, with six unit tests | **done** (2026-12-12v) — `evaluate::auc`; the first draft counted the negative class once per positive row and the tests caught it |
-| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n/12-13o/12-13p/12-13q/12-13r/12-13s/12-13t/12-13u) — 31 tests pass; all `812` rows in `38` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), Stage 24's `g24a`–`g24c` (the rise of `jsd` with the budget is read from the per-budget rows, and the paired error is recomputed for each budget), Stage 25's `g25a`–`g25c` and Stage 26's `g26a`–`g26c` (the void flag must equal the premise's negation, and a void stage carries no scored verdict), Stage 27's `g27a`–`g27c` (the cost ratio is recomputed from the two `bits_per_value` fields, and the paired difference from the per-family rows), Stages 28 and 29's `g28a`–`g29c` (a void gate is unscored exactly when its premise failed, and the swap's sign is read from the stored means), Stage 30's `g30a`–`g30c` (the swap's difference is zero to `1e-12`, and the `int2` damage the arm now sees is read from its own rows), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
+| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n/12-13o/12-13p/12-13q/12-13r/12-13s/12-13t/12-13u/12-13v) — 32 tests pass; all `831` rows in `39` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), Stage 24's `g24a`–`g24c` (the rise of `jsd` with the budget is read from the per-budget rows, and the paired error is recomputed for each budget), Stage 25's `g25a`–`g25c` and Stage 26's `g26a`–`g26c` (the void flag must equal the premise's negation, and a void stage carries no scored verdict), Stage 27's `g27a`–`g27c` (the cost ratio is recomputed from the two `bits_per_value` fields, and the paired difference from the per-family rows), Stages 28 and 29's `g28a`–`g29c` (a void gate is unscored exactly when its premise failed, and the swap's sign is read from the stored means), Stage 30's `g30a`–`g30c` (the swap's difference is zero to `1e-12`, and the `int2` damage the arm now sees is read from its own rows), Stage 31's `g31a`–`g31c` (the weak model's rise is recomputed against the stage rule and fails under `2\,se`, the void flags must equal the premise's negation, the swap stays zero, and `int2` stays visible), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
 | `tests/quantization_gates.rs` | per-matrix radial invariance (normalized vs standard), the $\rho$ range, the gauge spread, and the grid round-trip | **done** — G3b(a), the $1/\lVert W\rVert$ law and the radial-free property; the $\rho$-range and gauge-spread clauses need a multi-gauge run, which is `adapters::tests` for the *pair* and not for a served artifact |
 
 ---
@@ -4610,7 +4712,14 @@ until then.
    `0.8944`/`0.9000`), so the declared student family has a floor near `0.01` nats, `170×` the
    gap. The comparison therefore cannot reach the gap's scale with any student in this
    family, whatever the objective or budget, and item 7 stays **bounded** at
-   `≈3.5×10^{-3}` — now for a measured reason, not a suspicion.
+   `≈3.5×10^{-3}` — now for a measured reason, not a suspicion. **What the serving arm can
+   and cannot see (2026-12-13u/v, Stages 30 and 31):** on Stage 30's external-label plan the
+   arm measures `int2` damage (`+0.024663±0.007747`, `3.2\,se`) and `int4`
+   (`+0.001189±0.000796`, `1.49\,se`), but **not** a ten-step model
+   (`+0.017311±0.012798`, `1.35\,se`), so every `int4` null in this plan is a bound at the
+   scale of a `2`-bit grid, not at the scale of the served weights. No power control has
+   cleared `2\,se` in four attempts (Stages 28–31); a sharper readout or a control far worse
+   than a ten-step model is the open construction, and it is not declared.
 8. Whether any weighting of members — by fit, entropy, or in logit space — would beat
    the equal-weight probability mean. Deliberately not answered: those schemes are
    paused (2026-12-11d), and this plan neither runs them nor claims the negative.

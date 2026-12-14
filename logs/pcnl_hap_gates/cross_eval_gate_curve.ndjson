@@ -13,4 +13,4 @@
 {"coverage":0.8145833333333333,"error_accepted":0.010230179028132993,"error_escalated":0.5,"family":303,"kind":"XVCURVE_ROW","members":3,"tau":0.8}
 {"coverage":0.7916666666666666,"error_accepted":0.010526315789473684,"error_escalated":0.445,"family":303,"kind":"XVCURVE_ROW","members":3,"tau":0.9}
 {"coverage":0.7416666666666667,"error_accepted":0.011235955056179775,"error_escalated":0.3588709677419355,"family":303,"kind":"XVCURVE_ROW","members":3,"tau":0.95}
-{"g9p":false,"g9q":true,"kind":"XVCURVE_VERDICT","members":3,"splits":["ID"],"taus":[0.5,0.7,0.8,0.9,0.95],"wall_seconds":3318.010838379}
+{"g9p":false,"g9q":true,"kind":"XVCURVE_VERDICT","members":3,"splits":["ID"],"taus":[0.5,0.7,0.8,0.9,0.95],"wall_seconds":3190.841035944}

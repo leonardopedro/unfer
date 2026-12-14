@@ -517,6 +517,11 @@ struct FamilyReading {
     external: Vec<(&'static str, Vec<f64>)>,
     external_aligned: bool,
     external_map_b: f64,
+    // Stage 31 (declared 2026-12-13v): the same plan and label, with a power control that
+    // changes the served set (`weak`), and `swap` kept as a diagnostic row.
+    weakmodel: Vec<(&'static str, Vec<f64>)>,
+    weakmodel_aligned: bool,
+    weakmodel_map_b: f64,
     // Stage 17's premise: each member's accuracy on the third of the fit rows it trained on.
     strong_own: Vec<f64>,
 }
@@ -1850,6 +1855,111 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         let aligned = n0 > 0 && out.iter().all(|(_, v)| v.len() == n0);
         (out, aligned, frozen_map.b)
     };
+    // Stage 31 (declared 2026-12-13v): Stage 30's plan and label, with a power control that
+    // changes the SERVED SET rather than permuting it. `weak` is a different model — the same
+    // seeds trained for `WEAK_MEMBER_STEPS` — so the item set is not invariant. `swap` stays in
+    // the list as a diagnostic row; it is zero by construction and carries no gate.
+    let (weakmodel, weakmodel_aligned, weakmodel_map_b) = {
+        let raw = split_thetas()?;
+        let fp = serve(&raw, 0, false).0;
+        let probs_of = |thetas: &[Vec<f32>], x: &[f32], n: usize| -> Vec<Vec<Vec<f64>>> {
+            thetas
+                .iter()
+                .map(|t| head.proba_rows(t, x, n).expect("weak probs"))
+                .collect()
+        };
+        // The slates must be drawn in the same order as Stage 30, from the same seed, so the
+        // fp32/int8/int4/int2 rows reproduce that stage's numbers exactly.
+        let slates_of = |truth: &[u32], rows: usize, rng: &mut rand::rngs::StdRng| {
+            (0..rows)
+                .map(|r| {
+                    let mut out: Vec<usize> = vec![truth[r] as usize];
+                    let mut pool: Vec<usize> = (0..labels)
+                        .filter(|c| *c != truth[r] as usize)
+                        .collect();
+                    for _ in 0..MEMBERS.saturating_sub(1) {
+                        if pool.is_empty() {
+                            break;
+                        }
+                        let pick = uniform_pick(rng, pool.len());
+                        out.push(pool.swap_remove(pick));
+                    }
+                    for i in (1..out.len()).rev() {
+                        let j = uniform_pick(rng, i + 1);
+                        out.swap(i, j);
+                    }
+                    out
+                })
+                .collect::<Vec<Vec<usize>>>()
+        };
+        let mut rng = rand::rngs::StdRng::seed_from_u64(family ^ 0x3030);
+        let fit_slates = slates_of(y_fit, n_fit, &mut rng);
+        let test_slates = slates_of(y_test, n_test, &mut rng);
+        let items_for = |probs: &Vec<Vec<Vec<f64>>>,
+                         slates: &[Vec<usize>],
+                         truth: &[u32]|
+         -> Vec<PreferenceItem> {
+            let mut out: Vec<PreferenceItem> = Vec::with_capacity(slates.len() * MEMBERS);
+            for (r, ans) in slates.iter().enumerate() {
+                let chosen = ans
+                    .iter()
+                    .position(|a| *a == truth[r] as usize)
+                    .unwrap_or(0);
+                for k in 0..MEMBERS {
+                    let z: Vec<f64> = ans
+                        .iter()
+                        .map(|a| safe_logit(probs[k][r][*a]))
+                        .collect();
+                    out.push((z, chosen));
+                }
+            }
+            out
+        };
+        let fp_fit = probs_of(&fp, x_fit, n_fit);
+        let mut frozen_map = Preference::new();
+        frozen_map.fit(&items_for(&fp_fit, &fit_slates, y_fit), 600, 0.05);
+        // The weak members: the same initialisation and seeds, `WEAK_MEMBER_STEPS` of Adam.
+        let weak_thetas: Vec<Vec<f32>> = (0..MEMBERS)
+            .map(|k| {
+                train_steps(
+                    &head,
+                    head.flat_size(),
+                    family + 11 * k as u64,
+                    WEAK_MEMBER_STEPS,
+                    None,
+                )
+            })
+            .collect();
+        let swapped: Vec<Vec<f32>> = raw
+            .iter()
+            .enumerate()
+            .map(|(j, _)| raw[(j + 1) % MEMBERS].clone())
+            .collect();
+        let cells: [(&'static str, Vec<Vec<f32>>); 6] = [
+            ("fp32", fp.clone()),
+            ("int8", serve(&raw, 8, false).0),
+            ("int4", serve(&raw, 4, false).0),
+            ("int2", serve(&raw, 2, false).0),
+            ("weak", weak_thetas),
+            ("swap", swapped),
+        ];
+        let mut out: Vec<(&'static str, Vec<f64>)> = Vec::with_capacity(cells.len());
+        for (label, thetas) in cells {
+            let p_test = probs_of(&thetas, x_test, n_test);
+            let items = items_for(&p_test, &test_slates, y_test);
+            let losses = items
+                .iter()
+                .map(|(z, chosen)| {
+                    let p = frozen_map.prob(z);
+                    -p.get(*chosen).copied().unwrap_or(0.0).max(1e-12).ln()
+                })
+                .collect::<Vec<f64>>();
+            out.push((label, losses));
+        }
+        let n0 = out.first().map(|(_, v)| v.len()).unwrap_or(0);
+        let aligned = n0 > 0 && out.iter().all(|(_, v)| v.len() == n0);
+        (out, aligned, frozen_map.b)
+    };
     // Stage 23 (declared 2026-12-13n): one student per teacher set, both scored against the
     // fp32 teacher ensemble. The student sees sampled labels from the teacher mean, so the
     // served weights reach it only through what the teachers propose.
@@ -2409,6 +2519,9 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         external,
         external_aligned,
         external_map_b,
+        weakmodel,
+        weakmodel_aligned,
+        weakmodel_map_b,
         students,
         teacher_js,
         distill_sweep,
@@ -4313,6 +4426,59 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // Stage 31 (declared 2026-12-13v): the served-set power control. `G31a` asks whether a
+    // different model is detectable, `G31b` orders the ladder, `G31c` asks whether int4 still
+    // escapes 2 se. `swap` is a diagnostic row and carries no gate.
+    const WEAK_LABELS: [&str; 6] = ["fp32", "int8", "int4", "int2", "weak", "swap"];
+    let wk_aligned = readings
+        .iter()
+        .all(|r| r.weakmodel_aligned && r.weakmodel.len() == 6);
+    let mut wk_loss: Vec<Vec<f64>> = vec![Vec::new(); 6];
+    let mut wk_diff: Vec<Vec<f64>> = vec![Vec::new(); 6];
+    if wk_aligned {
+        for r in &readings {
+            for (i, (_, losses)) in r.weakmodel.iter().enumerate() {
+                wk_loss[i].push(lmean(losses));
+                if i > 0 {
+                    wk_diff[i].extend(
+                        losses
+                            .iter()
+                            .zip(&r.weakmodel[0].1)
+                            .map(|(a, b)| a - b),
+                    );
+                }
+            }
+        }
+    }
+    let wk_void = !wk_aligned;
+    let wk_se: Vec<(f64, f64)> = wk_diff
+        .iter()
+        .map(|v| if v.is_empty() { (0.0, 0.0) } else { mean_se(v) })
+        .collect();
+    let g31a = gate(wk_se[4], wk_void);
+    let g31b = g31a
+        && (2..5).all(|i| wk_se[i - 1].0 <= wk_se[i].0)
+        && wk_se[1].0 <= wk_se[2].0;
+    let g31c = g31a && !gate(wk_se[2], wk_void);
+    println!(
+        "  Stage 31 served set: G31a {} G31b {} G31c {} (swap diagnostic {:.2e}±{:.2e})",
+        if wk_void { "VOID" } else { pass(g31a) },
+        if wk_void || !g31a { "VOID" } else { pass(g31b) },
+        if wk_void || !g31a { "VOID" } else { pass(g31c) },
+        wk_se[5].0,
+        wk_se[5].1
+    );
+    if wk_aligned {
+        for (i, label) in WEAK_LABELS.iter().enumerate() {
+            println!(
+                "    {label}: weak-plan loss {:.6}, diff {:.6}±{:.6}",
+                mean_se(&wk_loss[i]).0,
+                wk_se[i].0,
+                wk_se[i].1
+            );
+        }
+    }
+
     // Stage 7j: the curve, with its two gates recomputed from the per-family rows.
     let mut g9p = true;
     let mut g9q = true;
@@ -5589,6 +5755,60 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     writeln!(fex, "{verdict_external}")?;
     println!("wrote logs/pcnl_hap_gates/preference_external.ndjson");
+
+    // Stage 31 keeps its own log.
+    let mut fwk = File::create("logs/pcnl_hap_gates/preference_served_set.ndjson")?;
+    for r in &readings {
+        for (j, (label, losses)) in r.weakmodel.iter().enumerate() {
+            let d: Vec<f64> = losses
+                .iter()
+                .zip(&r.weakmodel[0].1)
+                .map(|(a, b)| a - b)
+                .collect();
+            let ds = mean_se(&d);
+            let row = serde_json::json!({
+                "kind": "PREF_SERVED_SET_ROW",
+                "family": r.family,
+                "members": MEMBERS,
+                "cell": *label,
+                "bits": if *label == "swap" { 0 } else { [0u8, 8, 4, 2, 0, 0][j] },
+                "swap": *label == "swap",
+                "weak": *label == "weak",
+                "weak_steps": if *label == "weak" { WEAK_MEMBER_STEPS } else { 0 },
+                "label": "true-class",
+                "mean_weak_loss": mean_se(losses).0,
+                "paired_loss_diff": ds.0,
+                "paired_loss_se": ds.1,
+                "scored_items": losses.len(),
+                "map_b": r.weakmodel_map_b,
+                "aligned": r.weakmodel_aligned,
+                "uniform_nll": (MEMBERS as f64 - 1.0).ln(),
+            });
+            writeln!(fwk, "{row}")?;
+        }
+    }
+    let verdict_weak = serde_json::json!({
+        "kind": "PREF_SERVED_SET_VERDICT",
+        "members": MEMBERS,
+        "cells": WEAK_LABELS,
+        "label": "true-class",
+        "weak_steps": WEAK_MEMBER_STEPS,
+        "void": wk_void,
+        "g31a": g31a,
+        "g31b": g31b,
+        "g31c": g31c,
+        "g31b_void": wk_void || !g31a,
+        "g31c_void": wk_void || !g31a,
+        "mean_weak_loss": wk_loss.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "paired_loss_diff": wk_se.iter().map(|v| v.0).collect::<Vec<f64>>(),
+        "paired_loss_se": wk_se.iter().map(|v| v.1).collect::<Vec<f64>>(),
+        "map_b": readings.iter().map(|r| r.weakmodel_map_b).collect::<Vec<f64>>(),
+        "swapped_items": wk_diff[5].len(),
+        "uniform_nll": (MEMBERS as f64 - 1.0).ln(),
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fwk, "{verdict_weak}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_served_set.ndjson");
     Ok(())
 }
 

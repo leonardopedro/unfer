@@ -2095,3 +2095,80 @@ fn stage_30_external_label_verdicts_replay() {
         close(name, "external loss", loss[i], loss_mean);
     }
 }
+
+#[test]
+fn stage_31_served_set_verdicts_replay() {
+    // Stage 31 keeps Stage 30's external label and adds a power control that changes the
+    // served SET (`weak`: the same seeds, ten Adam steps) instead of permuting it. The
+    // recorded reading is that G31a FAILS at 1.35 se: a ten-step model is not detectable on
+    // this arm, while 2-bit quantization is. `swap` is exactly zero and carries no gate.
+    let name = "preference_served_set.ndjson";
+    let all = rows(name);
+    let cells: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_SERVED_SET_ROW")
+        .cloned()
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_SERVED_SET_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    assert_eq!(cells.len(), 18, "{name}: three families and six cells");
+    let read = |key: &str| -> Vec<f64> {
+        v.get(key)
+            .and_then(Value::as_array)
+            .expect("array")
+            .iter()
+            .map(|x| x.as_f64().expect("number"))
+            .collect()
+    };
+    let loss = read("mean_weak_loss");
+    let diff = read("paired_loss_diff");
+    let se = read("paired_loss_se");
+    assert_eq!(loss.len(), 6, "{name}: six cells");
+    assert_eq!(diff[0], 0.0, "{name}: the reference difference is zero");
+    assert_eq!(num(&v, "swapped_items"), 1080.0, "{name}: 1080 paired items");
+    // The swap is zero by construction and is not a gate.
+    assert!(diff[5].abs() < 1e-12, "{name}: swap diff {}", diff[5]);
+    // G31a is the stage rule on the weak cell, and it fails below 2 se.
+    assert_eq!(
+        boolean(&v, "g31a"),
+        diff[4] > 0.0 && diff[4] > 2.0 * se[4],
+        "{name}: g31a is the stage rule"
+    );
+    assert!(!boolean(&v, "g31a"), "{name}: the recorded power gate fails");
+    assert!(
+        diff[4] > 0.0 && diff[4] < 2.0 * se[4],
+        "{name}: weak is positive but under 2 se"
+    );
+    assert!(boolean(&v, "g31b_void"), "{name}: g31b is void");
+    assert!(boolean(&v, "g31c_void"), "{name}: g31c is void");
+    assert!(!boolean(&v, "g31b"), "{name}: a void gate is unscored");
+    assert!(!boolean(&v, "g31c"), "{name}: a void gate is unscored");
+    // The arm does see 2-bit damage on this plan; that reading stands.
+    assert!(diff[3] > 2.0 * se[3], "{name}: int2 is visible at 2 se");
+    for r in &cells {
+        assert!(boolean(r, "aligned"), "{name}: aligned item sets");
+        assert_eq!(num(r, "scored_items"), 360.0, "{name}: 360 items per family");
+        let is_weak = boolean(r, "weak");
+        assert_eq!(
+            num(r, "weak_steps") == 10.0,
+            is_weak,
+            "{name}: only the weak cell carries the budget"
+        );
+    }
+    for (i, label) in ["fp32", "int8", "int4", "int2", "weak", "swap"]
+        .iter()
+        .enumerate()
+    {
+        let sub: Vec<&Value> = cells
+            .iter()
+            .filter(|r| r.get("cell").and_then(Value::as_str) == Some(*label))
+            .collect();
+        assert_eq!(sub.len(), 3, "{name}: three families for {label}");
+        let loss_mean = sub.iter().map(|r| num(r, "mean_weak_loss")).sum::<f64>() / 3.0;
+        close(name, "weak loss", loss[i], loss_mean);
+    }
+}
