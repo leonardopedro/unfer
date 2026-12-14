@@ -2709,13 +2709,13 @@ anchor-drift canary).
 
 ## R0 — numerical and diagnostic trust (2026-11-08)
 
-`pcnl/RESEARCH_PLAN.md` gates every new inference result behind R0: the numerics have
+`pcnl/RESEARCH_PCNL.md` gates every new inference result behind R0: the numerics have
 to be honest before another ladder is worth running.  Three items are done here, each
 with the measurement that licenses it.  The plan's own rule applies to the rest: nothing
 below changes a *forward* value, so the recorded anchors and tables stand; what changed
 is what the code reports about them.
 
-**(a) The normalisation's derivative (`RESEARCH_PLAN.md` R0.1).**  `normalize_fro`
+**(a) The normalisation's derivative (`RESEARCH_PCNL.md` R0.1).**  `normalize_fro`
 computes `W/(‖W‖_F + ε)` but reads `‖W‖_F` out with `to_scalar`, which detaches it from
 the graph: the backward pass sees a fixed rescaling and drops the `∂‖W‖/∂W` term.  That
 is now an explicit choice, `NormGrad::Stopped` (the historical form, still the default,
@@ -5436,7 +5436,7 @@ default subset.
 ## R9 — small Edge0 architecture with RLCD: executed mechanics (2026-11-15)
 
 This section records what was **executed**, not what was planned. The R9
-specification (`pcnl/EDGE0_RLCD_PLAN.md`, `pcnl/RESEARCH_PLAN.md` §R9) and the
+specification (`pcnl/EDGE0_RLCD_PLAN.md`, `pcnl/RESEARCH_PCNL.md` §R9) and the
 implementation packets (`pcnl/DEVELOPMENT_PLAN.md` E0–E7, D0–D7) remain the
 forward work order; the entries below are the packets whose code and checks now
 exist. The stopped R7 DT arm above and the separate R8 sampler-theorem scope are

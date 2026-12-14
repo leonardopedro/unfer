@@ -419,7 +419,7 @@ jobs:
       # R15.0's Lean S0-S6 parity checks are pure arithmetic (no fixtures, no
       # training), so they run on every push rather than in a slow lane. The
       # test file is the pinned form of the Lean statements listed in
-      # pcnl/RESEARCH_PLAN.md §R15.0; a failed check means the library surface
+      # pcnl/RESEARCH_PCNL.md §R15.0; a failed check means the library surface
       # moved away from the statement it claims to implement.
       - name: R15.0 parity checks
         run: cargo test -p pcnl --test r15_parity

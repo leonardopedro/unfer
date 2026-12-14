@@ -108,10 +108,16 @@ fn family_stats(values: &[f64]) -> (f64, f64) {
 }
 
 fn train_base(head: &MlpHeadPotential, n: usize, seed: u64) -> Vec<f32> {
+    train_base_steps(head, n, seed, BASE_STEPS)
+}
+
+/// The same frozen-base fit at an explicit step budget — Stage 6's G2c-d arm
+/// needs a weaker base, so members inherit a readout that still makes mistakes.
+fn train_base_steps(head: &MlpHeadPotential, n: usize, seed: u64, steps: usize) -> Vec<f32> {
     let (b1, b2, eps) = (0.9f64, 0.999f64, 1e-8f64);
     let mut theta = init_flat(n, INIT_STD, seed);
     let (mut m, mut v) = (vec![0.0f64; n], vec![0.0f64; n]);
-    for t in 1..=BASE_STEPS {
+    for t in 1..=steps {
         let t_theta = Tensor::from_vec(theta.clone(), n, &dev()).expect("theta");
         let Some(grad) = head.mean_grad_with(&t_theta, NormGrad::Exact) else {
             break;
@@ -2203,6 +2209,17 @@ const G3D_TEMP_FLOOR: f64 = 0.2;
 /// G2c's declared budget was `20` steps and retained no member in any cell, so
 /// §6.3's declared scan tries these largest-first (G2c').
 const G2C_BUDGETS: [usize; 4] = [10, 5, 3, 1];
+/// Stage 6 §6.5: the same calibrated student below the `0.20` floor.
+const G3E_TEMP_FLOOR: f64 = 0.1;
+/// Stage 6 §6.4: base step budgets, largest first. The base of every other arm
+/// stays at `BASE_STEPS`; these are used only by G2c-d, which needs members
+/// whose fit-row accuracy is below 1.0.
+const G2CD_BASE_STEPS: [usize; 4] = [8, 6, 4, 2];
+/// Stage 6 §6.6 (G2c-e): the joint cell — a weak base **and** a short member
+/// budget. Bases ascending, so the weakest is tried first; member budgets
+/// largest-first within each base.
+const G2CE_BASE_STEPS: [usize; 4] = [2, 4, 6, 8];
+const G2CE_MEMBER_STEPS: [usize; 4] = [10, 5, 3, 1];
 
 /// Stage 5 of `pcnl/RESEARCH_PLAN.md`, declared there before this run:
 /// **G2b** measures the diversity mechanism on the eval rows (the members
@@ -2234,10 +2251,25 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
         temp_low: f64,
         stu_low_nll: f64,
         stu_low_ece: f64,
+        temp_low2: f64,
+        stu_low2_nll: f64,
+        stu_low2_ece: f64,
+    }
+    /// One family's two member pools at a G2c-d base budget.
+    struct Pool {
+        family: u64,
+        l0: Vec<Member>,
+        keep_l0: Vec<usize>,
+        pen: Vec<Member>,
+        keep_pen: Vec<usize>,
+        phi: f64,
+        phi_bar0: f64,
     }
     struct NonInterpRow {
         scenario: String,
         split: String,
+        base_steps: usize,
+        member_steps: usize,
         kept_l0: usize,
         kept_pen: usize,
         agree_pen: f64,
@@ -2252,6 +2284,233 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     let mut agreement: Vec<AgreementRow> = Vec::new();
     let mut students: Vec<StudentRow> = Vec::new();
     let mut noninterp: Vec<NonInterpRow> = Vec::new();
+    let mut noninterp_d: Vec<NonInterpRow> = Vec::new();
+    let mut noninterp_e: Vec<NonInterpRow> = Vec::new();
+
+    /// Builds both member pools ($\lambda=0$ and penalised) for every family on a
+    /// given base at an explicit member step budget — the G2c-d/G2c-e recipe.
+    fn weak_pools(
+        base: &Base,
+        fit_x: &[f32],
+        fit_y: &[u32],
+        n_fit: usize,
+        m_steps: usize,
+    ) -> Vec<Pool> {
+        let mut pools: Vec<Pool> = Vec::new();
+        for &family in &FAMILIES {
+            let seeds: Vec<u64> = (0..MEMBERS as u64).map(|k| family + 11 * k).collect();
+            let l0: Vec<Member> = seeds
+                .iter()
+                .map(|&s| train_member_steps(s, base, fit_x, fit_y, n_fit, None, m_steps))
+                .collect();
+            let acc_l0 = fit_accuracy(&l0, base, fit_x, fit_y, n_fit);
+            let keep_l0: Vec<usize> = (0..l0.len()).filter(|&i| acc_l0[i] < 1.0).collect();
+            let mut by_phi: Vec<usize> = (0..l0.len()).collect();
+            by_phi.sort_by(|&a, &b| {
+                l0[a]
+                    .phi
+                    .partial_cmp(&l0[b].phi)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            let mut spreads = Vec::new();
+            for i in 0..l0.len() {
+                for j in (i + 1)..l0.len() {
+                    spreads.push(dw_between(&l0[i].delta, &l0[j].delta));
+                }
+            }
+            let h = (ETA * median(spreads)).max(1e-12);
+            let phi_bar0 = l0.iter().map(|m| m.phi).sum::<f64>() / l0.len() as f64;
+            let lam = LAM_FRAC * phi_bar0;
+            let buffer: Vec<DMatrix<f64>> = by_phi
+                .iter()
+                .take(BUFFER_K)
+                .map(|&i| l0[i].delta.clone())
+                .collect();
+            let pen: Vec<Member> = seeds
+                .iter()
+                .map(|&s| {
+                    train_member_steps(
+                        s,
+                        base,
+                        fit_x,
+                        fit_y,
+                        n_fit,
+                        Some((buffer.as_slice(), h, lam)),
+                        m_steps,
+                    )
+                })
+                .collect();
+            let acc_pen = fit_accuracy(&pen, base, fit_x, fit_y, n_fit);
+            let keep_pen: Vec<usize> = (0..pen.len()).filter(|&i| acc_pen[i] < 1.0).collect();
+            let phi = pen.iter().map(|m| m.phi).sum::<f64>() / pen.len() as f64;
+            pools.push(Pool {
+                family,
+                l0,
+                keep_l0,
+                pen,
+                keep_pen,
+                phi,
+                phi_bar0,
+            });
+        }
+        pools
+    }
+
+    /// Logs and records one family's kept members at a selected (base, member)
+    /// pair — the G2c-d/G2c-e row body.
+    #[allow(clippy::too_many_arguments)]
+    fn emit_noninterp(
+        path: &str,
+        tag: &str,
+        scenario: &str,
+        base: &Base,
+        b_steps: usize,
+        base_acc: f64,
+        m_steps: usize,
+        pool: &Pool,
+        fit_x: &[f32],
+        n_fit: usize,
+        evals: &[(String, Vec<f32>, Vec<u32>)],
+        out: &mut Vec<NonInterpRow>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let p = pool;
+        let l0_fit: Vec<Vec<Vec<f64>>> = p
+            .keep_l0
+            .iter()
+            .map(|&i| probs_and_hidden(&p.l0[i], base, fit_x, n_fit))
+            .collect();
+        let pen_fit: Vec<Vec<Vec<f64>>> = p
+            .keep_pen
+            .iter()
+            .map(|&i| probs_and_hidden(&p.pen[i], base, fit_x, n_fit))
+            .collect();
+        let (fit_agree_l0, fit_agree_pen) = (
+            mean_pairwise_agreement(&l0_fit),
+            mean_pairwise_agreement(&pen_fit),
+        );
+        for (name, x, y) in evals {
+            let l0_p: Vec<Vec<Vec<f64>>> = p
+                .keep_l0
+                .iter()
+                .map(|&i| probs_and_hidden(&p.l0[i], base, x, y.len()))
+                .collect();
+            let pen_p: Vec<Vec<Vec<f64>>> = p
+                .keep_pen
+                .iter()
+                .map(|&i| probs_and_hidden(&p.pen[i], base, x, y.len()))
+                .collect();
+            let (agree_l0, agree_pen) = (
+                mean_pairwise_agreement(&l0_p),
+                mean_pairwise_agreement(&pen_p),
+            );
+            let (er_l0, er_pen) = (eff_rank_of(&l0_p), eff_rank_of(&pen_p));
+            println!(
+                "  [{scenario} f{} {name}] {tag} kept {}/{} at base {b_steps}/member {m_steps} | fit agreement {:.3} vs {:.3} | eval agreement {:.3} vs {:.3} | rank {:.2} vs {:.2}",
+                p.family,
+                p.keep_pen.len(),
+                p.keep_l0.len(),
+                fit_agree_pen,
+                fit_agree_l0,
+                agree_pen,
+                agree_l0,
+                er_pen,
+                er_l0
+            );
+            append_log(
+                path,
+                &json!({"row": format!("{tag}_ROW"), "scenario": scenario, "family": p.family,
+                        "split": name, "base_steps": b_steps,
+                        "member_steps": m_steps,
+                        "base_fit_accuracy": base_acc,
+                        "kept_pen": p.keep_pen.len(), "kept_l0": p.keep_l0.len(),
+                        "fit_agreement_pen": fit_agree_pen,
+                        "fit_agreement_l0": fit_agree_l0,
+                        "agreement_pen": agree_pen, "agreement_l0": agree_l0,
+                        "eff_rank_pen": er_pen, "eff_rank_l0": er_l0,
+                        "phi": p.phi, "phi_bar0": p.phi_bar0}),
+            )?;
+            out.push(NonInterpRow {
+                scenario: scenario.to_string(),
+                split: name.clone(),
+                base_steps: b_steps,
+                member_steps: m_steps,
+                kept_l0: p.keep_l0.len(),
+                kept_pen: p.keep_pen.len(),
+                agree_pen,
+                agree_l0,
+                fit_agree_pen,
+                fit_agree_l0,
+                er_pen,
+                er_l0,
+                phi: p.phi,
+                phi_bar0: p.phi_bar0,
+            });
+        }
+        Ok(())
+    }
+
+    /// G2c's clauses (a)–(d) over one arm's selected rows, per split.
+    fn noninterp_verdict(
+        path: &str,
+        tag: &str,
+        label: &str,
+        rows_all: &[NonInterpRow],
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        println!("\n# {label}: G2c's clauses on non-interpolating members (penalised - lambda=0)");
+        let mut keys: Vec<(String, String)> = Vec::new();
+        for r in rows_all {
+            let k = (r.scenario.clone(), r.split.clone());
+            if !keys.contains(&k) {
+                keys.push(k);
+            }
+        }
+        for (scenario, split) in &keys {
+            let rows: Vec<&NonInterpRow> = rows_all
+                .iter()
+                .filter(|r| &r.scenario == scenario && &r.split == split)
+                .collect();
+            let da: Vec<f64> = rows.iter().map(|r| r.agree_pen - r.agree_l0).collect();
+            let dr: Vec<f64> = rows.iter().map(|r| r.er_pen - r.er_l0).collect();
+            let (ma, sa) = family_stats(&da);
+            let (mr, sr) = family_stats(&dr);
+            let phi_mean = rows.iter().map(|r| r.phi).sum::<f64>() / rows.len() as f64;
+            let bar_mean = rows.iter().map(|r| r.phi_bar0).sum::<f64>() / rows.len() as f64;
+            let a_pass = ma <= -(REPAIR_SE * sa) && ma <= -REPAIR_MDE;
+            let b_pass = mr <= REPAIR_SE * sr;
+            let c_pass = phi_mean <= 2.0 * bar_mean;
+            let d_pass = rows
+                .iter()
+                .all(|r| r.kept_l0 >= 2 && r.kept_pen >= 2 && r.fit_agree_l0 < 1.0);
+            let dfit: Vec<f64> = rows.iter().map(|r| r.fit_agree_pen - r.fit_agree_l0).collect();
+            let (mfit, sfit) = family_stats(&dfit);
+            let headroom: Vec<f64> = rows.iter().map(|r| r.fit_agree_l0).collect();
+            let pair = (rows[0].base_steps, rows[0].member_steps);
+            let pass = a_pass && b_pass && c_pass && d_pass;
+            println!(
+                "{label} {scenario}/{split} (base {}/member {}): agreement d {ma:+.4} +- {sa:.4} ({}), rank d {mr:+.4} +- {sr:.4} ({}), phi {phi_mean:.3} vs 2x {bar_mean:.3} ({}), retention {} | fit-row d {mfit:+.4} +- {sfit:.4}, lambda=0 fit agreement {:?} -> {}",
+                pair.0,
+                pair.1,
+                if a_pass { "PASS" } else { "FAIL" },
+                if b_pass { "PASS" } else { "FAIL" },
+                if c_pass { "PASS" } else { "FAIL" },
+                if d_pass { "PASS" } else { "FAIL" },
+                headroom.iter().map(|v| (v * 1000.0).round() / 1000.0).collect::<Vec<_>>(),
+                if pass { "PASS" } else { "FAIL" }
+            );
+            append_log(
+                path,
+                &json!({"row": format!("{tag}_VERDICT"), "scenario": scenario, "split": split,
+                        "base_steps": pair.0, "member_steps": pair.1,
+                        "d_agreement": ma, "se_agreement": sa, "d_rank": mr, "se_rank": sr,
+                        "phi": phi_mean, "phi_bar0": bar_mean,
+                        "fit_agreement_d": mfit, "fit_agreement_se": sfit,
+                        "fit_agreement_l0": headroom,
+                        "a_pass": a_pass, "b_pass": b_pass, "c_pass": c_pass,
+                        "d_pass": d_pass, "pass": pass}),
+            )?;
+        }
+        Ok(())
+    }
 
     for (scenario, fit, cal, _nx, _ny, evals) in campaign_data()? {
         let dim = fit.dim();
@@ -2460,6 +2719,37 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
                             "temperature": temp_low, "floor": G3D_TEMP_FLOOR,
                             "temperature_declared_floor": temp}),
                 )?;
+                // G3e (plan §6.5): the same refit with the floor at `0.10`. No
+                // student is retrained, so this is a temperature refit on the
+                // same logits and reproduces exactly.
+                let temp_low2 =
+                    fit_temperature_logits_floor(&stu_cal_logits, cal_y, G3E_TEMP_FLOOR);
+                let stu_low2_probs: Vec<Vec<f64>> = (0..y.len())
+                    .map(|r| {
+                        let row: Vec<f64> = x[r * dim..(r + 1) * dim]
+                            .iter()
+                            .map(|v| f64::from(*v))
+                            .collect();
+                        let z = student.logits(&row).expect("student logits");
+                        softmax_f64(&z.iter().map(|v| v / temp_low2).collect::<Vec<_>>())
+                    })
+                    .collect();
+                let stu_low2 = metrics(&stu_low2_probs, y);
+                println!(
+                    "    G3e floor {G3E_TEMP_FLOOR:.2}: NLL {:.4} ({:+.4}) ECE {:.4} ({:+.4}) T {temp_low2:.2}",
+                    stu_low2.nll,
+                    stu_low2.nll - mix.nll,
+                    stu_low2.ece,
+                    stu_low2.ece - mix.ece
+                );
+                append_log(
+                    path,
+                    &json!({"row": "G3E_ROW", "scenario": scenario, "family": family,
+                            "split": name, "mix_nll": mix.nll, "mix_ece": mix.ece,
+                            "stu_nll": stu_low2.nll, "stu_ece": stu_low2.ece,
+                            "temperature": temp_low2, "floor": G3E_TEMP_FLOOR,
+                            "temperature_floor_020": temp_low}),
+                )?;
                 agreement.push(AgreementRow {
                     scenario: scenario.clone(),
                     split: name.clone(),
@@ -2483,6 +2773,9 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
                     temp_low,
                     stu_low_nll: stu_low.nll,
                     stu_low_ece: stu_low.ece,
+                    temp_low2,
+                    stu_low2_nll: stu_low2.nll,
+                    stu_low2_ece: stu_low2.ece,
                 });
             }
         }
@@ -2645,6 +2938,8 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
                     noninterp.push(NonInterpRow {
                         scenario: scenario.clone(),
                         split: name.clone(),
+                        base_steps: BASE_STEPS,
+                        member_steps: budget,
                         kept_l0: keep_l0.len(),
                         kept_pen: keep_pen.len(),
                         agree_pen,
@@ -2659,6 +2954,168 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             break;
+        }
+
+        // ---- G2c-d: the mechanism with members from a weaker base ----
+        // §6.3 measured the cause of the saturation: on the `12`-step base every
+        // member inherits a readout that classifies every fit row. This arm moves
+        // only the base's step budget, scanned largest-first; members keep the
+        // predeclared 60-step recipe, so the member step axis is not re-scanned.
+        println!("\n# Stage 6 G2c-d — weaker base — {scenario}");
+        let mut weak: Option<(usize, f64, Base, Vec<Pool>)> = None;
+        for &b_steps in &G2CD_BASE_STEPS {
+            let weak_base = Base::from_flat(
+                &train_base_steps(&head, head.flat_size(), BASE_SEED, b_steps),
+                &head.layers(),
+            );
+            let probe = Member {
+                delta: DMatrix::zeros(dim, HIDDEN[0]),
+                w2: weak_base.w2.clone(),
+                b2: weak_base.b2.clone(),
+                phi: 0.0,
+            };
+            let base_acc = fit_accuracy(
+                std::slice::from_ref(&probe),
+                &weak_base,
+                fit_x,
+                fit_y,
+                n_fit,
+            )[0];
+            println!("  base {b_steps} steps: fit-row accuracy {base_acc:.4}");
+            append_log(
+                path,
+                &json!({"row": "G2CD_BASE", "scenario": scenario, "base_steps": b_steps,
+                        "base_fit_accuracy": base_acc}),
+            )?;
+            if base_acc >= 1.0 {
+                continue;
+            }
+            let pools = weak_pools(&weak_base, fit_x, fit_y, n_fit, MEMBER_STEPS);
+            let ok = pools
+                .iter()
+                .all(|p| p.keep_l0.len() >= 2 && p.keep_pen.len() >= 2);
+            println!(
+                "  base {b_steps} steps: kept pen/l0 {:?} -> {}",
+                pools
+                    .iter()
+                    .map(|p| (p.keep_pen.len(), p.keep_l0.len()))
+                    .collect::<Vec<_>>(),
+                if ok { "used" } else { "too many fit" }
+            );
+            append_log(
+                path,
+                &json!({"row": "G2CD_KEPT", "scenario": scenario, "base_steps": b_steps,
+                        "kept": pools.iter().map(|p| (p.keep_pen.len(), p.keep_l0.len()))
+                            .collect::<Vec<_>>(), "used": ok}),
+            )?;
+            if ok {
+                weak = Some((b_steps, base_acc, weak_base, pools));
+                break;
+            }
+        }
+        match &weak {
+            None => println!("  G2c-d: no scanned base budget produced non-interpolating members"),
+            Some((b_steps, base_acc, weak_base, pools)) => {
+                println!(
+                    "  G2c-d uses base {b_steps} steps (base fit-row accuracy {base_acc:.4})"
+                );
+                for p in pools {
+                    emit_noninterp(
+                        path,
+                        "G2CD",
+                        &scenario,
+                        weak_base,
+                        *b_steps,
+                        *base_acc,
+                        MEMBER_STEPS,
+                        p,
+                        fit_x,
+                        n_fit,
+                        &evals,
+                        &mut noninterp_d,
+                    )?;
+                }
+            }
+        }
+
+        // ---- G2c-e: the joint cell earlier arms left open ----
+        // §6.4 moved the base only and §6.3 the member budget only; both left
+        // retention at 0/0, so this arm scans both together: bases ascending
+        // (weakest first), member budgets largest-first within each base
+        // (plan §6.6). It stops at the first pair that keeps >=2 members per
+        // family in both arms.
+        println!("\n# Stage 6 G2c-e — weak base and short member budget — {scenario}");
+        let mut joint: Option<(usize, usize, f64, Base, Vec<Pool>)> = None;
+        'scan: for &b_steps in &G2CE_BASE_STEPS {
+            let weak_base = Base::from_flat(
+                &train_base_steps(&head, head.flat_size(), BASE_SEED, b_steps),
+                &head.layers(),
+            );
+            let probe = Member {
+                delta: DMatrix::zeros(dim, HIDDEN[0]),
+                w2: weak_base.w2.clone(),
+                b2: weak_base.b2.clone(),
+                phi: 0.0,
+            };
+            let base_acc = fit_accuracy(
+                std::slice::from_ref(&probe),
+                &weak_base,
+                fit_x,
+                fit_y,
+                n_fit,
+            )[0];
+            for &m_steps in &G2CE_MEMBER_STEPS {
+                let pools = weak_pools(&weak_base, fit_x, fit_y, n_fit, m_steps);
+                let ok = pools
+                    .iter()
+                    .all(|p| p.keep_l0.len() >= 2 && p.keep_pen.len() >= 2);
+                println!(
+                    "  base {b_steps}/member {m_steps}: base acc {base_acc:.4} kept pen/l0 {:?} -> {}",
+                    pools
+                        .iter()
+                        .map(|p| (p.keep_pen.len(), p.keep_l0.len()))
+                        .collect::<Vec<_>>(),
+                    if ok { "used" } else { "too many fit" }
+                );
+                append_log(
+                    path,
+                    &json!({"row": "G2CE_PAIR", "scenario": scenario,
+                            "base_steps": b_steps, "member_steps": m_steps,
+                            "base_fit_accuracy": base_acc,
+                            "kept": pools.iter().map(|p| (p.keep_pen.len(), p.keep_l0.len()))
+                                .collect::<Vec<_>>(), "used": ok}),
+                )?;
+                if ok {
+                    joint = Some((b_steps, m_steps, base_acc, weak_base, pools));
+                    break 'scan;
+                }
+            }
+        }
+        match &joint {
+            None => println!(
+                "  G2c-e: no scanned (base, member) pair produced non-interpolating members"
+            ),
+            Some((b_steps, m_steps, base_acc, weak_base, pools)) => {
+                println!(
+                    "  G2c-e uses base {b_steps} steps / member {m_steps} steps (base fit-row accuracy {base_acc:.4})"
+                );
+                for p in pools {
+                    emit_noninterp(
+                        path,
+                        "G2CE",
+                        &scenario,
+                        weak_base,
+                        *b_steps,
+                        *base_acc,
+                        *m_steps,
+                        p,
+                        fit_x,
+                        n_fit,
+                        &evals,
+                        &mut noninterp_e,
+                    )?;
+                }
+            }
         }
     }
 
@@ -2779,6 +3236,43 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
         )?;
     }
 
+    // ---- G3e verdict: the G3 tolerances at the `0.10` floor ----
+    println!("\n# G3e: calibrated student, temperature floor {G3E_TEMP_FLOOR:.2} (family-clustered)");
+    let mut keys: Vec<(String, String)> = Vec::new();
+    for r in &students {
+        let k = (r.scenario.clone(), r.split.clone());
+        if !keys.contains(&k) {
+            keys.push(k);
+        }
+    }
+    for (scenario, split) in &keys {
+        let rows: Vec<&StudentRow> = students
+            .iter()
+            .filter(|r| &r.scenario == scenario && &r.split == split)
+            .collect();
+        let dn: Vec<f64> = rows.iter().map(|r| r.stu_low2_nll - r.mix_nll).collect();
+        let de: Vec<f64> = rows.iter().map(|r| r.stu_low2_ece - r.mix_ece).collect();
+        let (mn, sn) = family_stats(&dn);
+        let (me, se) = family_stats(&de);
+        let in_dist = split == "test" || split == "id";
+        let pass = mn <= G3_NLL_TOL && me <= G3_ECE_TOL;
+        let temps: Vec<f64> = rows.iter().map(|r| r.temp_low2).collect();
+        let on_floor = temps.iter().all(|&t| (t - G3E_TEMP_FLOOR).abs() < 1e-9);
+        println!(
+            "G3e {scenario}/{split}: dNLL {mn:+.4} +- {sn:.4}, dECE {me:+.4} +- {se:.4}, T {:?} (on floor: {on_floor}) -> {}{}",
+            temps.iter().map(|t| (t * 100.0).round() / 100.0).collect::<Vec<_>>(),
+            if pass { "PASS" } else { "FAIL" },
+            if in_dist { "" } else { " (reported, not gated)" }
+        );
+        append_log(
+            path,
+            &json!({"row": "G3E_VERDICT", "scenario": scenario, "split": split,
+                    "floor": G3E_TEMP_FLOOR, "d_nll": mn, "se_nll": sn,
+                    "d_ece": me, "se_ece": se, "temperatures": temps,
+                    "on_floor": on_floor, "in_distribution": in_dist, "pass": pass}),
+        )?;
+    }
+
     // ---- G2c verdict: (a) agreement falls, (b) rank does not rise,
     //      (c) phi guard, (d) retention and headroom ----
     println!("\n# G2c: non-interpolating members (penalised - lambda=0, family-clustered)");
@@ -2831,6 +3325,15 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
                     "d_pass": d_pass, "pass": pass}),
         )?;
     }
+
+    // ---- G2c-d / G2c-e verdicts: G2c's clauses at the selected pair ----
+    noninterp_verdict(path, "G2CD", "G2c-d: weaker base", &noninterp_d)?;
+    noninterp_verdict(
+        path,
+        "G2CE",
+        "G2c-e: weak base and short member budget",
+        &noninterp_e,
+    )?;
     Ok(())
 }
 

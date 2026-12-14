@@ -80,7 +80,7 @@
   [PLAN_MASS_GAP](PLAN_MASS_GAP.md) ·
   [PROJECT_PLAN](PROJECT_PLAN.md) ·
   [pcnl/DEVELOPMENT_PLAN](pcnl/DEVELOPMENT_PLAN.md) ·
-  [pcnl/RESEARCH_PLAN](pcnl/RESEARCH_PLAN.md) ·
+  [pcnl/RESEARCH_PCNL](pcnl/RESEARCH_PCNL.md) ·
   [pcnl/EDGE0_RLCD_PLAN](pcnl/EDGE0_RLCD_PLAN.md) ·
   [ultrafinitist_usmk.mm0](logos/mm0/ultrafinitist_usmk.mm0) ·
   [ultrafinitist_usmk.mm1](logos/mm0/ultrafinitist_usmk.mm1) ·

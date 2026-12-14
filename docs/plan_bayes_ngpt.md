@@ -1,5 +1,5 @@
 > **Historical Phase 0–4 specification (2026-10/11).** Superseded as the active
-> work order by **R15** (`R15.0–R15.6`) in [`pcnl/RESEARCH_PLAN.md`](../pcnl/RESEARCH_PLAN.md).
+> work order by **R15** (`R15.0–R15.6`) in [`pcnl/RESEARCH_PCNL.md`](../pcnl/RESEARCH_PCNL.md).
 > Preserved below as the original unadjusted SG-pCNL / nGPT-lite specification
 > referenced by `pcnl/src/lib.rs` and `pcnl/tests/numerics.rs`.
 >

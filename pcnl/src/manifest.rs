@@ -289,6 +289,17 @@ impl TransferPool {
             Self::Mixed => "mixed",
         }
     }
+
+    pub fn from_label(s: &str) -> Option<Self> {
+        match s {
+            "labeled" => Some(Self::Labeled),
+            "unlabeled" => Some(Self::Unlabeled),
+            "mixup" => Some(Self::Mixup),
+            "jitter" => Some(Self::Jitter),
+            "mixed" => Some(Self::Mixed),
+            _ => None,
+        }
+    }
 }
 
 /// R15.0 — how the student was trained. A knee-stopped or SWA student is a
@@ -316,6 +327,160 @@ impl StudentMode {
             Self::JointNllKl => "joint-nll-kl",
         }
     }
+
+    pub fn from_label(s: &str) -> Option<Self> {
+        match s {
+            "point-fit" => Some(Self::PointFit),
+            "knee-stopped" => Some(Self::KneeStopped),
+            "swa" => Some(Self::Swa),
+            "joint-nll-kl" => Some(Self::JointNllKl),
+            _ => None,
+        }
+    }
+}
+
+/// Stage 2b of `pcnl/RESEARCH_PLAN.md` — which grid the served artifact uses.
+///
+/// The artifact is a declared integer grid, never a floating-point format: a
+/// vendor format's rounding is a property of a kernel, and a gate that closes on
+/// a kernel cannot be re-checked from the record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quantizer {
+    /// Symmetric round-to-nearest, one scale per block (or per tensor at
+    /// `block == 0`).
+    BlockInt,
+    /// Direction quantized per row on a fixed spherical grid, one radius per row.
+    Angular,
+}
+
+impl Quantizer {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::BlockInt => "block-int",
+            Self::Angular => "angular",
+        }
+    }
+
+    pub fn from_label(s: &str) -> Option<Self> {
+        match s {
+            "block-int" => Some(Self::BlockInt),
+            "angular" => Some(Self::Angular),
+            _ => None,
+        }
+    }
+}
+
+/// What a served artifact quantizes. Biases are a rounding-error-sized part of
+/// the byte count but a first-order part of the function, so the choice is
+/// recorded rather than assumed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Injection {
+    /// Weight matrices only; biases stay at `f32`.
+    WeightsOnly,
+    /// Every parameter, weights and biases alike.
+    Full,
+}
+
+impl Injection {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::WeightsOnly => "weights-only",
+            Self::Full => "full",
+        }
+    }
+
+    pub fn from_label(s: &str) -> Option<Self> {
+        match s {
+            "weights-only" => Some(Self::WeightsOnly),
+            "full" => Some(Self::Full),
+            _ => None,
+        }
+    }
+}
+
+/// The serving block: the five fields that decide what a served number is a
+/// measurement *of*.
+///
+/// `radial_restore` records whether the reconstruction's Frobenius norm was put
+/// back to the original after dequantization. In the normalized
+/// (`model::Variant::Cosine`) forward that changes the *served* artifact only
+/// through the gradient scale, but it changes the artifact bytes, so a manifest
+/// that omits it cannot tell the two apart.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Serving {
+    /// Bits per quantized value; `4` and `8` are the declared arms.
+    pub bits: u8,
+    /// Scale block size; `0` is the per-tensor control.
+    pub block: usize,
+    pub quantizer: Quantizer,
+    pub injection: Injection,
+    pub radial_restore: bool,
+}
+
+impl Serving {
+    pub fn new(
+        bits: u8,
+        block: usize,
+        quantizer: Quantizer,
+        injection: Injection,
+        radial_restore: bool,
+    ) -> Self {
+        Self {
+            bits,
+            block,
+            quantizer,
+            injection,
+            radial_restore,
+        }
+    }
+
+    /// Human-readable arm label, e.g. `int4/block32/block-int/weights-only/restore`.
+    pub fn label(&self) -> String {
+        format!(
+            "int{}/block{}/{}/{}/{}",
+            self.bits,
+            self.block,
+            self.quantizer.label(),
+            self.injection.label(),
+            if self.radial_restore {
+                "restore"
+            } else {
+                "discard"
+            }
+        )
+    }
+
+    fn write_identity(&self, h: &mut Fnv) {
+        h.write(b"serving/v1");
+        h.write(&[self.bits]);
+        h.write(&self.block.to_le_bytes());
+        h.write(self.quantizer.label().as_bytes());
+        h.write(self.injection.label().as_bytes());
+        h.write(&[u8::from(self.radial_restore)]);
+    }
+
+    fn to_json(&self) -> String {
+        obj(&[
+            ("bits", self.bits.to_string()),
+            ("block", self.block.to_string()),
+            ("quantizer", q(self.quantizer.label())),
+            ("injection", q(self.injection.label())),
+            ("radial_restore", self.radial_restore.to_string()),
+        ])
+    }
+
+    fn from_json(v: &Json) -> Result<Self, String> {
+        let o = v.as_obj("serving")?;
+        Ok(Self {
+            bits: o.uint("bits")? as u8,
+            block: o.uint("block")? as usize,
+            quantizer: Quantizer::from_label(o.str("quantizer")?)
+                .ok_or_else(|| format!("unknown quantizer {:?}", o.str("quantizer")))?,
+            injection: Injection::from_label(o.str("injection")?)
+                .ok_or_else(|| format!("unknown injection {:?}", o.str("injection")))?,
+            radial_restore: o.bool("radial_restore")?,
+        })
+    }
 }
 
 /// R15.0 — the distillation record: transfer-pool provenance, student shape and
@@ -340,12 +505,17 @@ pub struct DistillManifest {
     pub student_shape: String,
     pub student_params: usize,
     pub mode: StudentMode,
+    /// Stage 2b serving block. `None` is a plain `f32` student — the R15 shape —
+    /// and it is skipped in the JSON rather than written as a default. It *is*
+    /// hashed when present (see `identity`), so a served artifact cannot keep
+    /// its `f32` parent's identity.
+    pub serving: Option<Serving>,
 }
 
 impl DistillManifest {
     /// Bumped when a field is added, so an old identity is never reused for a
     /// new meaning.
-    pub const VERSION: u32 = 1;
+    pub const VERSION: u32 = 2;
 
     pub fn new(
         pool: TransferPool,
@@ -363,7 +533,16 @@ impl DistillManifest {
             student_shape: student_shape.to_string(),
             student_params,
             mode,
+            serving: None,
         }
+    }
+
+    /// Attach the serving block (Stage 2b). Consumes and returns, so a caller
+    /// cannot forget that a served student's identity differs from its `f32`
+    /// parent's.
+    pub fn with_serving(mut self, serving: Serving) -> Self {
+        self.serving = Some(serving);
+        self
     }
 
     /// FNV-1a over the versioned provenance record.
@@ -377,12 +556,18 @@ impl DistillManifest {
         h.write(self.student_shape.as_bytes());
         h.write(&self.student_params.to_le_bytes());
         h.write(self.mode.label().as_bytes());
+        // Appended, never interleaved: a record without a serving block keeps
+        // the pre-Stage-2b byte sequence (modulo its own version byte), so a
+        // v1 record re-read from JSON reproduces its v1 identity exactly.
+        if let Some(serving) = &self.serving {
+            serving.write_identity(&mut h);
+        }
         h.finish()
     }
 
     /// One flat JSON object, same writer as the run manifest.
     pub fn to_json(&self) -> String {
-        obj(&[
+        let mut fields = vec![
             ("version", self.version.to_string()),
             ("pool", q(self.pool.label())),
             ("pool_size", self.pool_size.to_string()),
@@ -390,8 +575,48 @@ impl DistillManifest {
             ("student_shape", q(&self.student_shape)),
             ("student_params", self.student_params.to_string()),
             ("mode", q(self.mode.label())),
-            ("identity", self.identity().to_string()),
-        ])
+        ];
+        if let Some(serving) = &self.serving {
+            fields.push(("serving", serving.to_json()));
+        }
+        fields.push(("identity", self.identity().to_string()));
+        obj(&fields)
+    }
+
+    /// Read a record back, including a **v1** record that has no `serving` key.
+    ///
+    /// The reader takes `version` from the text rather than rewriting it, so a
+    /// re-read v1 record reproduces its v1 identity exactly and cannot be passed
+    /// off as a v2 artifact. An unknown `pool`, `mode`, `quantizer` or
+    /// `injection` label is an error, not a default: a manifest that silently
+    /// maps a new arm onto an old name is worse than no manifest.
+    pub fn from_json(text: &str) -> Result<Self, String> {
+        let v = parse_json(text)?;
+        let o = v.as_obj("manifest")?;
+        let version = o.uint("version")? as u32;
+        if version == 0 || version > Self::VERSION {
+            return Err(format!("manifest version {version} is not readable"));
+        }
+        let pool_label = o.str("pool")?;
+        let pool = TransferPool::from_label(pool_label)
+            .ok_or_else(|| format!("unknown pool {pool_label:?}"))?;
+        let mode_label = o.str("mode")?;
+        let mode = StudentMode::from_label(mode_label)
+            .ok_or_else(|| format!("unknown mode {mode_label:?}"))?;
+        let serving = match o.get("serving") {
+            None | Some(Json::Null) => None,
+            Some(v) => Some(Serving::from_json(v)?),
+        };
+        Ok(Self {
+            version,
+            pool,
+            pool_size: o.uint("pool_size")? as usize,
+            pool_seed: o.uint("pool_seed")?,
+            student_shape: o.str("student_shape")?.to_string(),
+            student_params: o.uint("student_params")? as usize,
+            mode,
+            serving,
+        })
     }
 }
 
@@ -637,6 +862,269 @@ fn opt_usize(v: Option<usize>) -> String {
     v.map(|x| x.to_string()).unwrap_or_else(|| "null".into())
 }
 
+/// The smallest JSON reader that can read this module's own output back.
+///
+/// The writer above is hand-rolled for byte-stability; this reader is its
+/// mirror, existing only so a v1 `DistillManifest` record (no `serving` key)
+/// can be re-read and checked against its recorded identity. It is not a
+/// general JSON library: arrays and nested objects parse, numbers are kept as
+/// their source text so a `u64::MAX` identity round-trips exactly, and anything
+/// malformed is an error rather than a default.
+#[derive(Clone, Debug, PartialEq)]
+enum Json {
+    Null,
+    Bool(bool),
+    Number(String),
+    Str(String),
+    Array(Vec<Json>),
+    Object(Vec<(String, Json)>),
+}
+
+/// A borrowed view of a [`Json::Object`] with the three lookups the manifest
+/// reader needs. A missing key is an error naming the key, never a silent `0`.
+struct JsonObject<'a>(&'a [(String, Json)]);
+
+impl Json {
+    fn as_obj(&self, what: &str) -> Result<JsonObject<'_>, String> {
+        match self {
+            Json::Object(fields) => Ok(JsonObject(fields)),
+            _ => Err(format!("{what} is not a JSON object")),
+        }
+    }
+}
+
+impl JsonObject<'_> {
+    fn get(&self, key: &str) -> Option<&Json> {
+        self.0.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+    }
+
+    fn uint(&self, key: &str) -> Result<u64, String> {
+        match self.get(key) {
+            Some(Json::Number(n)) => n
+                .parse::<u64>()
+                .map_err(|_| format!("{key} is not an unsigned integer: {n:?}")),
+            Some(_) => Err(format!("{key} is not a number")),
+            None => Err(format!("missing key {key:?}")),
+        }
+    }
+
+    fn str(&self, key: &str) -> Result<&str, String> {
+        match self.get(key) {
+            Some(Json::Str(s)) => Ok(s),
+            Some(_) => Err(format!("{key} is not a string")),
+            None => Err(format!("missing key {key:?}")),
+        }
+    }
+
+    fn bool(&self, key: &str) -> Result<bool, String> {
+        match self.get(key) {
+            Some(Json::Bool(b)) => Ok(*b),
+            Some(_) => Err(format!("{key} is not a boolean")),
+            None => Err(format!("missing key {key:?}")),
+        }
+    }
+}
+
+fn parse_json(text: &str) -> Result<Json, String> {
+    let mut p = JsonParser {
+        chars: text.chars().collect(),
+        pos: 0,
+    };
+    let v = p.value()?;
+    p.ws();
+    if p.pos != p.chars.len() {
+        return Err(format!("trailing characters at char {}", p.pos));
+    }
+    Ok(v)
+}
+
+struct JsonParser {
+    chars: Vec<char>,
+    pos: usize,
+}
+
+impl JsonParser {
+    fn ws(&mut self) {
+        while self.pos < self.chars.len() && self.chars[self.pos].is_whitespace() {
+            self.pos += 1;
+        }
+    }
+
+    fn peek(&mut self) -> Result<char, String> {
+        self.ws();
+        self.chars
+            .get(self.pos)
+            .copied()
+            .ok_or_else(|| "unexpected end of JSON".to_string())
+    }
+
+    fn eat(&mut self, want: char) -> Result<(), String> {
+        let c = self.peek()?;
+        if c != want {
+            return Err(format!(
+                "expected {want:?} at char {}, found {c:?}",
+                self.pos
+            ));
+        }
+        self.pos += 1;
+        Ok(())
+    }
+
+    fn value(&mut self) -> Result<Json, String> {
+        match self.peek()? {
+            '{' => self.object(),
+            '[' => self.array(),
+            '"' => Ok(Json::Str(self.string()?)),
+            't' | 'f' => self.boolean(),
+            'n' => {
+                self.literal("null")?;
+                Ok(Json::Null)
+            }
+            c if c == '-' || c.is_ascii_digit() => self.number(),
+            c => Err(format!("unexpected character {c:?} at char {}", self.pos)),
+        }
+    }
+
+    fn literal(&mut self, want: &str) -> Result<(), String> {
+        for w in want.chars() {
+            if self.chars.get(self.pos) != Some(&w) {
+                return Err(format!("expected {want:?} at char {}", self.pos));
+            }
+            self.pos += 1;
+        }
+        Ok(())
+    }
+
+    fn boolean(&mut self) -> Result<Json, String> {
+        if self.chars.get(self.pos) == Some(&'t') {
+            self.literal("true")?;
+            Ok(Json::Bool(true))
+        } else {
+            self.literal("false")?;
+            Ok(Json::Bool(false))
+        }
+    }
+
+    fn number(&mut self) -> Result<Json, String> {
+        let start = self.pos;
+        while self.pos < self.chars.len() {
+            let c = self.chars[self.pos];
+            if c.is_ascii_digit() || matches!(c, '-' | '+' | '.' | 'e' | 'E') {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        if start == self.pos {
+            return Err(format!("expected a number at char {start}"));
+        }
+        Ok(Json::Number(self.chars[start..self.pos].iter().collect()))
+    }
+
+    fn string(&mut self) -> Result<String, String> {
+        self.eat('"')?;
+        let mut out = String::new();
+        loop {
+            let c = *self
+                .chars
+                .get(self.pos)
+                .ok_or_else(|| "unterminated string".to_string())?;
+            self.pos += 1;
+            match c {
+                '"' => return Ok(out),
+                '\\' => {
+                    let e = *self
+                        .chars
+                        .get(self.pos)
+                        .ok_or_else(|| "unterminated escape".to_string())?;
+                    self.pos += 1;
+                    match e {
+                        '"' => out.push('"'),
+                        '\\' => out.push('\\'),
+                        '/' => out.push('/'),
+                        'n' => out.push('\n'),
+                        'r' => out.push('\r'),
+                        't' => out.push('\t'),
+                        'b' => out.push('\u{8}'),
+                        'f' => out.push('\u{c}'),
+                        'u' => {
+                            let hex: String = self
+                                .chars
+                                .get(self.pos..self.pos + 4)
+                                .ok_or_else(|| "short \\u escape".to_string())?
+                                .iter()
+                                .collect();
+                            self.pos += 4;
+                            let code = u32::from_str_radix(&hex, 16)
+                                .map_err(|_| format!("bad \\u escape {hex:?}"))?;
+                            out.push(char::from_u32(code).unwrap_or('\u{fffd}'));
+                        }
+                        other => return Err(format!("unknown escape \\{other}")),
+                    }
+                }
+                c => out.push(c),
+            }
+        }
+    }
+
+    fn object(&mut self) -> Result<Json, String> {
+        self.eat('{')?;
+        let mut fields = Vec::new();
+        if self.peek()? == '}' {
+            self.pos += 1;
+            return Ok(Json::Object(fields));
+        }
+        loop {
+            let key = self.string()?;
+            self.eat(':')?;
+            let val = self.value()?;
+            fields.push((key, val));
+            match self.peek()? {
+                ',' => {
+                    self.pos += 1;
+                }
+                '}' => {
+                    self.pos += 1;
+                    return Ok(Json::Object(fields));
+                }
+                c => {
+                    return Err(format!(
+                        "expected ',' or '}}' at char {}, found {c:?}",
+                        self.pos
+                    ));
+                }
+            }
+        }
+    }
+
+    fn array(&mut self) -> Result<Json, String> {
+        self.eat('[')?;
+        let mut items = Vec::new();
+        if self.peek()? == ']' {
+            self.pos += 1;
+            return Ok(Json::Array(items));
+        }
+        loop {
+            items.push(self.value()?);
+            match self.peek()? {
+                ',' => {
+                    self.pos += 1;
+                }
+                ']' => {
+                    self.pos += 1;
+                    return Ok(Json::Array(items));
+                }
+                c => {
+                    return Err(format!(
+                        "expected ',' or ']' at char {}, found {c:?}",
+                        self.pos
+                    ));
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -837,5 +1325,107 @@ mod tests {
         );
         // A clean or dirty tree are both fine; the flag must agree with the hash.
         assert_eq!(id.dirty_hash.is_some(), id.dirty_files > 0);
+    }
+
+    fn distill(serving: Option<Serving>) -> DistillManifest {
+        let m = DistillManifest::new(
+            TransferPool::Labeled,
+            240,
+            20_261_204,
+            "width-8, 2 layers, ff-16",
+            25_618,
+            StudentMode::PointFit,
+        );
+        match serving {
+            Some(s) => m.with_serving(s),
+            None => m,
+        }
+    }
+
+    #[test]
+    fn serving_block_round_trips_and_moves_the_identity() {
+        let fp32 = distill(None);
+        let served = distill(Some(Serving::new(
+            4,
+            32,
+            Quantizer::BlockInt,
+            Injection::WeightsOnly,
+            true,
+        )));
+        assert_ne!(fp32.identity(), served.identity());
+        assert!(served.to_json().contains("\"serving\""));
+        assert!(!fp32.to_json().contains("\"serving\""));
+        let back = DistillManifest::from_json(&served.to_json()).unwrap();
+        assert_eq!(back, served);
+        assert_eq!(back.identity(), served.identity());
+        assert_eq!(
+            back.serving.as_ref().unwrap().label(),
+            "int4/block32/block-int/weights-only/restore"
+        );
+        // every field is load-bearing: flipping any one moves the identity
+        let base_id = served.identity();
+        for alt in [
+            Serving::new(8, 32, Quantizer::BlockInt, Injection::WeightsOnly, true),
+            Serving::new(4, 128, Quantizer::BlockInt, Injection::WeightsOnly, true),
+            Serving::new(4, 32, Quantizer::Angular, Injection::WeightsOnly, true),
+            Serving::new(4, 32, Quantizer::BlockInt, Injection::Full, true),
+            Serving::new(4, 32, Quantizer::BlockInt, Injection::WeightsOnly, false),
+        ] {
+            assert_ne!(distill(Some(alt)).identity(), base_id);
+        }
+    }
+
+    #[test]
+    fn a_v1_record_without_serving_still_reads_back() {
+        // The pre-Stage-2b shape: version 1, no serving key, identity present.
+        let v1 = distill(None);
+        let mut v1 = v1;
+        v1.version = 1;
+        let text = v1.to_json();
+        assert!(text.contains("\"version\": 1"), "{text}");
+        assert!(!text.contains("serving"), "{text}");
+        let back = DistillManifest::from_json(&text).unwrap();
+        assert_eq!(back.version, 1);
+        assert_eq!(back.serving, None);
+        assert_eq!(back.identity(), v1.identity());
+        // and a fresh v2 f32 record differs from its v1 namesake by version only
+        let v2 = distill(None);
+        assert_eq!(v2.version, DistillManifest::VERSION);
+        assert_ne!(v2.identity(), v1.identity());
+        let back2 = DistillManifest::from_json(&v2.to_json()).unwrap();
+        assert_eq!(back2, v2);
+    }
+
+    #[test]
+    fn unknown_labels_are_errors_not_defaults() {
+        let good = distill(Some(Serving::new(
+            4,
+            32,
+            Quantizer::BlockInt,
+            Injection::WeightsOnly,
+            true,
+        )))
+        .to_json();
+        for bad in [
+            good.replace("block-int", "nvfp4"),
+            good.replace("weights-only", "everything"),
+            good.replace("\"labeled\"", "\"half-labeled\""),
+            good.replace("\"point-fit\"", "\"magic\""),
+        ] {
+            assert!(DistillManifest::from_json(&bad).is_err(), "{bad}");
+        }
+        assert!(DistillManifest::from_json("{not json").is_err());
+        assert!(DistillManifest::from_json("{}").is_err());
+    }
+
+    #[test]
+    fn json_reader_handles_escapes_and_nesting() {
+        let v = parse_json(r#"{"a": [1, true, null, "x\"y\n"], "b": {"c": 18446744073709551615}}"#)
+            .unwrap();
+        let o = v.as_obj("test").unwrap();
+        assert_eq!(o.uint("missing"), Err("missing key \"missing\"".into()));
+        assert!(o.get("a").is_some());
+        let b = o.get("b").unwrap().as_obj("b").unwrap();
+        assert_eq!(b.uint("c").unwrap(), u64::MAX);
     }
 }

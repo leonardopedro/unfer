@@ -3956,6 +3956,55 @@ sign" — is **wrong**: the frozen map was already fit, and the inversion surviv
 recorded cause is the label's coupling to the judge in the item plan, which is the explanation
 the data support.
 
+## Stage 30 — a plan whose label no served model can draw (declared 2026-12-13u)
+
+**Why.** Stage 29 closed Stage 28's confound only halfway: freezing the map did not matter,
+because in the split-row plan the judge's chosen answer is sampled from the **judge's own**
+probabilities over the other members' proposals, and the same probabilities are the map's
+feature. A member's identity therefore enters the label as well as the feature, and serving a
+neighbour's weights can make the feature *more* aligned with the label. This stage builds the
+plan the campaign needs: the favourite is fixed by the row's **true class**, an external rule
+that never reads a member's weights, so no cell can move its own label.
+
+**Scope, stated before the run.** The label is now the correct answer, so this arm does **not**
+measure invariant 13's target (the judge's private favourite). It measures the object a
+fidelity claim needs: whether a served model's own distribution still ranks the truth above
+the distractors. The two readings must not be conflated in any later text.
+
+**Recipe.** Stage 20's `parts=3` members, `MEMBERS = 3`, `MEMBER_STEPS = 300`, and Stage 28's
+five cells (`fp32`, `int8`, `int4`, `int2`, `swap`) built from the same trained weights.
+A **new item plan** replaces the split-row draw. For every row `r` the slate holds `MEMBERS`
+**distinct** classes drawn at random from the `labels = 4` classes with the row's true class
+forced in and the rest taken without replacement from the others; the slate is then shuffled,
+so the true answer's position is uniform. For judge `k` and each candidate `j` the feature is
+`z_j = logit p_k(answer_j)` — the served head's own probability, in log space, which is the
+quantity `Preference` reads. `chosen` is the position of the true class. One map
+(`Preference`, its single slope `b`) is fit on the **fp32 fit rows** of the same construction
+(`600` steps, lr `0.05`) and frozen; every cell is scored with that one map. The per-item loss
+is `-ln` of the frozen map's probability for the true answer's candidate, paired per item
+against `fp32`. Scored items per family: `n_test × MEMBERS = 360 × 3 = 1080`.
+
+**Gates.**
+
+- **G30a (power).** The `swap` cell's paired loss is **higher** than `fp32`'s and by more than
+  `2\,se`. With the label fixed outside the model, a wrong member cannot win by aligning its
+  own probabilities with a choice it helped draw.
+- **G30b (ladder).** The mean paired losses never decrease as damage grows:
+  `int8 ≤ int4 ≤ int2 ≤ swap`.
+- **G30c (the serving question).** `int4`'s paired difference does not pass the stage rule, i.e.
+  the 4-bit cell is not measurably worse on this arm.
+
+**Void clause.** If `G30a` fails, `G30b`/`G30c` are recorded `VOID` and **not** scored.
+
+**Declared prediction, stated before the run.** `G30a` passes: the label no longer comes from
+the served model, so a wrong member's probabilities cannot be more aligned with it. `G30b`
+passes. `G30c` I expect to **fail** (the `int4` difference stays inside `2\,se`), which keeps
+the 4-bit reading and puts it on a measurement that can see damage. If `G30c` instead passes,
+Stages 20–27's 4-bit conclusions must be revised, because this arm can see damage.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/preference_external.ndjson`, rows
+`PREF_EXTERNAL_ROW` (one per family and cell, `15`), `PREF_EXTERNAL_VERDICT`.
+
 ## 5. Campaign: grid, data, comparators, metrics
 
 **Grid (fixed before the first log).**

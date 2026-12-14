@@ -12,7 +12,7 @@
 //! exact `C = I` (the analytic covariance, the `--proposal exact` R13 path).
 //! Every cell reports acceptance, bulk ESS per retained draw, and the
 //! closed-form comparison `acc ≈ exp(−6(1−ρ)d)` / `ESS/step ≈ acc(1−ρ)/2`
-//! quoted in `RESEARCH_PLAN.md`, whose maximum over `ρ` is `1/(12 e d)`.
+//! quoted in `RESEARCH_PCNL.md`, whose maximum over `ρ` is `1/(12 e d)`.
 //!
 //! ```text
 //! cargo run --release -p pcnl --example cn_dimension_sweep -- \
@@ -21,7 +21,7 @@
 //!
 //! This measures the kernel on a controlled Gaussian; it is not a rerun of the
 //! R13 posterior, whose proposal/target mismatch is reported separately in
-//! `pcnl/RESEARCH_PLAN.md`.
+//! `pcnl/RESEARCH_PCNL.md`.
 
 use pcnl::vector_model::{EnergyTarget, ProposalCov, VectorSamplerConfig, run_chain_with_proposal};
 

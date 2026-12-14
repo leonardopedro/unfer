@@ -21,7 +21,7 @@
 //! (`--pilot-inflate`, default 2.0, at `--pilot-rho`, default 0.9999).  The
 //! target is unchanged and every production chain is exact MH for its given
 //! covariance.  The pilot does not remove the CN kernel's dimension wall; see
-//! `RESEARCH_PLAN.md`.
+//! `RESEARCH_PCNL.md`.
 //!
 //! The readout conditional is exactly linear-Gaussian, so `--proposal exact`
 //! uses the analytic posterior covariance as the CN proposal and `--init exact`

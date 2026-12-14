@@ -161,6 +161,16 @@ fn sample(rng: &mut impl rand::Rng, p: &[f64]) -> usize {
     p.len().saturating_sub(1)
 }
 
+/// Stage 30: one index uniformly at random from `0..n`. Uses the same generator as
+/// `sample`, so no extra trait is needed in the caller.
+fn uniform_pick(rng: &mut impl rand::Rng, n: usize) -> usize {
+    if n == 0 {
+        return 0;
+    }
+    let u: f64 = rng.random::<f64>();
+    ((u * n as f64) as usize).min(n - 1)
+}
+
 /// Stage 11's feature: the mean probability that the members other than the judge
 /// give an answer, as a logit. The judge's own number is never read.
 fn peer_support(probs: &[Vec<Vec<f64>>], judge: usize, row: usize, answer: usize) -> f64 {
@@ -502,6 +512,11 @@ struct FamilyReading {
     // items, in the same order. Each vector holds one loss per scored test slot.
     frozen: Vec<(&'static str, Vec<f64>)>,
     frozen_aligned: bool,
+    // Stage 30 (declared 2026-12-13u): the same five cells under one frozen map, on a plan whose
+    // favourite is the row's true class — an external rule that reads no member weight.
+    external: Vec<(&'static str, Vec<f64>)>,
+    external_aligned: bool,
+    external_map_b: f64,
     // Stage 17's premise: each member's accuracy on the third of the fit rows it trained on.
     strong_own: Vec<f64>,
 }
@@ -1740,6 +1755,101 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         let aligned = n0 > 0 && out.iter().all(|(_, v)| v.len() == n0);
         (out, aligned)
     };
+    // Stage 30 (declared 2026-12-13u): a plan whose favourite is the row's true class. The
+    // label is `y[r]`, fixed by the data, so no served cell can draw or move its own label;
+    // Stage 28 and 29 fail exactly because the split-row plan let it. Slates hold `MEMBERS`
+    // distinct classes with the true one forced in, shuffled so its position is uniform. One
+    // map is fit on the fp32 fit rows and frozen for every cell.
+    let (external, external_aligned, external_map_b) = {
+        let raw = split_thetas()?;
+        let fp = serve(&raw, 0, false).0;
+        let probs_of = |thetas: &[Vec<f32>], x: &[f32], n: usize| -> Vec<Vec<Vec<f64>>> {
+            thetas
+                .iter()
+                .map(|t| head.proba_rows(t, x, n).expect("external probs"))
+                .collect()
+        };
+        // One slate per row: the true class plus `MEMBERS − 1` distinct other classes, then a
+        // shuffle, so the true answer's position is uniform over the candidates.
+        let slates_of = |truth: &[u32], rows: usize, rng: &mut rand::rngs::StdRng| {
+            (0..rows)
+                .map(|r| {
+                    let mut out: Vec<usize> = vec![truth[r] as usize];
+                    let mut pool: Vec<usize> = (0..labels)
+                        .filter(|c| *c != truth[r] as usize)
+                        .collect();
+                    for _ in 0..MEMBERS.saturating_sub(1) {
+                        if pool.is_empty() {
+                            break;
+                        }
+                        let pick = uniform_pick(rng, pool.len());
+                        out.push(pool.swap_remove(pick));
+                    }
+                    for i in (1..out.len()).rev() {
+                        let j = uniform_pick(rng, i + 1);
+                        out.swap(i, j);
+                    }
+                    out
+                })
+                .collect::<Vec<Vec<usize>>>()
+        };
+        let mut rng = rand::rngs::StdRng::seed_from_u64(family ^ 0x3030);
+        let fit_slates = slates_of(y_fit, n_fit, &mut rng);
+        let test_slates = slates_of(y_test, n_test, &mut rng);
+        // The judge's own probability of each candidate, in log space; `chosen` is where the
+        // true class sits in the slate.
+        let items_for = |probs: &Vec<Vec<Vec<f64>>>,
+                         slates: &[Vec<usize>],
+                         truth: &[u32]|
+         -> Vec<PreferenceItem> {
+            let mut out: Vec<PreferenceItem> = Vec::with_capacity(slates.len() * MEMBERS);
+            for (r, ans) in slates.iter().enumerate() {
+                let chosen = ans
+                    .iter()
+                    .position(|a| *a == truth[r] as usize)
+                    .unwrap_or(0);
+                for k in 0..MEMBERS {
+                    let z: Vec<f64> = ans
+                        .iter()
+                        .map(|a| safe_logit(probs[k][r][*a]))
+                        .collect();
+                    out.push((z, chosen));
+                }
+            }
+            out
+        };
+        let fp_fit = probs_of(&fp, x_fit, n_fit);
+        let mut frozen_map = Preference::new();
+        frozen_map.fit(&items_for(&fp_fit, &fit_slates, y_fit), 600, 0.05);
+        let swapped: Vec<Vec<f32>> = raw
+            .iter()
+            .enumerate()
+            .map(|(j, _)| raw[(j + 1) % MEMBERS].clone())
+            .collect();
+        let cells: [(&'static str, Vec<Vec<f32>>); 5] = [
+            ("fp32", fp.clone()),
+            ("int8", serve(&raw, 8, false).0),
+            ("int4", serve(&raw, 4, false).0),
+            ("int2", serve(&raw, 2, false).0),
+            ("swap", swapped),
+        ];
+        let mut out: Vec<(&'static str, Vec<f64>)> = Vec::with_capacity(cells.len());
+        for (label, thetas) in cells {
+            let p_test = probs_of(&thetas, x_test, n_test);
+            let items = items_for(&p_test, &test_slates, y_test);
+            let losses = items
+                .iter()
+                .map(|(z, chosen)| {
+                    let p = frozen_map.prob(z);
+                    -p.get(*chosen).copied().unwrap_or(0.0).max(1e-12).ln()
+                })
+                .collect::<Vec<f64>>();
+            out.push((label, losses));
+        }
+        let n0 = out.first().map(|(_, v)| v.len()).unwrap_or(0);
+        let aligned = n0 > 0 && out.iter().all(|(_, v)| v.len() == n0);
+        (out, aligned, frozen_map.b)
+    };
     // Stage 23 (declared 2026-12-13n): one student per teacher set, both scored against the
     // fp32 teacher ensemble. The student sees sampled labels from the teacher mean, so the
     // served weights reach it only through what the teachers propose.
@@ -2296,6 +2406,9 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         damage,
         frozen,
         frozen_aligned,
+        external,
+        external_aligned,
+        external_map_b,
         students,
         teacher_js,
         distill_sweep,
@@ -4152,6 +4265,54 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // Stage 30 (declared 2026-12-13u): the external-label plan. `G30a` asks whether a wrong
+    // model now costs, `G30b` orders the ladder, `G30c` asks whether int4 still escapes 2 se.
+    const EXTERNAL_LABELS: [&str; 5] = ["fp32", "int8", "int4", "int2", "swap"];
+    let ex_aligned = readings
+        .iter()
+        .all(|r| r.external_aligned && r.external.len() == 5);
+    let mut ex_loss: Vec<Vec<f64>> = vec![Vec::new(); 5];
+    let mut ex_diff: Vec<Vec<f64>> = vec![Vec::new(); 5];
+    if ex_aligned {
+        for r in &readings {
+            for (i, (_, losses)) in r.external.iter().enumerate() {
+                ex_loss[i].push(lmean(losses));
+                if i > 0 {
+                    ex_diff[i].extend(
+                        losses
+                            .iter()
+                            .zip(&r.external[0].1)
+                            .map(|(a, b)| a - b),
+                    );
+                }
+            }
+        }
+    }
+    let ex_void = !ex_aligned;
+    let ex_se: Vec<(f64, f64)> = ex_diff
+        .iter()
+        .map(|v| if v.is_empty() { (0.0, 0.0) } else { mean_se(v) })
+        .collect();
+    let g30a = gate(ex_se[4], ex_void);
+    let g30b = g30a && (2..5).all(|i| ex_se[i - 1].0 <= ex_se[i].0);
+    let g30c = g30a && !gate(ex_se[2], ex_void);
+    println!(
+        "  Stage 30 external label: G30a {} G30b {} G30c {}",
+        if ex_void { "VOID" } else { pass(g30a) },
+        if ex_void || !g30a { "VOID" } else { pass(g30b) },
+        if ex_void || !g30a { "VOID" } else { pass(g30c) }
+    );
+    if ex_aligned {
+        for (i, label) in EXTERNAL_LABELS.iter().enumerate() {
+            println!(
+                "    {label}: external loss {:.6}, diff {:.6}±{:.6}",
+                mean_se(&ex_loss[i]).0,
+                ex_se[i].0,
+                ex_se[i].1
+            );
+        }
+    }
+
     // Stage 7j: the curve, with its two gates recomputed from the per-family rows.
     let mut g9p = true;
     let mut g9q = true;
@@ -5377,6 +5538,57 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     writeln!(ffz, "{verdict_frozen}")?;
     println!("wrote logs/pcnl_hap_gates/preference_frozen.ndjson");
+
+    // Stage 30 keeps its own log.
+    let mut fex = File::create("logs/pcnl_hap_gates/preference_external.ndjson")?;
+    for r in &readings {
+        for (j, (label, losses)) in r.external.iter().enumerate() {
+            let d: Vec<f64> = losses
+                .iter()
+                .zip(&r.external[0].1)
+                .map(|(a, b)| a - b)
+                .collect();
+            let ds = mean_se(&d);
+            let row = serde_json::json!({
+                "kind": "PREF_EXTERNAL_ROW",
+                "family": r.family,
+                "members": MEMBERS,
+                "cell": *label,
+                "bits": if *label == "swap" { 0 } else { [0u8, 8, 4, 2, 0][j] },
+                "swap": *label == "swap",
+                "label": "true-class",
+                "mean_external_loss": mean_se(losses).0,
+                "paired_loss_diff": ds.0,
+                "paired_loss_se": ds.1,
+                "scored_items": losses.len(),
+                "map_b": r.external_map_b,
+                "aligned": r.external_aligned,
+                "uniform_nll": (MEMBERS as f64 - 1.0).ln(),
+            });
+            writeln!(fex, "{row}")?;
+        }
+    }
+    let verdict_external = serde_json::json!({
+        "kind": "PREF_EXTERNAL_VERDICT",
+        "members": MEMBERS,
+        "cells": EXTERNAL_LABELS,
+        "label": "true-class",
+        "void": ex_void,
+        "g30a": g30a,
+        "g30b": g30b,
+        "g30c": g30c,
+        "g30b_void": ex_void || !g30a,
+        "g30c_void": ex_void || !g30a,
+        "mean_external_loss": ex_loss.iter().map(|v| mean_se(v).0).collect::<Vec<f64>>(),
+        "paired_loss_diff": ex_se.iter().map(|v| v.0).collect::<Vec<f64>>(),
+        "paired_loss_se": ex_se.iter().map(|v| v.1).collect::<Vec<f64>>(),
+        "map_b": readings.iter().map(|r| r.external_map_b).collect::<Vec<f64>>(),
+        "scored_items": ex_diff.first().map(|v| v.len()).unwrap_or(0),
+        "uniform_nll": (MEMBERS as f64 - 1.0).ln(),
+        "wall_seconds": started.elapsed().as_secs_f64(),
+    });
+    writeln!(fex, "{verdict_external}")?;
+    println!("wrote logs/pcnl_hap_gates/preference_external.ndjson");
     Ok(())
 }
 

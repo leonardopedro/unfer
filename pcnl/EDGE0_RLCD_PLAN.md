@@ -3,7 +3,7 @@
 > **Status: RETIRED (2026-11-25); scheduled for full removal (2026-12-04).**
 > 1. **RLCD is discontinued** and is no longer part of `pcnl`. Per user direction
 >    (2026-12-04), full code, example, test, and CI-gate removal of RLCD/Edge0 is
->    scheduled in `R15.6` of [RESEARCH_PLAN.md](RESEARCH_PLAN.md); this file
+>    scheduled in `R15.6` of [RESEARCH_PCNL.md](RESEARCH_PCNL.md); this file
 >    remains solely as an archived historical record.
 > 2. **Historical record (2026-11-15..16):** Mechanics E0–E5 were implemented in
 >    `src/edge0_{world,model,rlcd,campaign,potential}.rs` and tested in
@@ -11,7 +11,7 @@
 >    was executed and recorded in [PCNL_STATUS.md](../docs/PCNL_STATUS.md) (where
 >    RLCD slightly trailed the supervised CE+Brier comparator at `+0.00223 ± 0.00184`
 >    Brier excess).
-> 3. **Active replacement:** See **R15** (`R15.0–R15.6`) in [RESEARCH_PLAN.md](RESEARCH_PLAN.md)
+> 3. **Active replacement:** See **R15** (`R15.0–R15.6`) in [RESEARCH_PCNL.md](RESEARCH_PCNL.md)
 >    for the single unified active work order (continuing the executed R14/`P0–P7`
 >    satisficing ensemble, SWA, and distillation pipeline; standard transformer RL only).
 
@@ -24,7 +24,7 @@ numerical test or Lean compilation is claimed here. **RLCD is required**, includ
 reinforcement-learning update of a stochastic decision policy. Supervised training is
 an optional warm start and a mandatory comparator, not a replacement for that update.
 
-This is R9 of [RESEARCH_PLAN.md](RESEARCH_PLAN.md), executed through E0–E7 of
+This is R9 of [RESEARCH_PCNL.md](RESEARCH_PCNL.md), executed through E0–E7 of
 [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md). R8/D0–D7 still govern sampler certificates.
 The stopped R7 DT arm retains its results; this track tests a new architecture, task and
 training hypothesis under a separate budget.

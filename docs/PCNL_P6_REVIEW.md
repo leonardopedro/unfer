@@ -27,7 +27,7 @@ promotion = blocked
 | P5 RL | `logs/pcnl_r14_gates/rl_campaign.log`, `rl_multiseed.log` | **executed on the synthetic 48-transition corpus**, not RLCD/Edge0 |
 
 The declared P1–P5 completion condition in
-[`../pcnl/RESEARCH_PLAN.md`](../pcnl/RESEARCH_PLAN.md) (full splits, all
+[`../pcnl/RESEARCH_PCNL.md`](../pcnl/RESEARCH_PCNL.md) (full splits, all
 matched-compute comparators, ID/OOD/continual endpoints, serving evidence)
 is **not** met.  Therefore:
 
