@@ -2694,6 +2694,13 @@ unscored. No threshold changed. Stage 28's stated mechanism ("a scalar map is fr
 either slope sign") is withdrawn as wrong: the frozen map was already fit and the inversion
 survived it, so the recorded cause is the label's coupling to the judge in the item plan.
 
+**Declared deviation, Stage 30 (12-13u).** (xxxi) The prediction failed in its first half:
+`G30a` FAIL at `2.06×10^{-19}±0.0194`, so `G30b`/`G30c` are void and unscored. No threshold
+changed. Stage 30's cause is new: the item set is closed under a permutation of the member
+index, and the pairing compares items in an order that permutation changes. The label half
+of the construction is sound — this arm sees `int2` damage — and the judge index is the
+coordinate the permutation moves.
+
 **Regression fixed, Stage 25 (recorded 12-13t).** Stage 25 declared `sw_void` for its own void
 flag, colliding with Stage 18's per-budget vector of the same name, so the Stage 18 strength log
 wrote the wrong `void` field from Stage 25 onward. The flag is now `soft_void`; Stage 18's log
@@ -3982,7 +3989,14 @@ quantity `Preference` reads. `chosen` is the position of the true class. One map
 (`Preference`, its single slope `b`) is fit on the **fp32 fit rows** of the same construction
 (`600` steps, lr `0.05`) and frozen; every cell is scored with that one map. The per-item loss
 is `-ln` of the frozen map's probability for the true answer's candidate, paired per item
-against `fp32`. Scored items per family: `n_test × MEMBERS = 360 × 3 = 1080`.
+against `fp32`. Scored items per family: `n_test × MEMBERS = 120 × 3 = 360`.
+
+**Logged fields, corrected before the results are read.** The verdict row's
+`scored_items` is `0`. The code read the first cell's difference vector, and that vector is
+empty by design, because the reference cell carries no difference. The per-family rows carry
+the true count (`360`), and this correction changes no loss, no difference and no gate.
+Remaining unscored tails of the declaration, kept on the record: no variance is printed for
+the mean losses, and `G30b`'s ladder reads point estimates only, as declared.
 
 **Gates.**
 
@@ -4004,6 +4018,53 @@ Stages 20–27's 4-bit conclusions must be revised, because this arm can see dam
 
 **Declared fields.** Log `logs/pcnl_hap_gates/preference_external.ndjson`, rows
 `PREF_EXTERNAL_ROW` (one per family and cell, `15`), `PREF_EXTERNAL_VERDICT`.
+
+### Stage 30 run (2026-12-13u)
+
+Ran as declared. Log `logs/pcnl_hap_gates/preference_external.ndjson` (`15`
+`PREF_EXTERNAL_ROW`, `1` `PREF_EXTERNAL_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G30a (power) | **FAIL** | The `swap` difference is `2.06×10^{-19}±0.0194` — not higher than `fp32`'s at all, and nowhere near `2\,se` |
+| G30b (ladder) | **VOID** | Void by the declared clause; not scored |
+| G30c (the serving question) | **VOID** | Void by the declared clause; not scored |
+
+| cell | external loss | paired difference vs `fp32` |
+|---|---|---|
+| `fp32` | `0.229313` | `0` (reference) |
+| `int8` | `0.229261` | `−0.000052±0.000044` |
+| `int4` | `0.230502` | `+0.001189±0.000796` |
+| `int2` | `0.253976` | `+0.024663±0.007747` |
+| `swap` | `0.229313` | `+2.06×10^{-19}±0.019443` |
+
+The frozen map's slope is `0.3145`/`0.3163`/`0.3099` by family, and `int8`, `int4`, `int2`
+behave: a wrong set of weights costs `+0.0012`, `+0.0247` nats for `int4` and `int2`.
+
+**The control still does not move, because the item set is closed under swapping the members.**
+In this plan every judge `k` scores **every** candidate with its own probabilities, so the
+swap cell's item set is the same multiset of losses as `fp32`'s, permuted. The mean
+ difference is therefore exactly `0` (`2×10^{-19}` is round-off), while the per-item
+ `se` is `0.0194` because the pairing does **not** line matched items up. The gate as
+declared compares losses in a fixed order, and that order pairs judge `k`'s wrong-model
+losses with judge `k`'s right-model losses. So `G30a`'s failure is a pairing artifact:
+the label half of the construction is now sound (the arm **does** see `int2` damage at
+`+0.0247±0.0077`, and `int4` at `+0.00119±0.00080`, values that were invisible on the
+split-row plan), but the judge index is exactly the coordinate its permutation moves.
+
+**What would close it.** A construction in which the member index is not a degree of
+freedom: score each item by a **pooled** feature, so that relabelling the members leaves
+the loss unchanged and the swap moves the loss rather than the pairing. That is a new
+construction, **not** part of this stage, and it is not declared here.
+
+**Declared deviation (xxxi).** The prediction (`G30a` passes because the label no longer
+comes from the served model; `G30b` passes; `G30c` fails at inside `2\,se`) was falsified
+in its first half: `G30a` fails, so `G30b`/`G30c` are void by the declared clause and
+unscored. The recorded cause is new and replaces the Stage 29 reading's reach: the split-row
+plan's label coupling is gone, but the item set is now closed under a permutation of the
+member index, and the paired difference compares items in an order that permutation
+changes. The `int4` number is kept **only** as a reading
+(`+0.001189±0.000796`, `1.49\,se`, inside `2\,se`), not as a verdict, per the void clause.
 
 ## 5. Campaign: grid, data, comparators, metrics
 
@@ -4209,6 +4270,15 @@ is sampled from the judge's own probabilities over the slate, so a member's iden
 label as well as the feature. The split-row preference arm therefore cannot certify served-model
 fidelity, and the `4`-bit nulls of Stages 20–27 are statements about that arm, not evidence of
 preserved information — deviation (xxx).
+
+**Stage 30 (2026-12-13u) — a label no served model can draw.** Declared before its run. The
+favourite is the row's true class; the plan never reads a member weight, so Stage 29's label
+coupling is gone. `G30a` still FAILs, now at exactly `2.06×10^{-19}±0.0194`, and `G30b`/`G30c`
+are void: every judge scores every candidate, so the item set is closed under a swap of the
+member index, and the paired order does not line the matched items up. The arm now **does**
+see `int2` damage (`+0.024663±0.007747`) and `int4` (`+0.001189±0.000796`); both are readings
+only, void as verdicts — deviation (xxxi). A construction that pools over the member index
+is not declared here.
 
 **Stage 28 (2026-12-13s) — does the served arm have power?** Declared before its run. A five-cell
 damage ladder (`fp32`, `int8`, `int4`, `int2`, `swap`) on one shared plan. `G28a` FAIL: `swap`
@@ -4434,7 +4504,7 @@ row |
 | `src/evaluate.rs` (`Preference`) | Stage 9's preference evaluator: a conditional logit over candidate answers with one identifiable parameter, `8` bytes | **done** (2026-12-12x) — 8 unit tests, including the divergence on deterministic choices that forced sampled favourites |
 | `src/evaluate.rs` (`IdentityPreference`) | Stage 10's two-feature conditional logit (proposer logit + answer identity), `16` bytes, same `b` domain as `Preference` | **done but degenerate** (2026-12-13b) — 5 unit tests; the declared identity feature is constant on a balanced label set, so `c` stayed `0` and the arm is void in substance (deviation xiv) |
 | `src/evaluate.rs` (`auc`) | the review gate's ranking measure, with six unit tests | **done** (2026-12-12v) — `evaluate::auc`; the first draft counted the negative class once per positive row and the tests caught it |
-| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n/12-13o/12-13p/12-13q/12-13r/12-13s/12-13t) — 30 tests pass; all `796` rows in `37` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), Stage 24's `g24a`–`g24c` (the rise of `jsd` with the budget is read from the per-budget rows, and the paired error is recomputed for each budget), Stage 25's `g25a`–`g25c` and Stage 26's `g26a`–`g26c` (the void flag must equal the premise's negation, and a void stage carries no scored verdict), Stage 27's `g27a`–`g27c` (the cost ratio is recomputed from the two `bits_per_value` fields, and the paired difference from the per-family rows), Stages 28 and 29's `g28a`–`g29c` (a void gate is unscored exactly when its premise failed, and the swap's sign is read from the stored means), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
+| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n/12-13o/12-13p/12-13q/12-13r/12-13s/12-13t/12-13u) — 31 tests pass; all `812` rows in `38` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), Stage 24's `g24a`–`g24c` (the rise of `jsd` with the budget is read from the per-budget rows, and the paired error is recomputed for each budget), Stage 25's `g25a`–`g25c` and Stage 26's `g26a`–`g26c` (the void flag must equal the premise's negation, and a void stage carries no scored verdict), Stage 27's `g27a`–`g27c` (the cost ratio is recomputed from the two `bits_per_value` fields, and the paired difference from the per-family rows), Stages 28 and 29's `g28a`–`g29c` (a void gate is unscored exactly when its premise failed, and the swap's sign is read from the stored means), Stage 30's `g30a`–`g30c` (the swap's difference is zero to `1e-12`, and the `int2` damage the arm now sees is read from its own rows), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
 | `tests/quantization_gates.rs` | per-matrix radial invariance (normalized vs standard), the $\rho$ range, the gauge spread, and the grid round-trip | **done** — G3b(a), the $1/\lVert W\rVert$ law and the radial-free property; the $\rho$-range and gauge-spread clauses need a multi-gauge run, which is `adapters::tests` for the *pair* and not for a served artifact |
 
 ---

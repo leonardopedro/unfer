@@ -2029,3 +2029,69 @@ fn stage_29_frozen_map_verdicts_replay() {
         close(name, "frozen loss", loss[i], loss_mean);
     }
 }
+
+#[test]
+fn stage_30_external_label_verdicts_replay() {
+    // Stage 30 fixes the label by the row's true class, so no served cell draws its own
+    // label. G30a is the power gate, G30b the ladder, G30c the int4 question; the void
+    // clause voids the last two when the power gate fails. The recorded reading is that
+    // G30a FAILS at exactly zero: every judge scores every candidate, so the item set is
+    // closed under a swap of the member index and the paired order does not line the
+    // matched items up. `int2` damage IS visible on this arm.
+    let name = "preference_external.ndjson";
+    let all = rows(name);
+    let cells: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_EXTERNAL_ROW")
+        .cloned()
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_EXTERNAL_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    assert_eq!(cells.len(), 15, "{name}: three families and five cells");
+    let read = |key: &str| -> Vec<f64> {
+        v.get(key)
+            .and_then(Value::as_array)
+            .expect("array")
+            .iter()
+            .map(|x| x.as_f64().expect("number"))
+            .collect()
+    };
+    let loss = read("mean_external_loss");
+    let diff = read("paired_loss_diff");
+    let se = read("paired_loss_se");
+    assert_eq!(loss.len(), 5, "{name}: five cells");
+    assert_eq!(diff[0], 0.0, "{name}: the reference difference is zero");
+    // The swap cannot be detected: the difference is zero to round-off.
+    assert!(diff[4].abs() < 1e-12, "{name}: swap diff {}", diff[4]);
+    assert_eq!(
+        boolean(&v, "g30a"),
+        diff[4] > 0.0 && diff[4] > 2.0 * se[4],
+        "{name}: g30a is the stage rule"
+    );
+    assert!(!boolean(&v, "g30a"), "{name}: the recorded power gate fails");
+    assert!(boolean(&v, "g30b_void"), "{name}: g30b is void");
+    assert!(boolean(&v, "g30c_void"), "{name}: g30c is void");
+    assert!(!boolean(&v, "g30b"), "{name}: a void gate is unscored");
+    assert!(!boolean(&v, "g30c"), "{name}: a void gate is unscored");
+    // The quantization damage IS seen on this arm, unlike the split-row plan.
+    assert!(diff[3] > 2.0 * se[3], "{name}: int2 is visible at 2 se");
+    assert!(diff[2].abs() < 2.0 * se[2], "{name}: int4 stays inside 2 se");
+    // Every row is aligned, and the per-family rows agree with the verdict.
+    for r in &cells {
+        assert!(boolean(r, "aligned"), "{name}: aligned item sets");
+        assert_eq!(num(r, "scored_items"), 360.0, "{name}: 360 items per family");
+    }
+    for (i, label) in ["fp32", "int8", "int4", "int2", "swap"].iter().enumerate() {
+        let sub: Vec<&Value> = cells
+            .iter()
+            .filter(|r| r.get("cell").and_then(Value::as_str) == Some(*label))
+            .collect();
+        assert_eq!(sub.len(), 3, "{name}: three families for {label}");
+        let loss_mean = sub.iter().map(|r| num(r, "mean_external_loss")).sum::<f64>() / 3.0;
+        close(name, "external loss", loss[i], loss_mean);
+    }
+}
