@@ -27,8 +27,9 @@
 //! growing; Stage 39 adds the left end, `128`, on the same arm; Stage 40 adds `512`, to see
 //! whether the growth stops; Stage 41 repeats `160` and `256` on the AG News fixture; Stage
 //! 42 brackets the crossing below `128` with `96` and `64`, and Stage 43 goes below `64` with
-//! `48` and `32`, Stage 44 re-runs the `128` dip on two other base seeds, and Stage 45 does the
-//! same for the `512` turnover. The reading is in `docs/PCNL_ADAPTER_SITE.md`.
+//! `48` and `32`, Stage 44 re-runs the `128` dip on two other base seeds, Stage 45 does the
+//! same for the `512` turnover, and Stage 46 takes `32` and `48` onto those seeds. The reading
+//! is in `docs/PCNL_ADAPTER_SITE.md`.
 //!
 //! ```text
 //! cargo run --offline -p pcnl --example adapter_site              # stage 35
@@ -36,6 +37,7 @@
 //! cargo run --offline -p pcnl --example adapter_site -- 36 37 38
 //! cargo run --offline -p pcnl --example adapter_site -- 39 40 41
 //! cargo run --offline -p pcnl --example adapter_site -- 42 43 44 45
+//! cargo run --offline -p pcnl --example adapter_site -- 46
 //! ```
 
 use std::time::Instant;
@@ -1008,6 +1010,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "SITE_TURNOVER_ROW",
                 "SITE_TURNOVER_BASE_ROW",
                 "SITE_TURNOVER_VERDICT",
+                &table,
+                &table,
+                &base_fit,
+                true,
+            )?;
+        }
+    }
+    if stages.contains(&46) {
+        // Stage 46 (declared 2026-12-14p): is the crossing's lower bound base-specific?
+        for seed in [3301u64, 4401] {
+            let base_fit = table.train_subset(30, seed)?;
+            run_arm_strong_seeded(
+                46,
+                DEPLOYED_BASE_STEPS,
+                seed,
+                &[32, 48],
+                "logs/pcnl_hap_gates/stage46_site_floor_reseed.ndjson",
+                "SITE_FLOOR_ROW",
+                "SITE_FLOOR_BASE_ROW",
+                "SITE_FLOOR_VERDICT",
                 &table,
                 &table,
                 &base_fit,
