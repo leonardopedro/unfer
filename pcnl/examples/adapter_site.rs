@@ -27,14 +27,15 @@
 //! growing; Stage 39 adds the left end, `128`, on the same arm; Stage 40 adds `512`, to see
 //! whether the growth stops; Stage 41 repeats `160` and `256` on the AG News fixture; Stage
 //! 42 brackets the crossing below `128` with `96` and `64`, and Stage 43 goes below `64` with
-//! `48` and `32`. The reading is in `docs/PCNL_ADAPTER_SITE.md`.
+//! `48` and `32`, and Stage 44 re-runs the `128` dip on two other base seeds. The reading is
+//! in `docs/PCNL_ADAPTER_SITE.md`.
 //!
 //! ```text
 //! cargo run --offline -p pcnl --example adapter_site              # stage 35
 //! cargo run --offline -p pcnl --example adapter_site -- 33 34     # earlier stages
 //! cargo run --offline -p pcnl --example adapter_site -- 36 37 38
 //! cargo run --offline -p pcnl --example adapter_site -- 39 40 41
-//! cargo run --offline -p pcnl --example adapter_site -- 42 43
+//! cargo run --offline -p pcnl --example adapter_site -- 42 43 44
 //! ```
 
 use std::time::Instant;
@@ -615,6 +616,7 @@ fn run_arm(
 /// the same table for both; Stage 36 passes a stratified half for `base_fit`.
 /// A void width skips member training when `skip_void` is set, and then writes
 /// one `*_BASE_ROW` in place of the nine arm rows.
+#[allow(clippy::too_many_arguments)]
 fn run_arm_strong(
     stage: u32,
     base_steps: usize,
@@ -628,9 +630,45 @@ fn run_arm_strong(
     base_fit: &EmbeddingTable,
     skip_void: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    run_arm_strong_seeded(
+        stage,
+        base_steps,
+        BASE_SEED,
+        widths,
+        log,
+        row_kind,
+        base_row_kind,
+        verdict_kind,
+        table,
+        fit,
+        base_fit,
+        skip_void,
+    )
+}
+
+/// The same arm with an explicit base seed. Stage 44 uses this to check whether a
+/// cell is a property of the width or an accident of one base: the seed drives the
+/// base init and training order, and `main` also uses it for `train_subset`.
+#[allow(clippy::too_many_arguments)]
+fn run_arm_strong_seeded(
+    stage: u32,
+    base_steps: usize,
+    base_seed: u64,
+    widths: &[usize],
+    log: &str,
+    row_kind: &str,
+    base_row_kind: &str,
+    verdict_kind: &str,
+    table: &EmbeddingTable,
+    fit: &EmbeddingTable,
+    base_fit: &EmbeddingTable,
+    skip_void: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     let started = Instant::now();
     std::fs::create_dir_all("logs/pcnl_hap_gates")?;
-    std::fs::write(log, "")?;
+    if base_seed == BASE_SEED {
+        std::fs::write(log, "")?;
+    }
     let n_base = base_fit.n_train();
     let fit_x = fit.x(Split::Train).to_vec();
     let fit_y = fit.y(Split::Train).to_vec();
@@ -639,7 +677,7 @@ fn run_arm_strong(
     let test_y = table.y(Split::Test).to_vec();
     let n_test = test_y.len();
     println!(
-        "\n=== stage {stage}: base_steps {base_steps} | base rows {n_base} | fit {n_fit} / test {n_test} | widths {widths:?} ==="
+        "\n=== stage {stage}: base_steps {base_steps} | base seed {base_seed} | base rows {n_base} | fit {n_fit} / test {n_test} | widths {widths:?} ==="
     );
 
     let mut diffs_a: Vec<Vec<f64>> = Vec::new();
@@ -651,7 +689,7 @@ fn run_arm_strong(
     for &h in widths {
         let head = MlpHeadPotential::new_with_loss(fit, &[h], LossKind::Nll)?;
         let base_head = MlpHeadPotential::new_with_loss(base_fit, &[h], LossKind::Nll)?;
-        let theta = train_base(&base_head, base_head.flat_size(), BASE_SEED, base_steps);
+        let theta = train_base(&base_head, base_head.flat_size(), base_seed, base_steps);
         let base = Base::from_flat(&theta, &head.layers());
 
         // Headroom: the frozen base's accuracy on the rows the members fit.
@@ -675,7 +713,8 @@ fn run_arm_strong(
                 log,
                 &json!({
                     "kind": base_row_kind, "stage": stage, "width": h, "site": "base_only",
-                    "base_steps": base_steps, "base_rows": n_base, "fit_rows": n_fit,
+                    "base_steps": base_steps, "base_seed": base_seed,
+                    "base_rows": n_base, "fit_rows": n_fit,
                     "base_fit_acc": base_acc, "base_fit_nll": base_nll,
                 }),
             )?;
@@ -720,7 +759,7 @@ fn run_arm_strong(
                     log,
                     &json!({
                         "kind": row_kind, "stage": stage, "width": h, "site": site.label(),
-                        "family": family, "base_steps": base_steps,
+                        "family": family, "base_steps": base_steps, "base_seed": base_seed,
                         "base_rows": n_base, "fit_rows": n_fit,
                         "base_fit_acc": base_acc, "base_fit_nll": base_nll,
                         "ens_nll": ens_nll, "ens_acc": ens_acc, "member_nll": member_nll,
@@ -784,6 +823,7 @@ fn run_arm_strong(
         log,
         &json!({
             "kind": verdict_kind, "stage": stage, "base_steps": base_steps,
+            "base_seed": base_seed,
             "base_rows": n_base, "fit_rows": n_fit, "tol": G1_TOL, "all_void": all_void,
             "void": widths.iter().zip(&void).map(|(h, v)| json!({"width": h, "void": v})).collect::<Vec<_>>(),
             "a": ga, "b": gb, "c": gc,
@@ -934,6 +974,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &base_fit,
             true,
         )?;
+    }
+    if stages.contains(&44) {
+        // Stage 44 (declared 2026-12-14n): does the 128 dip survive a new base seed?
+        for seed in [3301u64, 4401] {
+            let base_fit = table.train_subset(30, seed)?;
+            run_arm_strong_seeded(
+                44,
+                DEPLOYED_BASE_STEPS,
+                seed,
+                &[96, 128, 160],
+                "logs/pcnl_hap_gates/stage44_site_reseed.ndjson",
+                "SITE_RESEED_ROW",
+                "SITE_RESEED_BASE_ROW",
+                "SITE_RESEED_VERDICT",
+                &table,
+                &table,
+                &base_fit,
+                true,
+            )?;
+        }
     }
     if stages.contains(&41) {
         // Stage 41 (declared 2026-12-14k): the same arm on a second corpus.

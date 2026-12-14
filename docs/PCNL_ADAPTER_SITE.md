@@ -9,10 +9,11 @@ reader needs before quoting them.
 Run it with:
 
 ```text
-cargo run --offline -p pcnl --example adapter_site -- 33 34 35 36 37 38
+cargo run --offline -p pcnl --example adapter_site -- 33 34 35 36 37 38 39 40 41 42 43 44
 ```
 
-Each stage truncates and writes its own log under `logs/pcnl_hap_gates/`.
+Each stage writes its own log under `logs/pcnl_hap_gates/`. Stages `37`–`43` truncate their
+log first; Stage `44` appends one log per base seed.
 
 ## The three sites
 
@@ -41,6 +42,7 @@ full-fit arm.
 | 41 | AG News, `300` steps, `120` of `240` | `160`, `256` | all three gates **PASS** at both; the same signs as 20NG4 |
 | 42 | `300` steps, `120` of `240` | `96`, `64` | all three gates **PASS**; both deficits larger than at `128`, so the shape is not monotone |
 | 43 | `300` steps, `120` of `240` | `48`, `32` | all three gates **PASS**; the readout's edge shrinks but never turns positive |
+| 44 | `300` steps, `120` of `240`, base seeds `3301`/`4401` | `96`, `128`, `160` | all gates **PASS** on both seeds; the `128` dip holds on `3301` and fails on `4401` |
 
 Measured differences, nats of test ensemble NLL (negative = cheap site better):
 
@@ -60,6 +62,17 @@ Measured differences, nats of test ensemble NLL (negative = cheap site better):
 | `320` | `−0.1903` | `−0.2648` | `0.9417` |
 | `384` | `−0.1972` | `−0.2689` | `0.9417` |
 | `512` | `−0.1989` | `−0.1660` | `0.9417` |
+
+Two reseeds of the `96`/`128`/`160` cells (Stage 44, same arm, the base seed changed):
+
+| seed | width | `site1 − full` | `readout − full` | base fit acc |
+|---|---|---|---|---|
+| `3301` | `96` | `−0.0366` | `−0.0520` | `0.9667` |
+| `3301` | `128` | `−0.0287` | `−0.0240` | `0.9458` |
+| `3301` | `160` | `−0.0252` | `−0.0426` | `0.9625` |
+| `4401` | `96` | `+0.0008` | `+0.0111` | `0.9500` |
+| `4401` | `128` | `−0.0328` | `−0.1129` | `0.9583` |
+| `4401` | `160` | `−0.0804` | `−0.1653` | `0.9333` |
 
 AG News, same arm (base fit accuracy `0.9250` at both widths; the absolute NLLs are higher
 than on 20NG4, so only the differences compare across corpora):
@@ -83,8 +96,8 @@ it does not classify every row the members train on.
   the `240` rows; the members and every metric still use all `240`. That is the arm every
   width above `128` is measured on.
 
-So the honest claim is: **one shared first-layer site is enough at `h ∈ {32, …, 512}`,
-with the base's step budget and its row count stated.** At `128` and at every width from
+So the honest claim is: **one shared first-layer site is enough at `h ∈ {32, …, 512}` on base
+seed `2201`, with the base's step budget and its row count stated.** At `128` and at every width from
 `160` to `512` the full-fit arm is *worse* than both cheaper sites, and its deficit grows up
 to `384`.
 
@@ -93,31 +106,38 @@ larger advantage; at `512` `site1` is flat at `−0.199` while the readout's edg
 `−0.166`, so the rank-4 adapter is the better cheap site there. Any statement of the form
 "the readout is the cheaper site" must name the width.
 
-The advantage is also **not monotone in the width**. It is narrowest at `128` (Stage 42:
-`−0.064`/`−0.103` at `64`, `−0.059`/`−0.098` at `96`, then `−0.045`/`−0.053` at `128`), so a
-"narrower width means a smaller advantage" reading is wrong. The base fits best at `64`
-(`0.9458`), so the width axis mixes two effects: how well the base fits, and how much the
-full-fit arm overfits.
+The advantage is **not monotone in the width** on base seed `2201`. It is narrowest at `128`
+(Stage 42: `−0.064`/`−0.103` at `64`, `−0.059`/`−0.098` at `96`, then `−0.045`/`−0.053` at
+`128`). **The dip is base-specific:** Stage 44 repeated the three cells on base seeds `3301`
+and `4401`. On `3301` the readout's edge is again smallest at `128` (`−0.024` against `−0.052`
+and `−0.043`). On `4401` it is the opposite: `+0.011` at `96`, `−0.113` at `128`, `−0.165` at
+`160` — a rising slope. So a "narrower width means a smaller advantage" reading is wrong, and
+a "the dip sits at `128`" reading is also wrong: it is one property of one base.
+
+The same reseed moves the **crossing**. On seed `4401` the readout's edge is already `+0.011`
+at `96`, so the full-fit arm wins there, while on seed `2201` it is `−0.098` at `96` and still
+`−0.041` at `32`. So a crossing statement must name the base seed, not only the width.
 
 ## Two limits
 
 * **The readout arm is one model, not an ensemble.** Its only parameters are the readout,
   which depends on the base and not on the seed, so its three members are identical
   (`pairwise_tv = 0.00000`). Diversity results about it are vacuous.
-* **The crossing is not located.** Stage 34's `128` cell is on the `2`-step base and
-  Stage 37's `160` cell is on the half-base arm, so those two cells cannot be joined into a
-  crossing. On the half-base arm the deficit is already negative at `128` (`−0.045` for
-  `site1`, `−0.053` for `readout`), also at `64`, `96`, `48` and `32`, so the crossing lies
-  below `32` and needs a lower width on the same arm. No stage runs one. The weak base's
-  `+0.288` readout cell at `32` is a different base, not the same arm.
+* **The crossing is not located, and it is not one number.** Stage 34's `128` cell is on the
+  `2`-step base and Stage 37's `160` cell is on the half-base arm, so those two cells cannot be
+  joined into a crossing. On base seed `2201` the deficit is negative at `128`, `96`, `64`,
+  `48` and `32`, so the crossing lies below `32` on that seed, and no stage measures a lower
+  width. On seed `4401` the readout's edge is already `+0.011` at `96`. The weak base's
+  `+0.288` readout cell at `32` is a different base again. So the crossing depends on the base,
+  and only its upper end is bounded: it is at or below `96` on every seed measured.
 * **Two corpora, not two datasets.** Both fixtures are `60`-per-class subsets of `240` train
   rows. AG News agrees on the signs at `160` and `256`, which shows the ordering is not
   specific to 20NG4; it does not show it holds on the full datasets.
 
 ## Other documents
 
-* [`pcnl/RESEARCH_PLAN.md`](../pcnl/RESEARCH_PLAN.md) — Stage 33–38 declarations, run
-  sections and deviations (xxxiv–xxxvii).
+* [`pcnl/RESEARCH_PLAN.md`](../pcnl/RESEARCH_PLAN.md) — Stage 33–44 declarations, run
+  sections and deviations (xxxiv–xl).
 * `pcnl/tests/log_replay.rs` — the replay tests that recompute every verdict in these
   logs from their own rows.
 * [`docs/PCNL_STATUS.md`](PCNL_STATUS.md) — the pCNL sampler record; a different track,

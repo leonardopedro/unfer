@@ -2765,6 +2765,96 @@ fn stage_42_site_low_verdicts_replay() {
 }
 
 #[test]
+fn stage_44_site_reseed_verdicts_replay() {
+    // Stage 44 re-ran 96/128/160 on base seeds 3301 and 4401. The 128 dip reproduced on 3301
+    // and failed on 4401, so it is base-specific. Each seed has its own verdict row, so the
+    // checks are recomputed per seed from that seed's rows only.
+    let name = "stage44_site_reseed.ndjson";
+    let all = rows(name);
+    let cells: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_RESEED_ROW")
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_RESEED_VERDICT")
+        .collect();
+    assert_eq!(cells.len(), 54, "{name}: nine cells per width per seed");
+    assert_eq!(verdicts.len(), 2, "{name}: one verdict per base seed");
+    let mut seen_seeds: Vec<u64> = Vec::new();
+    for v in &verdicts {
+        let seed = v["base_seed"].as_u64().expect("verdict seed");
+        seen_seeds.push(seed);
+        assert_eq!(num(v, "stage"), 44.0, "{name}: stage number");
+        assert_eq!(num(v, "base_steps"), 300.0, "{name}: the deployed base budget");
+        assert_eq!(num(v, "base_rows"), 120.0, "{name}: the base sees a stratified half");
+        assert_eq!(num(v, "fit_rows"), 240.0, "{name}: the members fit every train row");
+        assert!(!boolean(v, "all_void"), "{name}: seed {seed} is scored");
+        let tol = num(v, "tol");
+        let diffs: Vec<(f64, f64, f64)> = [96.0, 128.0, 160.0]
+            .iter()
+            .map(|&w| {
+                let sub: Vec<&&Value> = cells
+                    .iter()
+                    .filter(|r| num(r, "width") == w && r["base_seed"].as_u64() == Some(seed))
+                    .collect();
+                assert_eq!(sub.len(), 9, "{name}: seed {seed} h={w} nine cells");
+                let cell = |site: &str, f: f64| -> &&Value {
+                    sub.iter()
+                        .find(|r| {
+                            r.get("site").and_then(Value::as_str) == Some(site)
+                                && num(r, "family") == f
+                        })
+                        .unwrap_or_else(|| panic!("{name}: seed {seed} h={w} {site} f={f}"))
+                };
+                for r in &sub {
+                    assert!(
+                        num(r, "base_fit_acc") < 1.0,
+                        "{name}: seed {seed} h={w} the base must leave headroom"
+                    );
+                    assert_eq!(r["base_seed"].as_u64(), Some(seed), "{name}: seed tag");
+                }
+                let a = mean_se(&[101.0, 202.0, 303.0].map(|f| {
+                    num(cell("site1", f), "ens_nll") - num(cell("full", f), "ens_nll")
+                }));
+                let b = mean_se(&[101.0, 202.0, 303.0].map(|f| {
+                    num(cell("readout", f), "ens_nll") - num(cell("full", f), "ens_nll")
+                }));
+                let gate_b = v
+                    .get("b")
+                    .and_then(Value::as_array)
+                    .expect("gate b")
+                    .iter()
+                    .find(|e| num(e, "width") == w)
+                    .expect("gate b entry")
+                    .clone();
+                close(name, &format!("seed {seed} h={w} readout-full"), num(&gate_b, "diff"), b.0);
+                let want = if b.0 <= tol { "PASS" } else { "FAIL" };
+                assert_eq!(
+                    gate_b.get("verdict").and_then(Value::as_str),
+                    Some(want),
+                    "{name}: seed {seed} h={w} verdict follows the tolerance"
+                );
+                (w, a.0, b.0)
+            })
+            .collect();
+        // The measured shape, per seed: the dip sits at 128 on 3301 and not on 4401.
+        let at = |w: f64| diffs.iter().find(|d| d.0 == w).unwrap().2;
+        let dip = at(128.0) > at(96.0) && at(128.0) > at(160.0);
+        match seed {
+            3301 => assert!(dip, "{name}: the 128 dip must hold on seed 3301"),
+            4401 => assert!(
+                !dip && at(96.0) > 0.0,
+                "{name}: on seed 4401 the readout turns positive at 96 instead"
+            ),
+            other => panic!("{name}: undeclared seed {other}"),
+        }
+    }
+    seen_seeds.sort_unstable();
+    assert_eq!(seen_seeds, vec![3301, 4401], "{name}: the declared seeds");
+}
+
+#[test]
 fn stage_43_site_floor_verdicts_replay() {
     // Stage 43 went below 64. Both differences shrink as the width falls and neither turns
     // positive, so the crossing is below 32; the failed "positive at 32" clause is recorded in
