@@ -2612,6 +2612,7 @@ fn check_half_base_arm(name: &str, stage: f64, widths: &[f64]) -> Vec<(f64, f64,
         39.0 => ("SITE_LEFT_ROW", "SITE_LEFT_BASE_ROW", "SITE_LEFT_VERDICT"),
         40.0 => ("SITE_PLATEAU_ROW", "SITE_PLATEAU_BASE_ROW", "SITE_PLATEAU_VERDICT"),
         41.0 => ("SITE_AGNEWS_ROW", "SITE_AGNEWS_BASE_ROW", "SITE_AGNEWS_VERDICT"),
+        42.0 => ("SITE_LOW_ROW", "SITE_LOW_BASE_ROW", "SITE_LOW_VERDICT"),
         other => panic!("{name}: no arm declared for stage {other}"),
     };
     let all = rows(name);
@@ -2747,6 +2748,19 @@ fn stage_39_site_cross_left_verdicts_replay() {
         ma > ma160 && mb > mb160,
         "stage 39: both deficits must be smaller in magnitude than at 160"
     );
+}
+
+#[test]
+fn stage_42_site_low_verdicts_replay() {
+    // Stage 42 asked whether the advantage shrinks below 128. It does not: both deficits at
+    // 96 and 64 are larger in magnitude than the 128 cell, which is the non-monotone shape
+    // the stage found (deviation xxxviii).
+    let got = check_half_base_arm("stage42_site_low.ndjson", 42.0, &[64.0, 96.0]);
+    let other = check_half_base_arm("stage39_site_cross_left.ndjson", 39.0, &[128.0]);
+    let (_, ma128, mb128) = other[0];
+    for (w, ma, mb) in &got {
+        assert!(*ma < ma128 && *mb < mb128, "stage 42: h={w} larger than at 128");
+    }
 }
 
 #[test]

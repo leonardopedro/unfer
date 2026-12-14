@@ -39,6 +39,7 @@ full-fit arm.
 | 39 | `300` steps, `120` of `240` | `128` | all three gates **PASS**; both deficits small, so the crossing is below `128` |
 | 40 | `300` steps, `120` of `240` | `512` | all three gates **PASS**; `site1` flat, the readout's edge falls back |
 | 41 | AG News, `300` steps, `120` of `240` | `160`, `256` | all three gates **PASS** at both; the same signs as 20NG4 |
+| 42 | `300` steps, `120` of `240` | `96`, `64` | all three gates **PASS**; both deficits larger than at `128`, so the shape is not monotone |
 
 Measured differences, nats of test ensemble NLL (negative = cheap site better):
 
@@ -47,11 +48,12 @@ Measured differences, nats of test ensemble NLL (negative = cheap site better):
 | `32` (2-step base) | `+0.0192` | `+0.2882` | `0.8472` |
 | `64` (2-step base) | `+0.0085` | `+0.0639` | `0.8843` |
 | `128` (2-step base) | `+0.0138` | `−0.0203` | `0.8750` |
+| `64` | `−0.0636` | `−0.1028` | `0.9458` |
+| `96` | `−0.0591` | `−0.0979` | `0.9333` |
 | `128` | `−0.0449` | `−0.0530` | `0.9333` |
 | `160` | `−0.0984` | `−0.1275` | `0.9417` |
 | `192` | `−0.0809` | `−0.1475` | `0.9542` |
 | `256` | `−0.1608` | `−0.2028` | `0.9292` |
-| `128` | `−0.0449` | `−0.0530` | `0.9333` |
 | `320` | `−0.1903` | `−0.2648` | `0.9417` |
 | `384` | `−0.1972` | `−0.2689` | `0.9417` |
 | `512` | `−0.1989` | `−0.1660` | `0.9417` |
@@ -88,6 +90,12 @@ larger advantage; at `512` `site1` is flat at `−0.199` while the readout's edg
 `−0.166`, so the rank-4 adapter is the better cheap site there. Any statement of the form
 "the readout is the cheaper site" must name the width.
 
+The advantage is also **not monotone in the width**. It is narrowest at `128` (Stage 42:
+`−0.064`/`−0.103` at `64`, `−0.059`/`−0.098` at `96`, then `−0.045`/`−0.053` at `128`), so a
+"narrower width means a smaller advantage" reading is wrong. The base fits best at `64`
+(`0.9458`), so the width axis mixes two effects: how well the base fits, and how much the
+full-fit arm overfits.
+
 ## Two limits
 
 * **The readout arm is one model, not an ensemble.** Its only parameters are the readout,
@@ -96,8 +104,8 @@ larger advantage; at `512` `site1` is flat at `−0.199` while the readout's edg
 * **The crossing is not located.** Stage 34's `128` cell is on the `2`-step base and
   Stage 37's `160` cell is on the half-base arm, so those two cells cannot be joined into a
   crossing. On the half-base arm the deficit is already negative at `128` (`−0.045` for
-  `site1`, `−0.053` for `readout`), so the crossing lies below `128` and needs a lower width
-  on the same arm. No stage runs one.
+  `site1`, `−0.053` for `readout`) and also at `64` and `96`, so the crossing lies below `64`
+  and needs a lower width on the same arm. No stage runs one.
 * **Two corpora, not two datasets.** Both fixtures are `60`-per-class subsets of `240` train
   rows. AG News agrees on the signs at `160` and `256`, which shows the ordering is not
   specific to 20NG4; it does not show it holds on the full datasets.
