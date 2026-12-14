@@ -22,10 +22,14 @@
 //! keeps the `300`-step budget but gives the base a stratified half (`120` rows), so the
 //! members and the metrics still use all `240` and the base leaves headroom.
 //!
+//! Stage 37 adds the single width `160` between `128` and `192` on the Stage 36 arm; Stage
+//! 38 adds `320` and `384` on the same arm, to see whether the full-fit deficit keeps
+//! growing. The reading is in `docs/PCNL_ADAPTER_SITE.md`.
+//!
 //! ```text
-//! cargo run --offline -p pcnl --example adapter_site            # stage 35
-//! cargo run --offline -p pcnl --example adapter_site -- 33 34   # earlier stages
-//! cargo run --offline -p pcnl --example adapter_site -- 36
+//! cargo run --offline -p pcnl --example adapter_site              # stage 35
+//! cargo run --offline -p pcnl --example adapter_site -- 33 34     # earlier stages
+//! cargo run --offline -p pcnl --example adapter_site -- 36 37 38
 //! ```
 
 use std::time::Instant;
@@ -821,6 +825,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 &fit,
             )?;
         }
+    }
+    if stages.contains(&37) {
+        // Stage 37 (declared 2026-12-14f): one width between 128 and 192, on Stage 36's arm.
+        let base_fit = table.train_subset(30, BASE_SEED)?;
+        run_arm_strong(
+            37,
+            DEPLOYED_BASE_STEPS,
+            &[160],
+            "logs/pcnl_hap_gates/stage37_site_crossing.ndjson",
+            "SITE_CROSS_ROW",
+            "SITE_CROSS_BASE_ROW",
+            "SITE_CROSS_VERDICT",
+            &table,
+            &table,
+            &base_fit,
+            true,
+        )?;
+    }
+    if stages.contains(&38) {
+        // Stage 38 (declared 2026-12-14g): does the full-fit deficit keep growing?
+        let base_fit = table.train_subset(30, BASE_SEED)?;
+        run_arm_strong(
+            38,
+            DEPLOYED_BASE_STEPS,
+            &[320, 384],
+            "logs/pcnl_hap_gates/stage38_site_wide.ndjson",
+            "SITE_WIDE_ROW",
+            "SITE_WIDE_BASE_ROW",
+            "SITE_WIDE_VERDICT",
+            &table,
+            &table,
+            &base_fit,
+            true,
+        )?;
     }
     if stages.contains(&36) {
         // Stage 36 (declared 2026-12-14e): the deployed base sees a stratified

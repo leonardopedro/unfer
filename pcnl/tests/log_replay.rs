@@ -2600,3 +2600,173 @@ fn stage_36_site_half_base_verdicts_replay() {
         );
     }
 }
+
+/// The shared body of Stages 37 and 38: both run Stage 36's arm, so the checks are the
+/// same — headroom present, both differences recomputed from the family rows, both
+/// negative, and the diversity pairs read back. Returns the recomputed differences per
+/// width, in ascending width order.
+fn check_half_base_arm(name: &str, stage: f64, widths: &[f64]) -> Vec<(f64, f64, f64)> {
+    let (row_kind, base_kind, verdict_kind) = match stage {
+        37.0 => ("SITE_CROSS_ROW", "SITE_CROSS_BASE_ROW", "SITE_CROSS_VERDICT"),
+        38.0 => ("SITE_WIDE_ROW", "SITE_WIDE_BASE_ROW", "SITE_WIDE_VERDICT"),
+        other => panic!("{name}: no arm declared for stage {other}"),
+    };
+    let all = rows(name);
+    let cells: Vec<&Value> = all.iter().filter(|r| kind(r) == row_kind).collect();
+    let verdicts: Vec<&Value> = all.iter().filter(|r| kind(r) == verdict_kind).collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    assert_eq!(
+        cells.len(),
+        9 * widths.len(),
+        "{name}: nine cells per width"
+    );
+    let v = verdicts[0].clone();
+    assert_eq!(num(&v, "stage"), stage, "{name}: stage number");
+    assert_eq!(num(&v, "base_steps"), 300.0, "{name}: the deployed base budget");
+    assert_eq!(num(&v, "base_rows"), 120.0, "{name}: the base sees a stratified half");
+    assert_eq!(num(&v, "fit_rows"), 240.0, "{name}: the members fit every train row");
+    assert!(!boolean(&v, "all_void"), "{name}: every width is scored");
+    let tol = num(&v, "tol");
+    let cell = |w: f64, site: &str, f: f64| -> &Value {
+        cells
+            .iter()
+            .find(|r| {
+                num(r, "width") == w
+                    && r.get("site").and_then(Value::as_str) == Some(site)
+                    && num(r, "family") == f
+            })
+            .copied()
+            .unwrap_or_else(|| panic!("{name}: cell h={w} {site} f={f}"))
+    };
+    let gate = |key: &str, w: f64| -> Value {
+        v.get(key)
+            .and_then(Value::as_array)
+            .expect("gate array")
+            .iter()
+            .find(|e| num(e, "width") == w)
+            .expect("gate entry")
+            .clone()
+    };
+    let mut out = Vec::new();
+    for &w in widths {
+        let sub: Vec<&&Value> = cells.iter().filter(|r| num(r, "width") == w).collect();
+        assert_eq!(sub.len(), 9, "{name}: nine cells at h={w}");
+        for r in &sub {
+            assert!(
+                num(r, "base_fit_acc") < 1.0,
+                "{name}: h={w} the base must leave headroom to be scored"
+            );
+            assert_eq!(num(r, "base_rows"), 120.0, "{name}: h={w} base rows");
+            assert_eq!(num(r, "fit_rows"), 240.0, "{name}: h={w} fit rows");
+        }
+        let (ma, sa) = mean_se(
+            &[101.0, 202.0, 303.0]
+                .iter()
+                .map(|&f| num(cell(w, "site1", f), "ens_nll") - num(cell(w, "full", f), "ens_nll"))
+                .collect::<Vec<f64>>(),
+        );
+        let (mb, sb) = mean_se(
+            &[101.0, 202.0, 303.0]
+                .iter()
+                .map(|&f| num(cell(w, "readout", f), "ens_nll") - num(cell(w, "full", f), "ens_nll"))
+                .collect::<Vec<f64>>(),
+        );
+        let ga = gate("a", w);
+        let gb = gate("b", w);
+        close(name, &format!("h={w} site1-full"), num(&ga, "diff"), ma);
+        close(name, &format!("h={w} readout-full"), num(&gb, "diff"), mb);
+        assert!((num(&ga, "se") - sa).abs() <= 1e-9, "{name}: h={w} site1 se");
+        assert!((num(&gb, "se") - sb).abs() <= 1e-9, "{name}: h={w} readout se");
+        for (g, d) in [(&ga, ma), (&gb, mb)] {
+            let want = if d <= tol { "PASS" } else { "FAIL" };
+            assert_eq!(
+                g.get("verdict").and_then(Value::as_str),
+                Some(want),
+                "{name}: h={w} verdict does not follow the tolerance"
+            );
+            assert!(d < 0.0, "{name}: h={w} the cheap site must beat full-fit");
+        }
+        let pairs = gate("c", w);
+        let recorded = pairs.get("pairs").and_then(Value::as_array).expect("pairs");
+        for (i, &f) in [101.0, 202.0, 303.0].iter().enumerate() {
+            let pair = recorded[i].as_array().expect("pair");
+            close(
+                name,
+                "site1 TV",
+                pair[0].as_f64().expect("f64"),
+                num(cell(w, "site1", f), "pairwise_tv"),
+            );
+            close(
+                name,
+                "full TV",
+                pair[1].as_f64().expect("f64"),
+                num(cell(w, "full", f), "pairwise_tv"),
+            );
+            assert!(
+                num(cell(w, "site1", f), "pairwise_tv") >= num(cell(w, "full", f), "pairwise_tv"),
+                "{name}: h={w} family {f} TV"
+            );
+        }
+        assert_eq!(
+            pairs.get("verdict").and_then(Value::as_str),
+            Some("PASS"),
+            "{name}: diversity holds at h={w}"
+        );
+        out.push((w, ma, mb));
+    }
+    // The base rows written for a void width must be absent when every width is scored.
+    assert!(
+        all.iter().all(|r| kind(r) != base_kind),
+        "{name}: a scored stage writes no base-only row"
+    );
+    out
+}
+
+#[test]
+fn stage_37_site_crossing_verdicts_replay() {
+    // Stage 37 adds the single width between 128 and 192 on Stage 36's arm. The deficit is
+    // already negative at 160, so the readout crossing lies below it on this arm.
+    let got = check_half_base_arm("stage37_site_crossing.ndjson", 37.0, &[160.0]);
+    let (_, ma, mb) = got[0];
+    assert!(mb < 0.0 && ma < 0.0, "stage 37: both differences negative at 160");
+}
+
+#[test]
+fn stage_38_site_wide_verdicts_replay() {
+    // Stage 38 asks whether the full-fit deficit keeps growing. The declared prediction was
+    // that both differences are more negative than the 256 cell of Stage 36 and more
+    // negative at 384 than at 320; both are read back from this log's own rows.
+    let got = check_half_base_arm("stage38_site_wide.ndjson", 38.0, &[320.0, 384.0]);
+    let stage36 = rows("stage36_site_half_base.ndjson");
+    let cell36 = |site: &str, f: f64| -> f64 {
+        stage36
+            .iter()
+            .filter(|r| kind(r) == "SITE_HALF_ROW")
+            .find(|r| {
+                num(r, "width") == 256.0
+                    && r.get("site").and_then(Value::as_str) == Some(site)
+                    && num(r, "family") == f
+            })
+            .map(|r| num(r, "ens_nll"))
+            .expect("stage 36 cell at 256")
+    };
+    let at_256 = |site: &str| -> f64 {
+        mean_se(
+            &[101.0, 202.0, 303.0]
+                .iter()
+                .map(|&f| cell36(site, f) - cell36("full", f))
+                .collect::<Vec<f64>>(),
+        )
+        .0
+    };
+    let (_, ma320, mb320) = got[0];
+    let (_, ma384, mb384) = got[1];
+    assert!(
+        ma320 < at_256("site1") && mb320 < at_256("readout"),
+        "stage 38: the deficit at 320 must be more negative than at 256"
+    );
+    assert!(
+        ma384 < ma320 && mb384 < mb320,
+        "stage 38: the deficit must be larger at 384 than at 320"
+    );
+}

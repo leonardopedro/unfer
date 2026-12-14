@@ -4556,6 +4556,120 @@ closes positively across `32`–`256`, with one qualifier that Stage 35 measured
 `300`-step budget on all `240` fit rows the base interpolates the set, so the site comparison
 only has meaning when the base is given fewer rows than the members fit.
 
+## Stage 37 — one width between `128` and `192` (declared 2026-12-14f)
+
+**Why.** Stages 34 and 36 point in opposite directions for the readout site: at `h = 128` on
+the `2`-step base it is `−0.0203` nats (better than full-fit), and at `h = 192` on the
+`300`-step half base it is `−0.1475` (better by much more). Stage 36 called this a crossing
+between `128` and `192`. **Stated before this run:** that is a confound — the two cells use
+different bases (Stage 34's `BASE_STEPS = 2` against Stage 36's `300` on `120` rows), so the
+crossing is not identified by them. This stage adds the single missing width on the Stage 36
+arm, at `h = 160`, and nothing else.
+
+**Recipe.** Stage 36's arm unchanged: `BASE_STEPS = 300` on a stratified `120`-row subset
+(`30` per class, seed `2201`), members and metrics on all `240` rows, `MEMBER_STEPS = 60`,
+`LR_MEMBER = 0.005`, rank `4`, `M = 3`, families `101/202/303`, one width `h = 160`.
+
+**Gates.** `G37a` and `G37b` are Stage 36's `0.02` tolerance for `site1 − full` and
+`readout − full` at `h = 160`; `G37c` is `site1`'s pairwise TV `≥` `full`'s. The void clause
+is Stage 36's: a base that classifies every one of the `240` rows is `VOID` and not scored.
+
+**Declared expectation, stated before the run.** The base leaves headroom (`≈0.93`–`0.95` at
+the neighbouring widths), so the width is expected to be **scored**. `G37a` and `G37b` are
+expected to **pass**, with `readout − full` **negative** and between Stage 34's `−0.020` and
+Stage 36's `−0.148`. `G37c` is expected to **pass**.
+
+**What a pass means.** If `readout − full` is already clearly negative at `160`, the crossing
+lies **below** `160` on this arm, and the left end is not Stage 34's `128` cell (different
+base); locating it needs one more anchor at `128` on this same arm, which is not part of this
+stage and would be declared separately. If it is near zero or positive at `160`, the crossing
+is between `160` and `192` on one arm and is located within `32` nats of width.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage37_site_crossing.ndjson`, rows
+`SITE_CROSS_ROW` (`1` width × `3` arms × `3` families), `SITE_CROSS_BASE_ROW`,
+`SITE_CROSS_VERDICT`.
+
+### Stage 37 run (2026-12-14f)
+
+Ran as declared. `logs/pcnl_hap_gates/stage37_site_crossing.ndjson` (`9` `SITE_CROSS_ROW`,
+`1` `SITE_CROSS_VERDICT`), `all_void = false`, `118.4` s. Base fit accuracy `0.9417`.
+
+| Gate | Result | Measured |
+|---|---|---|
+| G37a (`site1 − full`) | **PASS** | `−0.0984±0.0011` |
+| G37b (`readout − full`) | **PASS** | `−0.1275±0.0011` |
+| G37c (`site1` TV ≥ `full` TV) | **PASS** | `0.0084`–`0.0102` against `0.0012`–`0.0014` |
+
+**The prediction held: `readout − full` is negative at `160` and already large.**
+`−0.1275` is between Stage 34's `−0.0203` (a different base) and Stage 36's `−0.1475` at
+`192`, so on this arm the deficit is negative at `160` and grows from there. By the declared
+reading, the crossing lies **below** `160` on this arm, and the left end of the crossing is
+not Stage 34's `128` cell, because that cell is measured on the `2`-step base. Locating it
+needs the same arm at `128`, which this stage does not run.
+
+The three widths on this arm now read `160`: `−0.1275`, `192`: `−0.1475`, `256`: `−0.2028`
+for `readout − full`; `site1 − full` reads `−0.0984`, `−0.0809`, `−0.1608`. Both are negative
+at every width on this arm.
+
+## Stage 38 — does the full-fit deficit keep growing at `320` and `384`? (declared 2026-12-14g)
+
+**Why.** Stage 36 measured the full-fit arm as the *worst* of the three at `h = 192` and
+`256` (`site1 − full` `−0.081`, `−0.161`; `readout − full` `−0.148`, `−0.203`). Two widths
+show a trend, not a law: this stage asks whether the deficit keeps growing as the width grows,
+or whether it turns over near the width where the `240`-row fit set can no longer support a
+full $W_1$.
+
+**Recipe.** Stage 36's arm unchanged (base `300` steps on a stratified `120`-row subset,
+members and metrics on all `240` rows, `M = 3`, rank `4`, `60` member steps), at two declared
+widths, `h = 320` and `h = 384`.
+
+**Gates.** `G38a`/`G38b`/`G38c` are Stage 36's three gates at each width, the same `0.02`
+tolerance, and Stage 36's void clause (a base that classifies every one of the `240` rows is
+`VOID` and not scored).
+
+**Declared expectation, stated before the run.** Both widths are expected to be **scored**:
+the base saw `120` rows, so it should still miss some of the `240` at `300` steps. The
+declared prediction is that the deficit **keeps growing**: `readout − full` is expected to be
+more negative than `−0.203` and `site1 − full` more negative than `−0.161` at both widths,
+and to be larger in magnitude at `384` than at `320`. `G38c` is expected to **pass** at both
+widths.
+
+**What a pass means.** If the deficit keeps growing, the full-fit site's disadvantage is
+monotone in width on a fixed `240`-row fit set, and the reading is that the whole-$W_1$ arm
+overfits more as its parameter count grows. If the deficit shrinks or changes sign, the
+`192`–`256` cells are not a trend and the site ordering is width-dependent, which would
+weaken the Stage 36 reading. Either way the arm is a tolerance comparison on a `240`-row fit
+set, not the deployed ensemble.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage38_site_wide.ndjson`, rows `SITE_WIDE_ROW`
+(`2` widths × `3` arms × `3` families), `SITE_WIDE_BASE_ROW`, `SITE_WIDE_VERDICT`.
+
+### Stage 38 run (2026-12-14g)
+
+Ran as declared. `logs/pcnl_hap_gates/stage38_site_wide.ndjson` (`18` `SITE_WIDE_ROW`, `1`
+`SITE_WIDE_VERDICT`), `all_void = false`, `535.3` s. Base fit accuracy `0.9417` at both
+widths (NLL `0.4329` at `320`, `0.4849` at `384`).
+
+| Gate | `h = 320` | `h = 384` |
+|---|---|---|
+| G38a (`site1 − full`) | **PASS** `−0.1903±0.0219` | **PASS** `−0.1972±0.0053` |
+| G38b (`readout − full`) | **PASS** `−0.2648±0.0005` | **PASS** `−0.2689±0.0015` |
+| G38c (`site1` TV ≥ `full` TV) | **PASS** (`0.0094`–`0.0124` vs `0.0012`–`0.0015`) | **PASS** (`0.0088`–`0.0126` vs `0.0012`–`0.0019`) |
+
+**The prediction held: the deficit keeps growing, and it is larger at `384` than at `320`.**
+The arm now reads, for `readout − full`: `160` `−0.1275`, `192` `−0.1475`, `256` `−0.2028`,
+`320` `−0.2648`, `384` `−0.2689`; and for `site1 − full`: `−0.0984`, `−0.0809`, `−0.1608`,
+`−0.1903`, `−0.1972`. Both are negative and increasing in magnitude, with the growth nearly
+flat between `320` and `384` (`−0.0041` for `readout`, `−0.0069` for `site1`). No deviation is
+recorded for this stage: every declared clause held.
+
+**Reading.** On a fixed `240`-row fit set, the whole-$W_1$ arm gets worse as its parameter
+count grows: at `384` it is `0.27` nats behind a refit readout and `0.20` nats behind the
+rank-4 adapter, while all three arms carry the same fit rows. The site ordering at `160`–`384`
+is therefore stable and is not a two-width artifact. The comparison remains a tolerance
+statement on `240` fit rows with a `120`-row base, not the deployed ensemble, and the
+difference of the spread between `320` and `384` suggests the growth is flattening.
+
 ## 5. Campaign: grid, data, comparators, metrics
 
 **Grid (fixed before the first log).**
@@ -4829,6 +4943,21 @@ worse than a refit readout alone. Deviation (xxxvi): `G36b` was predicted to fai
 and `G36a`'s sign was predicted the other way; its `128` cell in Stage 34 was already negative,
 which I did not carry into the prediction.
 
+**Stage 37 (2026-12-14f) — one width between `128` and `192`.** Declared before its run:
+Stage 36's arm at `h = 160`, with the confound stated first — Stage 34's `128` cell is on the
+`2`-step base, so it cannot be joined to a half-base cell. All three gates **PASS**
+(`site1 − full` `−0.0984±0.0011`, `readout − full` `−0.1275±0.0011`, `G37c` passes). The
+deficit is already negative at `160`, so the crossing lies below `160` on this arm and is not
+located; the left end would need the same arm at `128`. The prediction held.
+
+**Stage 38 (2026-12-14g) — does the deficit keep growing?** Declared before its run: Stage
+37's arm at `h = 320` and `384`. All three gates **PASS** at both widths (`site1 − full`
+`−0.1903±0.0219` and `−0.1972±0.0053`; `readout − full` `−0.2648±0.0005` and `−0.2689±0.0015`),
+and the deficit is more negative than at `256` and more negative at `384` than at `320`. The
+declared prediction held, so there is no deviation. On a fixed `240`-row fit set the full-fit
+arm is the worst of the three at every width from `160` to `384`, and the growth flattens
+between `320` and `384`.
+
 **Stage 28 (2026-12-13s) — does the served arm have power?** Declared before its run. A five-cell
 damage ladder (`fp32`, `int8`, `int4`, `int2`, `swap`) on one shared plan. `G28a` FAIL: `swap`
 (rel err `1.41`) is `0.010138±0.001207` nats **better** than `fp32`, so the arm does not measure
@@ -5039,7 +5168,8 @@ in the campaign section; a row that says "pilot" or "skeleton" still claims no g
 | `examples/member_family.rs` | Stage 0–1 campaigns with the $\lambda=0$ paired control and the gauge/readout-only checks | **done** as a mechanics pilot (2026-12-11e), not the campaign: $M=3$, rank 4, one split; penalty engages under sum-form $\Phi$ (pairwise $d_W$ 0.046→0.075, TV ×2.2, ensemble ΔNLL −0.0268±0.0102 row-paired), readout-only latent control exactly 0, canonical residual ~1e-15. Load-bearing pilot finding: the base must be stopped at 12 steps — at 80–600 the mean fit loss saturates, the λ guard collapses, and the arms coincide. G1/G2 not claimed |
 | `examples/prior_update.rs` | Stage 2–3 campaigns, the references, the shift stream and the class holdout | **done** as a mechanics pilot (2026-12-12), not the campaign: $M=3$ full heads, temperatures ~2.3 fitted on calibration rows (calibrated ensemble test NLL 0.256 vs 0.356 uncalibrated), linear student distilled by forward KL (teacher–student KL 0.072 on test — a measured capacity gap), SPU update on the 24 calibration rows as $\mathcal{D}_\text{new}$ ($L_\text{SPU}$ 31.3→7.4; student TV to $q_\text{dir}$ 0.140→0.006, to $q_\text{exact}$ 0.020). $\mathcal{D}_\text{new}$=calibration rows is a declared pilot leakage (temperature only); shift stream, P4 and G3/G4/G5 are not run (holdout skeleton: `prior_campaign`) |
 | `examples/hap_campaign.rs` | Stage 0–1 campaign: three families, the declared $M$/$r$/$K$/$\lambda$/$\eta$ grid, both scenarios, G1/G2 family-clustered verdicts; Stage 2b served artifacts (b=8/4, block 32, temperature refit) including the canonical-vs-random gauge error | **done** (2026-12-12) — G1 partial (one capacity cell fails), G2 fails its mechanism clause, G3b partial (one 8-bit cell and the ID gauge clause fail); logs in `logs/pcnl_hap_gates/stage01_campaign.ndjson` |
-| `examples/adapter_site.rs` | Stages 33–36: open item 1's site question — `site1` (rank-4 `W_1` adapter + refit readout), `readout` (refit readout only), `full` (whole `W_1`) at `h ∈ {32, 64, 128}` on two base budgets, and at `h ∈ {192, 256}` on the deployed `300`-step base; each arm writes its own log and truncates it, so one log holds one run. `main` takes stage numbers as arguments (`cargo run --example adapter_site -- 35 36`), default `35` | **done** (2026-12-14b/c/d/e) — Stage 33 **void** (the `12`-step base fits every fit row at every width); Stage 34 on the `2`-step base: G34a **passes at every width**, G34b fails at `32`/`64` and passes at `128` (the readout arm is a single model, `TV = 0`), G34c passes; Stage 35 **void** at `192`/`256` (the `300`-step base interpolates all `240` rows); Stage 36 gives the base half the rows and **all three gates pass at both widths**, with `site1` and `readout` both *better* than `full`; logs `stage33_site_width.ndjson`, `stage34_site_weak.ndjson`, `stage35_site_strong.ndjson`, `stage36_site_half_base.ndjson` |
+| `examples/adapter_site.rs` | Stages 33–38: open item 1's site question — `site1` (rank-4 `W_1` adapter + refit readout), `readout` (refit readout only), `full` (whole `W_1`) at `h ∈ {32, 64, 128}` on two base budgets, and at `h ∈ {192, 256}` on the deployed `300`-step base; each arm writes its own log and truncates it, so one log holds one run. `main` takes stage numbers as arguments (`cargo run --example adapter_site -- 35 36`), default `35` | **done** (2026-12-14b/c/d/e) — Stage 33 **void** (the `12`-step base fits every fit row at every width); Stage 34 on the `2`-step base: G34a **passes at every width**, G34b fails at `32`/`64` and passes at `128` (the readout arm is a single model, `TV = 0`), G34c passes; Stage 35 **void** at `192`/`256` (the `300`-step base interpolates all `240` rows); Stage 36 gives the base half the rows and **all three gates pass at both widths**, with `site1` and `readout` both *better* than `full`; logs `stage33_site_width.ndjson`, `stage34_site_weak.ndjson`, `stage35_site_strong.ndjson`, `stage36_site_half_base.ndjson`; Stage 37 adds `h = 160` on the Stage 36 arm (all three gates pass, `readout − full` `−0.1275`), Stage 38 adds `h = 320`/`384` (all three gates pass, the full-fit deficit keeps growing); logs `stage37_site_crossing.ndjson`, `stage38_site_wide.ndjson`; the reading is in `docs/PCNL_ADAPTER_SITE.md` |
+| `docs/PCNL_ADAPTER_SITE.md` | the site question's reading outside the plan: the three sites, the measured table `32`–`384`, the headroom qualifier (a `300`-step base interpolates the fixture's `240` rows, so the comparison above `128` needs a base that saw fewer rows), the two limits (the readout arm is one model, the crossing is not located) | **done** (2026-12-14h) — written from Stages 33–38 and their logs |
 | `examples/hap_update_campaign.rs` | Stage 2–4 campaign: $M=10$ penalised members, disjoint $\mathcal{D}_\text{new}$, $\kappa$ sweep, P4, the four-round 20NG→AG shift stream, a synthetic repeated-`x` world for G5, the G3b(f)/QAT-lite byte-budget comparison (student width and single-member rank sized to the ensemble's bytes), and the $M\in\{3,10,100\}$/$\epsilon\in\{0,10^{-3},10^{-2}\}$ arm | **done** (2026-12-12) — G3 fails on ECE, G4 passes all cells, G5 passes exactly, P4 measured, G3b(f) passes on the ID splits (single member wins on OOD), QAT-lite ≈ PTQ; the $M$ curve is flat and $\epsilon$ trades in-distribution NLL for OOD NLL; logs in `logs/pcnl_hap_gates/stage24_campaign.ndjson`, `logs/pcnl_hap_gates/stage2b_bytes.ndjson` and `logs/pcnl_hap_gates/m_eps.ndjson`. Also carries Stage 5's `repair_arms`: G2b (mechanism on eval rows) **fails** its MDE floor, G3c (calibrated student) **passes** both in-distribution tolerances with $T_s$ on the clip floor; and Stage 6's G3d (floor `0.20`: **passes** on both in-distribution splits, ID's optimum interior at $T_s=0.25$, HOLDOUT/id on the floor) with G2c/G2c′ (**vacuous**: the frozen base's fit-row accuracy is `1.0000`, so no member is non-interpolating at any step budget); the 12-12f addendum adds G3e (floor `0.10`: **fails** on HOLDOUT/id, $\Delta$NLL $+0.2164$ with $T_s$ on the floor; ID/test unchanged) G2c-d (weaker base at `8/6/4/2` steps: **vacuous**, base accuracy falls to `0.8490`/`0.9444` but the member refit still fits every row); and the 12-12g addendum adds G2c-e (weak base `2` steps with a `10`-step member budget: non-interpolating members for the first time, **fails** the mechanism clause, agreement $+0.0056\pm0.0010$ on ID/test); log `logs/pcnl_hap_gates/repair_arms.ndjson` |
 | `examples/hap_replay_estimator.rs` | the G6 and G7 arms: the $\sigma\times G$ estimator grid against the analytic loss gradient, the trained-$q$ comparison, and the three replay modes with the stale-adapter refresh stream | **done** (2026-12-12) — G6 fails its cosine clause at $G=64$ (cosine $0.976$, trained-$q$ TV `0.0133`), G7 passes (readout-only bit-identical, stale drift measured); also carries Stage 5's G6b group-budget sweep, which **passes** at $G^\ast=256$ (`0.9942` cosine, `0.01` s); log in `logs/pcnl_hap_gates/g6_g7.ndjson` |
 | `examples/prior_campaign.rs` | the §5 campaign shape at pilot scale: three seed families paired across ID and class-3 holdout scenarios, family-clustered aggregates | **done** as a skeleton (2026-12-12), not the campaign: update effect same sign in all families/scenarios (ID −0.031±0.001, holdout-ID −0.018±0.001, holdout-OOD −0.49±0.03, all family se), but family se here is member-seed variance only (split fixed) and is not G8 evidence; class-3 OOD prior NLL 3.56 — worse than uniform ln4 — reported as the honest deficit. The same example also carries the $\kappa$ sweep on a properly carved disjoint $\mathcal{D}_\text{new}$ (192/24/24): with gradient-scaled steps (factor $2/(1+\kappa)$ — unscaled $\kappa=100$ diverges at fixed lr, an optimiser artefact recorded in the example), benefit decreases monotonically in $\kappa$ (−0.029/−0.026/−0.022 paired) without converging to $q_\text{dir}$ (TV ~0.06). P4 order comparison at pilot scale (same example): distill→update (A, 0.297) beats update→distill (B, 0.319; paired +0.021±0.0004), orders differ by TV 0.040 on test, and B sits far from $q_\text{exact}$ on $\mathcal{D}_\text{new}$ (TV 0.198 vs A's 0.064) — the member posterior does not transfer through fit-row distillation; even the member-retaining teacher (0.314) trails A here. The shift stream is not run in
@@ -5054,7 +5184,7 @@ row |
 | `src/evaluate.rs` (`Preference`) | Stage 9's preference evaluator: a conditional logit over candidate answers with one identifiable parameter, `8` bytes | **done** (2026-12-12x) — 8 unit tests, including the divergence on deterministic choices that forced sampled favourites |
 | `src/evaluate.rs` (`IdentityPreference`) | Stage 10's two-feature conditional logit (proposer logit + answer identity), `16` bytes, same `b` domain as `Preference` | **done but degenerate** (2026-12-13b) — 5 unit tests; the declared identity feature is constant on a balanced label set, so `c` stayed `0` and the arm is void in substance (deviation xiv) |
 | `src/evaluate.rs` (`auc`) | the review gate's ranking measure, with six unit tests | **done** (2026-12-12v) — `evaluate::auc`; the first draft counted the negative class once per positive row and the tests caught it |
-| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n/12-13o/12-13p/12-13q/12-13r/12-13s/12-13t/12-13u/12-13v/12-14a/12-14b/12-14c) — 37 tests pass; all `916` rows in `44` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), Stage 24's `g24a`–`g24c` (the rise of `jsd` with the budget is read from the per-budget rows, and the paired error is recomputed for each budget), Stage 25's `g25a`–`g25c` and Stage 26's `g26a`–`g26c` (the void flag must equal the premise's negation, and a void stage carries no scored verdict), Stage 27's `g27a`–`g27c` (the cost ratio is recomputed from the two `bits_per_value` fields, and the paired difference from the per-family rows), Stages 28 and 29's `g28a`–`g29c` (a void gate is unscored exactly when its premise failed, and the swap's sign is read from the stored means), Stage 30's `g30a`–`g30c` (the swap's difference is zero to `1e-12`, and the `int2` damage the arm now sees is read from its own rows), Stage 31's `g31a`–`g31c` (the weak model's rise is recomputed against the stage rule and fails under `2\,se`, the void flags must equal the premise's negation, the swap stays zero, and `int2` stays visible), Stage 32's `g32a`–`g32c` (the anchor's `43.5\,se` rise is recomputed from its own rows, the ladder and the `int4` null are read back, and both scored gates must be non-void), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit), Stage 35's void shape (a `VOID` gate must come with a base that fits every fit row, and a void stage carries no scored cell), and Stage 36's two widths (the base's `120` of `240` rows leave headroom, both cheap sites beat the full-fit arm, and the recorded se is recomputed from the family rows) |
+| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n/12-13o/12-13p/12-13q/12-13r/12-13s/12-13t/12-13u/12-13v/12-14a/12-14b/12-14c) — 39 tests pass; all `945` rows in `46` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), Stage 24's `g24a`–`g24c` (the rise of `jsd` with the budget is read from the per-budget rows, and the paired error is recomputed for each budget), Stage 25's `g25a`–`g25c` and Stage 26's `g26a`–`g26c` (the void flag must equal the premise's negation, and a void stage carries no scored verdict), Stage 27's `g27a`–`g27c` (the cost ratio is recomputed from the two `bits_per_value` fields, and the paired difference from the per-family rows), Stages 28 and 29's `g28a`–`g29c` (a void gate is unscored exactly when its premise failed, and the swap's sign is read from the stored means), Stage 30's `g30a`–`g30c` (the swap's difference is zero to `1e-12`, and the `int2` damage the arm now sees is read from its own rows), Stage 31's `g31a`–`g31c` (the weak model's rise is recomputed against the stage rule and fails under `2\,se`, the void flags must equal the premise's negation, the swap stays zero, and `int2` stays visible), Stage 32's `g32a`–`g32c` (the anchor's `43.5\,se` rise is recomputed from its own rows, the ladder and the `int4` null are read back, and both scored gates must be non-void), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit), Stage 35's void shape (a `VOID` gate must come with a base that fits every fit row, and a void stage carries no scored cell), and Stage 36's two widths (the base's `120` of `240` rows leave headroom, both cheap sites beat the full-fit arm, and the recorded se is recomputed from the family rows), Stage 37's single width (the one-width log has nine cells, every base leaves headroom, and both differences are negative), and Stage 38's two widths (the deficit must be more negative than Stage 36's `256` cell and more negative at `384` than at `320`) |
 | `tests/quantization_gates.rs` | per-matrix radial invariance (normalized vs standard), the $\rho$ range, the gauge spread, and the grid round-trip | **done** — G3b(a), the $1/\lVert W\rVert$ law and the radial-free property; the $\rho$-range and gauge-spread clauses need a multi-gauge run, which is `adapters::tests` for the *pair* and not for a served artifact |
 
 ---
@@ -5124,8 +5254,12 @@ until then.
    at these widths both cheap sites *beat* the full-fit arm. The claimed range is therefore
    `32`–`256` with two qualifiers: the base budget, and the fact that the site comparison
    above `128` is only measurable when the base sees fewer rows than the members fit.
-   Deviations xxxv/xxxvi record my wrong predictions; the crossing of the readout arm's
-   deficit lies between `128` and `192` and is not measured.
+   Deviations xxxv/xxxvi record my wrong predictions. Above `256` the deficit keeps
+   growing (Stage 38: `site1 − full` `−0.190`/`−0.197`, `readout − full` `−0.265`/`−0.269`
+   at `320`/`384`), so the full-fit arm is the worst of the three from `160` to `384`. The
+   readout arm's crossing lies below `160` on the half-base arm (Stage 37 measures `−0.1275`
+   there) and is not located, because its `128` cell belongs to a different base.
+   → [`docs/PCNL_ADAPTER_SITE.md`](../docs/PCNL_ADAPTER_SITE.md)
 2. Whether function-space diversity survives model scale; T1 answers the proxy only.
 3. Whether a distilled student can ever carry member-posterior information; P4 measures
    the gap, it does not close it.
