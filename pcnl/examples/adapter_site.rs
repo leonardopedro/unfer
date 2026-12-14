@@ -17,8 +17,15 @@
 //! each width. A width whose base already fits every fit row is recorded `VOID`
 //! and not scored.
 //!
+//! Stage 35 repeats the site question at `h = 192`/`256` on the deployed `300`-step base
+//! with all `240` fit rows; it is void because the base interpolates that set. Stage 36
+//! keeps the `300`-step budget but gives the base a stratified half (`120` rows), so the
+//! members and the metrics still use all `240` and the base leaves headroom.
+//!
 //! ```text
-//! cargo run --offline -p pcnl --example adapter_site
+//! cargo run --offline -p pcnl --example adapter_site            # stage 35
+//! cargo run --offline -p pcnl --example adapter_site -- 33 34   # earlier stages
+//! cargo run --offline -p pcnl --example adapter_site -- 36
 //! ```
 
 use std::time::Instant;
@@ -31,6 +38,8 @@ use pcnl::text_head::{EmbeddingTable, LossKind, MlpHeadPotential, Split};
 use serde_json::json;
 
 const WIDTHS: [usize; 3] = [32, 64, 128];
+/// The deployed base budget (Stage 17's arm, the plan's primary budget).
+const DEPLOYED_BASE_STEPS: usize = 300;
 const RANK: usize = 4;
 const MEMBER_STEPS: usize = 60;
 const LR_BASE: f64 = 0.02;
@@ -587,30 +596,265 @@ fn run_arm(
     Ok(())
 }
 
+/// Run a declared arm at declared widths on the **deployed** base budget.
+/// `base_fit` holds the rows the base trains on; `fit` holds the rows the
+/// members train on and the rows every metric is computed on. Stage 35 passes
+/// the same table for both; Stage 36 passes a stratified half for `base_fit`.
+/// A void width skips member training when `skip_void` is set, and then writes
+/// one `*_BASE_ROW` in place of the nine arm rows.
+fn run_arm_strong(
+    stage: u32,
+    base_steps: usize,
+    widths: &[usize],
+    log: &str,
+    row_kind: &str,
+    base_row_kind: &str,
+    verdict_kind: &str,
+    table: &EmbeddingTable,
+    fit: &EmbeddingTable,
+    base_fit: &EmbeddingTable,
+    skip_void: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let started = Instant::now();
+    std::fs::create_dir_all("logs/pcnl_hap_gates")?;
+    std::fs::write(log, "")?;
+    let n_base = base_fit.n_train();
+    let fit_x = fit.x(Split::Train).to_vec();
+    let fit_y = fit.y(Split::Train).to_vec();
+    let n_fit = fit_y.len();
+    let test_x = table.x(Split::Test).to_vec();
+    let test_y = table.y(Split::Test).to_vec();
+    let n_test = test_y.len();
+    println!(
+        "\n=== stage {stage}: base_steps {base_steps} | base rows {n_base} | fit {n_fit} / test {n_test} | widths {widths:?} ==="
+    );
+
+    let mut diffs_a: Vec<Vec<f64>> = Vec::new();
+    let mut diffs_b: Vec<Vec<f64>> = Vec::new();
+    let mut tv_pairs: Vec<Vec<(f64, f64)>> = Vec::new();
+    let mut void: Vec<bool> = Vec::new();
+    let mut scored: Vec<bool> = Vec::new();
+
+    for &h in widths {
+        let head = MlpHeadPotential::new_with_loss(fit, &[h], LossKind::Nll)?;
+        let base_head = MlpHeadPotential::new_with_loss(base_fit, &[h], LossKind::Nll)?;
+        let theta = train_base(&base_head, base_head.flat_size(), BASE_SEED, base_steps);
+        let base = Base::from_flat(&theta, &head.layers());
+
+        // Headroom: the frozen base's accuracy on the rows the members fit.
+        let base_member = Member {
+            delta: DMatrix::zeros(base.din, base.hid),
+            w2: base.w2.clone(),
+            b2: base.b2.clone(),
+        };
+        let base_probs = probs(&base_member, &base, &fit_x, n_fit);
+        let base_acc = accuracy(&base_probs, &fit_y);
+        let base_nll = nll(&base_probs, &fit_y);
+        let is_void = base_acc >= 1.0;
+        void.push(is_void);
+        println!(
+            "\n## h={h}: base fit NLL {base_nll:.4}, acc {base_acc:.4}{}",
+            if is_void { " -> VOID (no headroom)" } else { "" }
+        );
+        if is_void && skip_void {
+            scored.push(false);
+            append(
+                log,
+                &json!({
+                    "kind": base_row_kind, "stage": stage, "width": h, "site": "base_only",
+                    "base_steps": base_steps, "base_rows": n_base, "fit_rows": n_fit,
+                    "base_fit_acc": base_acc, "base_fit_nll": base_nll,
+                }),
+            )?;
+            diffs_a.push(Vec::new());
+            diffs_b.push(Vec::new());
+            tv_pairs.push(Vec::new());
+            continue;
+        }
+        scored.push(true);
+
+        let mut arm_rows: Vec<(Site, u64, f64, f64, f64)> = Vec::new();
+        let mut da: Vec<f64> = Vec::new();
+        let mut db: Vec<f64> = Vec::new();
+        let mut tvs: Vec<(f64, f64)> = Vec::new();
+        for &family in &FAMILIES {
+            let seeds: Vec<u64> = (0..M as u64).map(|k| family + 11 * k).collect();
+            let mut arm_ens: Vec<(Site, f64)> = Vec::new();
+            for &site in &[Site::First, Site::Readout, Site::Full] {
+                let members: Vec<Member> = seeds
+                    .iter()
+                    .map(|&s| train_member(site, s, &base, &fit_x, &fit_y, n_fit))
+                    .collect();
+                let test_probs: Vec<Vec<Vec<f64>>> = members
+                    .iter()
+                    .map(|m| probs(m, &base, &test_x, n_test))
+                    .collect();
+                let ens = ensemble(&test_probs);
+                let ens_nll = nll(&ens, &test_y);
+                let ens_acc = accuracy(&ens, &test_y);
+                let tv = mean_pairwise_tv(&test_probs);
+                let member_nll = test_probs
+                    .iter()
+                    .map(|p| nll(p, &test_y))
+                    .sum::<f64>()
+                    / test_probs.len() as f64;
+                println!(
+                    "  [h{h} F{family} {site:?}] ens NLL {ens_nll:.4} acc {ens_acc:.4} member NLL {member_nll:.4} TV {tv:.5}"
+                );
+                arm_rows.push((site, family, ens_nll, ens_acc, tv));
+                arm_ens.push((site, ens_nll));
+                append(
+                    log,
+                    &json!({
+                        "kind": row_kind, "stage": stage, "width": h, "site": site.label(),
+                        "family": family, "base_steps": base_steps,
+                        "base_rows": n_base, "fit_rows": n_fit,
+                        "base_fit_acc": base_acc, "base_fit_nll": base_nll,
+                        "ens_nll": ens_nll, "ens_acc": ens_acc, "member_nll": member_nll,
+                        "pairwise_tv": tv, "members": M, "rank": RANK,
+                    }),
+                )?;
+            }
+            let first = arm_ens.iter().find(|(s, _)| *s == Site::First).unwrap().1;
+            let readout = arm_ens.iter().find(|(s, _)| *s == Site::Readout).unwrap().1;
+            let full = arm_ens.iter().find(|(s, _)| *s == Site::Full).unwrap().1;
+            da.push(first - full);
+            db.push(readout - full);
+            let tv_first = arm_rows
+                .iter()
+                .find(|r| r.0 == Site::First && r.1 == family)
+                .unwrap()
+                .4;
+            let tv_full = arm_rows
+                .iter()
+                .find(|r| r.0 == Site::Full && r.1 == family)
+                .unwrap()
+                .4;
+            tvs.push((tv_first, tv_full));
+        }
+        diffs_a.push(da);
+        diffs_b.push(db);
+        tv_pairs.push(tvs);
+    }
+
+    let mut ga: Vec<serde_json::Value> = Vec::new();
+    let mut gb: Vec<serde_json::Value> = Vec::new();
+    let mut gc: Vec<serde_json::Value> = Vec::new();
+    println!("\n# Gate verdicts (family-clustered, 3 families)");
+    for (w, &h) in widths.iter().enumerate() {
+        if !scored[w] {
+            println!("h={h}: VOID (base fits every fit row)");
+            ga.push(json!({"width": h, "verdict": "VOID"}));
+            gb.push(json!({"width": h, "verdict": "VOID"}));
+            gc.push(json!({"width": h, "verdict": "VOID"}));
+            continue;
+        }
+        let (ma, sa) = family_stats(&diffs_a[w]);
+        let (mb, sb) = family_stats(&diffs_b[w]);
+        let tv_ok = tv_pairs[w].iter().all(|(a, b)| a >= b);
+        let (verdict_a, verdict_b, verdict_c) = (
+            if ma <= G1_TOL { "PASS" } else { "FAIL" },
+            if mb <= G1_TOL { "PASS" } else { "FAIL" },
+            if tv_ok { "PASS" } else { "FAIL" },
+        );
+        println!(
+            "h={h}: G{stage}a site1-full {ma:+.4} +- {sa:.4} (tol {G1_TOL}) -> {verdict_a}; \
+             G{stage}b readout-full {mb:+.4} +- {sb:.4} -> {verdict_b}; G{stage}c TV(TV1,TVfull) {:?} -> {verdict_c}",
+            tv_pairs[w]
+        );
+        ga.push(json!({"width": h, "diff": ma, "se": sa, "verdict": verdict_a}));
+        gb.push(json!({"width": h, "diff": mb, "se": sb, "verdict": verdict_b}));
+        gc.push(json!({"width": h, "pairs": tv_pairs[w], "verdict": verdict_c}));
+    }
+    let all_void = void.iter().all(|v| *v);
+    append(
+        log,
+        &json!({
+            "kind": verdict_kind, "stage": stage, "base_steps": base_steps,
+            "base_rows": n_base, "fit_rows": n_fit, "tol": G1_TOL, "all_void": all_void,
+            "void": widths.iter().zip(&void).map(|(h, v)| json!({"width": h, "void": v})).collect::<Vec<_>>(),
+            "a": ga, "b": gb, "c": gc,
+            "wall_seconds": started.elapsed().as_secs_f64(),
+        }),
+    )?;
+    println!(
+        "\nwrote {log} ({:.1}s, all_void {all_void})",
+        started.elapsed().as_secs_f64()
+    );
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let table = EmbeddingTable::load(std::path::Path::new(
         "docs/fixtures/ultrabert_20ng4_embeddings.safetensors",
     ))?;
-    let (fit, _cal, _) = table.calibration_split(6, BASE_SEED, 0.0)?;
-    // Stage 33 (declared 2026-12-14b): the Stage 0 base.
-    run_arm(
-        33,
-        12,
-        "logs/pcnl_hap_gates/stage33_site_width.ndjson",
-        "SITE_ROW",
-        "SITE_VERDICT",
-        &table,
-        &fit,
-    )?;
-    // Stage 34 (declared 2026-12-14c): Stage 6's weak base.
-    run_arm(
-        34,
-        2,
-        "logs/pcnl_hap_gates/stage34_site_weak.ndjson",
-        "SITE_WEAK_ROW",
-        "SITE_WEAK_VERDICT",
-        &table,
-        &fit,
-    )?;
+    let stages: Vec<u32> = match std::env::args().nth(1) {
+        Some(s) => s
+            .split(',')
+            .map(|t| t.trim().parse::<u32>())
+            .collect::<Result<Vec<_>, _>>()?,
+        None => vec![35],
+    };
+    if stages.contains(&33) || stages.contains(&34) {
+        let (fit, _cal, _) = table.calibration_split(6, BASE_SEED, 0.0)?;
+        if stages.contains(&33) {
+            // Stage 33 (declared 2026-12-14b): the Stage 0 base.
+            run_arm(
+                33,
+                12,
+                "logs/pcnl_hap_gates/stage33_site_width.ndjson",
+                "SITE_ROW",
+                "SITE_VERDICT",
+                &table,
+                &fit,
+            )?;
+        }
+        if stages.contains(&34) {
+            // Stage 34 (declared 2026-12-14c): Stage 6's weak base.
+            run_arm(
+                34,
+                2,
+                "logs/pcnl_hap_gates/stage34_site_weak.ndjson",
+                "SITE_WEAK_ROW",
+                "SITE_WEAK_VERDICT",
+                &table,
+                &fit,
+            )?;
+        }
+    }
+    if stages.contains(&36) {
+        // Stage 36 (declared 2026-12-14e): the deployed base sees a stratified
+        // half of the rows, the members and the metrics use all of them.
+        let base_fit = table.train_subset(30, BASE_SEED)?;
+        run_arm_strong(
+            36,
+            DEPLOYED_BASE_STEPS,
+            &[192, 256],
+            "logs/pcnl_hap_gates/stage36_site_half_base.ndjson",
+            "SITE_HALF_ROW",
+            "SITE_HALF_BASE_ROW",
+            "SITE_HALF_VERDICT",
+            &table,
+            &table,
+            &base_fit,
+            true,
+        )?;
+    }
+    if stages.contains(&35) {
+        // Stage 35 (declared 2026-12-14d): the deployed base, all 240 fit rows.
+        run_arm_strong(
+            35,
+            DEPLOYED_BASE_STEPS,
+            &[192, 256],
+            "logs/pcnl_hap_gates/stage35_site_strong.ndjson",
+            "SITE_STRONG_ROW",
+            "SITE_STRONG_BASE_ROW",
+            "SITE_STRONG_VERDICT",
+            &table,
+            &table,
+            &table,
+            true,
+        )?;
+    }
     Ok(())
 }
