@@ -28,7 +28,9 @@
 //! whether the growth stops; Stage 41 repeats `160` and `256` on the AG News fixture; Stage
 //! 42 brackets the crossing below `128` with `96` and `64`, and Stage 43 goes below `64` with
 //! `48` and `32`, Stage 44 re-runs the `128` dip on two other base seeds, Stage 45 does the
-//! same for the `512` turnover, and Stage 46 takes `32` and `48` onto those seeds. The reading
+//! same for the `512` turnover, and Stage 46 takes `32` and `48` onto those seeds, while Stage
+//! 47 puts `96` and `128` on a fourth base seed (`5501`) to test the crossing's upper end and
+//! the `128` dip on a seed no earlier stage used. The reading
 //! is in `docs/PCNL_ADAPTER_SITE.md`.
 //!
 //! ```text
@@ -990,6 +992,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "SITE_RESEED_ROW",
                 "SITE_RESEED_BASE_ROW",
                 "SITE_RESEED_VERDICT",
+                &table,
+                &table,
+                &base_fit,
+                true,
+            )?;
+        }
+    }
+    if stages.contains(&47) {
+        // Stage 47 (declared 2026-12-14q): the crossing's upper end on a third base seed.
+        for seed in [5501u64] {
+            let base_fit = table.train_subset(30, seed)?;
+            run_arm_strong_seeded(
+                47,
+                DEPLOYED_BASE_STEPS,
+                seed,
+                &[96, 128],
+                "logs/pcnl_hap_gates/stage47_site_upper_reseed.ndjson",
+                "SITE_UPPER_ROW",
+                "SITE_UPPER_BASE_ROW",
+                "SITE_UPPER_VERDICT",
                 &table,
                 &table,
                 &base_fit,

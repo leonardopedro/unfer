@@ -9,11 +9,12 @@ reader needs before quoting them.
 Run it with:
 
 ```text
-cargo run --offline -p pcnl --example adapter_site -- 33 34 35 36 37 38 39 40 41 42 43 44 45
+cargo run --offline -p pcnl --example adapter_site -- 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47
 ```
 
 Each stage writes its own log under `logs/pcnl_hap_gates/`. Stages `37`–`43` truncate their
-log first; Stages `44`, `45` and `46` append one log per base seed.
+log first; Stages `44`, `45` and `46` append one log per base seed, and Stage `47` writes one
+log for its single new seed.
 
 ## The three sites
 
@@ -45,6 +46,7 @@ full-fit arm.
 | 44 | `300` steps, `120` of `240`, base seeds `3301`/`4401` | `96`, `128`, `160` | all gates **PASS** on both seeds; the `128` dip holds on `3301` and fails on `4401` |
 | 45 | `300` steps, `120` of `240`, base seeds `3301`/`4401` | `384`, `512` | all gates **PASS** on both seeds; the `512` turnover appears on neither |
 | 46 | `300` steps, `120` of `240`, base seeds `3301`/`4401` | `32`, `48` | all gates **PASS** on both seeds; every readout cell is negative, the bottom slope moves with the seed |
+| 47 | `300` steps, `120` of `240`, base seed `5501` (new) | `96`, `128` | all gates **PASS**; the readout is still better at `96` and narrows at `128`, so both declared clauses hold |
 
 Measured differences, nats of test ensemble NLL (negative = cheap site better):
 
@@ -98,6 +100,14 @@ Two reseeds of the `32`/`48` cells (Stage 46, same arm, the base seed changed):
 | `4401` | `32` | `−0.0199` | `−0.0393` | `0.9500` |
 | `4401` | `48` | `−0.0222` | `−0.0422` | `0.9542` |
 
+One reseed of the `96`/`128` cells on a fourth seed that no earlier stage uses (Stage 47, same
+arm):
+
+| seed | width | `site1 − full` | `readout − full` | base fit acc |
+|---|---|---|---|---|
+| `5501` | `96` | `−0.0687` | `−0.1344` | `0.9500` |
+| `5501` | `128` | `−0.0744` | `−0.1202` | `0.9583` |
+
 AG News, same arm (base fit accuracy `0.9250` at both widths; the absolute NLLs are higher
 than on 20NG4, so only the differences compare across corpora):
 
@@ -134,14 +144,16 @@ The advantage is **not monotone in the width** on base seed `2201`. It is narrow
 (Stage 42: `−0.064`/`−0.103` at `64`, `−0.059`/`−0.098` at `96`, then `−0.045`/`−0.053` at
 `128`). **The dip is base-specific:** Stage 44 repeated the three cells on base seeds `3301`
 and `4401`. On `3301` the readout's edge is again smallest at `128` (`−0.024` against `−0.052`
-and `−0.043`). On `4401` it is the opposite: `+0.011` at `96`, `−0.113` at `128`, `−0.165` at
-`160` — a rising slope. So a "narrower width means a smaller advantage" reading is wrong, and
-a "the dip sits at `128`" reading is also wrong: it is one property of one base.
+and `−0.043`), and Stage 47 finds the same on the new seed `5501` (`−0.120` at `128` against
+`−0.134` at `96`). On `4401` it is the opposite: `+0.011` at `96`, `−0.113` at `128`, `−0.165`
+at `160` — a rising slope. So a "narrower width means a smaller advantage" reading is wrong,
+and a "the dip sits at `128`" reading is also wrong: the dip appears on three seeds of four
+and fails on the fourth, so the base decides whether it exists at all.
 
 The `512` turnover from Stage 40 does not survive a reseed either. Stage 45 repeated `384` and
 `512` on seeds `3301` and `4401`, and on both the readout's edge is **larger** at `512`
-(`−0.022`→`−0.175` and `−0.019`→`−0.078`), not smaller. So the turnover is one base's feature,
-like the dip.
+(`−0.022`→`−0.175` and `−0.019`→`−0.078`), not smaller. So the turnover is one base's
+feature: it appears on neither reseed seed, while the `128` dip appears on three seeds of four.
 
 What is left is the **sign**: in every scored cell of these stages the cheap sites beat the
 full-fit arm. The size of the margin is not a function of the width. At one width, across three
@@ -161,6 +173,14 @@ measured. The *shape* does move: on `2201` and `4401` the edge narrows toward `3
 The adapter's cell at `4401`/`32` (`−0.0199`) is `0.0001` inside the `0.02` tolerance, the
 narrowest adapter advantage on this arm.
 
+At the top of the range the spread is **one-sided**. Stage 47 put `96` and `128` on seed
+`5501`, which no earlier stage used, and both cells are negative and far from the tolerance
+(`−0.134` and `−0.120` for the readout). So on seeds `2201`, `3301` and `5501` the cheap sites
+still win at `96`, and only seed `4401` has the full-fit arm ahead there. The crossing is
+therefore not a width: it is below `96` on three of the four bases measured and below `96` only
+in the sense that no measured cell above `96` is positive. A reader who wants one number must
+quote it with its base seed.
+
 ## Two limits
 
 * **The readout arm is one model, not an ensemble.** Its only parameters are the readout,
@@ -173,8 +193,9 @@ narrowest adapter advantage on this arm.
   width. On seed `4401` the readout's edge is already `+0.011` at `96`. The weak base's
   `+0.288` readout cell at `32` is a different base again. Stage 46 extends the bottom to the
   two reseed seeds and all four cells are negative, so the **lower bound is the same on every
-  seed of this arm** — below `32` — and the base-dependence is in the upper end only: the edge
-  is at or below `96` on every seed measured. Stage 46 also shows that the shape between `32`
+  seed of this arm** — below `32` — and the base-dependence is in the upper end only. Stage 47
+  shows that end is one-sided: the cheap sites win at `96` on three of four seeds, and only
+  `4401` has the full-fit arm ahead at `96`. Stage 46 also shows that the shape between `32`
   and `48` moves with the seed (`3301` is widest at `32`, `4401` at `48`), so a slope read from
   one base is not a width result.
 * **Two corpora, not two datasets.** Both fixtures are `60`-per-class subsets of `240` train
@@ -183,7 +204,7 @@ narrowest adapter advantage on this arm.
 
 ## Other documents
 
-* [`pcnl/RESEARCH_PLAN.md`](../pcnl/RESEARCH_PLAN.md) — Stage 33–46 declarations, run
+* [`pcnl/RESEARCH_PLAN.md`](../pcnl/RESEARCH_PLAN.md) — Stage 33–47 declarations, run
   sections and deviations (xxxiv–xli).
 * `pcnl/tests/log_replay.rs` — the replay tests that recompute every verdict in these
   logs from their own rows.

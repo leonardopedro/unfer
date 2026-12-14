@@ -2836,6 +2836,77 @@ fn stage_46_site_floor_reseed_verdicts_replay() {
 }
 
 #[test]
+fn stage_47_site_upper_reseed_verdicts_replay() {
+    // Stage 47 put 96/128 on a fourth base seed (5501, unused earlier). The readout is still
+    // better at 96 there, so only 4401 has the crossing below 96; the 128 dip holds, so it is
+    // seen on three of the four seeds.
+    let name = "stage47_site_upper_reseed.ndjson";
+    let all = rows(name);
+    let cells: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_UPPER_ROW")
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_UPPER_VERDICT")
+        .collect();
+    assert_eq!(cells.len(), 18, "{name}: nine cells per width");
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict");
+    let v = verdicts[0].clone();
+    assert_eq!(v["base_seed"].as_u64(), Some(5501), "{name}: the declared seed");
+    assert_eq!(num(&v, "stage"), 47.0, "{name}: stage number");
+    assert_eq!(num(&v, "base_steps"), 300.0, "{name}: the deployed base budget");
+    assert_eq!(num(&v, "base_rows"), 120.0, "{name}: the base sees a stratified half");
+    assert_eq!(num(&v, "fit_rows"), 240.0, "{name}: the members fit every train row");
+    assert!(!boolean(&v, "all_void"), "{name}: the seed is scored");
+    let mean = |w: f64, site: &str| -> f64 {
+        let sub: Vec<&&Value> = cells.iter().filter(|r| num(r, "width") == w).collect();
+        assert_eq!(sub.len(), 9, "{name}: h={w} nine cells");
+        let d: Vec<f64> = [101.0, 202.0, 303.0]
+            .iter()
+            .map(|&f| {
+                let get = |s: &str| -> f64 {
+                    let r = sub
+                        .iter()
+                        .find(|r| {
+                            r.get("site").and_then(Value::as_str) == Some(s)
+                                && num(r, "family") == f
+                        })
+                        .unwrap_or_else(|| panic!("{name}: h={w} {s} f={f}"));
+                    num(r, "ens_nll")
+                };
+                get(site) - get("full")
+            })
+            .collect();
+        d.iter().sum::<f64>() / 3.0
+    };
+    let r96 = mean(96.0, "readout");
+    let r128 = mean(128.0, "readout");
+    // Clause 1: the cheap site still wins at 96, so the crossing is below 96 here.
+    assert!(
+        r96 < 0.0,
+        "{name}: the readout beats the full-fit arm at 96 (got {r96})"
+    );
+    // Clause 2: the 128 dip holds, as on seeds 2201 and 3301.
+    assert!(
+        r128 < 0.0 && r128.abs() < r96.abs(),
+        "{name}: the edge narrows at 128 (96 {r96}, 128 {r128})"
+    );
+    for key in ["a", "b", "c"] {
+        let gate = v[key].as_array().expect("gate array");
+        assert_eq!(gate.len(), 2, "{name}: gate {key} at both widths");
+        for e in gate {
+            assert_eq!(
+                e.get("verdict").and_then(Value::as_str),
+                Some("PASS"),
+                "{name}: gate {key} at width {} passes",
+                num(e, "width")
+            );
+        }
+    }
+}
+
+#[test]
 fn stage_45_site_turnover_verdicts_replay() {
     // Stage 45 repeated 384/512 on base seeds 3301 and 4401. The turnover from Stage 40 (a
     // smaller readout edge at 512 than at 384) appears on neither seed, so it is base-specific.
