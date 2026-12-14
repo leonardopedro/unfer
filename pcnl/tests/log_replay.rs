@@ -2613,6 +2613,7 @@ fn check_half_base_arm(name: &str, stage: f64, widths: &[f64]) -> Vec<(f64, f64,
         40.0 => ("SITE_PLATEAU_ROW", "SITE_PLATEAU_BASE_ROW", "SITE_PLATEAU_VERDICT"),
         41.0 => ("SITE_AGNEWS_ROW", "SITE_AGNEWS_BASE_ROW", "SITE_AGNEWS_VERDICT"),
         42.0 => ("SITE_LOW_ROW", "SITE_LOW_BASE_ROW", "SITE_LOW_VERDICT"),
+        43.0 => ("SITE_FLOOR_ROW", "SITE_FLOOR_BASE_ROW", "SITE_FLOOR_VERDICT"),
         other => panic!("{name}: no arm declared for stage {other}"),
     };
     let all = rows(name);
@@ -2761,6 +2762,26 @@ fn stage_42_site_low_verdicts_replay() {
     for (w, ma, mb) in &got {
         assert!(*ma < ma128 && *mb < mb128, "stage 42: h={w} larger than at 128");
     }
+}
+
+#[test]
+fn stage_43_site_floor_verdicts_replay() {
+    // Stage 43 went below 64. Both differences shrink as the width falls and neither turns
+    // positive, so the crossing is below 32; the failed "positive at 32" clause is recorded in
+    // the plan, and this test pins what the log actually says.
+    let got = check_half_base_arm("stage43_site_floor.ndjson", 43.0, &[32.0, 48.0]);
+    let other = check_half_base_arm("stage42_site_low.ndjson", 42.0, &[64.0, 96.0]);
+    let (_, ma64, mb64) = other[0];
+    for (w, ma, mb) in &got {
+        assert!(*ma < 0.0 && *mb < 0.0, "stage 43: h={w} no cell turns positive");
+        assert!(*ma > ma64 && *mb > mb64, "stage 43: h={w} smaller than at 64");
+    }
+    let (_, ma32, mb32) = got[0];
+    let (_, ma48, mb48) = got[1];
+    assert!(
+        ma32 > ma48 && mb32 > mb48,
+        "stage 43: the advantage keeps shrinking toward 32"
+    );
 }
 
 #[test]
