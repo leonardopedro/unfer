@@ -2609,6 +2609,9 @@ fn check_half_base_arm(name: &str, stage: f64, widths: &[f64]) -> Vec<(f64, f64,
     let (row_kind, base_kind, verdict_kind) = match stage {
         37.0 => ("SITE_CROSS_ROW", "SITE_CROSS_BASE_ROW", "SITE_CROSS_VERDICT"),
         38.0 => ("SITE_WIDE_ROW", "SITE_WIDE_BASE_ROW", "SITE_WIDE_VERDICT"),
+        39.0 => ("SITE_LEFT_ROW", "SITE_LEFT_BASE_ROW", "SITE_LEFT_VERDICT"),
+        40.0 => ("SITE_PLATEAU_ROW", "SITE_PLATEAU_BASE_ROW", "SITE_PLATEAU_VERDICT"),
+        41.0 => ("SITE_AGNEWS_ROW", "SITE_AGNEWS_BASE_ROW", "SITE_AGNEWS_VERDICT"),
         other => panic!("{name}: no arm declared for stage {other}"),
     };
     let all = rows(name);
@@ -2729,6 +2732,57 @@ fn stage_37_site_crossing_verdicts_replay() {
     let got = check_half_base_arm("stage37_site_crossing.ndjson", 37.0, &[160.0]);
     let (_, ma, mb) = got[0];
     assert!(mb < 0.0 && ma < 0.0, "stage 37: both differences negative at 160");
+}
+
+#[test]
+fn stage_39_site_cross_left_verdicts_replay() {
+    // Stage 39 is the crossing's left end. Both differences must be negative and smaller in
+    // magnitude than Stage 37's cell at 160 — that is what puts the crossing below 128.
+    let got = check_half_base_arm("stage39_site_cross_left.ndjson", 39.0, &[128.0]);
+    let (_, ma, mb) = got[0];
+    let other = check_half_base_arm("stage37_site_crossing.ndjson", 37.0, &[160.0]);
+    let (_, ma160, mb160) = other[0];
+    assert!(ma < 0.0 && mb < 0.0, "stage 39: both differences negative at 128");
+    assert!(
+        ma > ma160 && mb > mb160,
+        "stage 39: both deficits must be smaller in magnitude than at 160"
+    );
+}
+
+#[test]
+fn stage_40_site_plateau_verdicts_replay() {
+    // Stage 40 asked whether the growth stops at 512. It did for site1 and it did not for the
+    // readout arm: the log must show that, and the deviation is the record of it.
+    let got = check_half_base_arm("stage40_site_plateau.ndjson", 40.0, &[512.0]);
+    let (_, ma, mb) = got[0];
+    let other = check_half_base_arm("stage38_site_wide.ndjson", 38.0, &[320.0, 384.0]);
+    let (_, ma384, mb384) = other[1];
+    assert!(
+        (ma - ma384).abs() < 0.01,
+        "stage 40: site1 is flat from 384 to 512"
+    );
+    assert!(
+        mb > mb384 + 0.05,
+        "stage 40: the readout deficit falls back at 512 (the failed clause)"
+    );
+}
+
+#[test]
+fn stage_41_site_agnews_verdicts_replay() {
+    // Stage 41 repeats 160 and 256 on a second corpus. Both differences must be negative at
+    // both widths, and the fixture must be the AG News one, not 20NG4.
+    let got = check_half_base_arm("stage41_site_agnews.ndjson", 41.0, &[160.0, 256.0]);
+    for (w, ma, mb) in &got {
+        assert!(*ma < 0.0 && *mb < 0.0, "stage 41: h={w} both differences negative");
+    }
+    // The log names its corpus through the row kind: `SITE_AGNEWS_*` is the AG News arm, and
+    // the plan and `AGNEWS_FIXTURE` hold the path. No other stage writes that kind.
+    let all = rows("stage41_site_agnews.ndjson");
+    let agnews = all.iter().filter(|r| kind(r).starts_with("SITE_AGNEWS")).count();
+    assert_eq!(agnews, all.len(), "stage 41: every row carries the AG News kind");
+    for r in &all {
+        assert_eq!(num(r, "stage"), 41.0, "stage 41: one stage per log");
+    }
 }
 
 #[test]

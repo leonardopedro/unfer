@@ -24,12 +24,15 @@
 //!
 //! Stage 37 adds the single width `160` between `128` and `192` on the Stage 36 arm; Stage
 //! 38 adds `320` and `384` on the same arm, to see whether the full-fit deficit keeps
-//! growing. The reading is in `docs/PCNL_ADAPTER_SITE.md`.
+//! growing; Stage 39 adds the left end, `128`, on the same arm; Stage 40 adds `512`, to see
+//! whether the growth stops; Stage 41 repeats `160` and `256` on the AG News fixture. The
+//! reading is in `docs/PCNL_ADAPTER_SITE.md`.
 //!
 //! ```text
 //! cargo run --offline -p pcnl --example adapter_site              # stage 35
 //! cargo run --offline -p pcnl --example adapter_site -- 33 34     # earlier stages
 //! cargo run --offline -p pcnl --example adapter_site -- 36 37 38
+//! cargo run --offline -p pcnl --example adapter_site -- 39 40 41
 //! ```
 
 use std::time::Instant;
@@ -44,6 +47,10 @@ use serde_json::json;
 const WIDTHS: [usize; 3] = [32, 64, 128];
 /// The deployed base budget (Stage 17's arm, the plan's primary budget).
 const DEPLOYED_BASE_STEPS: usize = 300;
+/// The fixture every stage except 41 reads: `240` train, `120` test, `4` classes, `768` dims.
+const FIXTURE_20NG4: &str = "docs/fixtures/ultrabert_20ng4_embeddings.safetensors";
+/// Stage 41's second corpus, with the same shape (AG News, seed `20261118`).
+const AGNEWS_FIXTURE: &str = "docs/fixtures/ultrabert_agnews_embeddings.safetensors";
 const RANK: usize = 4;
 const MEMBER_STEPS: usize = 60;
 const LR_BASE: f64 = 0.02;
@@ -789,9 +796,7 @@ fn run_arm_strong(
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let table = EmbeddingTable::load(std::path::Path::new(
-        "docs/fixtures/ultrabert_20ng4_embeddings.safetensors",
-    ))?;
+    let table = EmbeddingTable::load(std::path::Path::new(FIXTURE_20NG4))?;
     let stages: Vec<u32> = match std::env::args().nth(1) {
         Some(s) => s
             .split(',')
@@ -856,6 +861,58 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "SITE_WIDE_VERDICT",
             &table,
             &table,
+            &base_fit,
+            true,
+        )?;
+    }
+    if stages.contains(&39) {
+        // Stage 39 (declared 2026-12-14i): the crossing's left end, on Stage 36's arm.
+        let base_fit = table.train_subset(30, BASE_SEED)?;
+        run_arm_strong(
+            39,
+            DEPLOYED_BASE_STEPS,
+            &[128],
+            "logs/pcnl_hap_gates/stage39_site_cross_left.ndjson",
+            "SITE_LEFT_ROW",
+            "SITE_LEFT_BASE_ROW",
+            "SITE_LEFT_VERDICT",
+            &table,
+            &table,
+            &base_fit,
+            true,
+        )?;
+    }
+    if stages.contains(&40) {
+        // Stage 40 (declared 2026-12-14j): does the growth stop above 384?
+        let base_fit = table.train_subset(30, BASE_SEED)?;
+        run_arm_strong(
+            40,
+            DEPLOYED_BASE_STEPS,
+            &[512],
+            "logs/pcnl_hap_gates/stage40_site_plateau.ndjson",
+            "SITE_PLATEAU_ROW",
+            "SITE_PLATEAU_BASE_ROW",
+            "SITE_PLATEAU_VERDICT",
+            &table,
+            &table,
+            &base_fit,
+            true,
+        )?;
+    }
+    if stages.contains(&41) {
+        // Stage 41 (declared 2026-12-14k): the same arm on a second corpus.
+        let agnews = EmbeddingTable::load(std::path::Path::new(AGNEWS_FIXTURE))?;
+        let base_fit = agnews.train_subset(30, BASE_SEED)?;
+        run_arm_strong(
+            41,
+            DEPLOYED_BASE_STEPS,
+            &[160, 256],
+            "logs/pcnl_hap_gates/stage41_site_agnews.ndjson",
+            "SITE_AGNEWS_ROW",
+            "SITE_AGNEWS_BASE_ROW",
+            "SITE_AGNEWS_VERDICT",
+            &agnews,
+            &agnews,
             &base_fit,
             true,
         )?;
