@@ -9,11 +9,11 @@ reader needs before quoting them.
 Run it with:
 
 ```text
-cargo run --offline -p pcnl --example adapter_site -- 33 34 35 36 37 38 39 40 41 42 43 44
+cargo run --offline -p pcnl --example adapter_site -- 33 34 35 36 37 38 39 40 41 42 43 44 45
 ```
 
 Each stage writes its own log under `logs/pcnl_hap_gates/`. Stages `37`–`43` truncate their
-log first; Stage `44` appends one log per base seed.
+log first; Stages `44` and `45` append one log per base seed.
 
 ## The three sites
 
@@ -43,6 +43,7 @@ full-fit arm.
 | 42 | `300` steps, `120` of `240` | `96`, `64` | all three gates **PASS**; both deficits larger than at `128`, so the shape is not monotone |
 | 43 | `300` steps, `120` of `240` | `48`, `32` | all three gates **PASS**; the readout's edge shrinks but never turns positive |
 | 44 | `300` steps, `120` of `240`, base seeds `3301`/`4401` | `96`, `128`, `160` | all gates **PASS** on both seeds; the `128` dip holds on `3301` and fails on `4401` |
+| 45 | `300` steps, `120` of `240`, base seeds `3301`/`4401` | `384`, `512` | all gates **PASS** on both seeds; the `512` turnover appears on neither |
 
 Measured differences, nats of test ensemble NLL (negative = cheap site better):
 
@@ -63,6 +64,9 @@ Measured differences, nats of test ensemble NLL (negative = cheap site better):
 | `384` | `−0.1972` | `−0.2689` | `0.9417` |
 | `512` | `−0.1989` | `−0.1660` | `0.9417` |
 
+The rows below are the reseeds; they are **not** on base seed `2201`, so they do not join the
+table above.
+
 Two reseeds of the `96`/`128`/`160` cells (Stage 44, same arm, the base seed changed):
 
 | seed | width | `site1 − full` | `readout − full` | base fit acc |
@@ -73,6 +77,16 @@ Two reseeds of the `96`/`128`/`160` cells (Stage 44, same arm, the base seed cha
 | `4401` | `96` | `+0.0008` | `+0.0111` | `0.9500` |
 | `4401` | `128` | `−0.0328` | `−0.1129` | `0.9583` |
 | `4401` | `160` | `−0.0804` | `−0.1653` | `0.9333` |
+
+Two reseeds of the `384`/`512` cells (Stage 45, same arm, the base seed changed). The base fits
+badly at these widths, so its NLL is shown too:
+
+| seed | width | `site1 − full` | `readout − full` | base fit acc | base fit NLL |
+|---|---|---|---|---|---|
+| `3301` | `384` | `−0.0060` | `−0.0220` | `0.9208` | `0.4768` |
+| `3301` | `512` | `−0.1048` | `−0.1746` | `0.9375` | `0.5250` |
+| `4401` | `384` | `−0.0101` | `−0.0190` | `0.9333` | `0.5681` |
+| `4401` | `512` | `−0.0413` | `−0.0780` | `0.9125` | `1.4372` |
 
 AG News, same arm (base fit accuracy `0.9250` at both widths; the absolute NLLs are higher
 than on 20NG4, so only the differences compare across corpora):
@@ -114,6 +128,17 @@ and `−0.043`). On `4401` it is the opposite: `+0.011` at `96`, `−0.113` at `
 `160` — a rising slope. So a "narrower width means a smaller advantage" reading is wrong, and
 a "the dip sits at `128`" reading is also wrong: it is one property of one base.
 
+The `512` turnover from Stage 40 does not survive a reseed either. Stage 45 repeated `384` and
+`512` on seeds `3301` and `4401`, and on both the readout's edge is **larger** at `512`
+(`−0.022`→`−0.175` and `−0.019`→`−0.078`), not smaller. So the turnover is one base's feature,
+like the dip.
+
+What is left is the **sign**: in every scored cell of these stages the cheap sites beat the
+full-fit arm. The size of the margin is not a function of the width. At one width, across three
+seeds, the readout's edge ranges from `−0.019` to `−0.269`, which is wider than the whole width
+trend on one seed. Two of the new `384` cells are near the `0.02` tolerance, so on those bases
+the full-fit arm is nearly as good at that width.
+
 The same reseed moves the **crossing**. On seed `4401` the readout's edge is already `+0.011`
 at `96`, so the full-fit arm wins there, while on seed `2201` it is `−0.098` at `96` and still
 `−0.041` at `32`. So a crossing statement must name the base seed, not only the width.
@@ -136,7 +161,7 @@ at `96`, so the full-fit arm wins there, while on seed `2201` it is `−0.098` a
 
 ## Other documents
 
-* [`pcnl/RESEARCH_PLAN.md`](../pcnl/RESEARCH_PLAN.md) — Stage 33–44 declarations, run
+* [`pcnl/RESEARCH_PLAN.md`](../pcnl/RESEARCH_PLAN.md) — Stage 33–45 declarations, run
   sections and deviations (xxxiv–xl).
 * `pcnl/tests/log_replay.rs` — the replay tests that recompute every verdict in these
   logs from their own rows.

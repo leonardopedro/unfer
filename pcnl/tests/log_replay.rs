@@ -2765,6 +2765,68 @@ fn stage_42_site_low_verdicts_replay() {
 }
 
 #[test]
+fn stage_45_site_turnover_verdicts_replay() {
+    // Stage 45 repeated 384/512 on base seeds 3301 and 4401. The turnover from Stage 40 (a
+    // smaller readout edge at 512 than at 384) appears on neither seed, so it is base-specific.
+    let name = "stage45_site_turnover.ndjson";
+    let all = rows(name);
+    let cells: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_TURNOVER_ROW")
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_TURNOVER_VERDICT")
+        .collect();
+    assert_eq!(cells.len(), 36, "{name}: nine cells per width per seed");
+    assert_eq!(verdicts.len(), 2, "{name}: one verdict per base seed");
+    let mut seeds = Vec::new();
+    for v in &verdicts {
+        let seed = v["base_seed"].as_u64().expect("verdict seed");
+        seeds.push(seed);
+        assert_eq!(num(v, "stage"), 45.0, "{name}: stage number");
+        assert_eq!(num(v, "base_steps"), 300.0, "{name}: the deployed base budget");
+        assert_eq!(num(v, "base_rows"), 120.0, "{name}: the base sees a stratified half");
+        assert!(!boolean(v, "all_void"), "{name}: seed {seed} is scored");
+        let mean = |w: f64, site: &str| -> f64 {
+            let sub: Vec<&&Value> = cells
+                .iter()
+                .filter(|r| num(r, "width") == w && r["base_seed"].as_u64() == Some(seed))
+                .collect();
+            assert_eq!(sub.len(), 9, "{name}: seed {seed} h={w} nine cells");
+            let d: Vec<f64> = [101.0, 202.0, 303.0]
+                .iter()
+                .map(|&f| {
+                    let get = |s: &str| -> f64 {
+                        let r = sub
+                            .iter()
+                            .find(|r| {
+                                r.get("site").and_then(Value::as_str) == Some(s)
+                                    && num(r, "family") == f
+                            })
+                            .unwrap_or_else(|| panic!("{name}: seed {seed} h={w} {s} f={f}"));
+                        num(r, "ens_nll")
+                    };
+                    get(site) - get("full")
+                })
+                .collect();
+            d.iter().sum::<f64>() / 3.0
+        };
+        // No turnover on either seed: the readout's edge is larger at 512 than at 384.
+        let r384 = mean(384.0, "readout");
+        let r512 = mean(512.0, "readout");
+        assert!(
+            r512 < r384,
+            "{name}: seed {seed} must not show the turnover (512 {r512} vs 384 {r384})"
+        );
+        // Both stay negative, so the sign is what is stable across seeds.
+        assert!(r384 < 0.0 && r512 < 0.0, "{name}: seed {seed} the cheap site wins");
+    }
+    seeds.sort_unstable();
+    assert_eq!(seeds, vec![3301, 4401], "{name}: the declared seeds");
+}
+
+#[test]
 fn stage_44_site_reseed_verdicts_replay() {
     // Stage 44 re-ran 96/128/160 on base seeds 3301 and 4401. The 128 dip reproduced on 3301
     // and failed on 4401, so it is base-specific. Each seed has its own verdict row, so the
