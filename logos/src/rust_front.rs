@@ -36,6 +36,7 @@
 //! duplicator and an unused one an eraser, as on the Austral side.
 
 use crate::core_ir::{insert_linearity, CoreIR, Literal, PrimOp, TUPLE_TAG};
+use std::collections::HashMap;
 
 /// A lowered Rust function: its name and its curried `CoreIR` lambda
 /// (parameters outermost, first parameter first), as
@@ -155,6 +156,120 @@ pub fn lower_rust_function(src: &str) -> Result<(String, CoreIR), String> {
         term = CoreIR::Lam(param, Box::new(term));
     }
     Ok((name, insert_linearity(term)))
+}
+
+/// Lower a Rust function of the M2 fragment to the CPS body text the
+/// australVM compiler prints for the same function (`CpsGen.string_of_stmt`
+/// shape): the Rust→CoreIR lowering is composed with a CoreIR→CPS lowering.
+///
+/// The conventions are the compiler's, measured on its own CPS output:
+///   • a `let` is declared zeroed and then assigned: `let s = 0; s = (x + y);`
+///   • an expression `if` is `__if_expr(cond, yes, no)`
+///   • the returned pair `Con(TUPLE_TAG, [a, b])` is the union call
+///     `__union_new(24, 0, a, b)` (two fields, first case)
+///   • linearity's `Clone`/`Drop` nodes are erased: CPS variables are not linear,
+///     so both copies read the same variable
+/// The returned tuple is `(function name, CPS body text)`.
+pub fn lower_rust_cps_body(src: &str) -> Result<(String, String), String> {
+    let (name, term) = lower_rust_function(src)?;
+    let mut body = &term;
+    while let CoreIR::Lam(_, inner) = body {
+        body = inner;
+    }
+    let text = cps_stmt_text(body, &HashMap::new())?;
+    Ok((name, text))
+}
+
+fn resolve_cps_name(aliases: &HashMap<String, String>, id: &str) -> String {
+    let mut cur = id.to_string();
+    while let Some(next) = aliases.get(&cur) {
+        if next == &cur {
+            break;
+        }
+        cur = next.clone();
+    }
+    cur
+}
+
+fn cps_stmt_text(term: &CoreIR, aliases: &HashMap<String, String>) -> Result<String, String> {
+    match term {
+        CoreIR::Let(id, value, body) => {
+            let v = cps_expr_text(value, aliases)?;
+            let rest = cps_stmt_text(body, aliases)?;
+            Ok(format!("let {id} = 0; {id} = {v}; {rest}"))
+        }
+        CoreIR::Clone(id, a, b, body) => {
+            let source = resolve_cps_name(aliases, id);
+            let mut next = aliases.clone();
+            next.insert(a.clone(), source.clone());
+            next.insert(b.clone(), source);
+            cps_stmt_text(body, &next)
+        }
+        CoreIR::Drop(_, body) => cps_stmt_text(body, aliases),
+        other => {
+            let e = cps_expr_text(other, aliases)?;
+            Ok(format!("return {e}"))
+        }
+    }
+}
+
+fn cps_expr_text(term: &CoreIR, aliases: &HashMap<String, String>) -> Result<String, String> {
+    match term {
+        CoreIR::Var(id) => Ok(resolve_cps_name(aliases, id)),
+        CoreIR::Lit(Literal::Int64(n)) => Ok(n.to_string()),
+        CoreIR::Lit(Literal::Bool(b)) => Ok(b.to_string()),
+        CoreIR::Lit(Literal::F64(_)) => {
+            Err("a float literal is outside the CPS fragment".to_string())
+        }
+        CoreIR::Prim(op, args) => {
+            let text = |i: usize| -> Result<String, String> {
+                args.get(i)
+                    .ok_or_else(|| format!("operator {:?} has too few arguments", op))
+                    .and_then(|a| cps_expr_text(a, aliases))
+            };
+            match op {
+                PrimOp::Add64 => Ok(format!("({} + {})", text(0)?, text(1)?)),
+                PrimOp::Sub64 => Ok(format!("({} - {})", text(0)?, text(1)?)),
+                PrimOp::Mul64 => Ok(format!("({} * {})", text(0)?, text(1)?)),
+                PrimOp::Lt64 => Ok(format!("({} < {})", text(0)?, text(1)?)),
+                PrimOp::Gt64 => Ok(format!("({} > {})", text(0)?, text(1)?)),
+                PrimOp::Le64 => Ok(format!("({} <= {})", text(0)?, text(1)?)),
+                PrimOp::Ge64 => Ok(format!("({} >= {})", text(0)?, text(1)?)),
+                PrimOp::Eq64 => Ok(format!("({} == {})", text(0)?, text(1)?)),
+                PrimOp::And => Ok(format!("({} && {})", text(0)?, text(1)?)),
+                PrimOp::Or => Ok(format!("({} || {})", text(0)?, text(1)?)),
+                PrimOp::Not => Ok(format!("!{}", text(0)?)),
+                other => Err(format!(
+                    "operator {:?} is outside the CPS fragment",
+                    other
+                )),
+            }
+        }
+        CoreIR::Ite(cond, yes, no) => Ok(format!(
+            "__if_expr({}, {}, {})",
+            cps_expr_text(cond, aliases)?,
+            cps_expr_text(yes, aliases)?,
+            cps_expr_text(no, aliases)?
+        )),
+        CoreIR::Con(TUPLE_TAG, args) if args.len() == 2 => Ok(format!(
+            "__union_new(24, 0, {}, {})",
+            cps_expr_text(&args[0], aliases)?,
+            cps_expr_text(&args[1], aliases)?
+        )),
+        CoreIR::Con(tag, _) => Err(format!(
+            "constructor Tag{tag} is outside the CPS fragment"
+        )),
+        CoreIR::Let(..) | CoreIR::Clone(..) | CoreIR::Drop(..) => {
+            Err("a binding or linearity node inside an expression is outside the CPS fragment"
+                .to_string())
+        }
+        CoreIR::Lam(..) => {
+            Err("a lambda inside the body is outside the CPS fragment".to_string())
+        }
+        CoreIR::App(..) | CoreIR::Match(..) | CoreIR::Fold(..) => {
+            Err("a call, match or fold is outside the CPS fragment".to_string())
+        }
+    }
 }
 
 struct Parser<'a> {
@@ -907,5 +1022,43 @@ mod tests {
 
         let wrong_name = crate::translate::compare_rust_austral(rust, same, Some("other"));
         assert!(wrong_name.is_err());
+    }
+
+    #[test]
+    fn cps_body_matches_the_compilers_shapes() {
+        let body = |src: &str| lower_rust_cps_body(src).expect("lowers to CPS").1;
+        assert_eq!(
+            body("pub fn add_pair(x: i64, y: i64) -> i64 { x + y }"),
+            "return (x + y)"
+        );
+        assert_eq!(
+            body("pub fn choose(n: i64) -> i64 { if n < 2 { 1 } else { 2 } }"),
+            "return __if_expr((n < 2), 1, 2)"
+        );
+        assert_eq!(
+            body("pub fn double(x: i64, y: i64) -> i64 { let s = x + y; s * 2 }"),
+            "let s = 0; s = (x + y); return (s * 2)"
+        );
+        assert_eq!(
+            body("pub fn swap_pair(x: i64, y: i64) -> (i64, i64) { (y, x) }"),
+            "return __union_new(24, 0, y, x)"
+        );
+        assert_eq!(
+            body("pub fn bump(x: &mut i64, y: i64) -> i64 { *x = *x + y; *x }"),
+            "let __x__1 = 0; __x__1 = (x + y); return __union_new(24, 0, __x__1, __x__1)"
+        );
+    }
+
+    #[test]
+    fn cps_body_refusals_name_the_construct() {
+        let err = lower_rust_cps_body("pub fn two(x: i64, y: i64) -> i64 { x + y }")
+            .expect("add lowers");
+        assert_eq!(err.0, "two");
+        let e = lower_rust_cps_body("pub fn twice(x: i64) -> i64 { x * x }")
+            .expect("twice lowers through the clone");
+        assert_eq!(e.1, "return (x * x)");
+        assert!(lower_rust_cps_body("pub fn looped(x: i64) -> i64 { loop { } }")
+            .expect_err("a loop is refused")
+            .contains("loop"));
     }
 }

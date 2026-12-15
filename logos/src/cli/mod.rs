@@ -45,7 +45,7 @@ pub fn run_cli(args: Vec<String>) {
     if args.len() < 2 {
         eprintln!("Usage: logos <subcommand> [args]");
         eprintln!(
-            "Subcommands: parse, run, verify, hash, l1, unf, iso, iso-ocaml, iso-rust, extract-word, formalize, mm0"
+            "Subcommands: parse, run, verify, hash, l1, unf, iso, iso-ocaml, iso-rust, rust-cps, extract-word, formalize, mm0"
         );
         process::exit(1);
     }
@@ -60,13 +60,14 @@ pub fn run_cli(args: Vec<String>) {
         "iso" => cmd_iso(&args[2..]),
         "iso-ocaml" => cmd_iso_ocaml(&args[2..]),
         "iso-rust" => cmd_iso_rust(&args[2..]),
+        "rust-cps" => cmd_rust_cps(&args[2..]),
         "extract-word" => cmd_extract_word(&args[2..]),
         "formalize" => process::exit(formalize::run(&args[2..])),
         "mm0" => process::exit(crate::mm0::run(&args[2..])),
         _ => {
             eprintln!("Unknown subcommand: {}", args[1]);
             eprintln!(
-                "Subcommands: parse, run, verify, hash, l1, unf, iso, iso-ocaml, iso-rust, extract-word, formalize, mm0"
+                "Subcommands: parse, run, verify, hash, l1, unf, iso, iso-ocaml, iso-rust, rust-cps, extract-word, formalize, mm0"
             );
             process::exit(1);
         }
@@ -836,6 +837,51 @@ fn iso_rust_report(
         )
     };
     Ok((line, if equivalent { 0 } else { 1 }))
+}
+
+fn cmd_rust_cps(args: &[String]) {
+    let mut entry: Option<String> = None;
+    let mut positional: Vec<String> = Vec::new();
+    let mut iter = args.iter();
+    while let Some(a) = iter.next() {
+        match a.as_str() {
+            "--entry" => {
+                entry = Some(iter.next().cloned().unwrap_or_else(|| usage_rust_cps()));
+            }
+            "-h" | "--help" => usage_rust_cps(),
+            other => positional.push(other.to_string()),
+        }
+    }
+    if positional.len() != 1 {
+        usage_rust_cps();
+    }
+    let src = match std::fs::read_to_string(&positional[0]) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("error: {e}");
+            process::exit(2);
+        }
+    };
+    match crate::rust_front::lower_rust_cps_body(&src) {
+        Ok((name, body)) => {
+            if let Some(want) = entry.as_deref()
+                && want != name
+            {
+                eprintln!("error: the Rust source defines `{name}`, not `{want}`");
+                process::exit(2);
+            }
+            println!("{body}");
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            process::exit(2);
+        }
+    }
+}
+
+fn usage_rust_cps() -> ! {
+    eprintln!("Usage: logos rust-cps <file.rs> [--entry NAME]");
+    process::exit(2);
 }
 
 fn cmd_iso(args: &[String]) {
