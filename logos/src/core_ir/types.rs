@@ -111,3 +111,7 @@ impl fmt::Display for CoreIR {
 
 pub const NIL_TAG: TagId = 100;
 pub const CONS_TAG: TagId = 101;
+/// The returned pair of M2's Rust fragment (`&mut T` as a returned `(T, R)`
+/// pair, §12): a `Con` of two fields. It is above the lexicon tags (1..=25)
+/// and the list tags (100/101), so it cannot collide with either.
+pub const TUPLE_TAG: TagId = 200;

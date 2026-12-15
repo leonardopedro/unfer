@@ -26,4 +26,5 @@ pub mod l1;
 pub mod lexicon;
 pub mod mm0;
 pub mod ocaml_front;
+pub mod rust_front;
 pub mod translate;
