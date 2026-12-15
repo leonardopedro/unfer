@@ -10,12 +10,14 @@ Run it with:
 
 ```text
 cargo run --offline -p pcnl --example adapter_site -- 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47
-cargo run --offline -p pcnl --example adapter_site -- 48     # the census, no training
+cargo run --offline -p pcnl --example adapter_site -- 48     # the sign census, no training
+cargo run --offline -p pcnl --example adapter_site -- 49     # the diversity census, no training
 ```
 
 Each stage writes its own log under `logs/pcnl_hap_gates/`. Stages `37`–`43` truncate their
 log first; Stages `44`, `45` and `46` append one log per base seed, and Stage `47` writes one
-log for its single new seed. Stage `48` writes one log and reads the others; it trains nothing.
+log for its single new seed. Stages `48` and `49` write one log and read the others; they
+train nothing.
 
 ## The three sites
 
@@ -49,6 +51,7 @@ full-fit arm.
 | 46 | `300` steps, `120` of `240`, base seeds `3301`/`4401` | `32`, `48` | all gates **PASS** on both seeds; every readout cell is negative, the bottom slope moves with the seed |
 | 47 | `300` steps, `120` of `240`, base seed `5501` (new) | `96`, `128` | all gates **PASS**; the readout is still better at `96` and narrows at `128`, so both declared clauses hold |
 | 48 | re-read of the eleven deployed-arm logs (no training) | every width above | all three gates **PASS**; `52` of `54` arm cells keep a cheap site ahead, the `2` exceptions are `4401`/`96` and inside tolerance |
+| 49 | re-read of the same eleven logs (no training) | every width above | G49a–G49c **PASS**, G49d **FAIL**; `site1` TV stays positive and above `full` in all `81` family comparisons, and the wide band is `7`–`11`% *higher* than the narrow band |
 
 Measured differences, nats of test ensemble NLL (negative = cheap site better):
 
@@ -217,6 +220,34 @@ statement is the count: on every base and width measured, the two cheap sites ar
 the full-fit arm except at one seed and one width, where the full-fit arm leads by less than the
 tolerance.
 
+## Diversity across the widths (Stage 49)
+
+Stage 49 answers the proxy part of §10 item 2: does function-space diversity survive as the
+width grows? It re-reads the same eleven deployed-arm logs as Stage 48 and takes the
+family-mean `pairwise_tv` on the test rows for each of the `27` cells. The `readout` arm is
+exactly `0.00000` in every cell (it is one model), so the metric separates its arms.
+
+| seed | narrow band (`<= 128`) | wide band (`>= 256`) | wide / narrow |
+|---|---|---|---|
+| `2201` | `0.01099` (`5` cells) | `0.01183` (`4` cells) | `1.076` |
+| `3301` | `0.00763` (`4` cells) | `0.00850` (`2` cells) | `1.114` |
+| `4401` | `0.01558` (`4` cells) | `0.01662` (`2` cells) | `1.067` |
+
+Seed `5501` has only narrow-band cells (`96`, `128`); width `160` is in neither band.
+
+Four gates were declared. **G49a** (every scored cell has `site1` mean TV `> 0`) **passes**:
+the smallest is `0.00648` at `3301`/`128`. **G49b** (`site1` TV `>=` `full` TV in every
+family of every cell) **passes**: `81` of `81` comparisons, with `full`'s mean TV from
+`0.00095` to `0.00308` (a typical factor of `5`–`12` against `site1`). **G49c** (at least
+`20` scored cells) **passes** at `27`. **G49d** (wide-band mean `<` narrow-band mean on each
+seed with both bands) **fails** on all three seeds: the wide band sits `7`–`11`% **above**
+the narrow band, not below. That was my declared prediction and it was wrong (deviation
+xliii).
+
+So on this proxy the adapter's diversity does not vanish or collapse with width: it is flat
+across `32`–`512`, with a small rise in the wide band. Item 2 stays open for real model
+scale: T1 is a proxy, the widths are `32`–`512`, and the fixture holds `240` train rows.
+
 ## Two limits
 
 * **The readout arm is one model, not an ensemble.** Its only parameters are the readout,
@@ -235,14 +266,16 @@ tolerance.
   and `48` moves with the seed (`3301` is widest at `32`, `4401` at `48`), so a slope read from
   one base is not a width result. Stage 48's census names the exceptions the limit rests on:
   `2` of `54` arm cells, both at `4401`/`96`, both inside the `0.02` tolerance.
+* **Diversity is a T1 proxy.** Stage 49 measures pairwise TV on test rows of a `240`-row
+  embedding fixture at widths `32`–`512`. It cannot answer item 2 at real model scale.
 * **Two corpora, not two datasets.** Both fixtures are `60`-per-class subsets of `240` train
   rows. AG News agrees on the signs at `160` and `256`, which shows the ordering is not
   specific to 20NG4; it does not show it holds on the full datasets.
 
 ## Other documents
 
-* [`pcnl/RESEARCH_PLAN.md`](../pcnl/RESEARCH_PLAN.md) — Stage 33–48 declarations, run
-  sections and deviations (xxxiv–xlii).
+* [`pcnl/RESEARCH_PLAN.md`](../pcnl/RESEARCH_PLAN.md) — Stage 33–49 declarations, run
+  sections and deviations (xxxiv–xliii).
 * `pcnl/tests/log_replay.rs` — the replay tests that recompute every verdict in these
   logs from their own rows.
 * [`docs/PCNL_STATUS.md`](PCNL_STATUS.md) — the pCNL sampler record; a different track,

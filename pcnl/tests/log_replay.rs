@@ -2994,6 +2994,116 @@ fn stage_48_site_census_verdicts_replay() {
 }
 
 #[test]
+fn stage_49_tv_census_verdicts_replay() {
+    // Stage 49 reads the eleven deployed-arm logs and counts pairwise TV. It trains nothing,
+    // so this test re-derives every gate from the 27 cell rows: diversity stays positive and
+    // above the full-fit arm, and the wide band is HIGHER than the narrow band (G49d fails).
+    let name = "stage49_tv_census.ndjson";
+    let all = rows(name);
+    let cells: Vec<&Value> = all.iter().filter(|r| kind(r) == "TV_CENSUS_ROW").collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "TV_CENSUS_VERDICT")
+        .collect();
+    assert_eq!(cells.len(), 27, "{name}: 27 scored cells");
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict");
+    let v = verdicts[0].clone();
+    assert_eq!(num(&v, "stage"), 49.0, "{name}: stage number");
+    assert_eq!(num(&v, "logs"), 11.0, "{name}: the declared log list");
+    assert_eq!(num(&v, "cells"), 27.0, "{name}: scored cells");
+    assert_eq!(num(&v, "rows"), 27.0, "{name}: one row per cell");
+    assert!(v["dropped"].as_array().unwrap().is_empty(), "{name}: nothing dropped");
+
+    let mut min_site1 = f64::INFINITY;
+    let mut min_full = f64::INFINITY;
+    // seed -> (narrow sum/count, wide sum/count)
+    let mut bands: std::collections::BTreeMap<u64, (f64, usize, f64, usize)> = Default::default();
+    for r in &cells {
+        assert!(!boolean(r, "void"), "{name}: every cell is scored");
+        let site1 = r["site1_tv"].as_array().expect("site1_tv");
+        let full = r["full_tv"].as_array().expect("full_tv");
+        let readout = r["readout_tv"].as_array().expect("readout_tv");
+        assert_eq!((site1.len(), full.len(), readout.len()), (3, 3, 3));
+        for i in 0..3 {
+            let a = site1[i].as_f64().unwrap();
+            let b = full[i].as_f64().unwrap();
+            assert!(a > 0.0, "{name}: site1 TV is strictly positive (G49a)");
+            assert!(a >= b, "{name}: site1 TV >= full TV in every family (G49b)");
+            assert_eq!(
+                readout[i].as_f64().unwrap(),
+                0.0,
+                "{name}: the readout control has zero TV"
+            );
+        }
+        let mean = |arr: &Vec<Value>| -> f64 {
+            arr.iter().map(|x| x.as_f64().unwrap()).sum::<f64>() / 3.0
+        };
+        short_close(name, "site1_mean", num(r, "site1_mean"), mean(site1));
+        short_close(name, "full_mean", num(r, "full_mean"), mean(full));
+        short_close(name, "readout_mean", num(r, "readout_mean"), mean(readout));
+        assert_eq!(
+            num(r, "site1_above_full_families"),
+            3.0,
+            "{name}: site1 is above full in all three families"
+        );
+        let s1 = num(r, "site1_mean");
+        let fm = num(r, "full_mean");
+        min_site1 = min_site1.min(s1);
+        min_full = min_full.min(fm);
+        let seed = r["base_seed"].as_u64().expect("seed");
+        let width = num(r, "width");
+        let e = bands.entry(seed).or_insert((0.0, 0, 0.0, 0));
+        if width <= 128.0 {
+            e.0 += s1;
+            e.1 += 1;
+        } else if width >= 256.0 {
+            e.2 += s1;
+            e.3 += 1;
+        }
+    }
+    short_close(name, "min_site1_mean", num(&v, "min_site1_mean"), min_site1);
+    short_close(name, "min_full_mean", num(&v, "min_full_mean"), min_full);
+    assert_eq!(v["a"].as_str(), Some("PASS"), "{name}: G49a passes");
+    assert_eq!(v["b"].as_str(), Some("PASS"), "{name}: G49b passes");
+    assert_eq!(v["c"].as_str(), Some("PASS"), "{name}: G49c passes");
+    assert_eq!(v["d"].as_str(), Some("FAIL"), "{name}: G49d fails");
+
+    // G49d: the wide band is higher than the narrow band on all three seeds with both bands.
+    let recorded = v["bands"].as_array().expect("bands");
+    assert_eq!(recorded.len(), 3, "{name}: three seeds hold both bands");
+    let mut compare = 0usize;
+    for b in recorded {
+        let seed = b["base_seed"].as_u64().expect("band seed");
+        let (ns, nn, ws, wn) = bands[&seed];
+        assert!(nn > 0 && wn > 0, "{name}: seed {seed} holds both bands");
+        let narrow = ns / nn as f64;
+        let wide = ws / wn as f64;
+        assert_eq!(num(b, "narrow_cells"), nn as f64);
+        assert_eq!(num(b, "wide_cells"), wn as f64);
+        short_close(name, "narrow_mean", num(b, "narrow_mean"), narrow);
+        short_close(name, "wide_mean", num(b, "wide_mean"), wide);
+        assert!(
+            wide > narrow,
+            "{name}: the wide band is higher than the narrow band on seed {seed}"
+        );
+        assert!(
+            wide / narrow > 1.0 && wide / narrow < 1.2,
+            "{name}: the wide band sits 7-11% above on seed {seed}"
+        );
+        compare += 1;
+    }
+    assert_eq!(compare, 3, "{name}: all three band seeds compared");
+}
+
+/// Local closeness helper for the TV census (the shared one takes a different argument order).
+fn short_close(name: &str, what: &str, logged: f64, recomputed: f64) {
+    assert!(
+        (logged - recomputed).abs() <= 1e-9,
+        "{name}: {what} logged {logged} vs recomputed {recomputed}"
+    );
+}
+
+#[test]
 fn stage_45_site_turnover_verdicts_replay() {
     // Stage 45 repeated 384/512 on base seeds 3301 and 4401. The turnover from Stage 40 (a
     // smaller readout edge at 512 than at 384) appears on neither seed, so it is base-specific.

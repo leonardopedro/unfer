@@ -32,7 +32,11 @@
 //! 47 puts `96` and `128` on a fourth base seed (`5501`) to test the crossing's upper end and
 //! the `128` dip on a seed no earlier stage used. Stage 48 adds no arm and trains nothing: it
 //! re-reads the deployed-arm logs of Stages 36-47 and counts how many cells turn positive and
-//! how far inside the `0.02` tolerance they sit. The reading is in `docs/PCNL_ADAPTER_SITE.md`.
+//! how far inside the `0.02` tolerance they sit. Stage 49 also reads those logs and trains
+//! nothing: it counts the `pairwise_tv` per cell, asks whether the adapter's functional
+//! diversity stays positive and above the full-fit arm's, and whether it falls from the
+//! narrow band (`<= 128`) to the wide band (`>= 256`). The reading is in
+//! `docs/PCNL_ADAPTER_SITE.md`.
 //!
 //! ```text
 //! cargo run --offline -p pcnl --example adapter_site              # stage 35
@@ -41,7 +45,8 @@
 //! cargo run --offline -p pcnl --example adapter_site -- 39 40 41
 //! cargo run --offline -p pcnl --example adapter_site -- 42 43 44 45
 //! cargo run --offline -p pcnl --example adapter_site -- 46
-//! cargo run --offline -p pcnl --example adapter_site -- 48     # the census (no training)
+//! cargo run --offline -p pcnl --example adapter_site -- 48     # the sign census (no training)
+//! cargo run --offline -p pcnl --example adapter_site -- 49     # the TV census (no training)
 //! ```
 
 use std::time::Instant;
@@ -1006,6 +1011,216 @@ fn run_census(stage: u32, log: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Stage 49 (declared 2026-12-14s): the pairwise-TV census over the deployed-arm logs.
+/// It re-reads `CENSUS_LOGS` and asks whether the adapter's functional diversity stays
+/// positive, stays at least as large as the full-fit arm's, and falls from the narrow
+/// band (`width <= 128`) to the wide band (`width >= 256`). It trains nothing.
+fn run_tv_census(stage: u32, log: &str) -> Result<(), Box<dyn std::error::Error>> {
+    use std::collections::BTreeMap;
+    let started = Instant::now();
+    std::fs::create_dir_all("logs/pcnl_hap_gates")?;
+    std::fs::write(log, "")?;
+
+    // (base_seed, width) -> (site, family) -> (pairwise_tv, source stage)
+    let mut cells: BTreeMap<(u64, usize), BTreeMap<(String, u64), (f64, u32)>> = BTreeMap::new();
+    let mut base_acc: BTreeMap<(u64, usize), (f64, usize)> = BTreeMap::new();
+    for path in CENSUS_LOGS {
+        let text = std::fs::read_to_string(path)?;
+        for line in text.lines() {
+            let row: serde_json::Value = serde_json::from_str(line)?;
+            let kind = row["kind"].as_str().unwrap_or_default();
+            if !kind.ends_with("ROW") || kind.ends_with("BASE_ROW") {
+                continue;
+            }
+            let site = row["site"].as_str().unwrap_or_default();
+            if !matches!(site, "site1" | "readout" | "full") {
+                continue;
+            }
+            if row["base_steps"].as_u64() != Some(DEPLOYED_BASE_STEPS as u64) {
+                continue;
+            }
+            let seed = row["base_seed"].as_u64().unwrap_or(BASE_SEED);
+            let width = row["width"].as_u64().unwrap() as usize;
+            let family = row["family"].as_u64().unwrap();
+            let tv = row["pairwise_tv"].as_f64().unwrap();
+            let src = row["stage"].as_u64().unwrap() as u32;
+            cells
+                .entry((seed, width))
+                .or_default()
+                .insert((site.to_string(), family), (tv, src));
+            let acc = row["base_fit_acc"].as_f64().unwrap();
+            let e = base_acc.entry((seed, width)).or_insert((0.0, 0));
+            *e = (e.0 + acc, e.1 + 1);
+        }
+    }
+
+    let mut rows: Vec<serde_json::Value> = Vec::new();
+    let mut dropped: Vec<(u64, usize)> = Vec::new();
+    let mut scored = 0usize;
+    let mut all_positive = true;
+    let mut all_ordered = true;
+    let mut min_site1 = f64::INFINITY;
+    let mut min_full = f64::INFINITY;
+    // (base_seed) -> (narrow sum, n, wide sum, n)
+    let mut bands: BTreeMap<u64, (f64, usize, f64, usize)> = BTreeMap::new();
+
+    for (&(seed, width), by) in &cells {
+        let (acc_sum, acc_n) = base_acc[&(seed, width)];
+        let acc = acc_sum / acc_n as f64;
+        let complete = ["site1", "readout", "full"].iter().all(|s| {
+            FAMILIES
+                .iter()
+                .all(|f| by.contains_key(&(s.to_string(), *f)))
+        });
+        if !complete {
+            dropped.push((seed, width));
+            continue;
+        }
+        let mean_of = |site: &str| -> f64 {
+            FAMILIES
+                .iter()
+                .map(|f| by[&(site.to_string(), *f)].0)
+                .sum::<f64>()
+                / FAMILIES.len() as f64
+        };
+        let site1_tv: Vec<f64> = FAMILIES
+            .iter()
+            .map(|f| by[&("site1".to_string(), *f)].0)
+            .collect();
+        let full_tv: Vec<f64> = FAMILIES
+            .iter()
+            .map(|f| by[&("full".to_string(), *f)].0)
+            .collect();
+        let readout_tv: Vec<f64> = FAMILIES
+            .iter()
+            .map(|f| by[&("readout".to_string(), *f)].0)
+            .collect();
+        let (site1_mean, full_mean, readout_mean) =
+            (mean_of("site1"), mean_of("full"), mean_of("readout"));
+        let src = by[&("site1".to_string(), FAMILIES[0])].1;
+        let void = acc >= 1.0;
+        let above = site1_tv
+            .iter()
+            .zip(&full_tv)
+            .filter(|(a, b)| a >= b)
+            .count();
+        if !void {
+            scored += 1;
+            if !(site1_mean > 0.0) {
+                all_positive = false;
+            }
+            if above != FAMILIES.len() {
+                all_ordered = false;
+            }
+            if site1_mean < min_site1 {
+                min_site1 = site1_mean;
+            }
+            if full_mean < min_full {
+                min_full = full_mean;
+            }
+            let e = bands.entry(seed).or_insert((0.0, 0, 0.0, 0));
+            if width <= 128 {
+                e.0 += site1_mean;
+                e.1 += 1;
+            } else if width >= 256 {
+                e.2 += site1_mean;
+                e.3 += 1;
+            }
+        }
+        rows.push(json!({
+            "kind": "TV_CENSUS_ROW", "stage": stage, "source_stage": src,
+            "base_seed": seed, "width": width,
+            "site1_tv": site1_tv, "full_tv": full_tv, "readout_tv": readout_tv,
+            "site1_mean": site1_mean, "full_mean": full_mean, "readout_mean": readout_mean,
+            "site1_above_full_families": above,
+            "base_fit_acc": acc, "void": void,
+        }));
+    }
+
+    let c_ok = scored >= 20;
+    let mut band_rows: Vec<serde_json::Value> = Vec::new();
+    let mut d_ok = true;
+    let mut band_seeds = 0usize;
+    for (&seed, &(ns, nn, ws, wn)) in &bands {
+        if nn == 0 || wn == 0 {
+            continue;
+        }
+        band_seeds += 1;
+        let narrow = ns / nn as f64;
+        let wide = ws / wn as f64;
+        if !(wide < narrow) {
+            d_ok = false;
+        }
+        band_rows.push(json!({
+            "base_seed": seed, "narrow_cells": nn, "wide_cells": wn,
+            "narrow_mean": narrow, "wide_mean": wide,
+            "ratio": wide / narrow,
+        }));
+    }
+    if band_seeds != 3 {
+        d_ok = false;
+    }
+    let (verdict_a, verdict_b, verdict_c, verdict_d) = (
+        if all_positive { "PASS" } else { "FAIL" },
+        if all_ordered { "PASS" } else { "FAIL" },
+        if c_ok { "PASS" } else { "FAIL" },
+        if d_ok { "PASS" } else { "FAIL" },
+    );
+
+    println!("\n# Stage {stage} TV census ({} logs)", CENSUS_LOGS.len());
+    println!("\n| seed | width | site1 mean TV | full mean TV | readout mean TV | base fit acc |");
+    println!("|---|---|---|---|---|---|");
+    for r in &rows {
+        println!(
+            "| `{}` | `{}` | `{:.5}` | `{:.5}` | `{:.5}` | `{:.4}` |",
+            r["base_seed"],
+            r["width"],
+            r["site1_mean"].as_f64().unwrap(),
+            r["full_mean"].as_f64().unwrap(),
+            r["readout_mean"].as_f64().unwrap(),
+            r["base_fit_acc"].as_f64().unwrap(),
+        );
+    }
+    for (seed, width) in &dropped {
+        println!("dropped: seed `{seed}` width `{width}` (incomplete family set)");
+    }
+    println!("\n| seed | narrow mean TV | wide mean TV | ratio |");
+    println!("|---|---|---|---|");
+    for b in &band_rows {
+        println!(
+            "| `{}` | `{:.5}` | `{:.5}` | `{:.3}` |",
+            b["base_seed"],
+            b["narrow_mean"].as_f64().unwrap(),
+            b["wide_mean"].as_f64().unwrap(),
+            b["ratio"].as_f64().unwrap(),
+        );
+    }
+    println!(
+        "\nG{stage}a every scored cell site1 mean TV > 0: {all_positive} -> {verdict_a};\n\
+         G{stage}b site1 TV >= full TV in every family of every cell: {all_ordered} -> {verdict_b};\n\
+         G{stage}c scored cells {scored} >= 20 -> {verdict_c};\n\
+         G{stage}d wide-band mean < narrow-band mean on {band_seeds} seeds: {d_ok} -> {verdict_d}"
+    );
+
+    for r in &rows {
+        append(log, r)?;
+    }
+    append(
+        log,
+        &json!({
+            "kind": "TV_CENSUS_VERDICT", "stage": stage, "logs": CENSUS_LOGS.len(),
+            "cells": scored, "rows": rows.len(),
+            "dropped": dropped.iter().map(|(s, w)| json!({"base_seed": s, "width": w})).collect::<Vec<_>>(),
+            "min_site1_mean": min_site1, "min_full_mean": min_full,
+            "bands": band_rows,
+            "a": verdict_a, "b": verdict_b, "c": verdict_c, "d": verdict_d,
+            "wall_seconds": started.elapsed().as_secs_f64(),
+        }),
+    )?;
+    println!("\nwrote {log} ({:.1}s)", started.elapsed().as_secs_f64());
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let table = EmbeddingTable::load(std::path::Path::new(FIXTURE_20NG4))?;
     let stages: Vec<u32> = match std::env::args().nth(1) {
@@ -1018,6 +1233,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if stages.contains(&48) {
         // Stage 48 (declared 2026-12-14r): the sign census over every committed cell.
         run_census(48, "logs/pcnl_hap_gates/stage48_site_census.ndjson")?;
+    }
+    if stages.contains(&49) {
+        // Stage 49 (declared 2026-12-14s): the pairwise-TV census over the committed cells.
+        run_tv_census(49, "logs/pcnl_hap_gates/stage49_tv_census.ndjson")?;
     }
     if stages.contains(&33) || stages.contains(&34) {
         let (fit, _cal, _) = table.calibration_split(6, BASE_SEED, 0.0)?;
