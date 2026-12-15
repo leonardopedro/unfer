@@ -70,6 +70,7 @@ pub mod budget;
 pub mod certificate;
 pub mod constrained;
 pub mod continual;
+pub mod device;
 pub mod diag;
 pub mod dim_benchmark;
 pub mod distill;

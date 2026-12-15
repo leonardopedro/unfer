@@ -570,7 +570,7 @@ pub fn init_flat(shapes: &DtShapes, init_std: f64, seed: u64) -> Tensor {
             (z as f64 * init_std) as f32
         })
         .collect();
-    Tensor::from_vec(v, vec![shapes.flat_size()], &Device::Cpu).expect("cpu tensor")
+    Tensor::from_vec(v, vec![shapes.flat_size()], crate::device::stage_device()).expect("cpu tensor")
 }
 
 /// The DT likelihood as a [`Potential`], so it can sit under
@@ -683,7 +683,7 @@ mod tests {
                 mask.push(if real { 1.0f32 } else { 0.0 });
             }
         }
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         DtBatch::new(
             Tensor::from_vec(rtg, (b, t), dev).unwrap(),
             Tensor::from_vec(state, (b, t, shapes.state_dim), dev).unwrap(),
@@ -806,7 +806,7 @@ mod tests {
                 state[(row * t + step) * s.state_dim + k] = 7.5;
             }
         }
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         let b1 = DtBatch::new(
             Tensor::from_vec(rtg2, (rows, t), dev).unwrap(),
             Tensor::from_vec(state, (rows, t, s.state_dim), dev).unwrap(),
@@ -825,7 +825,7 @@ mod tests {
 
     #[test]
     fn mask_must_be_a_prefix() {
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         let rtg = Tensor::from_vec(vec![0u32, 1, 2], (1, 3), dev).unwrap();
         let state = Tensor::from_vec(vec![0f32, 0.0, 0.0, 1.0, 0.0, 0.0], (1, 3, 2), dev).unwrap();
         let act = Tensor::from_vec(vec![0u32, 1, 2], (1, 3), dev).unwrap();
@@ -848,7 +848,7 @@ mod tests {
         let seed_theta = init_flat(&s, 0.2, 29);
         for variant in [Variant::Standard, Variant::Cosine] {
             let base = seed_theta.flatten_all().unwrap().to_vec1::<f32>().unwrap();
-            let theta = Tensor::from_vec(base.clone(), base.len(), &Device::Cpu).unwrap();
+            let theta = Tensor::from_vec(base.clone(), base.len(), crate::device::stage_device()).unwrap();
             let (loss, g) = dt_loss_and_grad(&theta, &s, variant, &b, NormGrad::Exact).unwrap();
             assert!(loss.is_finite());
             let gv = g.to_vec1::<f32>().unwrap();
@@ -858,7 +858,7 @@ mod tests {
                 let mut minus = base.clone();
                 plus[i] += h;
                 minus[i] -= h;
-                let td = |v: Vec<f32>| Tensor::from_vec(v, base.len(), &Device::Cpu).unwrap();
+                let td = |v: Vec<f32>| Tensor::from_vec(v, base.len(), crate::device::stage_device()).unwrap();
                 let lp = dt_loss(&td(plus), &s, variant, &b).unwrap();
                 let lm = dt_loss(&td(minus), &s, variant, &b).unwrap();
                 let fd = (lp - lm) / (2.0 * f64::from(h));

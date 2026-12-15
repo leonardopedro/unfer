@@ -400,20 +400,20 @@ fn fit_gauss_kl(
     let x = Tensor::from_vec(
         pool.x[..train_rows * dev].to_vec(),
         (train_rows, dev),
-        &Device::Cpu,
+        pcnl::device::stage_device(),
     )
     .expect("train x");
     let q = shapes.output / 2;
     let tm = Tensor::from_vec(
         pool.teacher_mean[..train_rows * q].to_vec(),
         (train_rows, q),
-        &Device::Cpu,
+        pcnl::device::stage_device(),
     )
     .expect("teacher mean");
     let tv = Tensor::from_vec(
         pool.teacher_var[..train_rows * q].to_vec(),
         (train_rows, q),
-        &Device::Cpu,
+        pcnl::device::stage_device(),
     )
     .expect("teacher var");
     let tv = tv.affine(1.0, NOISE * NOISE).expect("noise");

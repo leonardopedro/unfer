@@ -27,7 +27,7 @@
 //! cargo run --release -p pcnl --example subspace_bound
 //! ```
 
-use candle_core::{Device, Tensor};
+use candle_core::{Tensor};
 use pcnl::experiment::Config;
 use pcnl::model::{Variant, init_flat};
 use pcnl::sampler::norm;
@@ -53,7 +53,7 @@ fn as_vec(t: &Tensor) -> Vec<f64> {
 
 fn main() {
     let cfg = Config::default();
-    let dev = Device::Cpu;
+    let dev = pcnl::device::stage_device();
     let p = cfg.shapes.flat_size();
     let radius = cfg.sigma * (p as f64).sqrt();
     let eps: f64 = 1e-5; // angular radius of the finite difference: 1e-5·45.2 = 4.5e-4 in θ

@@ -422,7 +422,7 @@ impl RotationHead {
 
     fn angles_tensor(&self, theta: &Tensor, embedding: &[f32]) -> candle_core::Result<Tensor> {
         let mut at = 0usize;
-        let mut h = Tensor::from_vec(embedding.to_vec(), (1, self.dim), &Device::Cpu)?;
+        let mut h = Tensor::from_vec(embedding.to_vec(), (1, self.dim), crate::device::stage_device())?;
         let layers = self.layers();
         for (i, &(fin, fout)) in layers.iter().enumerate() {
             let w = theta.narrow(0, at, fin * fout)?.reshape((fin, fout))?;
@@ -456,10 +456,10 @@ impl RotationHead {
                 self.dim
             )));
         }
-        let t = Tensor::from_vec(theta.to_vec(), theta.len(), &Device::Cpu)?;
+        let t = Tensor::from_vec(theta.to_vec(), theta.len(), crate::device::stage_device())?;
         let angles = self.angles_tensor(&t, embedding)?;
         let k = self.classes;
-        let mut u = Tensor::eye(k, DType::F32, &Device::Cpu)?;
+        let mut u = Tensor::eye(k, DType::F32, crate::device::stage_device())?;
         for (index, &(a, b)) in self.layout.pairs.iter().enumerate() {
             let angle = angles.narrow(0, index, 1)?.reshape(())?;
             let c = angle.cos()?;
@@ -470,9 +470,9 @@ impl RotationHead {
             let mut cross = vec![0.0f32; k * k];
             cross[b * k + a] = 1.0;
             cross[a * k + b] = -1.0;
-            let diagonal = Tensor::from_vec(diagonal, (k, k), &Device::Cpu)?;
-            let cross = Tensor::from_vec(cross, (k, k), &Device::Cpu)?;
-            let r = Tensor::eye(k, DType::F32, &Device::Cpu)?
+            let diagonal = Tensor::from_vec(diagonal, (k, k), crate::device::stage_device())?;
+            let cross = Tensor::from_vec(cross, (k, k), crate::device::stage_device())?;
+            let r = Tensor::eye(k, DType::F32, crate::device::stage_device())?
                 .broadcast_add(&diagonal.broadcast_mul(&c.affine(1.0, -1.0)?)?)?
                 .broadcast_add(&cross.broadcast_mul(&s)?)?;
             u = r.matmul(&u)?;
@@ -534,7 +534,7 @@ impl RotationHead {
                 .map(|&v| v as f32)
                 .collect::<Vec<_>>(),
             (state.dim(), 1),
-            &Device::Cpu,
+            crate::device::stage_device(),
         )?;
         let out = u.matmul(&psi)?.flatten_all()?.to_vec1::<f32>()?;
         PureState::new(
@@ -741,11 +741,11 @@ impl BornPotential {
     fn state_tensor(&self, theta: &Tensor, event: &Event) -> candle_core::Result<Tensor> {
         let mut psi = vec![0.0f32; self.head.classes];
         psi[0] = 1.0;
-        let mut psi = Tensor::from_vec(psi, (self.head.classes, 1), &Device::Cpu)?;
+        let mut psi = Tensor::from_vec(psi, (self.head.classes, 1), crate::device::stage_device())?;
         for step in &event.steps {
             let u = self.head.angles_tensor(theta, step)?;
             let k = self.head.classes;
-            let mut u_matrix = Tensor::eye(k, DType::F32, &Device::Cpu)?;
+            let mut u_matrix = Tensor::eye(k, DType::F32, crate::device::stage_device())?;
             for (index, &(a, b)) in self.head.layout.pairs.iter().enumerate() {
                 let angle = u.narrow(0, index, 1)?.reshape(())?;
                 let c = angle.cos()?;
@@ -756,9 +756,9 @@ impl BornPotential {
                 let mut cross = vec![0.0f32; k * k];
                 cross[b * k + a] = 1.0;
                 cross[a * k + b] = -1.0;
-                let diagonal = Tensor::from_vec(diagonal, (k, k), &Device::Cpu)?;
-                let cross = Tensor::from_vec(cross, (k, k), &Device::Cpu)?;
-                let r = Tensor::eye(k, DType::F32, &Device::Cpu)?
+                let diagonal = Tensor::from_vec(diagonal, (k, k), crate::device::stage_device())?;
+                let cross = Tensor::from_vec(cross, (k, k), crate::device::stage_device())?;
+                let r = Tensor::eye(k, DType::F32, crate::device::stage_device())?
                     .broadcast_add(&diagonal.broadcast_mul(&c.affine(1.0, -1.0)?)?)?
                     .broadcast_add(&cross.broadcast_mul(&s)?)?;
                 u_matrix = r.matmul(&u_matrix)?;
@@ -856,7 +856,7 @@ fn phi_value(
     center: &[f32],
     theta: &[f32],
 ) -> f64 {
-    let t = match Tensor::from_vec(theta.to_vec(), theta.len(), &Device::Cpu) {
+    let t = match Tensor::from_vec(theta.to_vec(), theta.len(), crate::device::stage_device()) {
         Ok(t) => t,
         Err(_) => return f64::INFINITY,
     };
@@ -1019,7 +1019,7 @@ fn mh_pcn_centered_step_with<P: Potential, F: Fn(usize) -> f64>(
     }
     let n = potential.n_terms() as f64;
     let dim = theta.len();
-    let current = match Tensor::from_vec(theta.to_vec(), dim, &Device::Cpu) {
+    let current = match Tensor::from_vec(theta.to_vec(), dim, crate::device::stage_device()) {
         Ok(t) => t,
         Err(_) => return false,
     };
@@ -1055,7 +1055,7 @@ fn mh_pcn_centered_step_with<P: Potential, F: Fn(usize) -> f64>(
         let log_norm = (2.0 * std::f64::consts::PI * step[i] * step[i]).ln();
         log_q_forward += -0.5 * (z * z + log_norm);
     }
-    let proposal_theta = match Tensor::from_vec(proposal.clone(), dim, &Device::Cpu) {
+    let proposal_theta = match Tensor::from_vec(proposal.clone(), dim, crate::device::stage_device()) {
         Ok(t) => t,
         Err(_) => return false,
     };
@@ -1132,7 +1132,7 @@ pub fn mh_mala_step<P: Potential>(
     }
     let n = potential.n_terms() as f64;
     let dim = theta.len();
-    let current = match Tensor::from_vec(theta.to_vec(), dim, &Device::Cpu) {
+    let current = match Tensor::from_vec(theta.to_vec(), dim, crate::device::stage_device()) {
         Ok(t) => t,
         Err(_) => return false,
     };
@@ -1166,7 +1166,7 @@ pub fn mh_mala_step<P: Potential>(
         }
         log_q_forward += -0.5 * (z * z + (2.0 * std::f64::consts::PI * tau * tau).ln());
     }
-    let proposal_theta = match Tensor::from_vec(proposal.clone(), dim, &Device::Cpu) {
+    let proposal_theta = match Tensor::from_vec(proposal.clone(), dim, crate::device::stage_device()) {
         Ok(t) => t,
         Err(_) => return false,
     };
@@ -2524,7 +2524,7 @@ mod tests {
         let mut store = EvidenceStore::new(2, 2).unwrap();
         store.append("e", vec![vec![1.0, 0.0]], 1).unwrap();
         let potential = store.potential(head).unwrap();
-        let t = Tensor::from_vec(theta, potential.head.flat_size(), &Device::Cpu).unwrap();
+        let t = Tensor::from_vec(theta, potential.head.flat_size(), crate::device::stage_device()).unwrap();
         assert!(potential.mean_loss(&t).is_infinite());
         assert!(potential.mean_grad(&t).is_none());
     }
@@ -2548,7 +2548,7 @@ mod tests {
             )
             .unwrap();
         let potential = store.potential(head).unwrap();
-        let tensor = Tensor::from_vec(theta.clone(), theta.len(), &Device::Cpu).unwrap();
+        let tensor = Tensor::from_vec(theta.clone(), theta.len(), crate::device::stage_device()).unwrap();
         let grad = potential
             .mean_grad(&tensor)
             .unwrap()
@@ -2561,9 +2561,9 @@ mod tests {
             plus[i] += h;
             minus[i] -= h;
             let lp =
-                potential.mean_loss(&Tensor::from_vec(plus, theta.len(), &Device::Cpu).unwrap());
+                potential.mean_loss(&Tensor::from_vec(plus, theta.len(), crate::device::stage_device()).unwrap());
             let lm =
-                potential.mean_loss(&Tensor::from_vec(minus, theta.len(), &Device::Cpu).unwrap());
+                potential.mean_loss(&Tensor::from_vec(minus, theta.len(), crate::device::stage_device()).unwrap());
             let fd = (lp - lm) / (2.0 * h as f64);
             assert!(
                 (fd - f64::from(grad[i])).abs() < 3e-3,
@@ -2605,7 +2605,7 @@ mod tests {
         fn mean_grad_with(&self, theta: &Tensor, _norm: NormGrad) -> Option<Tensor> {
             let values = theta.flatten_all().ok()?.to_vec1::<f32>().ok()?;
             let grad: Vec<f32> = values.iter().zip(&self.mu).map(|(a, b)| a - b).collect();
-            Tensor::from_vec(grad, values.len(), &Device::Cpu).ok()
+            Tensor::from_vec(grad, values.len(), crate::device::stage_device()).ok()
         }
 
         fn label(&self) -> &'static str {
@@ -2711,7 +2711,7 @@ mod tests {
         let sigma = 1.0f64;
         let theta = &mut [0.0f32, 0.0f32];
         let phi = &mut (0.5
-            * target.mean_loss(&Tensor::from_vec(theta.to_vec(), 2, &Device::Cpu).unwrap())
+            * target.mean_loss(&Tensor::from_vec(theta.to_vec(), 2, crate::device::stage_device()).unwrap())
             + 0.5 * theta.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>());
         let mut rng = rand::rngs::StdRng::seed_from_u64(41);
         let mut sums = [0.0f64; 2];
@@ -2852,7 +2852,7 @@ mod tests {
         center: &[f32],
         theta: &[f32],
     ) -> f64 {
-        let t = Tensor::from_vec(theta.to_vec(), theta.len(), &Device::Cpu).unwrap();
+        let t = Tensor::from_vec(theta.to_vec(), theta.len(), crate::device::stage_device()).unwrap();
         0.5 * target.mean_loss(&t) + prior_penalty(theta, center, sigma, scales)
     }
 
@@ -3040,7 +3040,7 @@ mod tests {
             vec![events[2].clone(), events[0].clone(), events[1].clone()],
         )
         .unwrap();
-        let a = Tensor::from_vec(theta.clone(), theta.len(), &Device::Cpu).unwrap();
+        let a = Tensor::from_vec(theta.clone(), theta.len(), crate::device::stage_device()).unwrap();
         assert!((base.mean_loss(&a) - permuted.mean_loss(&a)).abs() < 1e-12);
 
         // Two non-overlapping partitions have the same total, and the new

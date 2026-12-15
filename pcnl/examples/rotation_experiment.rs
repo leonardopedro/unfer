@@ -28,7 +28,7 @@
 //! independent Gaussian draw of scale `s` in normalized head coordinates;
 //! the default `0` starts every chain at the same anchor.
 
-use candle_core::{Device, Tensor};
+use candle_core::{Tensor};
 use pcnl::diag;
 use pcnl::rotation_head::{
     BasisId, BornPotential, CounterRng, Event, PureState, RotationHead, RotationSession, Sampler,
@@ -149,7 +149,7 @@ fn adam_pretrain_with_decay<P: Potential>(
     let mut v = vec![0.0f64; theta.len()];
     let mut trace = Vec::with_capacity(steps);
     for step in 1..=steps {
-        let t = Tensor::from_vec(theta.clone(), theta.len(), &Device::Cpu).unwrap();
+        let t = Tensor::from_vec(theta.clone(), theta.len(), pcnl::device::stage_device()).unwrap();
         let loss = potential.mean_loss(&t);
         trace.push(loss);
         if !loss.is_finite() {
@@ -223,7 +223,7 @@ fn train_softmax_candidate(
     let mut best: Option<(f64, Vec<f32>, usize)> = None;
     let mut stale = 0usize;
     for step in 1..=steps {
-        let t = Tensor::from_vec(theta.clone(), theta.len(), &Device::Cpu).unwrap();
+        let t = Tensor::from_vec(theta.clone(), theta.len(), pcnl::device::stage_device()).unwrap();
         let Some(g) = potential.mean_grad(&t) else {
             break;
         };
@@ -285,7 +285,7 @@ fn adam_pretrain_early_stop<P: Potential, V: Potential>(
     let mut best: Option<(f64, Vec<f32>, usize)> = None;
     let mut stale = 0usize;
     for step in 1..=steps {
-        let t = Tensor::from_vec(theta.clone(), theta.len(), &Device::Cpu).unwrap();
+        let t = Tensor::from_vec(theta.clone(), theta.len(), pcnl::device::stage_device()).unwrap();
         let Some(g) = potential.mean_grad(&t) else {
             break;
         };
@@ -310,7 +310,7 @@ fn adam_pretrain_early_stop<P: Potential, V: Potential>(
             theta[i] -= (lr * (m[i] / c1) / ((v[i] / c2).sqrt() + 1e-8)) as f32;
         }
         if step % eval_every == 0 || step == steps {
-            let t = Tensor::from_vec(theta.clone(), theta.len(), &Device::Cpu).unwrap();
+            let t = Tensor::from_vec(theta.clone(), theta.len(), pcnl::device::stage_device()).unwrap();
             let loss = val.mean_loss(&t);
             if loss.is_finite() {
                 if best.as_ref().is_none_or(|b| loss < b.0 - 1e-9) {

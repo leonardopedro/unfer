@@ -379,7 +379,7 @@ pub fn norm(a: &Tensor) -> Result<f64> {
 mod tests {
     use super::*;
     use crate::diag::{ess, gelman_rubin};
-    use candle_core::Device;
+    
     use rand::SeedableRng;
 
     #[test]
@@ -519,7 +519,7 @@ mod tests {
     /// measure anything about the posterior (write-up §6.5.1(a)).
     #[test]
     fn the_kernel_is_sigma_free_in_rescaled_units() {
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         let p = 8usize;
         let base: Vec<f32> = (0..p).map(|i| 0.3 + 0.1 * i as f32).collect();
         let sched = SgPcnlScheduler {
@@ -583,7 +583,7 @@ mod tests {
     fn one_update_matches_the_formula_exactly() {
         // Seeded rng lets the test re-derive the same ξ independently,
         // so the comparison is to the plan's formula, not to itself.
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         let theta = Tensor::from_vec(vec![0.5f32, -0.25, 0.75], &[3], dev).unwrap();
         let mut state = SgPcnlState::new(
             theta.clone(),
@@ -632,7 +632,7 @@ mod tests {
         // §6.4.1's annealed start is a *schedule*: λ₀ = 0 at t = 0, λ = 1
         // exactly at `anneal_steps`, constant after. If this drifts, a run
         // labelled "anneal 0→1 over B steps" is not the target it claims.
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         let theta = Tensor::zeros(3, candle_core::DType::F32, dev).unwrap();
         let sched = SgPcnlScheduler {
             beta_0: 0.3,
@@ -665,7 +665,7 @@ mod tests {
         // §6.5.5's cold-posterior arm is only interpretable if λ multiplies
         // the drift and nothing else: two steps from the same state and the
         // same noise must differ by exactly −h·(λ₂−λ₁)·g.
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         let theta = Tensor::from_vec(vec![0.4f32, -0.7, 0.2, 1.1], &[4], dev).unwrap();
         let sched = SgPcnlScheduler {
             beta_0: 0.3,
@@ -713,7 +713,7 @@ mod tests {
         // λ left in the noise, a drift computed from the unscaled gradient)
         // would show here as a difference between a nonzero and a zero
         // gradient under the same noise stream.
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         let theta = Tensor::from_vec(vec![0.5f32, -0.25, 0.75], &[3], dev).unwrap();
         let sched = SgPcnlScheduler {
             beta_0: 0.4,
@@ -744,7 +744,7 @@ mod tests {
         // §6.5.2's fairness control is only a control if the cap does
         // exactly one thing: bound ‖drift‖ by h_t·cap. Three runs from
         // one seed measure the three claims.
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         let p = 4usize;
         let theta = Tensor::from_vec(vec![1.0f32, -2.0, 0.5, 0.0], &[p], dev).unwrap();
         let sched = SgPcnlScheduler {
@@ -824,7 +824,7 @@ mod tests {
         //   μ + [√(1−β²)(θ−μ) + βξ − (β²σ²/2)·(N/B)Σ]
         // where the bracket is *exactly* the μ = 0 update applied to
         // θ−μ. So run both from the same seed and compare.
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         let theta = Tensor::from_vec(vec![0.5f32, -0.25, 0.75], &[3], dev).unwrap();
         let center = Tensor::from_vec(vec![3.0f32, -1.0, 2.0], &[3], dev).unwrap();
         let grad = Tensor::from_vec(vec![0.1f32, 0.2, -0.3], &[3], dev).unwrap();
@@ -861,7 +861,7 @@ mod tests {
         // the reachability property the follow-up exists for — the
         // chain equilibrates on the shell *around the pre-trained
         // weights* instead of being dragged to the origin's shell.
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         let p_dim = 64usize;
         let sigma = 0.5f64;
         let mu: Vec<f32> = (0..p_dim).map(|i| (i as f32) * 0.1).collect();
@@ -973,7 +973,7 @@ mod tests {
         // Φ(θ) = ½‖Aθ − y‖², prior N(0, σ²I); posterior mean solve
         // via the same normal equations as before (P = 4).
         use candle_core::Tensor as T;
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         let (m, p_dim) = (8usize, 4usize);
         let mut rng = rand::rngs::StdRng::seed_from_u64(3);
         let n = rand_distr::StandardNormal;
@@ -1105,7 +1105,7 @@ mod tests {
     fn trajectories_from_different_seeds_mix() {
         // Two independent unadjusted chains on a quadratic target must
         // land at the same level — diagnostics without any MH filter.
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         let p_dim = 4usize;
         let run = |seed: u64| -> (Vec<f64>, Vec<f64>) {
             let mut rng = rand::rngs::StdRng::seed_from_u64(seed);

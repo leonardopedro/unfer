@@ -5,6 +5,12 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 description = "pCNL Bayesian adaptation for a normalized (nGPT-lite) transformer — docs/plan_bayes_ngpt.md"
 
+# GPU tier of RESEARCH_PLAN.md. CPU remains the default; the stage examples
+# select CUDA only when this feature is compiled and AVM_PCNL_DEVICE=gpu.
+[features]
+default = []
+cuda = ["candle-core/cuda", "candle-nn/cuda"]
+
 [dependencies]
 candle-core = { workspace = true }
 candle-nn = { workspace = true }

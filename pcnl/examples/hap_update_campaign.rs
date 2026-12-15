@@ -62,8 +62,8 @@ const G4_SE: f64 = 2.0;
 const G5_TV_TOL: f64 = 0.02;
 const HELD_OUT: u32 = 3;
 
-fn dev() -> Device {
-    Device::Cpu
+fn dev() -> &'static Device {
+    pcnl::device::stage_device()
 }
 
 fn init_flat(n: usize, std: f64, seed: u64) -> Vec<f32> {

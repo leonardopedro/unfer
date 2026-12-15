@@ -57,7 +57,7 @@ fn unadjusted_halves_model_evaluations() {
     let data = Dataset::new(Task::B, cfg.k, cfg.n_train, cfg.n_test, 41);
     let shapes = &cfg.shapes;
     let p = shapes.flat_size();
-    let theta0 = Tensor::zeros(p, candle_core::DType::F32, &candle_core::Device::Cpu).unwrap();
+    let theta0 = Tensor::zeros(p, candle_core::DType::F32, pcnl::device::stage_device()).unwrap();
 
     let mh = mh_pcnl_chain(
         &cfg,
@@ -109,7 +109,7 @@ fn mh_acceptance_decreases_with_beta() {
         };
         let data = Dataset::new(Task::B, cfg.k, cfg.n_train, cfg.n_test, 43);
         let p = cfg.shapes.flat_size();
-        let theta0 = Tensor::zeros(p, candle_core::DType::F32, &candle_core::Device::Cpu).unwrap();
+        let theta0 = Tensor::zeros(p, candle_core::DType::F32, pcnl::device::stage_device()).unwrap();
         let mut accepted = 0usize;
         let mut steps = 0usize;
         for c in 0..2 {
@@ -218,7 +218,7 @@ fn mh_drift_cap_changes_only_the_proposal() {
     };
     let data = Dataset::new(Task::B, cfg.k, cfg.n_train, cfg.n_test, 77);
     let p = cfg.shapes.flat_size();
-    let theta0 = Tensor::zeros(p, candle_core::DType::F32, &candle_core::Device::Cpu).unwrap();
+    let theta0 = Tensor::zeros(p, candle_core::DType::F32, pcnl::device::stage_device()).unwrap();
 
     let run = |opts: MhOptions| -> Vec<pcnl::task::MhOutcome> {
         (0..cfg.chains)
@@ -360,7 +360,7 @@ fn mh_cfg(beta_0: f64, steps: usize) -> Config {
 fn mh_run(cfg: &Config, opts: MhOptions) -> pcnl::task::MhOutcome {
     let data = Dataset::new(Task::B, cfg.k, cfg.n_train, cfg.n_test, cfg.seed);
     let p = cfg.shapes.flat_size();
-    let theta0 = Tensor::zeros(p, candle_core::DType::F32, &candle_core::Device::Cpu).unwrap();
+    let theta0 = Tensor::zeros(p, candle_core::DType::F32, pcnl::device::stage_device()).unwrap();
     mh_pcnl_chain(
         cfg,
         pcnl::model::Variant::Cosine,

@@ -949,7 +949,7 @@ pub fn guided_shell_jump(
 mod tests {
     use super::*;
     use crate::sampler::dot;
-    use candle_core::Device;
+    
     use rand::SeedableRng;
 
     const VON_MISES_K2: f64 = 0.697_774_657_964_008_6; // I₁(2)/I₀(2)
@@ -964,7 +964,7 @@ mod tests {
         radius: f64,
         drift: bool,
     ) -> impl Fn(&Tensor) -> Result<(f64, Tensor)> {
-        let dev = Device::Cpu;
+        let dev = crate::device::stage_device();
         move |theta: &Tensor| {
             let cell = theta.flatten_all()?.to_vec1::<f32>()?;
             let u1 = cell[0] as f64 / radius;
@@ -978,7 +978,7 @@ mod tests {
     }
 
     fn circle(kappa: f64, beta_0: f64, steps: usize, drift: bool) -> (f64, f64) {
-        let dev = Device::Cpu;
+        let dev = crate::device::stage_device();
         let u0 = Tensor::from_vec(vec![1.0f32, 0.0], vec![2], &dev).unwrap();
         let sched = SgPcnlScheduler {
             beta_0,
@@ -1037,7 +1037,7 @@ mod tests {
     /// with `d ≡ 1` the two entry points are the same step, bit for bit.
     #[test]
     fn constant_metric_is_the_isotropic_step() {
-        let dev = Device::Cpu;
+        let dev = crate::device::stage_device();
         let sched = SgPcnlScheduler {
             beta_0: 0.4,
             gamma: 0.0,
@@ -1080,7 +1080,7 @@ mod tests {
     /// correlated, and an iid bar would reject a correct kernel.
     #[test]
     fn anisotropic_metric_still_matches_the_von_mises_moment() {
-        let dev = Device::Cpu;
+        let dev = crate::device::stage_device();
         let u0 = Tensor::from_vec(vec![1.0f32, 0.0], vec![2], &dev).unwrap();
         let sched = SgPcnlScheduler {
             beta_0: 0.25,
@@ -1139,7 +1139,7 @@ mod tests {
     /// is checked inside the ball, where proposals do have a ratio.
     #[test]
     fn warmup_learns_the_metric_from_proposals() {
-        let dev = Device::Cpu;
+        let dev = crate::device::stage_device();
         // First: outside the ball, nothing is proposed and nothing learned.
         let stiff = SpherePcn::new(
             Tensor::from_vec(vec![0.8f32, 0.6], vec![2], &dev).unwrap(),
@@ -1160,7 +1160,7 @@ mod tests {
             let g = Tensor::from_vec(
                 vec![(1e6 * x) as f32, y as f32],
                 vec![2],
-                &candle_core::Device::Cpu,
+                crate::device::stage_device(),
             )?;
             Ok((0.5 * (1e6 * x * x + y * y), g))
         };
@@ -1186,7 +1186,7 @@ mod tests {
             let g = Tensor::from_vec(
                 vec![(a * x) as f32, (b * y) as f32],
                 vec![2],
-                &candle_core::Device::Cpu,
+                crate::device::stage_device(),
             )?;
             Ok((0.5 * (a * x * x + b * y * y), g))
         };
@@ -1226,7 +1226,7 @@ mod tests {
     /// assumption, and the two ways to get a metric report differently.
     #[test]
     fn metric_freeze_records_where_adaptation_stops() {
-        let dev = Device::Cpu;
+        let dev = crate::device::stage_device();
         let sched = SgPcnlScheduler {
             beta_0: 0.3,
             gamma: 0.0,
@@ -1262,7 +1262,7 @@ mod tests {
                 Tensor::from_vec(
                     vec![(40.0 * x) as f32, y as f32],
                     vec![2],
-                    &candle_core::Device::Cpu,
+                    crate::device::stage_device(),
                 )?,
             ))
         };
@@ -1414,7 +1414,7 @@ mod tests {
     /// the whole sphere.
     #[test]
     fn anisotropic_metric_is_exact_on_s2() {
-        let dev = Device::Cpu;
+        let dev = crate::device::stage_device();
         let kappa = 2.0f64;
         let u0 = Tensor::from_vec(vec![0.6f32, 0.8, 0.0], vec![3], &dev).unwrap();
         let sched = SgPcnlScheduler {
@@ -1424,7 +1424,7 @@ mod tests {
         };
         let target = move |theta: &Tensor| {
             let cell = theta.flatten_all()?.to_vec1::<f32>()?;
-            let g = Tensor::from_vec(vec![-kappa as f32, 0.0, 0.0], vec![3], &Device::Cpu)?;
+            let g = Tensor::from_vec(vec![-kappa as f32, 0.0, 0.0], vec![3], crate::device::stage_device())?;
             Ok((-kappa * cell[0] as f64, g))
         };
         let mut chain = SpherePcn::new(u0, 1.0, 1.0, sched, 1, 1.0).with_preconditioner();
@@ -1756,7 +1756,7 @@ mod tests {
     /// The second half checks the guard is invisible at the reported `τ ≈ 0.04`.
     #[test]
     fn overlong_tangent_proposals_are_rejected_not_ratioed() {
-        let dev = Device::Cpu;
+        let dev = crate::device::stage_device();
         let sched = SgPcnlScheduler {
             beta_0: 0.999,
             gamma: 0.0,

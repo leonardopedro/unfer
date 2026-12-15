@@ -16,7 +16,7 @@
 //! full `P×P` triangular factor is still not offered, because it would need a
 //! `P×P` solve per lift and no reported run uses one.
 
-use candle_core::{Device, Tensor};
+use candle_core::{Tensor};
 use rand::{Rng, SeedableRng};
 
 /// Why a basis or subspace was rejected.  Validation is not optional: a
@@ -428,7 +428,7 @@ impl AffineSubspace {
     /// `init_flat` produces and `forward` consumes).
     pub fn lift_tensor(&self, z: &[f32]) -> candle_core::Result<Tensor> {
         let flat = self.lift(z);
-        Tensor::from_vec(flat, vec![self.p()], &Device::Cpu)
+        Tensor::from_vec(flat, vec![self.p()], crate::device::stage_device())
     }
 
     /// `out = (I − BBᵀ) v`, the component of `v` orthogonal to `span(B)`.

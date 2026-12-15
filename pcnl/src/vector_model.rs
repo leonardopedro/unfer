@@ -221,8 +221,8 @@ pub fn predict(
     shapes: &VectorShapes,
     embedding: &[f32],
 ) -> candle_core::Result<Vec<f32>> {
-    let theta = Tensor::from_vec(theta.to_vec(), shapes.flat_size(), &Device::Cpu)?;
-    let e = Tensor::from_vec(embedding.to_vec(), shapes.input, &Device::Cpu)?;
+    let theta = Tensor::from_vec(theta.to_vec(), shapes.flat_size(), crate::device::stage_device())?;
+    let e = Tensor::from_vec(embedding.to_vec(), shapes.input, crate::device::stage_device())?;
     forward(&theta, shapes, &e)?.to_vec1::<f32>()
 }
 
@@ -275,8 +275,8 @@ pub fn predict_batch(
             "embeddings length must equal batch * input".into(),
         ));
     }
-    let theta = Tensor::from_vec(theta.to_vec(), shapes.flat_size(), &Device::Cpu)?;
-    let e = Tensor::from_vec(embeddings.to_vec(), (batch, shapes.input), &Device::Cpu)?;
+    let theta = Tensor::from_vec(theta.to_vec(), shapes.flat_size(), crate::device::stage_device())?;
+    let e = Tensor::from_vec(embeddings.to_vec(), (batch, shapes.input), crate::device::stage_device())?;
     forward_batch(&theta, shapes, &e)?
         .flatten_all()?
         .to_vec1::<f32>()
@@ -291,7 +291,7 @@ pub fn init_flat(shapes: &VectorShapes, std: f64, seed: u64) -> Tensor {
             (z * std) as f32
         })
         .collect();
-    Tensor::from_vec(v, shapes.flat_size(), &Device::Cpu).expect("cpu tensor")
+    Tensor::from_vec(v, shapes.flat_size(), crate::device::stage_device()).expect("cpu tensor")
 }
 
 /// Initial vector drawn at the prior's own scale: coordinate `i` is
@@ -314,7 +314,7 @@ pub fn init_flat_prior(shapes: &VectorShapes, prior_sigma: f64, seed: u64) -> Te
             (z * prior_sigma * scale) as f32
         })
         .collect();
-    Tensor::from_vec(v, shapes.flat_size(), &Device::Cpu).expect("cpu tensor")
+    Tensor::from_vec(v, shapes.flat_size(), crate::device::stage_device()).expect("cpu tensor")
 }
 
 /// A fixed synthetic teacher on the frozen embedding.  This is the §4.2
@@ -787,7 +787,7 @@ impl EnergyTarget for VectorRegression {
         if theta.len() != self.shapes.flat_size() {
             return None;
         }
-        let t = Tensor::from_vec(theta.to_vec(), theta.len(), &Device::Cpu).ok()?;
+        let t = Tensor::from_vec(theta.to_vec(), theta.len(), crate::device::stage_device()).ok()?;
         let mean = Potential::mean_loss(self, &t);
         if !mean.is_finite() {
             return None;
@@ -797,7 +797,7 @@ impl EnergyTarget for VectorRegression {
     }
 
     fn energy_and_grad(&self, theta: &[f32]) -> Option<(f64, Vec<f32>)> {
-        let t = Tensor::from_vec(theta.to_vec(), theta.len(), &Device::Cpu).ok()?;
+        let t = Tensor::from_vec(theta.to_vec(), theta.len(), crate::device::stage_device()).ok()?;
         let (mean, grad) = self.mean_loss_and_grad(&t)?;
         let scale = self.lambda * self.n as f64;
         // The CN drift consumes this gradient as the gradient of `u`, so it
@@ -871,7 +871,7 @@ impl EnergyTarget for ReadoutTarget {
             return None;
         }
         let full = self.expand(theta);
-        let t = Tensor::from_vec(full, self.backbone.len(), &Device::Cpu).ok()?;
+        let t = Tensor::from_vec(full, self.backbone.len(), crate::device::stage_device()).ok()?;
         let mean = Potential::mean_loss(&self.base, &t);
         if !mean.is_finite() {
             return None;
@@ -882,7 +882,7 @@ impl EnergyTarget for ReadoutTarget {
 
     fn energy_and_grad(&self, theta: &[f32]) -> Option<(f64, Vec<f32>)> {
         let full = self.expand(theta);
-        let t = Tensor::from_vec(full, self.backbone.len(), &Device::Cpu).ok()?;
+        let t = Tensor::from_vec(full, self.backbone.len(), crate::device::stage_device()).ok()?;
         let (mean, grad) = self.base.mean_loss_and_grad(&t)?;
         let scale = self.base.lambda * self.base.n as f64;
         let grad = grad
@@ -1189,7 +1189,7 @@ impl ReadoutTarget {
         let q = shapes.output;
         let w = shapes.width;
         let scale = self.base.lambda() / (self.base.noise() * self.base.noise());
-        let backbone = Tensor::from_vec(self.backbone.clone(), shapes.flat_size(), &Device::Cpu)?;
+        let backbone = Tensor::from_vec(self.backbone.clone(), shapes.flat_size(), crate::device::stage_device())?;
         let mut xtx = vec![0.0f64; d * d];
         let mut xty = vec![0.0f64; d];
         let mut phi = vec![0.0f64; d];
@@ -1197,7 +1197,7 @@ impl ReadoutTarget {
             let e = Tensor::from_vec(
                 self.base.x()[row * shapes.input..(row + 1) * shapes.input].to_vec(),
                 shapes.input,
-                &Device::Cpu,
+                crate::device::stage_device(),
             )?;
             let h = last_hidden(&backbone, shapes, &e)?.to_vec1::<f32>()?;
             for j in 0..q {
@@ -3602,7 +3602,7 @@ mod tests {
         let y: Vec<f32> = (0..3 * s.output).map(|i| i as f32 * 0.2 - 0.4).collect();
         let target = VectorRegression::new(s, x, y, 0.3, 1.0).unwrap();
         let mut theta = init_flat(&s, 0.15, 9).to_vec1::<f32>().unwrap();
-        let t = Tensor::from_vec(theta.clone(), s.flat_size(), &Device::Cpu).unwrap();
+        let t = Tensor::from_vec(theta.clone(), s.flat_size(), crate::device::stage_device()).unwrap();
         let grad = target
             .mean_loss_and_grad(&t)
             .unwrap()
@@ -3621,10 +3621,10 @@ mod tests {
             let old = theta[i];
             theta[i] = old + eps;
             let plus = target
-                .mean_loss(&Tensor::from_vec(theta.clone(), s.flat_size(), &Device::Cpu).unwrap());
+                .mean_loss(&Tensor::from_vec(theta.clone(), s.flat_size(), crate::device::stage_device()).unwrap());
             theta[i] = old - eps;
             let minus = target
-                .mean_loss(&Tensor::from_vec(theta.clone(), s.flat_size(), &Device::Cpu).unwrap());
+                .mean_loss(&Tensor::from_vec(theta.clone(), s.flat_size(), crate::device::stage_device()).unwrap());
             theta[i] = old;
             let fd = (plus - minus) / (2.0 * eps as f64);
             assert!(
@@ -3651,7 +3651,7 @@ mod tests {
         let expanded = target.expand(&draw);
         assert_eq!(expanded[range.clone()], draw[..]);
         assert_eq!(expanded[..range.start], flat[..range.start]);
-        let t = Tensor::from_vec(expanded, s.flat_size(), &Device::Cpu).unwrap();
+        let t = Tensor::from_vec(expanded, s.flat_size(), crate::device::stage_device()).unwrap();
         let (mean, full_grad) = base.mean_loss_and_grad(&t).unwrap();
         let scale = base.lambda() * base.rows() as f64;
         assert!((u - scale * mean).abs() < 1e-9);

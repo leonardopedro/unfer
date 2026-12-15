@@ -129,6 +129,13 @@ probability, so the correction gates on the logit map. **Stage 22** put Stage 2b
 `1.0000`, and a content gain `0.00195±0.00048` **higher** than the block grid's — the
 opposite of Stage 2b's ordering on the Stage 0 grid, and the declared forecast failed —
 deviation (xxiii).
+> **GPU tier (proposed 2026-12-15).** §3b declares a device-selectable replay of
+> every stage on `Device::cuda_if_available(0)` (`--features cuda` plus
+> `AVM_PCNL_DEVICE=gpu`). All 177 tensor-device sites in this crate now resolve
+> through `src/device.rs::stage_device()`; CPU remains the default and the T1
+> reference tier. No GPU gate is closed by this amendment — G-GPU-1..5 are
+> predeclared before the first GPU log, and no T1 verdict is re-opened by a GPU
+> row.
 > Its subject is one pipeline: a **frozen base** with a family of **low-rank adapter
 > members**, a **diversity-constrained elite buffer**, **calibrated model averaging and
 > distillation** into a single prior student $S_\text{prior}$, a **sequential posterior
@@ -317,6 +324,106 @@ its own gate (G9). It does not revive the retired RLCD/Edge0 four-path estimator
 number measured on it is attributed to that estimator. Its output cannot form or reweight
 $p_\text{prior}$; using an evaluation in the predictive or in the elite-buffer ranking is
 a new arm that needs its own predeclared gate.
+
+---
+
+## 3b. GPU tier T1g — device-selectable replay of every stage (proposed 2026-12-15)
+
+> **Status: proposed; no GPU gate is closed by this amendment.** It declares the
+> device seam, the paired runs, the tolerances and the falsifiers **before** the
+> first GPU log. The CPU numbers already in this plan remain the T1 reference;
+> this section adds a *measurement tier*, not a new claim about accuracy,
+> posterior correctness or speed. The external T2 tier (§3) is still unclaimed.
+
+**Why.** Stages 0–29 are implemented in Candle. The crate built with
+`--features cuda` can run the same algebraic steps on `Device::cuda_if_available(0)`,
+and a Colab T4 (CUDA 12.8, 16 GB) is the cheapest resource that carries them.
+Nothing in this section changes a stage's objective, grid, gate threshold or
+provenance: only the device on which its tensors are created changes.
+
+**Declared seam.** `src/device.rs` exposes `stage_device() -> &'static Device`
+and `stage_device_label()`. One `OnceLock` resolves the device per process, so
+library helpers and examples cannot disagree. With the `cuda` feature compiled
+**and** `AVM_PCNL_DEVICE=gpu`, the device is `cuda_if_available(0)`; in every
+other configuration it is exactly `Device::Cpu`. Both labels are written into
+the log line and the manifest identity, so a "GPU" row cannot silently be a
+CPU row. All tensor creation in `pcnl/src`, `pcnl/examples` and `pcnl/tests`
+goes through this seam; 177 former `Device::Cpu` sites were routed through it
+in the same commit that proposed this tier.
+
+**Predeclared GPU gates (fixed before the first run).**
+
+| Gate | Clause |
+|---|---|
+| G-GPU-1 | With `--features cuda` and `AVM_PCNL_DEVICE=gpu`, every stage's log names `device=gpu` and the device acquisition succeeds. With the feature absent or the variable unset, `device=cpu` and the recorded CPU numbers reproduce (same seeds, splits and fixtures). |
+| G-GPU-2 | For every stage below, the paired CPU/GPU contrast satisfies: $\lvert\Delta\text{NLL}\rvert\le10^{-3}$, $\lvert\Delta\text{ECE}\rvert\le10^{-3}$, TV $\le10^{-3}$; effective rank, pairwise agreement and dependence weight stay within the stage's declared family-clustered $\ge2\,se$; exact-object canaries (P1–P5, $q_\text{dir}$, the $2\times2$ counterexample) hold to $10^{-6}$. |
+| G-GPU-3 | A request for `gpu` that resolves to `cpu`, or a CUDA acquisition/OOM error, is a **refusal** named `E-GPU-1`/`E-GPU-2` with no verdict row — never a silent pass and never a retuned gate. |
+| G-GPU-4 | Each log reports wall-clock seconds, peak device bytes and bytes transferred. A GPU arm that is not faster is recorded as "GPU is a port, not an acceleration"; this is a measurement, not a failure of G-GPU-2. |
+| G-GPU-5 | The integer quantization grid (Stage 2b and Stages 20–22) and the file-replay half (Stage 8) stay CPU-side: there is no device-dependent arithmetic there. Their GPU rows re-score the same served artifacts and re-parse the same logs; a row may not claim an acceleration that does not exist. |
+
+**Stage → driver map (all declared stages).** The CPU column is the existing
+reference log; the GPU column is the same command with the device variable set
+and the feature compiled. A driver that carries several stages produces one
+GPU log per stage section, paired by the same seeds and families.
+
+| Stage | Driver | GPU clause beyond G-GPU-2 |
+|---|---|---|
+| 0 | `examples/member_family.rs`, `examples/hap_campaign.rs` | canonical pair, $d_W$, latent readout control and activated-parameter accounting reproduce |
+| 1 | `examples/member_family.rs`, `examples/hap_campaign.rs` | $\Phi$-alone ranking and the $\lambda=0$ paired control unchanged |
+| 2 | `examples/prior_update.rs`, `examples/prior_campaign.rs`, `examples/hap_update_campaign.rs` | temperature fit, $\epsilon$ smoothing and equal-probability predictive unchanged |
+| 2b | `examples/quantized_serving.rs`, `examples/hap_campaign.rs` | served-artifact bytes and $\rho$ identical (integer grid is CPU, G-GPU-5) |
+| 3 | `examples/prior_update.rs`, `examples/hap_update_campaign.rs` | SPU gradient and Dirichlet reference to $10^{-6}$ |
+| 4 | `tests/update_exactness.rs`, `examples/prior_update.rs` | $2\times2$ canary and P1–P5 close on the device they run on |
+| 5 | `examples/hap_update_campaign.rs` (`repair_arms`) | G2b/G3c/G6b verdicts unchanged |
+| 6 | `examples/hap_update_campaign.rs` | G2c/G2c-d/G2c-e vacuity and G3d/G3e floors unchanged |
+| 7 | `examples/cross_eval_campaign.rs`, `examples/hap_replay_estimator.rs` | self-pair refusal `UK-XEVAL-SELF` fires on either device |
+| 7b–7e | `examples/cross_eval_campaign.rs` | belief/void and prompt arms keep their declared base-rate and capacity verdicts |
+| 7f | `examples/cross_eval_campaign.rs` | `Calibrator`'s 16-byte artifact and closed-form fit reproduce |
+| 7g | `examples/cross_eval_campaign.rs` | joint $J$ stays inside its Fréchet interval; $w$ within 2 se |
+| 7h | `examples/split_diagnostic.rs` | 1-NN block reading is device-independent |
+| 7i | `examples/cross_eval_campaign.rs` | AUC and threshold coverage reproduce |
+| 7j | `examples/cross_eval_campaign.rs` | coverage–risk curve reproduces |
+| 8 | `tests/log_replay.rs` | log parse/recompute is device-free; same 796 rows, same verdicts (G-GPU-5) |
+| 9 | `examples/cross_eval_campaign.rs` | preference slope $b$ and agreement within 2 se |
+| 10 | `examples/cross_eval_campaign.rs` | identity feature remains constant on the balanced label set |
+| 11 | `examples/cross_eval_campaign.rs` | peer-support arm keeps its tie (`b=1`) verdict |
+| 12 | `examples/cross_eval_campaign.rs` | class-prototype cosine reproduced; no new tie introduced by fp rounding |
+| 13 | `examples/cross_eval_campaign.rs` | weak-base miss rows and the content slope reproduce |
+| 14 | `examples/cross_eval_campaign.rs` | non-interpolating members keep all five gates |
+| 15 | `examples/cross_eval_campaign.rs` | held-out class fold slope within the recorded fold range |
+| 16 | `examples/cross_eval_campaign.rs` | cross-family NLL difference below the recorded bound |
+| 17 | `examples/cross_eval_campaign.rs` | strong members' split and tie share reproduce |
+| 18 | `examples/cross_eval_campaign.rs` | budget sweep ordering and strict-rise premise reproduce |
+| 19 | `examples/cross_eval_campaign.rs` | `parts` sweep and the three-seed vacuity reproduce |
+| 20 | `examples/cross_eval_campaign.rs` | 4-bit/no-loss gates and int4-plus-radius identity (G-GPU-5) |
+| 21 | `examples/cross_eval_campaign.rs` | shared item set and pairing tightness reproduce |
+| 22 | `examples/cross_eval_campaign.rs` | angular-vs-block ordering reproduces (G-GPU-5) |
+| 23 | `examples/cross_eval_campaign.rs` | student divergence gates reproduce |
+| 24 | `examples/cross_eval_campaign.rs` | budget ordering of `jsd` reproduces |
+| 25 | `examples/cross_eval_campaign.rs` | soft-target void flag unchanged |
+| 26 | `examples/cross_eval_campaign.rs` | soft student's budget void/verdict unchanged |
+| 27 | `examples/cross_eval_campaign.rs` | learned codebook's cost ratio unchanged (G-GPU-5) |
+| 28 | `examples/cross_eval_campaign.rs` | served preference arm's void flag unchanged |
+| 29 | `examples/cross_eval_campaign.rs` | fixed-map fidelity row unchanged |
+
+**Commands (declared).**
+
+```bash
+# hardware: Colab free T4; CUDA 12.8; this tree pinned at 0376cef195a0
+cargo build --release -p pcnl --features cuda --examples --tests
+AVM_PCNL_DEVICE=gpu cargo run --offline --release -p pcnl --features cuda \
+  --example hap_campaign            # GPU arm, logs device=gpu
+cargo run --offline --release -p pcnl --example hap_campaign  # CPU reference
+```
+
+**Falsifiers.** Any stage whose GPU arm breaches G-GPU-2 is a finding about
+device-independence, not a reason to widen a tolerance; any device fallback is
+G-GPU-3; any accidental speedup or slowdown is reported under G-GPU-4 rather
+than attributed to the method; an OOM is recorded verbatim with the stage and
+batch size and the run stops that stage. No GPU row may be used to close a T1
+gate that is currently open, and no negative T1 verdict is re-opened by a GPU
+row. The integer-grid and file-replay stages may not be advertised as GPU
+accelerations (G-GPU-5).
 
 ---
 
@@ -4436,6 +4543,9 @@ row |
 | `src/evaluate.rs` (`auc`) | the review gate's ranking measure, with six unit tests | **done** (2026-12-12v) — `evaluate::auc`; the first draft counted the negative class once per positive row and the tests caught it |
 | `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n/12-13o/12-13p/12-13q/12-13r/12-13s/12-13t) — 30 tests pass; all `796` rows in `37` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), Stage 24's `g24a`–`g24c` (the rise of `jsd` with the budget is read from the per-budget rows, and the paired error is recomputed for each budget), Stage 25's `g25a`–`g25c` and Stage 26's `g26a`–`g26c` (the void flag must equal the premise's negation, and a void stage carries no scored verdict), Stage 27's `g27a`–`g27c` (the cost ratio is recomputed from the two `bits_per_value` fields, and the paired difference from the per-family rows), Stages 28 and 29's `g28a`–`g29c` (a void gate is unscored exactly when its premise failed, and the swap's sign is read from the stored means), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
 | `tests/quantization_gates.rs` | per-matrix radial invariance (normalized vs standard), the $\rho$ range, the gauge spread, and the grid round-trip | **done** — G3b(a), the $1/\lVert W\rVert$ law and the radial-free property; the $\rho$-range and gauge-spread clauses need a multi-gauge run, which is `adapters::tests` for the *pair* and not for a served artifact |
+
+| `src/device.rs` | one `OnceLock`-backed `stage_device()` / `stage_device_label()` seam for every tensor in the crate; CPU when the `cuda` feature is absent or `AVM_PCNL_DEVICE` is not `gpu`, CUDA device 0 otherwise | **proposed** (2026-12-15) — all 177 `Device::Cpu` sites in `src/`, `examples/` and `tests/` route through it; compile-checked with `--features cuda` in the CUDA 12.8 container; no GPU gate run yet (§3b) |
+| `pcnl/Cargo.toml` (`[features] cuda`) | `cuda = ["candle-core/cuda", "candle-nn/cuda"]`, default off so every recorded T1 number and CPU test stays byte-identical | **proposed** (2026-12-15) — same commit as `src/device.rs`; the prebuilt Colab bundle carries a build-context copy of this feature, the crate now declares it |
 
 ---
 

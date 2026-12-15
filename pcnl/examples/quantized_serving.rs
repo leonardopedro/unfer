@@ -39,8 +39,8 @@ const LR: f64 = 0.02;
 const INIT_STD: f64 = 0.3;
 const SEED: u64 = 2201;
 
-fn dev() -> Device {
-    Device::Cpu
+fn dev() -> &'static Device {
+    pcnl::device::stage_device()
 }
 
 /// Deterministic flat init, same convention as `vector_model::init_flat_prior`.

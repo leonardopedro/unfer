@@ -31,8 +31,8 @@ fn tiny() -> Shapes {
     }
 }
 
-fn dev() -> Device {
-    Device::Cpu
+fn dev() -> &'static Device {
+    pcnl::device::stage_device()
 }
 
 fn batch() -> (Tensor, Tensor) {

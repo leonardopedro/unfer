@@ -21,7 +21,7 @@
 //! cargo run --offline --release -p pcnl --example r14_supervised_multiseed
 //! ```
 
-use candle_core::{Device, Tensor};
+use candle_core::{Tensor};
 use pcnl::ensemble::{KneeRule, WarmEntryConfig, member_record, warm_entry};
 use pcnl::ensemble_diag::{
     effective_rank, in_region_fraction, normal_coverage, prediction_spread, rmse as rmse_of,
@@ -76,7 +76,7 @@ impl EnergyTarget for Sharp<'_> {
 }
 
 fn tensor(v: &[f32]) -> Tensor {
-    Tensor::from_vec(v.to_vec(), v.len(), &Device::Cpu).expect("cpu tensor")
+    Tensor::from_vec(v.to_vec(), v.len(), pcnl::device::stage_device()).expect("cpu tensor")
 }
 
 fn flat(t: &Tensor) -> Vec<f32> {

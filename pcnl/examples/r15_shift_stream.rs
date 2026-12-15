@@ -45,7 +45,7 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use candle_core::{Device, Tensor};
+use candle_core::{Tensor};
 use pcnl::continual::{DiagonalPosterior, LowRankPosterior, gauss_kl_diag};
 use pcnl::ensemble::{KneeRule, WarmEntryConfig, warm_entry};
 use pcnl::ensemble_diag::in_region_fraction;
@@ -142,7 +142,7 @@ struct Slice {
 }
 
 fn tensor(v: &[f32]) -> Tensor {
-    Tensor::from_vec(v.to_vec(), v.len(), &Device::Cpu).expect("cpu tensor")
+    Tensor::from_vec(v.to_vec(), v.len(), pcnl::device::stage_device()).expect("cpu tensor")
 }
 
 fn flat(t: &Tensor) -> Vec<f32> {

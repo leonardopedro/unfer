@@ -24,7 +24,7 @@ use crate::model::{Shapes, Variant};
 use crate::normalize::NormGrad;
 use crate::subspace::AffineSubspace;
 use crate::task::Dataset;
-use candle_core::{Device, Tensor};
+use candle_core::{Tensor};
 use rand::Rng;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -402,7 +402,7 @@ impl FullTarget {
     }
 
     pub fn lift_tensor(&self, z: &[f32], w: &[f32]) -> candle_core::Result<Tensor> {
-        Tensor::from_vec(self.lift(z, w), vec![self.subspace.p()], &Device::Cpu)
+        Tensor::from_vec(self.lift(z, w), vec![self.subspace.p()], crate::device::stage_device())
     }
 
     /// `(λN·mean_loss, ½‖z‖² + ½‖w‖²)`.
@@ -491,7 +491,7 @@ impl<P: Potential> PotentialFullTarget<P> {
     }
 
     pub fn lift_tensor(&self, z: &[f32], w: &[f32]) -> candle_core::Result<Tensor> {
-        Tensor::from_vec(self.lift(z, w), vec![self.subspace.p()], &Device::Cpu)
+        Tensor::from_vec(self.lift(z, w), vec![self.subspace.p()], crate::device::stage_device())
     }
 
     /// `(λN·mean_loss, ½‖z‖² + ½‖w‖²)`.

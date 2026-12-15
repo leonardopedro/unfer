@@ -13,7 +13,11 @@
 //!   • `fn NAME(x: i64, ...) -> i64 { ... }` or `-> (i64, i64)`, with an
 //!     optional leading `pub`. A parameter of any other type is refused, and
 //!     so is a return type other than `i64` or `(i64, i64)` (the type is
-//!     shown, as the MIR reader shows it);
+//!     shown, as the MIR reader shows it). One parameter may be `&mut i64`:
+//!     it is lowered as `i64` and returned as the first half of the pair
+//!     `(i64, i64)`, with the Rust return as the second — M2's convention for
+//!     `&mut T`. `*x` reads it and `*x = EXPR;` rebinds it at the top level of
+//!     the body (not inside an `if` arm, where the write would not thread out);
 //!   • statement lists of `let NAME: i64 = EXPR;` (or `let NAME = EXPR;`)
 //!     ending in a tail expression or `return EXPR;`;
 //!   • `+ - *` as `Add64`/`Sub64`/`Mul64` and `< <= > >= ==` as the matching
@@ -57,6 +61,7 @@ pub fn lower_rust_function(src: &str) -> Result<(String, CoreIR), String> {
     p.expect_char('(')?;
     p.skip_ws();
     let mut params: Vec<String> = Vec::new();
+    let mut mut_param: Option<String> = None;
     if p.peek() != Some(')') {
         loop {
             p.skip_ws();
@@ -67,8 +72,33 @@ pub fn lower_rust_function(src: &str) -> Result<(String, CoreIR), String> {
             p.skip_ws();
             p.expect_char(':')?;
             p.skip_ws();
+            let mut is_mut = false;
+            if p.peek() == Some('&') {
+                p.bump();
+                p.skip_ws();
+                if !p.keyword("mut") {
+                    return Err("a shared reference `&` is outside the fragment; only `&mut i64` is lowered".to_string());
+                }
+                p.bump_word("mut")?;
+                p.skip_ws();
+                is_mut = true;
+            }
             let ty = p.parse_type_word()?;
-            if ty != "i64" {
+            if is_mut {
+                if mut_param.is_some() {
+                    return Err(
+                        "more than one `&mut` parameter is outside the fragment: the returned value is one `(i64, i64)` pair"
+                            .to_string(),
+                    );
+                }
+                if ty != "i64" {
+                    return Err(format!(
+                        "parameter `{}` has type `&mut {}`; the fragment requires `&mut i64`",
+                        id, ty
+                    ));
+                }
+                mut_param = Some(id.clone());
+            } else if ty != "i64" {
                 return Err(format!(
                     "parameter `{}` has type `{}`; the fragment requires `i64`",
                     id, ty
@@ -93,14 +123,25 @@ pub fn lower_rust_function(src: &str) -> Result<(String, CoreIR), String> {
     p.bump();
     p.skip_ws();
     let result = p.parse_return_type()?;
-    if result != "i64" && result != "(i64, i64)" {
+    if mut_param.is_some() {
+        if result != "i64" {
+            return Err(format!(
+                "returns {}; a `&mut i64` parameter is returned as the `(i64, i64)` pair, so the Rust return must be `i64`",
+                result
+            ));
+        }
+    } else if result != "i64" && result != "(i64, i64)" {
         return Err(format!(
             "returns {}; the fragment is `i64` or the returned pair `(i64, i64)`",
             result
         ));
     }
     p.skip_ws();
-    let body = p.parse_block()?;
+    if let Some(ref name) = mut_param {
+        p.cur_name = name.clone();
+    }
+    p.mut_param = mut_param.clone();
+    let body = p.parse_block(true)?;
     p.skip_ws();
     if !p.at_end() {
         return Err(format!(
@@ -119,11 +160,22 @@ pub fn lower_rust_function(src: &str) -> Result<(String, CoreIR), String> {
 struct Parser<'a> {
     src: &'a str,
     pos: usize,
+    /// The one `&mut i64` parameter, when present, and the current name its
+    /// value is bound to (the parameter itself until an assignment rebinds it).
+    mut_param: Option<String>,
+    cur_name: String,
+    next_id: usize,
 }
 
 impl<'a> Parser<'a> {
     fn new(src: &'a str) -> Self {
-        Parser { src, pos: 0 }
+        Parser {
+            src,
+            pos: 0,
+            mut_param: None,
+            cur_name: String::new(),
+            next_id: 0,
+        }
     }
 
     fn at_end(&self) -> bool {
@@ -289,12 +341,49 @@ impl<'a> Parser<'a> {
     }
 
     /// A braced block: `let` lines, then a tail expression or `return EXPR;`.
-    fn parse_block(&mut self) -> Result<CoreIR, String> {
+    /// `wrap_mut` is true only for the function's own body: an assignment
+    /// `*x = EXPR;` threads the new value forward there and adds it as the
+    /// first half of the returned pair, and it is refused inside an `if` arm.
+    fn parse_block(&mut self, wrap_mut: bool) -> Result<CoreIR, String> {
         self.expect_char('{')?;
         let mut bindings: Vec<(String, CoreIR)> = Vec::new();
         let tail;
         loop {
             self.skip_ws();
+            if self.peek() == Some('*') {
+                let start = self.pos;
+                self.bump();
+                self.skip_ws();
+                let id = self.parse_ident()?;
+                self.skip_ws();
+                // `*x` alone is a deref expression; only `*x = ...` is a
+                // statement. Look ahead for `=` and parse the rest as an
+                // expression when it is not there.
+                if self.starts_with("=") && !self.starts_with("==") {
+                    if self.mut_param.as_deref() != Some(id.as_str()) {
+                        return Err(format!(
+                            "`*{} =` at byte {}: only the `&mut i64` parameter can be written through",
+                            id, start
+                        ));
+                    }
+                    if !wrap_mut {
+                        return Err(
+                            "an assignment inside an `if` arm is outside the fragment".to_string(),
+                        );
+                    }
+                    self.bump();
+                    self.skip_ws();
+                    let value = self.parse_expr()?;
+                    self.skip_ws();
+                    self.expect_char(';')?;
+                    self.next_id += 1;
+                    let fresh = format!("__{}__{}", id, self.next_id);
+                    self.cur_name = fresh.clone();
+                    bindings.push((fresh, value));
+                    continue;
+                }
+                self.pos = start;
+            }
             if self.keyword("let") {
                 self.bump_word("let")?;
                 self.skip_ws();
@@ -337,6 +426,12 @@ impl<'a> Parser<'a> {
         self.skip_ws();
         self.expect_char('}')?;
         let mut term = tail;
+        if wrap_mut && self.mut_param.is_some() {
+            term = CoreIR::Con(
+                TUPLE_TAG,
+                vec![CoreIR::Var(self.cur_name.clone()), term],
+            );
+        }
         for (id, value) in bindings.into_iter().rev() {
             term = CoreIR::Let(id, Box::new(value), Box::new(term));
         }
@@ -356,7 +451,7 @@ impl<'a> Parser<'a> {
         self.skip_ws();
         let cond = self.parse_expr()?;
         self.skip_ws();
-        let yes = self.parse_block()?;
+        let yes = self.parse_block(false)?;
         self.skip_ws();
         if !self.keyword("else") {
             return Err(format!(
@@ -373,7 +468,7 @@ impl<'a> Parser<'a> {
                     .to_string(),
             );
         }
-        let no = self.parse_block()?;
+        let no = self.parse_block(false)?;
         Ok(CoreIR::Ite(Box::new(cond), Box::new(yes), Box::new(no)))
     }
 
@@ -450,6 +545,19 @@ impl<'a> Parser<'a> {
 
     fn parse_atom(&mut self) -> Result<CoreIR, String> {
         self.skip_ws();
+        if self.peek() == Some('*') {
+            let start = self.pos;
+            self.bump();
+            self.skip_ws();
+            let id = self.parse_ident()?;
+            if self.mut_param.as_deref() != Some(id.as_str()) {
+                return Err(format!(
+                    "`*{}` at byte {}: only the `&mut i64` parameter can be read through",
+                    id, start
+                ));
+            }
+            return Ok(CoreIR::Var(self.cur_name.clone()));
+        }
         if self.starts_with("(") {
             self.bump();
             self.skip_ws();
@@ -654,6 +762,56 @@ mod tests {
                 vec![CoreIR::Var("y".into()), CoreIR::Var("x".into())]
             )
         );
+    }
+
+    #[test]
+    fn mut_param_lowers_to_the_returned_pair() {
+        let (_, term) = lower(
+            "pub fn bump(x: &mut i64, y: i64) -> i64 { *x = *x + y; *x }",
+        );
+        let expected = insert_linearity(CoreIR::Lam(
+            "x".into(),
+            Box::new(CoreIR::Lam(
+                "y".into(),
+                Box::new(CoreIR::Let(
+                    "__x__1".into(),
+                    Box::new(CoreIR::Prim(
+                        PrimOp::Add64,
+                        vec![CoreIR::Var("x".into()), CoreIR::Var("y".into())],
+                    )),
+                    Box::new(CoreIR::Con(
+                        TUPLE_TAG,
+                        vec![
+                            CoreIR::Var("__x__1".into()),
+                            CoreIR::Var("__x__1".into()),
+                        ],
+                    )),
+                )),
+            )),
+        ));
+        assert_eq!(term, expected);
+        // The lowered term translates, so the tuple convention is accepted by
+        // the same reducer the Austral side goes through.
+        let translated = translate_coreir(&term).expect("the &mut term reduces");
+        assert!(translated.verified);
+    }
+
+    #[test]
+    fn mut_param_refusals_name_the_construct() {
+        assert!(refused("fn f(a: &mut i64, b: &mut i64) -> i64 { *a = *b; *a }")
+            .contains("more than one `&mut`"));
+        assert!(refused("fn f(a: &i64) -> i64 { *a }")
+            .contains("shared reference"));
+        assert!(refused("fn f(a: &mut bool) -> bool { *a }")
+            .contains("&mut bool"));
+        assert!(refused("fn f(a: &mut i64) -> (i64, i64) { (*a, *a) }")
+            .contains("(i64, i64)"));
+        assert!(refused("fn f(x: i64) -> i64 { *x = 1; x }")
+            .contains("only the `&mut i64` parameter"));
+        assert!(refused("fn f(x: i64) -> i64 { *x }")
+            .contains("only the `&mut i64` parameter"));
+        assert!(refused("fn f(x: &mut i64) -> i64 { if x < 2 { *x = 1; } else { *x = 2; } *x }")
+            .contains("`if` arm"));
     }
 
     #[test]

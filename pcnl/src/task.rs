@@ -18,7 +18,7 @@
 //! data the plan's `Φ(θ) = L(D; θ)` names.
 
 use crate::model::{Shapes, Variant, loss_and_grad};
-use candle_core::{Device, Result, Tensor};
+use candle_core::{Result, Tensor};
 use rand::SeedableRng;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,8 +80,8 @@ fn materialize(task: Task, k: usize, n: usize, seed: u64) -> (Tensor, Tensor) {
         ys.push(task.label(a, b, k) as u32 + 1);
     }
     (
-        Tensor::from_vec(xs, vec![n, 3], &Device::Cpu).unwrap(),
-        Tensor::from_vec(ys, vec![n], &Device::Cpu).unwrap(),
+        Tensor::from_vec(xs, vec![n, 3], crate::device::stage_device()).unwrap(),
+        Tensor::from_vec(ys, vec![n], crate::device::stage_device()).unwrap(),
     )
 }
 
@@ -200,7 +200,7 @@ impl BatchLoader {
         let pick = rand::seq::index::sample(&mut self.rng, self.n, self.batch);
         let ids: Vec<u32> = pick.iter().map(|i| i as u32).collect();
         let n = ids.len();
-        let idx = Tensor::from_vec(ids, vec![n], &Device::Cpu).expect("index tensor");
+        let idx = Tensor::from_vec(ids, vec![n], crate::device::stage_device()).expect("index tensor");
         let x = data.train_x.index_select(&idx, 0).expect("batch x");
         let y = data.train_y.index_select(&idx, 0).expect("batch y");
         (x, y)
@@ -1043,7 +1043,7 @@ mod tests {
     /// two means swapped all move the answer by O(1) here.
     #[test]
     fn exact_q_ratio_matches_a_dense_gaussian_ratio() {
-        let dev = Device::Cpu;
+        let dev = crate::device::stage_device();
         let p = 3usize;
         let t = |v: Vec<f32>| Tensor::from_vec(v, vec![p], &dev).unwrap();
         let theta = t(vec![0.4, -1.1, 2.0]);

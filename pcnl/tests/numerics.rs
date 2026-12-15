@@ -37,7 +37,7 @@ use rand::{Rng, SeedableRng};
 
 fn dev() -> &'static Device {
     static D: std::sync::OnceLock<Device> = std::sync::OnceLock::new();
-    D.get_or_init(|| Device::Cpu)
+    D.get_or_init(|| pcnl::device::stage_device().clone())
 }
 
 fn tiny() -> Shapes {

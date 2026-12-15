@@ -109,7 +109,7 @@
 //! cargo run --release -p pcnl --example basin_posterior -- 10000 --no-sweep --chains 2 --arm latitude --d0 2.3e-3 --step 1.15e-3
 //! ```
 
-use candle_core::{Device, Tensor};
+use candle_core::{Tensor};
 use pcnl::experiment::{Config, bma_metrics};
 use pcnl::model::Shapes;
 use pcnl::model::{Variant, init_flat};
@@ -292,7 +292,7 @@ impl Env {
                 .map(|x| (*x * self.radius) as f32)
                 .collect::<Vec<f32>>(),
             vec![self.p_dim],
-            &Device::Cpu,
+            pcnl::device::stage_device(),
         )
         .expect("lift")
     }

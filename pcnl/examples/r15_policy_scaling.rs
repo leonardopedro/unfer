@@ -51,8 +51,8 @@ const ACTIONS: usize = 5;
 /// One decoded policy arm: a state-to-distribution closure over the readout.
 type PolicyArm = Box<dyn Fn(&Context) -> Vec<f64>>;
 
-fn dev() -> Device {
-    Device::Cpu
+fn dev() -> &'static Device {
+    pcnl::device::stage_device()
 }
 
 /// Plain Adam over a flat parameter vector with a tensor-gradient closure.
