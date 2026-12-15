@@ -520,18 +520,37 @@ impl<'a> Parser<'a> {
                 self.skip_ws();
                 let start_expr = self.parse_expr()?;
                 self.skip_ws();
-                if !self.starts_with("..=") {
+                let inclusive;
+                if self.starts_with("..=") {
+                    inclusive = true;
+                    self.pos += 3;
+                } else if self.starts_with("..") {
+                    inclusive = false;
+                    self.pos += 2;
+                } else {
                     return Err(format!(
-                        "`for {}` is admitted only over the inclusive range `A..=B` at byte {}",
+                        "`for {}` is admitted only over a counted range `A..=B` (`A..B` with a positive integer literal end) at byte {}",
                         var, self.pos
                     ));
                 }
-                self.pos += 3;
                 self.skip_ws();
                 let end_expr = self.parse_expr()?;
                 self.skip_ws();
                 let start = cps_expr_text(&start_expr, &HashMap::new())?;
-                let end = cps_expr_text(&end_expr, &HashMap::new())?;
+                let end_raw = cps_expr_text(&end_expr, &HashMap::new())?;
+                let end = if inclusive {
+                    end_raw
+                } else {
+                    match end_raw.parse::<i64>() {
+                        Ok(n) if n >= 1 => (n - 1).to_string(),
+                        _ => {
+                            return Err(format!(
+                                "`for {}` over the exclusive range `A..B` is admitted only with a positive integer literal end (use `..=` for a variable bound) at byte {}",
+                                var, self.pos
+                            ))
+                        }
+                    }
+                };
                 let mut inner = env.clone();
                 inner.insert(var.clone(), false);
                 let (mut body, tail) = self.parse_loop_block(&mut inner)?;
