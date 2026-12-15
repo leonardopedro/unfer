@@ -171,6 +171,9 @@ pub fn lower_rust_function(src: &str) -> Result<(String, CoreIR), String> {
 ///     so both copies read the same variable
 /// The returned tuple is `(function name, CPS body text)`.
 pub fn lower_rust_cps_body(src: &str) -> Result<(String, String), String> {
+    if has_loop_keyword(src) {
+        return lower_rust_loop_cps_body(src);
+    }
     let (name, term) = lower_rust_function(src)?;
     let mut body = &term;
     while let CoreIR::Lam(_, inner) = body {
@@ -178,6 +181,488 @@ pub fn lower_rust_cps_body(src: &str) -> Result<(String, String), String> {
     }
     let text = cps_stmt_text(body, &HashMap::new())?;
     Ok((name, text))
+}
+
+/// Whether the source carries a `while` or `for` keyword outside comments and
+/// string literals. Those two are the M3 loop fragment; `loop` stays outside
+/// the fragment and reaches the refusal in [`lower_rust_function`].
+fn has_loop_keyword(src: &str) -> bool {
+    let bytes = src.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if c == b'"' {
+            i += 1;
+            while i < bytes.len() && bytes[i] != b'"' {
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        if c.is_ascii_alphabetic() || c == b'_' {
+            let start = i;
+            i += 1;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let word = &src[start..i];
+            if word == "while" || word == "for" {
+                return true;
+            }
+            continue;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// The M3 loop fragment lowered to the compiler's CPS shape. A counted Rust
+/// `for i in A..=B { ... }` and a bounded `while` (a mutable counter declared
+/// just before it, guard `counter <= B`, body ending `counter = counter + 1;`)
+/// both lower to the same finite-range fold the compiler emits for Austral's
+/// `for i from A to B`: the two bound temporaries, the loop variable, the
+/// `while (i <= end)` with the increment appended, and one temporary per
+/// assignment. Only `i64` parameters and an `i64` return are in this path.
+fn lower_rust_loop_cps_body(src: &str) -> Result<(String, String), String> {
+    let mut p = Parser::new(src);
+    p.skip_ws();
+    if p.keyword("pub") {
+        p.bump_word("pub")?;
+        p.skip_ws();
+    }
+    p.bump_word("fn")?;
+    p.skip_ws();
+    let name = p.parse_ident()?;
+    p.skip_ws();
+    p.expect_char('(')?;
+    p.skip_ws();
+    if p.peek() != Some(')') {
+        loop {
+            p.skip_ws();
+            if p.keyword("mut") {
+                return Err("a `mut` parameter is outside the loop fragment".to_string());
+            }
+            let id = p.parse_ident()?;
+            p.skip_ws();
+            p.expect_char(':')?;
+            p.skip_ws();
+            if p.peek() == Some('&') {
+                return Err("a `&mut` parameter is outside the loop fragment".to_string());
+            }
+            let ty = p.parse_type_word()?;
+            if ty != "i64" {
+                return Err(format!(
+                    "parameter `{}` has type `{}`; the loop fragment requires `i64`",
+                    id, ty
+                ));
+            }
+            p.skip_ws();
+            if p.peek() == Some(',') {
+                p.bump();
+                continue;
+            }
+            break;
+        }
+    }
+    p.skip_ws();
+    p.expect_char(')')?;
+    p.skip_ws();
+    if !p.starts_with("->") {
+        return Err("expected `->` after the parameter list".to_string());
+    }
+    p.bump();
+    p.bump();
+    p.skip_ws();
+    let ret = p.parse_return_type()?;
+    if ret != "i64" {
+        return Err(format!(
+            "returns {}; the loop fragment is `i64`",
+            ret
+        ));
+    }
+    p.skip_ws();
+    let mut env: HashMap<String, bool> = HashMap::new();
+    // Re-read the parameters so assignments to them are refused unless declared
+    // mutable, which the fragment does not do: mark them immutable.
+    for word in header_param_names(src) {
+        env.insert(word, false);
+    }
+    let (stmts, tail) = p.parse_loop_block(&mut env)?;
+    p.skip_ws();
+    if !p.at_end() {
+        return Err(format!(
+            "trailing input after the function at byte {}: `{}`",
+            p.pos,
+            p.rest_preview()
+        ));
+    }
+    let tail = tail.ok_or_else(|| {
+        "the function body must end in a tail expression or `return EXPR;`".to_string()
+    })?;
+    let stmts = rewrite_bounded_whiles(stmts)?;
+    let mut tmp = 0usize;
+    let prefix = emit_loop_stmts(&stmts, &mut tmp)?;
+    let text = if prefix.is_empty() {
+        tail
+    } else {
+        format!("{}; {}", prefix, tail)
+    };
+    Ok((name, text))
+}
+
+/// Parameter names from the header, only used to mark them immutable for the
+/// loop body's assignment check.
+fn header_param_names(src: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let Some(open) = src.find('(') else { return out };
+    let Some(close) = src[open..].find(')').map(|i| open + i) else {
+        return out;
+    };
+    for part in src[open + 1..close].split(',') {
+        let piece = part.trim();
+        if piece.is_empty() {
+            continue;
+        }
+        let name = piece
+            .split(|c: char| c == ':' || c.is_whitespace())
+            .next()
+            .unwrap_or("");
+        if !name.is_empty() {
+            out.push(name.to_string());
+        }
+    }
+    out
+}
+
+#[derive(Clone)]
+enum LoopStmt {
+    Let {
+        name: String,
+        value: String,
+        mutable: bool,
+    },
+    Assign {
+        name: String,
+        value: String,
+    },
+    For {
+        var: String,
+        start: String,
+        end: String,
+        body: Vec<LoopStmt>,
+    },
+    WhileBounded {
+        var: String,
+        end: String,
+        body: Vec<LoopStmt>,
+    },
+}
+
+fn assigns_var(stmts: &[LoopStmt], var: &str) -> bool {
+    stmts.iter().any(|s| match s {
+        LoopStmt::Assign { name, .. } => name == var,
+        LoopStmt::For { body, .. } | LoopStmt::WhileBounded { body, .. } => {
+            assigns_var(body, var)
+        }
+        LoopStmt::Let { .. } => false,
+    })
+}
+
+fn rewrite_bounded_whiles(stmts: Vec<LoopStmt>) -> Result<Vec<LoopStmt>, String> {
+    let mut out: Vec<LoopStmt> = Vec::new();
+    for st in stmts {
+        match st {
+            LoopStmt::For { var, start, end, body } => {
+                out.push(LoopStmt::For {
+                    var,
+                    start,
+                    end,
+                    body: rewrite_bounded_whiles(body)?,
+                });
+            }
+            LoopStmt::WhileBounded { var, end, body } => {
+                let body = rewrite_bounded_whiles(body)?;
+                let Some(LoopStmt::Let {
+                    name,
+                    value,
+                    mutable: true,
+                }) = out.last().cloned()
+                else {
+                    return Err(format!(
+                        "a bounded `while` on `{}` must follow its `let mut {} = START;` declaration",
+                        var, var
+                    ));
+                };
+                if name != var {
+                    return Err(format!(
+                        "a bounded `while` on `{}` must follow its `let mut {} = START;` declaration (the previous binding is `{}`)",
+                        var, var, name
+                    ));
+                }
+                out.pop();
+                out.push(LoopStmt::For { var, start: value, end, body });
+            }
+            LoopStmt::Let { .. } | LoopStmt::Assign { .. } => out.push(st),
+        }
+    }
+    Ok(out)
+}
+
+fn emit_loop_stmts(stmts: &[LoopStmt], tmp: &mut usize) -> Result<String, String> {
+    let mut parts = Vec::new();
+    for st in stmts {
+        parts.push(emit_loop_stmt(st, tmp)?);
+    }
+    Ok(parts.join("; "))
+}
+
+fn emit_loop_stmt(stmt: &LoopStmt, tmp: &mut usize) -> Result<String, String> {
+    match stmt {
+        LoopStmt::Let { name, value, .. } => {
+            Ok(format!("let {name} = 0; {name} = {value}"))
+        }
+        LoopStmt::Assign { name, value } => {
+            *tmp += 1;
+            let t = format!("__cps_tmp_{tmp}");
+            Ok(format!("let {t} = {value}; skip; {name} = {t}"))
+        }
+        LoopStmt::For { var, start, end, body } => {
+            *tmp += 1;
+            let s = format!("__cps_start_{tmp}");
+            *tmp += 1;
+            let e = format!("__cps_end_{tmp}");
+            let inner = emit_loop_stmts(body, tmp)?;
+            let body_text = if inner.is_empty() {
+                format!("{var} = ({var} + 1)")
+            } else {
+                format!("{inner}; {var} = ({var} + 1)")
+            };
+            Ok(format!(
+                "let {s} = {start}; skip; let {e} = {end}; skip; let {var} = {s}; skip; while ({var} <= {e}) {{ {body_text} }}"
+            ))
+        }
+        LoopStmt::WhileBounded { var, .. } => Err(format!(
+            "internal: bounded while on `{}` was not folded",
+            var
+        )),
+    }
+}
+
+impl<'a> Parser<'a> {
+    /// Parse a braced block of the loop fragment: `let`/`let mut`, assignments
+    /// to mutable locals, `for` over an inclusive range, bounded `while`, and
+    /// an optional tail expression or `return`. The body's tail is `None` for
+    /// a loop body that closes after its statements.
+    fn parse_loop_block(
+        &mut self,
+        env: &mut HashMap<String, bool>,
+    ) -> Result<(Vec<LoopStmt>, Option<String>), String> {
+        self.expect_char('{')?;
+        let mut stmts: Vec<LoopStmt> = Vec::new();
+        loop {
+            self.skip_ws();
+            if self.peek() == Some('}') {
+                self.bump();
+                return Ok((stmts, None));
+            }
+            if self.at_end() {
+                return Err("unclosed block: expected `}`".to_string());
+            }
+            if self.keyword("let") {
+                self.bump_word("let")?;
+                self.skip_ws();
+                let mut mutable = false;
+                if self.keyword("mut") {
+                    self.bump_word("mut")?;
+                    self.skip_ws();
+                    mutable = true;
+                }
+                let id = self.parse_ident()?;
+                self.skip_ws();
+                if self.peek() == Some(':') {
+                    self.bump();
+                    self.skip_ws();
+                    let ty = self.parse_type_word()?;
+                    if ty != "i64" {
+                        return Err(format!(
+                            "binding `{}` has type `{}`; the loop fragment binds `i64`",
+                            id, ty
+                        ));
+                    }
+                    self.skip_ws();
+                }
+                self.expect_char('=')?;
+                self.skip_ws();
+                let value_expr = self.parse_expr()?;
+                self.skip_ws();
+                self.expect_char(';')?;
+                let value = cps_expr_text(&value_expr, &HashMap::new())?;
+                env.insert(id.clone(), mutable);
+                stmts.push(LoopStmt::Let {
+                    name: id,
+                    value,
+                    mutable,
+                });
+                continue;
+            }
+            if self.keyword("for") {
+                self.bump_word("for")?;
+                self.skip_ws();
+                let var = self.parse_ident()?;
+                self.skip_ws();
+                self.bump_word("in")?;
+                self.skip_ws();
+                let start_expr = self.parse_expr()?;
+                self.skip_ws();
+                if !self.starts_with("..=") {
+                    return Err(format!(
+                        "`for {}` is admitted only over the inclusive range `A..=B` at byte {}",
+                        var, self.pos
+                    ));
+                }
+                self.pos += 3;
+                self.skip_ws();
+                let end_expr = self.parse_expr()?;
+                self.skip_ws();
+                let start = cps_expr_text(&start_expr, &HashMap::new())?;
+                let end = cps_expr_text(&end_expr, &HashMap::new())?;
+                let mut inner = env.clone();
+                inner.insert(var.clone(), false);
+                let (mut body, tail) = self.parse_loop_block(&mut inner)?;
+                if tail.is_some() {
+                    return Err(format!(
+                        "the `for {}` body must end after its statements (no tail value)",
+                        var
+                    ));
+                }
+                // Rewrite an immediately preceding `let mut var = START;` here
+                // would be wrong for `for` (the loop variable is new); leave it.
+                stmts.push(LoopStmt::For {
+                    var,
+                    start,
+                    end,
+                    body: std::mem::take(&mut body),
+                });
+                continue;
+            }
+            if self.keyword("while") {
+                self.bump_word("while")?;
+                self.skip_ws();
+                let var = self.parse_ident()?;
+                self.skip_ws();
+                if !self.starts_with("<=") {
+                    return Err(format!(
+                        "a `while` is admitted only as the bounded counter `{} <= END` (and the body ending `{} = {} + 1;`) at byte {}",
+                        var, var, var, self.pos
+                    ));
+                }
+                self.pos += 2;
+                self.skip_ws();
+                let end_expr = self.parse_expr()?;
+                self.skip_ws();
+                let end = cps_expr_text(&end_expr, &HashMap::new())?;
+                if !env.get(&var).copied().unwrap_or(false) {
+                    return Err(format!(
+                        "bounded `while` counter `{}` must be a `let mut {}` local",
+                        var, var
+                    ));
+                }
+                let mut inner = env.clone();
+                // Keep the counter assignable while parsing the body; the
+                // final-increment check below is what admits the assignment.
+                inner.insert(var.clone(), true);
+                let (body, tail) = self.parse_loop_block(&mut inner)?;
+                if tail.is_some() {
+                    return Err(format!(
+                        "the `while {}` body must end after its statements (no tail value)",
+                        var
+                    ));
+                }
+                let expected = format!("({var} + 1)");
+                let valid_last = matches!(
+                    body.last(),
+                    Some(LoopStmt::Assign { name, value }) if name == &var && value == &expected
+                );
+                if !valid_last {
+                    return Err(format!(
+                        "bounded `while` on `{}` must end with `{} = {} + 1;`",
+                        var, var, var
+                    ));
+                }
+                let mut body = body;
+                body.pop();
+                if assigns_var(&body, &var) {
+                    return Err(format!(
+                        "bounded `while` on `{}` must not assign `{}` except in its final increment",
+                        var, var
+                    ));
+                }
+                stmts.push(LoopStmt::WhileBounded {
+                    var,
+                    end,
+                    body,
+                });
+                continue;
+            }
+            if self.keyword("return") {
+                self.bump_word("return")?;
+                self.skip_ws();
+                let e = self.parse_expr()?;
+                self.skip_ws();
+                self.expect_char(';')?;
+                let text = cps_expr_text(&e, &HashMap::new())?;
+                self.skip_ws();
+                self.expect_char('}')?;
+                return Ok((stmts, Some(format!("return {text}"))));
+            }
+            // Either an assignment `NAME = EXPR;` or the block's tail expression.
+            let save = self.pos;
+            if self.peek() == Some('*') {
+                return Err(
+                    "a write through `*` is outside the loop fragment".to_string(),
+                );
+            }
+            if matches!(self.peek(), Some(c) if c.is_ascii_alphabetic() || c == '_') {
+                let id = self.parse_ident()?;
+                self.skip_ws();
+                if self.peek() == Some('=') && !self.starts_with("==") {
+                    if !env.get(&id).copied().unwrap_or(false) {
+                        return Err(format!(
+                            "assignment to `{}` at byte {}: only a `let mut` local can be assigned in the loop fragment",
+                            id, save
+                        ));
+                    }
+                    self.bump();
+                    self.skip_ws();
+                    let value_expr = self.parse_expr()?;
+                    self.skip_ws();
+                    self.expect_char(';')?;
+                    let value = cps_expr_text(&value_expr, &HashMap::new())?;
+                    stmts.push(LoopStmt::Assign { name: id, value });
+                    continue;
+                }
+            }
+            self.pos = save;
+            let e = self.parse_expr()?;
+            let text = cps_expr_text(&e, &HashMap::new())?;
+            self.skip_ws();
+            if self.peek() != Some('}') {
+                return Err(format!(
+                    "expected `}}` after the tail expression at byte {}, got `{}`",
+                    self.pos,
+                    self.rest_preview()
+                ));
+            }
+            self.bump();
+            return Ok((stmts, Some(format!("return {text}"))));
+        }
+    }
 }
 
 fn resolve_cps_name(aliases: &HashMap<String, String>, id: &str) -> String {
