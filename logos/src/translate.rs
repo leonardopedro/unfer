@@ -779,6 +779,102 @@ pub fn translate_austral_function(src: &str) -> Result<(String, UnfTranslation),
     Ok((name, t))
 }
 
+/// Translate a single Rust function of the M2 fragment ([`crate::rust_front`])
+/// into its body-with-unknowns symbolic form — the Rust twin of
+/// [`translate_austral_function`]: parameters are peeled off and left as
+/// unknowns, and the totality/linearity validator runs on the term.
+pub fn translate_rust_function(src: &str) -> Result<(String, UnfTranslation), String> {
+    let (name, term) = crate::rust_front::lower_rust_function(src)?;
+    let mut names = std::collections::HashSet::new();
+    names.insert(name.clone());
+    validate_body(&names, &name, &term)?;
+    let t = translate_coreir(&strip_lams(&term))?;
+    Ok((name, t))
+}
+
+/// A Rust source against an Austral one: the two sides are lowered by their
+/// own front ends (`rust_front` / `austral_codegen`), reduced to their unique
+/// normal forms, and related by the same checked witness
+/// [`check_equivalence`] uses. This is the differential check on M2's
+/// fragment: the Rust source the loop is given against the Austral module the
+/// gates compare against.
+pub struct RustComparison {
+    /// The function both sides lowered (the name comes from the Rust source).
+    pub function: String,
+    pub rust: UnfTranslation,
+    pub austral: UnfTranslation,
+    pub witness: Option<deltanet::IsomorphismWitness>,
+}
+
+impl RustComparison {
+    /// Both reductions reproduced their own normal form.
+    pub fn verified(&self) -> bool {
+        self.rust.verified && self.austral.verified
+    }
+}
+
+/// Lower both sides and compare. `entry` may name the Rust function, and when
+/// given it must be the one the file defines. Anything outside either
+/// fragment is an error, never a silently smaller subject; an Austral source
+/// with no function of that name is an error too.
+pub fn compare_rust_austral(
+    rust_src: &str,
+    austral_src: &str,
+    entry: Option<&str>,
+) -> Result<RustComparison, String> {
+    let (function, rust_term) = crate::rust_front::lower_rust_function(rust_src)?;
+    if let Some(want) = entry
+        && want != function
+    {
+        return Err(format!(
+            "the Rust source defines `{}`, not `{want}`",
+            function
+        ));
+    }
+    let mut names = std::collections::HashSet::new();
+    names.insert(function.clone());
+    validate_body(&names, &function, &rust_term)?;
+    let rust = translate_coreir(&strip_lams(&rust_term))?;
+
+    let austral = austral_comparison_subject(austral_src, &function)?;
+    let witness = check_equivalence(&rust, &austral)?;
+    Ok(RustComparison {
+        function,
+        rust,
+        austral,
+        witness,
+    })
+}
+
+/// The Austral side of [`compare_rust_austral`]: a `module body …` is parsed
+/// and validated as a module (so a `main` that calls the function is legal),
+/// a single `function …` declaration is validated on its own. The named
+/// function is then translated with its parameters as unknowns.
+fn austral_comparison_subject(src: &str, function: &str) -> Result<UnfTranslation, String> {
+    let trimmed = src.trim_start();
+    let term = if trimmed.starts_with("module body") {
+        let (_module, funcs) = parse_austral_module(src)?;
+        validate_module(&funcs)?;
+        funcs
+            .iter()
+            .find(|(name, _)| name == function)
+            .map(|(_, term)| term.clone())
+            .ok_or_else(|| format!("the Austral module has no function `{function}`"))?
+    } else {
+        let (name, term) = parse_austral_function(src)?;
+        if name != function {
+            return Err(format!(
+                "the Austral function is `{name}`, not `{function}`"
+            ));
+        }
+        let mut names = std::collections::HashSet::new();
+        names.insert(name.clone());
+        validate_body(&names, &name, &term)?;
+        term
+    };
+    translate_coreir(&strip_lams(&term))
+}
+
 /// Translate a whole AustralVM module body to DeltaNets: every function is
 /// validated (totality & linearity) then reduced to its symbolic unique
 /// normal form, and the linked `main` is reduced to a value when the module

@@ -220,7 +220,7 @@ impl<'a> Parser<'a> {
                     "expected an identifier at byte {}, got `{}`",
                     self.pos,
                     self.rest_preview()
-                ))
+                ));
             }
         }
         while let Some(c) = self.peek() {
@@ -260,7 +260,7 @@ impl<'a> Parser<'a> {
                     "expected a type at byte {}, got `{}`",
                     self.pos,
                     self.rest_preview()
-                ))
+                ));
             }
         }
         if out == "mut" {
@@ -723,5 +723,31 @@ mod tests {
             panic!("expected a Lam");
         };
         assert!(matches!(*body, CoreIR::Clone(_, _, _, _)));
+    }
+
+    #[test]
+    fn compare_rust_austral_agrees_and_catches_a_changed_body() {
+        let rust = "pub fn add_pair(x: i64, y: i64) -> i64 { x + y }";
+        let same = "module body AddPair is\n\
+                    function add_pair(x: Int64, y: Int64): Int64 is\n\
+                        return (x + y);\n\
+                    end;\n\
+                    function main(): Int64 is\n\
+                        return add_pair(3, 4);\n\
+                    end;\n\
+                    end module body.\n";
+        let ok = crate::translate::compare_rust_austral(rust, same, Some("add_pair"))
+            .expect("the pair compares");
+        assert!(ok.witness.is_some(), "add_pair must read equivalent");
+        assert!(ok.verified());
+
+        let changed = same.replace("x + y", "x - y");
+        let diff = crate::translate::compare_rust_austral(rust, &changed, Some("add_pair"))
+            .expect("the changed pair still compares");
+        assert!(diff.witness.is_none(), "a changed body must read different");
+        assert_ne!(diff.rust.unf_hash, diff.austral.unf_hash);
+
+        let wrong_name = crate::translate::compare_rust_austral(rust, same, Some("other"));
+        assert!(wrong_name.is_err());
     }
 }
