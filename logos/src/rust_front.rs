@@ -24,7 +24,8 @@
 //!   • `+ - *` as `Add64`/`Sub64`/`Mul64` and `< <= > >= ==` as the matching
 //!     `PrimOp`; `!=` is `Not(Eq64(a, b))` in the encoding the Austral parser
 //!     uses for `not` (a second `Bool(false)` operand, which the reducer
-//!     ignores);
+//!     ignores); `&&` and `||` are `And`/`Or`, and `!` is `Not(e, false)` as
+//!     the Austral parser writes `not e`;
 //!   • `if COND { A } else { B }` as `CoreIR::Ite`, where an arm may hold
 //!     `let` lines and a tail expression or `return`;
 //!   • `(a, b)` as `CoreIR::Con(TUPLE_TAG, [a, b])`.
@@ -1204,7 +1205,39 @@ impl<'a> Parser<'a> {
         if self.keyword("if") {
             return self.parse_if();
         }
-        self.parse_comparison()
+        self.parse_or()
+    }
+
+    fn parse_or(&mut self) -> Result<CoreIR, String> {
+        let mut left = self.parse_and()?;
+        loop {
+            self.skip_ws();
+            if self.starts_with("||") {
+                self.pos += 2;
+                self.skip_ws();
+                let right = self.parse_and()?;
+                left = CoreIR::Prim(PrimOp::Or, vec![left, right]);
+            } else {
+                break;
+            }
+        }
+        Ok(left)
+    }
+
+    fn parse_and(&mut self) -> Result<CoreIR, String> {
+        let mut left = self.parse_comparison()?;
+        loop {
+            self.skip_ws();
+            if self.starts_with("&&") {
+                self.pos += 2;
+                self.skip_ws();
+                let right = self.parse_comparison()?;
+                left = CoreIR::Prim(PrimOp::And, vec![left, right]);
+            } else {
+                break;
+            }
+        }
+        Ok(left)
     }
 
     fn parse_if(&mut self) -> Result<CoreIR, String> {
@@ -1312,6 +1345,15 @@ impl<'a> Parser<'a> {
 
     fn parse_atom(&mut self) -> Result<CoreIR, String> {
         self.skip_ws();
+        if self.starts_with("!") && !self.starts_with("!=") {
+            self.bump();
+            self.skip_ws();
+            let operand = self.parse_atom()?;
+            return Ok(CoreIR::Prim(
+                PrimOp::Not,
+                vec![operand, CoreIR::Lit(Literal::Bool(false))],
+            ));
+        }
         if self.peek() == Some('*') {
             let start = self.pos;
             self.bump();
@@ -1720,6 +1762,45 @@ mod tests {
         assert_eq!(
             body("pub fn pick2(flag: bool, x: i64, y: i64) -> bool { return if flag { x > 0 } else { y < 0 }; }"),
             "return __if_expr(flag, (x > 0), (y < 0))"
+        );
+    }
+
+    #[test]
+    fn bool_operators_match_the_austral_terms() {
+        let (_, term) = lower("pub fn both(a: bool, b: bool) -> bool { a && b }");
+        let (_, austral) = parse_austral_function(
+            "function both(a: Bool, b: Bool): Bool is return (a and b); end;",
+        )
+        .expect("Austral `and` parses");
+        assert_eq!(term, austral);
+        let (_, term) = lower("pub fn either(a: bool, b: bool) -> bool { a || b }");
+        let (_, austral) = parse_austral_function(
+            "function either(a: Bool, b: Bool): Bool is return (a or b); end;",
+        )
+        .expect("Austral `or` parses");
+        assert_eq!(term, austral);
+        let (_, term) = lower("pub fn flip(a: bool) -> bool { !a }");
+        let (_, austral) = parse_austral_function(
+            "function flip(a: Bool): Bool is return not a; end;",
+        )
+        .expect("Austral `not` parses");
+        assert_eq!(term, austral);
+        let body = |src: &str| lower_rust_cps_body(src).expect("lowers to CPS").1;
+        assert_eq!(
+            body("pub fn both(a: bool, b: bool) -> bool { a && b }"),
+            "return (a && b)"
+        );
+        assert_eq!(
+            body("pub fn either(a: bool, b: bool) -> bool { a || b }"),
+            "return (a || b)"
+        );
+        assert_eq!(
+            body("pub fn flip(a: bool) -> bool { !a }"),
+            "return !a"
+        );
+        assert_eq!(
+            body("pub fn mixed(a: bool, b: bool, c: bool) -> bool { (!a || b) && !c }"),
+            "return ((!a || b) && !c)"
         );
     }
 
