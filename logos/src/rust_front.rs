@@ -42,7 +42,20 @@ use std::collections::HashMap;
 /// A lowered Rust function: its name and its curried `CoreIR` lambda
 /// (parameters outermost, first parameter first), as
 /// [`crate::austral_codegen::parse_austral_function`] returns them.
+/// A lowered Rust function: its name and its curried `CoreIR` lambda
+/// (parameters outermost, first parameter first), as
+/// [`crate::austral_codegen::parse_austral_function`] returns them.
 pub fn lower_rust_function(src: &str) -> Result<(String, CoreIR), String> {
+    let (name, term, _) = lower_rust_function_raw(src)?;
+    Ok((name, insert_linearity(term)))
+}
+
+/// The lowering shared by [`lower_rust_function`] and [`lower_rust_cps_body`]:
+/// the term before linearity, plus the statement-`if` shape when the whole
+/// body was one (`Some((cond, yes, no))`).
+fn lower_rust_function_raw(
+    src: &str,
+) -> Result<(String, CoreIR, Option<(CoreIR, CoreIR, CoreIR)>), String> {
     let mut p = Parser::new(src);
     p.skip_ws();
     if p.keyword("pub") {
@@ -152,11 +165,16 @@ pub fn lower_rust_function(src: &str) -> Result<(String, CoreIR), String> {
             p.rest_preview()
         ));
     }
+    let stmt_if = if matches!(body, CoreIR::Ite(..)) {
+        p.stmt_if.take()
+    } else {
+        None
+    };
     let mut term = body;
     for param in params.into_iter().rev() {
         term = CoreIR::Lam(param, Box::new(term));
     }
-    Ok((name, insert_linearity(term)))
+    Ok((name, term, stmt_if))
 }
 
 /// Lower a Rust function of the M2 fragment to the CPS body text the
@@ -175,7 +193,18 @@ pub fn lower_rust_cps_body(src: &str) -> Result<(String, String), String> {
     if has_loop_keyword(src) {
         return lower_rust_loop_cps_body(src);
     }
-    let (name, term) = lower_rust_function(src)?;
+    let (name, term, stmt_if) = lower_rust_function_raw(src)?;
+    if let Some((cond, yes, no)) = stmt_if {
+        let aliases = HashMap::new();
+        let c = cps_expr_text(&cond, &aliases)?;
+        let y = cps_expr_text(&yes, &aliases)?;
+        let n = cps_expr_text(&no, &aliases)?;
+        return Ok((
+            name,
+            format!("let __if = {c}; skip; if __if {{ return {y} }} else {{ return {n} }}"),
+        ));
+    }
+    let term = insert_linearity(term);
     let mut body = &term;
     while let CoreIR::Lam(_, inner) = body {
         body = inner;
@@ -785,6 +814,10 @@ struct Parser<'a> {
     mut_param: Option<String>,
     cur_name: String,
     next_id: usize,
+    /// The statement `if` shape: set when an `if`'s two arms are each one
+    /// explicit `return EXPR;` with no bindings, so the compiler's CPS prints
+    /// it as `if` statement rather than `__if_expr`.
+    stmt_if: Option<(CoreIR, CoreIR, CoreIR)>,
 }
 
 impl<'a> Parser<'a> {
@@ -795,6 +828,7 @@ impl<'a> Parser<'a> {
             mut_param: None,
             cur_name: String::new(),
             next_id: 0,
+            stmt_if: None,
         }
     }
 
@@ -965,8 +999,15 @@ impl<'a> Parser<'a> {
     /// `*x = EXPR;` threads the new value forward there and adds it as the
     /// first half of the returned pair, and it is refused inside an `if` arm.
     fn parse_block(&mut self, wrap_mut: bool) -> Result<CoreIR, String> {
+        Ok(self.parse_block_form(wrap_mut)?.0)
+    }
+
+    /// The block and whether it was a single explicit `return EXPR;` with no
+    /// bindings (a statement-`if` arm).
+    fn parse_block_form(&mut self, wrap_mut: bool) -> Result<(CoreIR, bool), String> {
         self.expect_char('{')?;
         let mut bindings: Vec<(String, CoreIR)> = Vec::new();
+        let mut explicit_return = false;
         let tail;
         loop {
             self.skip_ws();
@@ -1035,9 +1076,14 @@ impl<'a> Parser<'a> {
             if self.keyword("return") {
                 self.bump_word("return")?;
                 self.skip_ws();
+                // A `return` whose expression is itself an `if` is an
+                // expression, not a statement `if`.
+                let saved = self.stmt_if.take();
                 tail = self.parse_expr()?;
+                self.stmt_if = saved;
                 self.skip_ws();
                 self.expect_char(';')?;
+                explicit_return = true;
                 break;
             }
             tail = self.parse_expr()?;
@@ -1052,10 +1098,11 @@ impl<'a> Parser<'a> {
                 vec![CoreIR::Var(self.cur_name.clone()), term],
             );
         }
+        let returned = explicit_return && bindings.is_empty();
         for (id, value) in bindings.into_iter().rev() {
             term = CoreIR::Let(id, Box::new(value), Box::new(term));
         }
-        Ok(term)
+        Ok((term, returned))
     }
 
     fn parse_expr(&mut self) -> Result<CoreIR, String> {
@@ -1069,9 +1116,10 @@ impl<'a> Parser<'a> {
     fn parse_if(&mut self) -> Result<CoreIR, String> {
         self.bump_word("if")?;
         self.skip_ws();
+        let saved = self.stmt_if.take();
         let cond = self.parse_expr()?;
         self.skip_ws();
-        let yes = self.parse_block(false)?;
+        let (yes, yes_return) = self.parse_block_form(false)?;
         self.skip_ws();
         if !self.keyword("else") {
             return Err(format!(
@@ -1088,7 +1136,12 @@ impl<'a> Parser<'a> {
                     .to_string(),
             );
         }
-        let no = self.parse_block(false)?;
+        let (no, no_return) = self.parse_block_form(false)?;
+        if yes_return && no_return {
+            self.stmt_if = Some((cond.clone(), yes.clone(), no.clone()));
+        } else {
+            self.stmt_if = saved;
+        }
         Ok(CoreIR::Ite(Box::new(cond), Box::new(yes), Box::new(no)))
     }
 
@@ -1563,6 +1616,16 @@ mod tests {
         assert_eq!(
             body("pub fn bump(x: &mut i64, y: i64) -> i64 { *x = *x + y; *x }"),
             "let __x__1 = 0; __x__1 = (x + y); return __union_new(24, 0, __x__1, __x__1)"
+        );
+        // A statement `if` whose arms return is the compiler's `if` statement;
+        // a `return (if ...)` stays an expression `__if_expr`.
+        assert_eq!(
+            body("pub fn pick(flag: bool, x: i64, y: i64) -> bool { if flag { return x > 0; } else { return y < 0; } }"),
+            "let __if = flag; skip; if __if { return (x > 0) } else { return (y < 0) }"
+        );
+        assert_eq!(
+            body("pub fn pick2(flag: bool, x: i64, y: i64) -> bool { return if flag { x > 0 } else { y < 0 }; }"),
+            "return __if_expr(flag, (x > 0), (y < 0))"
         );
     }
 
