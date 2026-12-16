@@ -258,7 +258,10 @@ fn has_loop_keyword(src: &str) -> bool {
 /// both lower to the same finite-range fold the compiler emits for Austral's
 /// `for i from A to B`: the two bound temporaries, the loop variable, the
 /// `while (i <= end)` with the increment appended, and one temporary per
-/// assignment. Only `i64` parameters and an `i64` return are in this path.
+/// assignment. An `if COND { ... } [else { ... }]` statement inside a loop
+/// body lowers to the compiler's `let t = COND; skip; if t { ... } else { ... }`
+/// (`else { skip }` when the Rust `if` has no `else`). Only `i64` parameters
+/// and an `i64` return are in this path.
 fn lower_rust_loop_cps_body(src: &str) -> Result<(String, String), String> {
     let mut p = Parser::new(src);
     p.skip_ws();
@@ -392,6 +395,11 @@ enum LoopStmt {
         end: String,
         body: Vec<LoopStmt>,
     },
+    If {
+        cond: String,
+        then_body: Vec<LoopStmt>,
+        else_body: Option<Vec<LoopStmt>>,
+    },
 }
 
 fn assigns_var(stmts: &[LoopStmt], var: &str) -> bool {
@@ -399,6 +407,14 @@ fn assigns_var(stmts: &[LoopStmt], var: &str) -> bool {
         LoopStmt::Assign { name, .. } => name == var,
         LoopStmt::For { body, .. } | LoopStmt::WhileBounded { body, .. } => {
             assigns_var(body, var)
+        }
+        LoopStmt::If {
+            then_body,
+            else_body,
+            ..
+        } => {
+            assigns_var(then_body, var)
+                || else_body.as_deref().is_some_and(|b| assigns_var(b, var))
         }
         LoopStmt::Let { .. } => false,
     })
@@ -437,6 +453,20 @@ fn rewrite_bounded_whiles(stmts: Vec<LoopStmt>) -> Result<Vec<LoopStmt>, String>
                 }
                 out.pop();
                 out.push(LoopStmt::For { var, start: value, end, body });
+            }
+            LoopStmt::If {
+                cond,
+                then_body,
+                else_body,
+            } => {
+                out.push(LoopStmt::If {
+                    cond,
+                    then_body: rewrite_bounded_whiles(then_body)?,
+                    else_body: match else_body {
+                        Some(b) => Some(rewrite_bounded_whiles(b)?),
+                        None => None,
+                    },
+                });
             }
             LoopStmt::Let { .. } | LoopStmt::Assign { .. } => out.push(st),
         }
@@ -481,6 +511,34 @@ fn emit_loop_stmt(stmt: &LoopStmt, tmp: &mut usize) -> Result<String, String> {
             "internal: bounded while on `{}` was not folded",
             var
         )),
+        LoopStmt::If {
+            cond,
+            then_body,
+            else_body,
+        } => {
+            *tmp += 1;
+            let t = format!("__cps_tmp_{tmp}");
+            let then_text = emit_loop_stmts(then_body, tmp)?;
+            let then_text = if then_text.is_empty() {
+                "skip".to_string()
+            } else {
+                then_text
+            };
+            let else_text = match else_body {
+                Some(b) => {
+                    let e = emit_loop_stmts(b, tmp)?;
+                    if e.is_empty() {
+                        "skip".to_string()
+                    } else {
+                        e
+                    }
+                }
+                None => "skip".to_string(),
+            };
+            Ok(format!(
+                "let {t} = {cond}; skip; if {t} {{ {then_text} }} else {{ {else_text} }}"
+            ))
+        }
     }
 }
 
@@ -656,6 +714,42 @@ impl<'a> Parser<'a> {
                     var,
                     end,
                     body,
+                });
+                continue;
+            }
+            if self.keyword("if") {
+                self.bump_word("if")?;
+                self.skip_ws();
+                let cond_expr = self.parse_expr()?;
+                let cond = cps_expr_text(&cond_expr, &HashMap::new())?;
+                self.skip_ws();
+                let mut then_env = env.clone();
+                let (then_body, then_tail) = self.parse_loop_block(&mut then_env)?;
+                if then_tail.is_some() {
+                    return Err("the `if` in a loop body must not end with a tail value or `return`; assign inside the branch".to_string());
+                }
+                self.skip_ws();
+                let else_body = if self.keyword("else") {
+                    self.bump_word("else")?;
+                    self.skip_ws();
+                    if self.keyword("if") {
+                        return Err(
+                            "`else if` inside a loop body must be written as a nested `if`".to_string()
+                        );
+                    }
+                    let mut else_env = env.clone();
+                    let (eb, else_tail) = self.parse_loop_block(&mut else_env)?;
+                    if else_tail.is_some() {
+                        return Err("the `else` of an `if` in a loop body must not end with a tail value or `return`; assign inside the branch".to_string());
+                    }
+                    Some(eb)
+                } else {
+                    None
+                };
+                stmts.push(LoopStmt::If {
+                    cond,
+                    then_body,
+                    else_body,
                 });
                 continue;
             }
@@ -1640,5 +1734,24 @@ mod tests {
         assert!(lower_rust_cps_body("pub fn looped(x: i64) -> i64 { loop { } }")
             .expect_err("a loop is refused")
             .contains("loop"));
+    }
+
+    #[test]
+    fn loop_body_if_matches_the_compilers_shape() {
+        let body = |src: &str| lower_rust_cps_body(src).expect("lowers to CPS").1;
+        assert_eq!(
+            body("pub fn sum_to(n: i64) -> i64 { let mut total: i64 = 0; for i in 0..=9 { if i > 5 { total = total + n; } } total }"),
+            "let total = 0; total = 0; let __cps_start_1 = 0; skip; let __cps_end_2 = 9; skip; let i = __cps_start_1; skip; while (i <= __cps_end_2) { let __cps_tmp_3 = (i > 5); skip; if __cps_tmp_3 { let __cps_tmp_4 = (total + n); skip; total = __cps_tmp_4 } else { skip }; i = (i + 1) }; return total"
+        );
+        assert_eq!(
+            body("pub fn sum_to(n: i64) -> i64 { let mut total: i64 = 0; for i in 0..=9 { if i > 5 { total = total + n; } else { total = total + 1; } } total }"),
+            "let total = 0; total = 0; let __cps_start_1 = 0; skip; let __cps_end_2 = 9; skip; let i = __cps_start_1; skip; while (i <= __cps_end_2) { let __cps_tmp_3 = (i > 5); skip; if __cps_tmp_3 { let __cps_tmp_4 = (total + n); skip; total = __cps_tmp_4 } else { let __cps_tmp_5 = (total + 1); skip; total = __cps_tmp_5 }; i = (i + 1) }; return total"
+        );
+        let err = lower_rust_cps_body("pub fn f(n: i64) -> i64 { let mut t: i64 = 0; for i in 0..=9 { if i > 5 { t = t + n; } else if i < 2 { t = t + 1; } } t }")
+            .expect_err("`else if` in a loop body is refused");
+        assert!(err.contains("else if"), "{err}");
+        let err = lower_rust_cps_body("pub fn f(n: i64) -> i64 { let mut t: i64 = 0; let mut i: i64 = 0; while i <= 9 { if i > 5 { i = i + 1; } t = t + n; i = i + 1; } t }")
+            .expect_err("assigning the bounded-while counter inside an `if` is refused");
+        assert!(err.contains("must not assign"), "{err}");
     }
 }
