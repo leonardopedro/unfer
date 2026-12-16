@@ -136,6 +136,25 @@ deviation (xxiii).
 > reference tier. No GPU gate is closed by this amendment — G-GPU-1..5 are
 > predeclared before the first GPU log, and no T1 verdict is re-opened by a GPU
 > row.
+>
+> **GPU-first LLM-configuration tier (amended 2026-12-15b).** §3b (`T1g`) is
+> expanded from a passive parity port into two sub-phases: `T1g-parity`
+> (covering Stages `0–30`, fixing the omission of Stage 30 and tightening
+> `src/device.rs` to strict `Device::new_cuda(0)` refusal `E-GPU-1` when
+> `AVM_PCNL_DEVICE=gpu`) and `T1g-resident` (eliminating the four measured
+> CPU-roundtrip bottlenecks in the crate: per-step Host↔Device Adam copies,
+> CPU `nalgebra` repulsion, serial `M`-member loops, and `f32`-only compute).
+> §3c then introduces **Tier T2-T4** (`Stages 31–36`), the active GPU-native tier
+> for **ensembles of LLM configurations** (`0.5B–4B` FP16/Q4 frozen bases and
+> `8B` Q4 frozen bases; $M \in \{1,4,8,16,32,64,100,128\}$ configurations)
+> running directly on a Colab T4 (16 GB VRAM, Turing SM 7.5, CUDA 12.8) via
+> shared-base single-pass amortization, batched `[M, ...]` adapter GEMMs,
+> T4-native FP16 Tensor Cores (with FP32 master weights/reductions; no
+> BF16/FP8/NVFP4 on SM 7.5), 4-bit quantized frozen base + GPU dequantization,
+> KV-prefix/hidden-state caching, and resumable checkpointing. **No `T1g` or
+> `T2-T4` gate is closed by this amendment** (`G-GPU-1..7` and `G31–G36` are
+> predeclared before the first GPU run), and no recorded T1 verdict, negative
+> or deviation `(i)`–`(xxx)` is altered or re-opened.
 > Its subject is one pipeline: a **frozen base** with a family of **low-rank adapter
 > members**, a **diversity-constrained elite buffer**, **calibrated model averaging and
 > distillation** into a single prior student $S_\text{prior}$, a **sequential posterior
@@ -209,18 +228,29 @@ by an update whose
 objective, estimator and exact references are separated and tested, and (4) is reported
 against exact references rather than against a story about them. The result is a
 pipeline, not a model: each stage has its own gate and can fail on its own, and a failure
-stops that stage rather than being tuned into a pass.
+stops that stage rather than being tuned into a pass. Tier `T2-T4` (§3c, proposed
+2026-12-15b) extends this same gated pipeline from the CPU proxy to GPU-resident
+ensembles of LLM configurations on Colab T4, where both base scale (`0.5B–8B`) and
+ensemble size $M$ (`1..128`) saturate the GPU.
 
 ---
 
 ## 1. The strategy in one page
 
-1. **Base.** A base model $f_{\theta_0}$ is frozen. In the proxy tier it is the committed
-   `768`-d text embedding table or a small trained trunk; in the external tier it is an
-   LLM checkpoint. It is never part of the posterior: it is a fixed feature map.
+1. **Base.** A base model $f_{\theta_0}$ is frozen. In the proxy tier (`T1`) it is the
+   committed `768`-d text embedding table or a small trained trunk; in the active GPU
+   tier (`T2-T4`, Colab T4) it is a GPU-resident open-weight LLM checkpoint in FP16 or
+   4-bit quantized form (`0.5B–8B`); in the external tier (`T2-ext`) it is an FP16
+   `8B+` or multi-GPU checkpoint. It is never part of the posterior: it is a fixed
+   feature map.
 2. **Members.** Member `k` adds a rank-`r` adapter $\omega_k=(A_k,B_k)$ at a declared
-   site, with $\Delta W_k=B_kA_k$, plus a re-fitted readout. Training minimises the data
-   objective $\Phi$ plus a declared diversity term $\lambda R$ against an elite buffer.
+   site, with $\Delta W_k=B_kA_k$, plus a re-fitted readout. In `T2-T4`, each member
+   `k` generalizes to a typed **LLM configuration** $\mathcal{C}_k$ (frozen base +
+   multi-site rank-$r_k$ adapter + declared configuration axes: target layers,
+   normalization mode, prompt/soft-prefix conditioning, data shard, serving precision)
+   executed as a batched `[M, ...]` GPU tensor over a single amortized frozen-base
+   forward pass. Training minimises the data objective $\Phi$ plus a declared diversity
+   term $\lambda R$ against an elite buffer.
 3. **Buffer.** The elite buffer holds the `K` best finished members ranked by $\Phi$
    alone. It shapes *where* the next member trains; it never buys elite standing for a
    member that fits worse.
@@ -238,8 +268,11 @@ stops that stage rather than being tuned into a pass.
    $b\in\{8,4\}$. Because a normalized member's forward map sees only
    $\widehat W=W/(\lVert W\rVert_F+\epsilon)$, the radial component is a gauge direction:
    it is discarded by the quantizer and *restored* after dequantization, not stored.
+   In `T2-T4`, quantization applies both to the frozen base (`FP16`/`Q4`) and to the
+   $M$ resident adapters (`FP16`/`INT8`/`INT4`/codebook) directly in GPU VRAM, allowing
+   $M=64..100+$ configurations to fit simultaneously inside 16 GB.
    Ranking, temperature and every gate are computed on the **served** artifact; the fp32
-   number is reported beside it, never instead of it.
+   (or fp16) number is reported beside it, never instead of it.
 6. **Update.** New labelled data enter through a nonnegative supervised objective plus a
    forward-KL anchor to $S_\text{prior}$. Its exact per-input optimum is a Dirichlet
    posterior mean, not an exponential tilt. A perturbation estimator of the same gradient
@@ -287,22 +320,34 @@ can close negative.
 
 ---
 
-## 3. Two tiers, and what is explicitly excluded
+## 3. Three tiers, and what is explicitly excluded
 
-**Tier T1 — proxy, this crate, evidence-producing.** Frozen UltraBERT embeddings or a
-shared `VectorShapes` trunk; $M \in \{3,10,100\}$; adapter rank $r \in \{2,4,8\}$; the
-committed `240/120` 20NG and AG News fixtures; the class-3 holdout split; the R15.5 shift
-stream; three seed families (`101/202/303`, and `701–705` for the final campaign only);
-CPU with `rayon`; deterministic seeds. Stage 2b adds per-matrix normalization on/off,
-$b\in\{8,4\}$ and the block sizes; the quantizer is plain CPU code, so the tier stays CPU.
-Every gate in this document is a T1 gate.
+**Tier T1 — proxy, this crate, completed CPU reference baseline (Stages 0–30).** Frozen
+UltraBERT embeddings or a shared `VectorShapes` trunk; $M \in \{3,10,100\}$; adapter
+rank $r \in \{2,4,8\}$; the committed `240/120` 20NG and AG News fixtures; the class-3
+holdout split; the R15.5 shift stream; three seed families (`101/202/303`, and `701–705`
+for the final campaign only); CPU with `rayon`; deterministic seeds. Stage 2b adds
+per-matrix normalization on/off, $b\in\{8,4\}$ and the block sizes; the quantizer is
+plain CPU code, so the tier stays CPU. Every T1 gate (Stages `0–30`) stays a CPU
+reference gate and is frozen as recorded.
 
-**Tier T2 — external, declared, no claim.** A frozen `Qwen3-4B/8B` base with `100` LoRA +
-interface adapters, trained outside this repository on its own budget. Its speed and
-scale claims are hypotheses to be measured there with the same accounting as Stage 0 item
-4. Low-bit *training* of that base (NVFP4/FP8, or any hardware format) is part of T2 and is
-explicitly unclaimed here: it needs its own pinned format, hardware and run. T2 cannot
-satisfy a T1 gate, and T1 results do not license a T2 claim.
+**Tier T1g and Tier T2-T4 — Colab T4 GPU (16 GB VRAM, SM 7.5, CUDA 12.8), primary active GPU tier (proposed 2026-12-15b).**
+`T1g` (§3b) replays Stages `0–30` on GPU (`T1g-parity`) and refactors the inner training
+and inference loops to eliminate host roundtrips (`T1g-resident`). `T2-T4` (§3c,
+Stages `31–36`) runs real open-weight LLM configuration ensembles across the `L0–L3`
+scaling ladder (`0.5B–4B` FP16/Q4 and `8B` Q4 frozen bases) with $M \in \{1..128\}$
+configurations resident on a single 16 GB Tesla T4. `T2-T4` gates (`G31–G36`) are
+predeclared before any GPU run; they cannot re-open a negative `T1` verdict, nor can a
+`T1` proxy verdict satisfy a `T2-T4` LLM gate.
+
+**Tier T2-ext — external >16 GB GPU / multi-GPU, declared, no claim.** Workloads that
+physically exceed a single 16 GB Colab T4: FP16/BF16 `8B+` frozen bases, uncheckpointed
+full-sequence multi-member backprop at large `B×T×M`, and hardware BF16/FP8/NVFP4 formats
+absent on Turing SM 7.5. Its speed and scale claims are hypotheses to be measured there
+with the same accounting as Stage 0 item 4. Low-bit *training* of a large base
+(NVFP4/FP8, or any hardware format) is part of `T2-ext` and is explicitly unclaimed here:
+it needs its own pinned format, hardware and run. `T2-ext` cannot satisfy a `T1` or
+`T2-T4` gate, and `T1`/`T2-T4` results do not license a `T2-ext` claim.
 
 **Excluded, by decision.** The pCNL sampler and every descendant (pCN proposal,
 satisficing hinge, tempered targets, hit-and-run chains, warm entry); the retired
@@ -310,10 +355,15 @@ RLCD/Edge0 four-path estimator and any CI lane named for it; every member-weight
 scheme for forming the ensemble predictive — logit averaging/pooling, exponential,
 Wilks, inverse-entropy and any score-weighted variant — **paused** (2026-12-11d: in no
 grid, comparator or gate; revival requires an amendment with a predeclared gate), and
-Wilks weighting in particular as a primary claim; "`100` members" as a premise rather than a grid point; the
-`<latent>` switch, early exit and latent-mode learning; any natural-language competence
-claim; quantization *formats* (NVFP4/FP8 hardware semantics) as opposed to the declared
-in-crate grid; 4-bit training of a large base; and any speedup attributed to low bit-width.
+Wilks weighting in particular as a primary claim; "`100` members" as a premise rather
+than a grid point to be measured; the `<latent>` switch, early exit and latent-mode
+learning; any anecdotal or open-ended natural-language competence claim (`T2-T4` gates
+measure calibrated log-likelihood, ECE, Brier, preference/cross-evaluation NLL,
+functional disagreement, effective rank, and VRAM/throughput on pinned structured
+benchmarks); hardware quantization *formats* (NVFP4/FP8/BF16 Tensor-Core semantics) as
+opposed to the declared in-crate grid and T4-supported FP16/INT8/Q4 dequantize-to-FP16
+paths; 4-bit *training* of a large base; and any speedup attributed to low bit-width
+without paired wall-clock telemetry.
 
 **Update naming.** The Stage 3 update is called **SPU** (sequential posterior update). If
 the external name is needed for continuity it appears as `RLCD-ext` in prose only — never
@@ -327,39 +377,77 @@ a new arm that needs its own predeclared gate.
 
 ---
 
-## 3b. GPU tier T1g — device-selectable replay of every stage (proposed 2026-12-15)
+## 3b. GPU tier T1g — parity replay and GPU-residency refactor (proposed 2026-12-15, amended 2026-12-15b)
 
 > **Status: proposed; no GPU gate is closed by this amendment.** It declares the
-> device seam, the paired runs, the tolerances and the falsifiers **before** the
-> first GPU log. The CPU numbers already in this plan remain the T1 reference;
-> this section adds a *measurement tier*, not a new claim about accuracy,
-> posterior correctness or speed. The external T2 tier (§3) is still unclaimed.
+> device seam, the paired runs, the GPU-residency refactor (`T1g-resident`), the
+> tolerances and the falsifiers **before** the first GPU log. The CPU numbers
+> already in this plan remain the T1 reference; this section adds a *measurement
+> and utilization tier*, not a new claim about accuracy or posterior correctness.
+> `T2-T4` (§3c) builds on `T1g-resident` to run ensembles of LLM configurations on
+> Colab T4; `T2-ext` (§3) remains unclaimed.
 
-**Why.** Stages 0–29 are implemented in Candle. The crate built with
-`--features cuda` can run the same algebraic steps on `Device::cuda_if_available(0)`,
-and a Colab T4 (CUDA 12.8, 16 GB) is the cheapest resource that carries them.
-Nothing in this section changes a stage's objective, grid, gate threshold or
-provenance: only the device on which its tensors are created changes.
+**Why.** Stages `0–30` are implemented in Candle. The crate built with
+`--features cuda` can run the same algebraic steps on CUDA device 0, and a Colab
+T4 (CUDA 12.8, 16 GB, SM 7.5) is the cheapest resource that carries them. Two
+distinct GPU sub-phases are needed:
+1. **`T1g-parity`**: device-selectable replay of Stages `0–30` verifying numerical
+   equivalence against the recorded T1 CPU logs without changing any objective,
+   grid, gate threshold or provenance.
+2. **`T1g-resident`**: removing the four CPU-roundtrip bottlenecks in the current
+   implementation so that GPU compute actually runs inside VRAM rather than
+   stalling on PCIe transfers — the prerequisite for scaling to large $M$ and real
+   LLM configurations in §3c.
 
 **Declared seam.** `src/device.rs` exposes `stage_device() -> &'static Device`
 and `stage_device_label()`. One `OnceLock` resolves the device per process, so
-library helpers and examples cannot disagree. With the `cuda` feature compiled
-**and** `AVM_PCNL_DEVICE=gpu`, the device is `cuda_if_available(0)`; in every
-other configuration it is exactly `Device::Cpu`. Both labels are written into
-the log line and the manifest identity, so a "GPU" row cannot silently be a
-CPU row. All tensor creation in `pcnl/src`, `pcnl/examples` and `pcnl/tests`
-goes through this seam; 177 former `Device::Cpu` sites were routed through it
-in the same commit that proposed this tier.
+library helpers and examples cannot disagree. In the initial 2026-12-15 draft,
+`src/device.rs` called `Device::cuda_if_available(0)` when `AVM_PCNL_DEVICE=gpu`;
+to enforce `G-GPU-3` strictly, **`src/device.rs` must be tightened to
+`Device::new_cuda(0)`** so that any missing CUDA runtime or failed acquisition
+returns a hard refusal (`E-GPU-1`) instead of silently falling back to CPU. With
+the `cuda` feature absent or `AVM_PCNL_DEVICE` unset/anything else, it returns
+exactly `Device::Cpu`. Both labels are written into the log line and the manifest
+identity, so a "GPU" row cannot silently be a CPU row. All tensor creation in
+`pcnl/src`, `pcnl/examples` and `pcnl/tests` goes through this seam; 177 former
+`Device::Cpu` sites were routed through it in the 2026-12-15 commit.
+
+**Measured CPU-roundtrip bottlenecks to eliminate (`T1g-resident`).** Direct
+inspection of the crate establishes four mechanisms that keep a T4 GPU mostly
+idle during `T1g-parity` and would cripple large-$M$ LLM runs if left intact:
+1. **Per-step Host↔Device PCIe sync.** `examples/hap_campaign.rs`,
+   `src/text_head.rs`, and `src/vector_model.rs::adam_fit_energy` rebuild
+   `Tensor::from_vec` from host `Vec<f32>`/`Vec<f64>` and pull `to_vec1`/`to_scalar`
+   on every Adam iteration while updating Adam moments (`m`, `v`) on CPU.
+   `T1g-resident` moves parameter `Var`s, FP32 Adam moments (`src/gpu_optim.rs`),
+   and step loops onto GPU with zero per-step host sync.
+2. **CPU `nalgebra::DMatrix<f64>` repulsion and distances inside the step loop.**
+   `src/adapters.rs` and `examples/hap_campaign.rs::repulsion` compute $\Delta W$,
+   pairwise distances $d_W$/$d_f$, and repulsion gradients on CPU `DMatrix<f64>`
+   per step. `T1g-resident` computes $d_f$, $d_W$, and the elite-buffer Gram
+   repulsion directly on GPU tensors (`src/gpu_ensemble.rs`), keeping `nalgebra`
+   SVD canonicalization strictly for post-training checkpoints and unit tests.
+3. **Serial member loops over $k=1..M$ (and CPU `rayon` contention).**
+   Training and evaluating $M$ members one by one launches tiny kernels (`M×`
+   overhead) and saturates neither SMs nor memory bandwidth. `T1g-resident`
+   stacks member adapters `[M, ...]` and runs batched `matmul`/`bmm` over one
+   shared base forward (`src/gpu_ensemble.rs`).
+4. **`F32`-only arithmetic.** All crate tensors are `DType::F32`, leaving the
+   T4's `65 TFLOPS` FP16 Tensor Cores unused (`8×` slower peak than FP16).
+   `T1g-resident` adds an opt-in FP16 compute / FP32-master-and-reductions mode
+   paired against FP32 parity.
 
 **Predeclared GPU gates (fixed before the first run).**
 
 | Gate | Clause |
 |---|---|
-| G-GPU-1 | With `--features cuda` and `AVM_PCNL_DEVICE=gpu`, every stage's log names `device=gpu` and the device acquisition succeeds. With the feature absent or the variable unset, `device=cpu` and the recorded CPU numbers reproduce (same seeds, splits and fixtures). |
-| G-GPU-2 | For every stage below, the paired CPU/GPU contrast satisfies: $\lvert\Delta\text{NLL}\rvert\le10^{-3}$, $\lvert\Delta\text{ECE}\rvert\le10^{-3}$, TV $\le10^{-3}$; effective rank, pairwise agreement and dependence weight stay within the stage's declared family-clustered $\ge2\,se$; exact-object canaries (P1–P5, $q_\text{dir}$, the $2\times2$ counterexample) hold to $10^{-6}$. |
-| G-GPU-3 | A request for `gpu` that resolves to `cpu`, or a CUDA acquisition/OOM error, is a **refusal** named `E-GPU-1`/`E-GPU-2` with no verdict row — never a silent pass and never a retuned gate. |
-| G-GPU-4 | Each log reports wall-clock seconds, peak device bytes and bytes transferred. A GPU arm that is not faster is recorded as "GPU is a port, not an acceleration"; this is a measurement, not a failure of G-GPU-2. |
-| G-GPU-5 | The integer quantization grid (Stage 2b and Stages 20–22) and the file-replay half (Stage 8) stay CPU-side: there is no device-dependent arithmetic there. Their GPU rows re-score the same served artifacts and re-parse the same logs; a row may not claim an acceleration that does not exist. |
+| G-GPU-1 | With `--features cuda` and `AVM_PCNL_DEVICE=gpu`, every stage's log names `device=gpu` and `Device::new_cuda(0)` acquisition succeeds. With the feature absent or the variable unset, `device=cpu` and the recorded CPU numbers reproduce (same seeds, splits and fixtures). |
+| G-GPU-2 | For every stage below (`0–30`), the paired CPU/GPU contrast satisfies: $\lvert\Delta\text{NLL}\rvert\le10^{-3}$, $\lvert\Delta\text{ECE}\rvert\le10^{-3}$, TV $\le10^{-3}$; effective rank, pairwise agreement and dependence weight stay within the stage's declared family-clustered $\ge2\,se$; exact-object canaries (P1–P5, $q_\text{dir}$, the $2\times2$ counterexample) hold to $10^{-6}$. |
+| G-GPU-3 | A request for `gpu` (`AVM_PCNL_DEVICE=gpu`) that fails CUDA acquisition (`Device::new_cuda(0)`) or resolves to `cpu`, or hits a CUDA OOM error, is a **refusal** named `E-GPU-1`/`E-GPU-2` with no verdict row — never a silent pass, never a silent CPU fallback, and never a retuned gate. |
+| G-GPU-4 | Each log reports wall-clock seconds, peak device VRAM bytes, H2D/D2H bytes transferred, compute/storage dtype, and GPU utilization telemetry. A GPU arm that is not faster (especially small-batch `T1g-parity`) is recorded as "GPU is a port, not an acceleration"; this is a measurement, not a failure of G-GPU-2. |
+| G-GPU-5 | CPU `src/quantize.rs` remains the byte-exact reference oracle for integer grids and Stage 8's file-replay half stays CPU-side. In `T1g-parity`, Stages 2b, 8 and 20–22 re-score/re-parse on CPU with no false acceleration claim; in `T2-T4` (§3c), GPU-resident block quantization/dequantization kernels (`src/gpu_quant.rs`, pinned to CPU `src/quantize.rs` parity within $10^{-6}$) are permitted for large-`M` LLM serving. |
+| G-GPU-6 | **GPU residency (`T1g-resident` & `T2-T4`).** Active inner optimization and batched-inference loops perform **zero** per-step H2D/D2H tensor copies; parameters, Adam moments, elite buffers, repulsion matrices, and stacked `[M, ...]` adapters stay resident in VRAM across the step loop (verified by H2D/D2H byte counters and step-loop assertions). |
+| G-GPU-7 | **Batched-$M$ crossover (`T1g-resident` & `T2-T4`).** Sweeping $M \in \{3, 10, 32, 100\}$, GPU-resident batched execution lowers marginal wall-clock per member relative to serial GPU execution and CPU; on tiny T1 tensors the measured crossover $M_\text{cross}$ (if any) is recorded verbatim rather than extrapolated. |
 
 **Stage → driver map (all declared stages).** The CPU column is the existing
 reference log; the GPU column is the same command with the device variable set
@@ -405,25 +493,185 @@ GPU log per stage section, paired by the same seeds and families.
 | 27 | `examples/cross_eval_campaign.rs` | learned codebook's cost ratio unchanged (G-GPU-5) |
 | 28 | `examples/cross_eval_campaign.rs` | served preference arm's void flag unchanged |
 | 29 | `examples/cross_eval_campaign.rs` | fixed-map fidelity row unchanged |
+| 30 | `examples/cross_eval_campaign.rs` | external true-class preference fidelity ladder (`fp32`/`int8`/`int4`/`int2`/`swap`) and `G30a–G30c` verdicts reproduce |
 
 **Commands (declared).**
 
 ```bash
-# hardware: Colab free T4; CUDA 12.8; this tree pinned at 0376cef195a0
+# hardware: Colab free T4 (SM 7.5, 16 GB); CUDA 12.8; CUDA_COMPUTE_CAP=75
 cargo build --release -p pcnl --features cuda --examples --tests
 AVM_PCNL_DEVICE=gpu cargo run --offline --release -p pcnl --features cuda \
-  --example hap_campaign            # GPU arm, logs device=gpu
+  --example hap_campaign            # T1g-parity GPU arm, logs device=gpu
 cargo run --offline --release -p pcnl --example hap_campaign  # CPU reference
+AVM_PCNL_DEVICE=gpu cargo run --offline --release -p pcnl --features cuda \
+  --example t4_bench                # T1g-resident & batched-[M] scaling bench (§3c)
 ```
 
 **Falsifiers.** Any stage whose GPU arm breaches G-GPU-2 is a finding about
 device-independence, not a reason to widen a tolerance; any device fallback is
-G-GPU-3; any accidental speedup or slowdown is reported under G-GPU-4 rather
-than attributed to the method; an OOM is recorded verbatim with the stage and
-batch size and the run stops that stage. No GPU row may be used to close a T1
-gate that is currently open, and no negative T1 verdict is re-opened by a GPU
+G-GPU-3 (`E-GPU-1`); any accidental speedup or slowdown is reported under G-GPU-4 rather
+than attributed to the method; an OOM is recorded verbatim as `E-GPU-2` with the stage,
+model scale, $M$, and batch size and the run stops that stage. No GPU row may be used to
+close a T1 gate that is currently open, and no negative T1 verdict is re-opened by a GPU
 row. The integer-grid and file-replay stages may not be advertised as GPU
-accelerations (G-GPU-5).
+accelerations (`G-GPU-5`). Any `T1g-resident` or `T2-T4` run that performs per-step
+host synchronization fails `G-GPU-6`.
+
+---
+
+## 3c. GPU tier T2-T4 — ensembles of LLM configurations on Colab T4 (proposed 2026-12-15b)
+
+> **Status: proposed (2026-12-15b); no gate is closed by this section.**
+> `G31–G36` are predeclared here before the first LLM run, following the same
+> evidence discipline as Stages `0–30`.
+
+**Why `T2-T4` exists (closing both the GPU-utilization gap and T1's corpus ceilings).**
+On T1 (`768`-d UltraBERT CLS embeddings, `240` fit rows, `4` classes), a T4 GPU is
+over-provisioned by orders of magnitude: a single 32-unit MLP forward is sub-millisecond
+and saturates neither compute nor memory. At the same time, T1 hit four structural
+ceilings caused by the small proxy rather than the pipeline itself:
+1. *Fit-row interpolation* (Stages 1, 6, 11–12, 19): members reach `1.0000` fit accuracy
+   and agree everywhere, collapsing diversity penalties and preference tie margins;
+2. *Cross-evaluation sample size* (Stage 7e): `772` prompt features overfitted `96`
+   items per judge;
+3. *Distillation capacity floor* (Stages 23–26): the linear/small student hit a `0.011`-nat
+   JSD floor `170×` larger than the `6.6×10^{-5}`-nat 4-bit teacher gap;
+4. *Flat $M$ curve* (Stage 2 campaign): `M=100` added little on `240` 4-class vectors.
+
+Moving to **ensembles of real LLM configurations** (`0.5B–8B` frozen bases,
+$M \in \{1..128\}$ configurations) solves both problems at once: the base forward,
+batched `[M, ...]` adapter GEMMs, KV caches, and `N=2000..16384` transfer/evaluation
+pools saturate the T4's tensor cores and 16 GB VRAM, while naturally non-interpolating
+LLM tasks give the ensemble mechanisms genuine room to register.
+
+**Pinned T4 Hardware Envelope.**
+
+| Property | Pinned T4 specification | Design rule here |
+|---|---|---|
+| Architecture / Compute Cap | NVIDIA Tesla T4, Turing **SM 7.5** (`CUDA_COMPUTE_CAP=75`) | Build target in `colab/gpu-build/Containerfile`; CUDA `12.8` (`ubuntu24.04`) |
+| VRAM | `16 GB` GDDR6 (`~15.0 GB` usable; **`14.5 GB` hard planned ceiling**) | Keep `>= 1.5 GB` margin for CUDA context + allocator fragmentation; OOM is `E-GPU-2` |
+| Memory bandwidth | `320 GB/s` | Exploit shared-base single-pass amortization + 4-bit base reads to stay compute-bound |
+| Compute peaks | **`65 TFLOPS` FP16 Tensor Core**, `130 TOPS` INT8, `8.1 TFLOPS` FP32 | Mandatory **FP16 Tensor Core** forward/backward with **FP32 master weights, Adam moments, and loss/KL reductions** + dynamic loss scaling |
+| Absent hardware modes | **No native BF16** (Ampere SM 8.0+), **no FP8/NVFP4** (Hopper/Blackwell) | **BF16 is forbidden on T4**; FP8/NVFP4 remain in `T2-ext` (§3) |
+
+**Formal definition of an LLM Configuration ($\mathcal{C}_k$).**
+In `T2-T4`, ensemble member $k \in \{1..M\}$ is not merely an adapter seed; it is a typed
+**LLM configuration** record (`LlmConfigMember` in `src/llm_config.rs`), pinned in the
+manifest:
+
+```text
+C_k = (base_id_k, quant_k, adapter_sites_k, r_k, norm_mode_k,
+       prompt_cfg_k, decode_cfg_k, data_shard_k, omega_k, T_k)
+```
+
+where the five declared configuration diversity axes are:
+1. **Structural / adapter configuration**: rank $r_k \in \{4, 8, 16, 32\}$, target
+   linear projections (`Q,V` vs `Q,K,V,O` vs `Attn+MLP`), layer band (`early`, `mid`,
+   `late`, `all`), and per-matrix weight normalization on/off (`Variant::Cosine` vs
+   `Standard`, Stage 2b).
+2. **Prompt / conditioning / soft-prefix configuration**: discrete system/instruction
+   template or continuous learned soft-prefix tokens $P_k \in \mathbb{R}^{L_p \times d}$
+   injected at the frozen base's input/KV prefix while sharing the underlying base weights.
+3. **Data-shard / curriculum configuration** (applying Stage 19's causal finding that
+   strong members sharing 100% of fit rows collapse to near-100% agreement): disjoint or
+   bootstrapped fit-row shards (`parts = 1, 2, 3, ...`), domain slices, or varied
+   adapter step/regularization schedules.
+4. **Serving-precision & temperature configuration**: base precision (`FP16`, `Q8_0`,
+   `Q4_K`), adapter precision (`FP16`, `INT8`, block-32/128 `INT4`, angular, or learned
+   codebook), and per-configuration calibration temperature $T_k$ fitted on
+   $\mathcal{D}_\text{cal}$. Regardless of configuration axis, combination into the
+   prior predictive strictly obeys Invariant 11:
+   $p_\text{prior}(y\mid x) = \frac{1}{M}\sum_{k=1}^M p_k(y\mid x)$ (equal probability
+   weights; all logit-pooling and score-weighting schemes stay paused).
+5. **Heterogeneous multi-base configuration (extension arm)**: mixing distinct base
+   checkpoints/scales (e.g., `0.5B` + `1.5B` + `3B-Q4`) via co-residency when combined
+   base+adapter VRAM $\le 13.0\text{ GB}$ or sequential base staging on disk/host RAM.
+
+**T4 Scaling Ladder (`L0`–`L3`) and VRAM Budgets.**
+Every cell below enforces $\text{VRAM}_\text{base} + \text{VRAM}_\text{adapters} + \text{VRAM}_\text{optim} + \text{VRAM}_\text{act+kv} \le 14.5\text{ GB}$.
+Exact HuggingFace / GGUF revisions and SHA-256 file digests are pinned in `src/llm_base.rs`
+and the run manifest before the first log of each cell executes.
+
+| Scale | Representative pinned bases | Base VRAM (FP16 / Q4) | Resident $M$ grid | `M` rank-8 adapters (FP16 / INT4) | Role in `T2-T4` |
+|---|---|---|---|---|---|
+| **L0** (Micro) | `Qwen2.5-0.5B` / `Qwen3-0.6B` | `~1.0–1.2 GB` / `~0.4 GB` | $\{1,4,8,16,32,64,100,128\}$ | `128` $\approx 0.4–0.8\text{ GB}$ / `~0.15 GB` | Fast dense sweeps (`Stage 31–33`), `M=128` ceiling |
+| **L1** (Small, primary) | `Qwen2.5-1.5B` / `Qwen3-1.7B` | `~3.1–3.4 GB` / `~1.1 GB` | $\{1,4,8,16,32,64,100\}$ | `100` $\approx 0.8–1.2\text{ GB}$ / `~0.3 GB` | **Primary `T2-T4` evidence tier** (all Stages `31–36`) |
+| **L2** (Mid, Q4 + FP16) | `Qwen2.5-3B` / `Qwen3-4B` | `~6.2–8.0 GB` / `~2.2–2.6 GB` | $\{1,4,8,16,32,64,100\}$ (Q4 base); $\{1..32\}$ (FP16) | `100` $\approx 1.4–2.0\text{ GB}$ / `~0.5 GB` | Tests the external `Qwen3-4B` base inside Colab T4 (`Stages 32, 34, 36`) |
+| **L3** (Stretch, Q4) | `Qwen3-8B` / `Llama-3.1-8B` | `T2-ext` (FP16) / `~4.8–5.2 GB` (Q4) | $\{4,8,16,32,64\}$ (Q4 base only) | `64` $\approx 1.2–1.8\text{ GB}$ / `~0.4 GB` | High-capacity Q4 base with activation checkpointing & cached prefix states (`Stages 31, 34`) |
+
+*(Estimate note: adapter VRAM assumes standard `Q,V` or `Q,K,V,O` rank-8 projections across transformer blocks; exact byte counts per `(base_id, sites, rank, dtype)` are computed deterministically at load time by the pre-run VRAM guard `(U6)`.)*
+
+**Seven Mandatory T4 GPU Utilization Techniques (`U1`–`U7`).**
+1. **(U1) Zero-sync GPU-resident loops (`GPU-RES`).** Frozen base weights, stacked
+   adapter tensors, FP32 Adam moments, elite buffers, diversity Gram matrices, and batch
+   data remain on GPU (`stage_device()`); host synchronization occurs only at
+   checkpoint/log intervals (`G-GPU-6`).
+2. **(U2) Shared-base single-pass amortization + batched `[M, ...]` adapter GEMM (`S-LoRA` / rank-bucketed `bmm`).**
+   For homogeneous-base configurations, the frozen base runs **once** per input batch
+   `[B, T]`. At each adapted linear projection $W_0 x$, the shared base activation `x`
+   and base output `y0 = W_0 x` are computed once, while all $M$ configurations' adapters
+   $\Delta W_k = B_k A_k$ (bucketed by `(sites, rank)` into contiguous `[M_b, d_in, r]`
+   and `[M_b, r, d_out]` GPU tensors) execute in parallel via batched GEMMs (`bmm`) on
+   T4 FP16 Tensor Cores. This amortizes `>95%` of base FLOPs across $M$ configurations.
+3. **(U3) T4-native mixed precision (`FP16` Tensor Cores + `FP32` master/reductions + dynamic loss scaling).**
+   Base weights, activations, KV caches, and batched adapter GEMMs run in `F16` on SM 7.5
+   Tensor Cores (`65 TFLOPS`). Trainable adapter master weights, Adam moments, `log_softmax`,
+   cross-entropy, `forward_kl`, SPU gradients, and temperature calibration reduce in `F32`,
+   guarded by dynamic loss scaling with automatic overflow skip (never silent `NaN` propagation).
+4. **(U4) 4-bit quantized frozen base (`Q4_K` / block-32 INT4) + GPU-resident quantized adapter serving.**
+   On `L2`/`L3` (and matched-VRAM cells in Stage 34), the frozen base stays resident in
+   4-bit quantized storage (`~0.55 bytes/param`), dequantized tile-wise on GPU into
+   `F16` during the shared forward pass, saving memory bandwidth (`320 GB/s` T4 ceiling)
+   and freeing `10–12 GB` VRAM for `M=64..100` adapters. Served adapters quantized via
+   `src/gpu_quant.rs` (checked to $10^{-6}$ parity against `src/quantize.rs`) stay in
+   VRAM during scoring.
+5. **(U5) Shared prompt KV-cache & penultimate hidden-state caching.**
+   Configurations sharing a prompt prefix reuse the frozen base's KV prefix on GPU.
+   For readout-only replay (Stage 3 / `G7`), temperature calibration, SPU updates, and
+   fixed-prompt cross-evaluation, frozen penultimate hidden states `[N, d]` are cached
+   directly in GPU `F16` VRAM (`10,000 × 2048` FP16 $\approx 40\text{ MB}$), reducing
+   calibration and SPU passes to sub-second GPU matmuls.
+6. **(U6) Activation checkpointing + microbatch/$M$-chunking + static VRAM guard.**
+   Before starting any cell, a deterministic VRAM estimator checks
+   `base + M_chunk_or_full_adapters + optim + activations + kv + safety_margin(1.5 GB) <= 14.5 GB`
+   and refuses oversized configurations cleanly. Multi-layer adapter backprop on `L1–L3`
+   uses activation checkpointing per transformer block plus configurable microbatching
+   and $M$-chunking (`M_chunk ∈ {16, 32, 64}`) to keep peak VRAM bounded without altering
+   gradients. Any true runtime OOM aborts immediately with `E-GPU-2` (`G-GPU-3`).
+7. **(U7) Colab session survival & resumable campaigns.**
+   Colab free-tier VMs recycle on idle or time limits. Every `T2-T4` driver streams
+   per-row NDJSON logs (`logs/pcnl_t4_gates/`) and writes adapter-only `safetensors`
+   checkpoints after each seed family / configuration chunk to persistent storage
+   (Google Drive mount or artifact directory), recording `nvidia-smi` GPU name, driver,
+   CUDA version, and SM 7.5 identity in every log header so interrupted campaigns resume
+   deterministically without losing completed cells.
+
+**Real LLM Benchmark Tasks (`A`, `B`, `C`).**
+All tasks use pinned dataset revisions/hashes partitioned strictly into disjoint
+`fit / calibration / D_new / id_test / ood_holdout` splits (never leaking test rows):
+- **Task A (Structured multi-choice likelihood & calibration).** Pinned subsets of
+  `MMLU` (subject-grouped), `ARC-Challenge`, `HellaSwag`, and `TruthfulQA-MC`
+  (`2,000–8,000` prompts total), scored via option-token / answer-span log-likelihood.
+  On `0.5B–4B` bases, zero-shot/few-shot accuracy lies naturally in `45%–75%`,
+  eliminating T1's `100%` fit-row interpolation ceiling.
+- **Task B (Multi-candidate sequence / slate preference & cross-evaluation).** Slates of
+  $K \in \{4, 8\}$ distinct candidate answers or short generated completions sampled across
+  the $M$ LLM configurations, scored by off-diagonal judges (Invariant 12) for both
+  preference likelihood (Invariant 13) and joint agreement/correctness escalation $J_k$
+  (Invariant 14).
+- **Task C (4-round domain-shift SPU stream).** Sequential subject-domain rounds (e.g.,
+  `MMLU STEM → Humanities → Social Sciences/Law → Clinical/Medicine`) measuring
+  $S_\text{post}$ new-domain adaptation, old-domain forgetting, ES vs analytic gradient
+  parity, and exact $q_\text{dir}$ / $q_\text{exact}$ gaps.
+
+**Execution Surface on Colab T4.**
+The primary execution surface is **in-crate Rust/Candle CUDA** compiled inside the
+existing `australVM/colab/gpu-build/` CUDA `12.8.1` (`CUDA_COMPUTE_CAP=75`, Ubuntu
+`24.04`, glibc `2.39`) container with `--features cuda` (`candle-transformers` /
+`safetensors` / GGUF-Q4 loaders with pinned SHA-256 digests). Python in Colab is
+restricted to thin session orchestration: mounting Drive, fetching pinned weights,
+invoking the compiled Rust binaries with `AVM_PCNL_DEVICE=gpu`, and logging
+`nvidia-smi` telemetry. No unverified Python metric may substitute for a Rust gate row.
 
 ---
 
@@ -485,6 +733,20 @@ accelerations (G-GPU-5).
     Under the preference target of invariant 13 the joint event is "**at least two judges
     pick the same favourite**", estimated in the same way: measured, inside its Fréchet
     interval, with independence as the comparator.
+15. **GPU residency and honest device accounting (proposed 2026-12-15b).** Active
+    `T1g-resident` and `T2-T4` inner loops must keep parameters, optimizer state, and
+    batched ensemble tensors resident on GPU with zero per-step host synchronization
+    (`G-GPU-6`); `AVM_PCNL_DEVICE=gpu` must strictly acquire CUDA via
+    `Device::new_cuda(0)` (`E-GPU-1` on absence, `E-GPU-2` on OOM — never silent CPU
+    fallback); and every GPU log reports wall-clock seconds, peak VRAM bytes, H2D/D2H
+    transferred bytes, compute/storage dtype, and throughput alongside its paired control.
+16. **Configuration provenance and base-pass amortization (proposed 2026-12-15b).**
+    Every member of an LLM-configuration ensemble declares its full configuration tuple
+    $\mathcal{C}_k$ (base SHA-256, base/adapter quantization, adapter sites/rank,
+    normalization mode, prompt/prefix id, data shard, seed, calibrated $T_k$) in its
+    manifest identity. Compute and latency reports separate the amortized shared-base
+    pass from per-member adapter work and report both batch-1 and full-$M$ ensemble
+    throughput honestly (Invariant 7).
 
 ---
 
@@ -4112,6 +4374,291 @@ Stages 20–27's 4-bit conclusions must be revised, because this arm can see dam
 **Declared fields.** Log `logs/pcnl_hap_gates/preference_external.ndjson`, rows
 `PREF_EXTERNAL_ROW` (one per family and cell, `15`), `PREF_EXTERNAL_VERDICT`.
 
+---
+
+## Stage 31 — T4 GPU utilization, FP16 mixed precision, and batched-$[M]$ scaling knee (proposed 2026-12-15b)
+
+> **Status: proposed; no gate is closed ahead of the first GPU log.**
+
+**Why.** Before running multi-configuration LLM science on Colab T4, we must measure
+whether `T1g-resident` (`U1`–`U3`) actually saturates the T4's `65 TFLOPS` FP16 Tensor
+Cores and achieves sub-linear scaling in $M$ via shared-base single-pass amortization,
+rather than stalling on PCIe transfers or serial kernel launches.
+
+**Recipe.** Run `examples/t4_bench.rs` across: (a) the `T1` proxy (`M ∈ {3, 10, 32, 100}`)
+comparing `T1g-parity` (per-step CPU sync, `F32`) vs `T1g-resident` (`GPU-RES`, batched
+`[M, ...]`, `F32` and `F16` mixed precision); and (b) LLM scales `L0` (`0.5B–0.6B` FP16),
+`L1` (`1.5B–1.7B` FP16 and Q4), `L2` (`3B–4B` Q4), and `L3` (`8B` Q4) across
+$M \in \{1, 4, 8, 16, 32, 64, 100\}$ at batch sizes `B ∈ {1, 16, 64}` and sequence
+lengths `T ∈ {128, 512}`. Enforce the static `14.5 GB` VRAM guard (`U6`) and record
+wall-clock seconds, tokens/sec, peak VRAM, H2D/D2H bytes, and `F16`-vs-`F32` NLL drift
+over `3` warmup + `10` timed batches per cell.
+
+**Gates.**
+
+- **G31a (residency & strict device).** All `T1g-resident` and `T2-T4` cells execute with
+  `device=gpu` (`Device::new_cuda(0)`) and **zero** per-step H2D/D2H transfers inside the
+  inner optimization/scoring loop (`G-GPU-6`).
+- **G31b (sub-linear amortized $M$-scaling).** On `L1` (`1.5B–1.7B` FP16, `B=16`,
+  `T=256`), the amortized shared-base + batched-$[M]$ forward+backward step at $M=64$
+  takes strictly less than `6×` the wall-clock of $M=1$ (and outperforms serial `M`-loop
+  GPU execution at every $M \ge 8$).
+- **G31c (FP16 Tensor-Core parity & acceleration).** `F16` compute with `F32` master
+  weights/reductions achieves $\ge 2.5\times$ throughput over `F32` on `L1` at matched
+  `(M=32, B=16)` while keeping paired $\lvert\Delta\text{NLL}\rvert \le 2\times 10^{-3}$
+  against `F32`.
+- **G31d (T4 VRAM envelope).** Peak VRAM stays $\le 14.5\text{ GB}$ across every
+  declared `(scale, M, M_chunk)` cell; any cell breaching `14.5 GB` refuses cleanly via
+  the pre-run guard (`U6`) or records `E-GPU-2` without silent CPU fallback.
+
+**Void clause & falsifiers.** If `G31a` fails, `G31b–G31d` are `VOID` until the host
+sync is removed. If `G31b` or `G31c` fails, report the measured scaling curve and
+`F16`/`F32` ratio verbatim under `G-GPU-4` ("GPU is a port / bandwidth-bound at this
+shape") rather than altering tolerances.
+
+**Declared fields.** Log `logs/pcnl_t4_gates/t4_scaling_bench.ndjson`, rows
+`T4_BENCH_ROW` (per scale, precision, `M`, `M_chunk`, `B`, `T`), `T4_BENCH_VERDICT`.
+
+---
+
+## Stage 32 — Large-ensemble LLM configuration scaling and diversity-axis ablation (proposed 2026-12-15b)
+
+> **Status: proposed; no gate is closed ahead of the first GPU log.**
+
+**Why.** On T1, the $M \in \{3, 10, 100\}$ curve was flat on `240` 4-class CLS vectors,
+and strong members on shared fit rows collapsed to identical predictions. This stage
+measures whether scaling $M \in \{1, 4, 8, 16, 32, 64, 100\}$ across real **LLM
+configuration axes** on naturally non-interpolating Task A benchmarks yields genuine
+calibration, NLL, and OOD gains under the fixed equal-weight probability mixture
+(Invariant 11).
+
+**Recipe.** Run `examples/t4_llm_ensemble.rs` on `L0` (`0.5B–0.6B` FP16, $M \in \{1,4,8,16,32,64,100,128\}$),
+`L1` (`1.5B–1.7B` FP16, $M \in \{1,4,8,16,32,64,100\}$), and `L2` (`3B–4B` Q4,
+$M \in \{1,8,32,64\}$), across `3` seed families (`101/202/303`) on Task A (ID test +
+OOD subject holdout). Compare five configuration regimes at matched $M$ and matched
+activated adapter budget:
+(a) **seed-only control** (identical config, distinct adapter init/order seeds);
+(b) **structural config** (varied rank $r_k \in \{4,8,16\}$, target sites `Q,V`/`Q,K,V,O`/`Attn+MLP`, layer bands, normalization on/off);
+(c) **prompt/prefix config** (varied system template / soft-prefix conditioning sharing base KV);
+(d) **data-shard config** (disjoint/bootstrapped fit shards per Stage 19's causal finding);
+(e) **multi-axis configuration ensemble** (combining structural + prompt/prefix + data-shard diversity).
+All members are temperature-calibrated per member on $\mathcal{D}_\text{cal}$ and
+combined strictly by equal-weight probability mean $p_\text{prior}=\frac1M\sum_k p_k$.
+
+**Gates.**
+
+- **G32a (non-interpolating premise).** Base fit-split accuracy on Task A lies in
+  `[0.40, 0.85]` and mean pairwise member disagreement on unseen rows exceeds `0.05`.
+- **G32b (large-$M$ scaling & knee).** On `L1` multi-axis ensembles, paired held-out ID
+  and OOD NLL/ECE improve significantly past $M=4$ ($\ge 2\,se$ family-clustered for
+  $M=32$ or $M=64$ over $M=4$), identifying the empirical marginal-value knee $M^\ast$.
+- **G32c (configuration diversity beats seed-only control).** At matched $M=32$ and
+  $M=64$ (and matched activated adapter FLOPs), at least one multi-axis configuration
+  regime `(b–e)` beats the seed-only control `(a)` by $\ge 2\,se$ family-clustered on
+  ID NLL or OOD holdout NLL without degrading ECE.
+- **G32d (functional spread).** Effective rank of centred probabilities and pairwise TV
+  on `(e)` remain strictly above `(a)` across all `3` families.
+
+**Void clause & falsifiers.** If `G32a` fails (task too easy/hard), replace/re-pin the
+benchmark split *before* scoring `G32b–G32d`. If `G32b` shows the curve saturates by
+$M=8..16$, record that knee $M^\ast$ verbatim rather than claiming $M=100$ is optimal;
+if `G32c` fails, record that configuration diversity did not beat seed noise at this
+scale without substituting any paused member-weighting rule (Invariant 11).
+
+**Declared fields.** Log `logs/pcnl_t4_gates/t4_llm_config_scale.ndjson`, rows
+`T4_CONFIG_ROW` (per scale, regime, `M`, family, split), `T4_CONFIG_VERDICT`.
+
+---
+
+## Stage 33 — GPU-batched function-space & adapter diversity repulsion on non-interpolating LLMs (proposed 2026-12-15b)
+
+> **Status: proposed; no gate is closed ahead of the first GPU log.**
+
+**Why.** In T1, the elite-buffer diversity penalty failed in Stages 1, 5, and 6 (`G2`,
+`G2b`, `G2c-e`) — first because fit rows interpolated to `1.0000`, and finally because
+even on a weak 2-step base the penalty failed to lower unseen-row agreement. This stage
+tests whether GPU-batched `d_f` (primary) and `d_W`/subspace repulsion against a
+$\Phi$-ranked elite buffer engages and helps on real non-interpolating LLM adapters.
+
+**Recipe.** Run `examples/t4_llm_ensemble.rs --arm diversity` on `L0` and `L1` Task A
+across `3` seed families, $M \in \{10, 32\}$, $K \in \{3, 10\}$, $\lambda/\bar\Phi_0 \in \{0, 0.01, 0.03, 0.1\}$,
+$\eta \in \{0.5, 1.0\}$. All $d_f$ (function-space logit/prob L2 distance on a GPU-resident
+anchor batch), $d_W$, elite-buffer ranking ($\Phi$-alone, Invariant 3), and repulsion
+gradients execute inside VRAM (`src/gpu_ensemble.rs`), paired strictly against the
+$\lambda=0$ control of identical seeds and configurations.
+
+**Gates.**
+
+- **G33a (non-interpolating premise).** Member fit-row accuracy stays $< 0.95$ after
+  adapter training in every family.
+- **G33b (mechanism engages).** Relative to the paired $\lambda=0$ control, unseen-row
+  pairwise agreement decreases and effective rank increases at $\ge 2\,se$ family-clustered,
+  while mean $\Phi$ remains inside the $\lambda=0$ endpoint spread.
+- **G33c (predictive gain).** The penalised equal-weight probability mixture beats
+  $\lambda=0$ on ID test NLL or OOD holdout NLL at $\ge 2\,se$ without degrading ECE or
+  `cov90`.
+
+**Void clause & falsifiers.** If `G33a` fails, `G33b–G33c` are `VOID`. If `G33b` or
+`G33c` fails on non-interpolating LLMs as it did on T1, **retire weight/function
+repulsion at LLM scale as well** and rely on configuration/data-shard diversity (Stage
+32) rather than widening the $\lambda$ grid.
+
+**Declared fields.** Log `logs/pcnl_t4_gates/t4_llm_diversity.ndjson`, rows
+`T4_DIV_ROW`, `T4_DIV_VERDICT`.
+
+---
+
+## Stage 34 — Low-bit LLM serving at large $M$ and matched-VRAM-bytes competition (proposed 2026-12-15b)
+
+> **Status: proposed; no gate is closed ahead of the first GPU log.**
+
+**Why.** On T4 (16 GB VRAM), low-bit serving is not merely a compression diagnostic:
+quantizing the frozen base (`Q4_K` / block-INT4) and the $M$ adapters (`INT8`/`INT4`/codebook)
+is what determines whether `M=64..100` `3B–4B` (`L2`) or `8B` (`L3`) configurations fit
+on the card, and whether an ensemble of quantized configurations beats a **single larger
+FP16 model** occupying the exact same T4 VRAM bytes (the LLM-scale counterpart of Stage 2b
+`G3b(f)` and Stage 30's unconfounded fidelity ladder).
+
+**Recipe.** Run `examples/t4_llm_ensemble.rs --arm serving` across `3` seed families on
+Task A (ID + OOD holdout):
+1. **Base & adapter quantization grid (`L1` and `L2`, $M \in \{16, 64, 100\}$)**:
+   frozen base `{FP16, Q4_K}` $\times$ adapters `{FP16, INT8/block32, INT4/block32, INT4/angular, codebook}`,
+   with normalization `on/off` and mandatory radial restore on `on` arms (`src/gpu_quant.rs`,
+   refitting $T_k$ on the served artifact per Invariant 9).
+2. **Stage 30 external-label fidelity ladder**: score `fp16`, `int8`, `int4`, `int2`, and
+   `swap` (wrong-member weights) against the fixed external ground-truth item plan so the
+   serving metric cannot game its own label.
+3. **Matched-VRAM-bytes deployment contest**: compare at matched served VRAM bytes on
+   T4:
+   - `L1 (1.5B–1.7B Q4) + 64×INT4-block32 adapters` ($\approx 1.4\text{ GB}$) vs single
+     `L1 (1.5B–1.7B FP16)` ($\approx 3.2\text{ GB}$) or `L2 (3B–4B Q4) + 16×INT4` vs single
+     `L2 (3B–4B FP16)` ($\approx 6.5\text{–}8.0\text{ GB}$), reporting exact served bytes,
+     batch-1/batch-64 latency, peak VRAM, ID/OOD NLL, and ECE.
+
+**Gates.**
+
+- **G34a (Stage 30 external fidelity power).** On the external-label slate, `swap` has
+  strictly higher paired NLL than `fp16` by $> 2\,se$ and the damage ladder
+  `int8 <= int4 <= int2 <= swap` holds without inversion.
+- **G34b (4-bit adapter fidelity & non-collapse).** Block-scaled `INT4` (`s=32`) served
+  adapters stay within predeclared tolerances ($\Delta\text{NLL} \le 0.01$,
+  $\Delta\text{ECE} \le 0.01$) of the `FP16` ensemble at $M=64$, keep $\rho \in [1-\delta, 1]$,
+  and preserve $\ge M-1$ distinct served artifacts.
+- **G34c (Q4 frozen base feasibility on T4).** `L2` (`3B–4B Q4`) with $M=64..100$
+  adapters executes inside `14.5 GB` peak VRAM and stays within predeclared $\Delta\text{NLL}$
+  of the `L2` `FP16` base ensemble at matched $M=16$.
+- **G34d (matched-VRAM-bytes deployment winner).** Declare whichever artifact wins at
+  $\ge 2\,se$ on ID/OOD NLL and ECE as the deployment winner; if the single larger FP16
+  model beats the low-bit ensemble at matched VRAM bytes, record that honestly and demote
+  multi-member low-bit serving on T4.
+
+**Void clause & falsifiers.** If `G34a` fails (cannot distinguish `swap` from `fp16`),
+`G34b` is `VOID` on that fidelity readout. No fp32/fp16 number may close a served gate
+(Invariant 9).
+
+**Declared fields.** Log `logs/pcnl_t4_gates/t4_llm_serving.ndjson`, rows
+`T4_SERVE_ROW`, `T4_SERVE_VERDICT`.
+
+---
+
+## Stage 35 — GPU-accelerated distillation $S_\text{prior}$ and sequential posterior update $S_\text{post}$ on LLM domain-shift streams (proposed 2026-12-15b)
+
+> **Status: proposed; no gate is closed ahead of the first GPU log.**
+
+**Why.** In T1, the linear/small student hit an irreducible `0.011`-nat JSD floor that was
+`170×` larger than the 4-bit teacher gap (Stages 23–26, Open Question 7), and ES gradient
+estimation needed $G^\ast=256$ sequential CPU evaluations. On Colab T4, GPU-cached
+transfer pools (`N_transfer ∈ {4096, 16384}`), a higher-capacity adapter/MLP student
+$S_\text{prior}$, and single-batch GPU ES perturbations (`G ∈ {64, 256, 1024}`) test
+distillation, SPU, and P4 order on Task C's 4-round LLM domain-shift stream.
+
+**Recipe.** Run `examples/t4_llm_update.rs` on `L1` (`1.5B–1.7B` FP16/Q4) across `3` seed
+families:
+1. **Distillation ($S_\text{prior}$)**: distill the $M=32$ (and $M=64$) multi-axis
+   teacher mixture into a single rank-$r_s \in \{16, 32\}$ adapter student (plus an
+   FP16-cached hidden-state readout comparator) using soft forward KL (`LossKind::Soft`)
+   over a GPU-generated transfer pool (`N_transfer ∈ {4096, 16384}`), paired across both
+   `fp16`-teacher and `int4`-teacher parents.
+2. **Sequential update ($S_\text{post}$) & exact references**: stream Task C's 4 domain
+   rounds (`STEM → Humanities → Law → Medicine`), running SPU ($\kappa \in \{1, 10, 100\}$)
+   with both GPU-resident analytic gradients and GPU-batched ES perturbations
+   ($\sigma \in \{0.05, 0.1\}$, $G \in \{64, 256, 1024\}$ in one batched `[G, ...]` GPU
+   tensor). Report exact gaps to $q_\text{dir}$ and $q_\text{exact}$ (Stage 4), replay
+   drift (`readout-only` via cached FP16 hidden states vs `interface-adapter` refresh
+   `k ∈ {1, 10, ∞}`), and both P4 orders (`distill→update` vs `update→distill`).
+
+**Gates.**
+
+- **G35a (student capacity below T1 floor).** With GPU-scale transfer data and rank-$r_s$
+  adapter capacity, $S_\text{prior}$ breaks below T1's `0.011`-nat `jsd_teacher` floor
+  and stays within predeclared NLL/ECE tolerances of the $M$-member teacher on ID and OOD.
+- **G35b (4-bit teacher distillation power).** The paired `jsd_teacher` error between
+  `fp16`-parent and `int4`-parent students is tight enough to resolve or bound the
+  served-teacher gap to `< 10^{-3}` nats.
+- **G35c (SPU domain-shift adaptation).** $S_\text{post}$ beats frozen $S_\text{prior}$
+  on each new domain round at $\ge 2\,se$ without forgetting earlier domains by $> 2\,se$.
+- **G35d (GPU-batched ES parity).** Batched ES reaches cosine $\ge 0.99$ with the
+  analytic SPU gradient at declared $G^\ast$ and reports GPU batched vs serial speedup.
+- **G35e (replay & P4).** Readout-only replay using cached GPU FP16 hidden states (`U5`)
+  reproduces exact logits within `1e-5` (FP16) / bit-exact (FP32 master), stale-adapter
+  drift is quantified, and the P4 order gap is recorded verbatim.
+
+**Void clause & falsifiers.** If `G35a` fails to beat the `0.011`-nat floor, record
+distillation capacity as the bottleneck and keep the member-retaining $M$-member ensemble
+as the deployment object (Invariant 4, G4 falsifier).
+
+**Declared fields.** Log `logs/pcnl_t4_gates/t4_llm_spu.ndjson`, rows
+`T4_SPU_ROW`, `T4_SPU_VERDICT`.
+
+---
+
+## Stage 36 — Multi-configuration LLM cross-evaluation, sequence preference slates, and joint escalation gate (proposed 2026-12-15b)
+
+> **Status: proposed; no gate is closed ahead of the first GPU log.**
+
+**Why.** T1's cross-evaluation (Stages 7–19) established two sharp structural findings:
+correctness judging was dominated by prompt difficulty (`w=0.889`), and preference
+judging collapsed whenever members agreed on the same 4-class label (`95.4%–100%` ties).
+On `L1`/`L2` LLMs generating multi-candidate slates (Task B, $K \in \{4, 8\}$ candidates
+from genuinely diverse LLM configurations), candidate ties drop naturally and sample
+counts easily support prompt-conditioned and content-based evaluators without Stage 7e's
+overfitting (`772` features on `96` items).
+
+**Recipe.** Run `examples/t4_llm_xeval.rs` with $M \in \{8, 16, 32\}$ disagreeing `L1`/`L2`
+configurations across `3` seed families on Task B (`>= 1000` training slates and `>= 500`
+test/OOD slates per judge). Enforce `PairMask` and `UK-XEVAL-SELF` (`evaluate::check_pair`)
+on GPU:
+1. **Preference evaluator (Invariant 13)**: score candidate answers from *other*
+   configurations using (i) proposer-confidence recalibration, (ii) sequence/hidden-state
+   content cosine + prompt-conditioned head, and (iii) trained vs untrained vs
+   shuffled-target controls, plus cross-domain and cross-configuration transfer.
+2. **Joint escalation gate $J_k$ (Invariant 14)**: compute pairwise co-agreement /
+   co-correctness inclusion–exclusion $J_k$ inside its Fréchet interval alongside the
+   independence product, and evaluate AUC and coverage–failure curves across thresholds.
+
+**Gates.**
+
+- **G36a (non-tie premise & self-pair refusal).** Candidate tie share is $< 0.50$ on both
+  fit and test slates, and `UK-XEVAL-SELF` refuses every self-pair with zero gradient
+  leakage (`G9b` parity on GPU).
+- **G36b (preference & transfer).** The content/prompt-conditioned preference evaluator
+  beats uniform (`ln K`), its untrained initialization, and its shuffled-target refit at
+  $\ge 2\,se$ (`diff > 0` and `diff > 2 se`), and retains a positive gain on held-out
+  OOD subjects.
+- **G36c (joint coherence & Brier).** $J_k$ lies inside its Fréchet interval on `100%` of
+  evaluated sets and beats the constant base rate on Brier at $\ge 2\,se$.
+- **G36d (escalation gate & dependence accounting).** The escalation gate answers $\ge 50\%$
+  of slates at $< 2\%$ failure rate; explicitly test whether dependence $w$ improves AUC
+  over the cheaper independence score, and withdraw $w$ from ranking if it does not
+  (matching Stage 7i's discipline).
+
+**Void clause & falsifiers.** If `G36a` fails (`tie_share >= 0.50`), `G36b` is `VOID` on
+that slate set. Under no circumstance may cross-evaluation scores reweight $p_\text{prior}$
+or elite-buffer ranking (Invariant 11, §3).
+
+**Declared fields.** Log `logs/pcnl_t4_gates/t4_llm_xeval.ndjson`, rows
+`T4_XEVAL_ROW`, `T4_XEVAL_VERDICT`.
+
 ## 5. Campaign: grid, data, comparators, metrics
 
 **Grid (fixed before the first log).**
@@ -4160,6 +4707,34 @@ honest denominator, $\kappa$ sensitivity, and — for every served artifact — 
 $\rho$, relative Frobenius error, $\max/\mathrm{RMS}$, served-artifact count,
 post-quantization pairwise TV, and ECE after temperature refit. All paired, family-clustered, with a
 predeclared minimum detectable effect; a point gain inside one `se` is a null.
+
+### Tier T2-T4 Grid (fixed before the first T4 LLM log, proposed 2026-12-15b)
+
+| Quantity | Values | Control / reason |
+|---|---|---|
+| Scale cells | `L0` (`0.5B–0.6B`), `L1` (`1.5B–1.7B`), `L2` (`3B–4B`), `L3` (`8B` Q4) | `L0` fast sweep; `L1` primary; `L2`/`L3` Q4 capacity tests (§3c) |
+| $M$ (configurations) | $\{1, 4, 8, 16, 32, 64, 100, 128\}$ (`128` on `L0`; up to `64` on `L3`) | $M=1$ single-config baseline; scaling knee $M^\ast$ measured, not assumed |
+| Adapter rank $r_k$ | $\{4, 8, 16, 32\}$ | $r=0$ readout-only / cached-hidden control |
+| Configuration axes | seed-only; structural (`Q,V`/`Q,K,V,O`/`Attn+MLP`, layer bands, norm on/off); prompt/soft-prefix; data-shard (`parts`); multi-axis | seed-only is the mandatory paired control at matched $M$ and FLOPs |
+| Precision / compute | `F16` Tensor Core + `F32` master/reductions (primary); `F32` parity control; `Q4_K`/`INT4` frozen base (`L1–L3`) | **No BF16 / FP8 / NVFP4 on T4 SM 7.5**; `F32` verifies numerical parity |
+| Serving adapters | `FP16`, `INT8/block32`, `INT4/block32`, `INT4/angular`, `codebook` | `FP16` control; radial restore mandatory when normalized |
+| Microbatch / $M$-chunk | `B ∈ {1, 16, 64}`, `T ∈ {128, 512}`, `M_chunk ∈ {16, 32, 64}`, activation checkpointing on/off | Static `14.5 GB` VRAM guard (`U6`) |
+| Tasks | Task A (MMLU/ARC/HellaSwag/TruthfulQA-MC), Task B ($K\in\{4,8\}$ candidate slates), Task C (4-round domain-shift SPU stream) | Disjoint pinned splits (`fit / cal / D_new / id_test / ood_holdout`) |
+| Seeds | `101/202/303` across all `T2-T4` stages | Paired, family-clustered, $\ge 2\,se$ |
+
+**Mandatory T2-T4 comparators.** Single `M=1` configuration at matched base; seed-only
+`M`-member control at matched `M` and activated FLOPs; **single larger `FP16` model at
+matched T4 VRAM bytes** (e.g., `L2 3B–4B FP16` vs `L1 1.5B Q4 + 64×INT4` adapters);
+`T1g-parity` serial/CPU-synced baseline vs `T1g-resident` batched `F16` (`Stage 31`);
+$\lambda=0$ paired diversity control (`Stage 33`); `swap` / `int2` / `int8` / `fp16`
+external-label fidelity ladder (`Stage 34`); frozen $S_\text{prior}$ and $q_\text{dir}$/$q_\text{exact}$
+references (`Stage 35`); uniform, untrained, shuffled-target, and independence-product
+comparators (`Stage 36`).
+
+**Additional T2-T4 metrics.** Peak VRAM bytes (vs `14.5 GB` T4 ceiling), H2D/D2H bytes
+transferred (asserting zero per-step host sync), tokens/sec and wall-clock at batch `1`
+and `64` separating shared-base pass from batched-$[M]$ adapter GEMMs, dynamic loss-scaler
+overflow skips, served adapter bytes, `F16`-vs-`F32` NLL drift, and scaling knee $M^\ast$.
 
 ## 6. Gates and falsifiers, consolidated
 
@@ -4479,6 +5054,40 @@ arms (7b, 7c) are void because their training rows contained no wrong answers.
 - Any T2 claim without a pinned source and a measured T2 run is out of scope. No
   natural-language competence, latent-mode, `100`-is-optimal or "posterior" claim is
   licensed by T1.
+- **GPU & Tier T2-T4 gates (proposed 2026-12-15 / amended 2026-12-15b — none closed yet).**
+  `G-GPU-1`..`G-GPU-5` govern `T1g-parity` across Stages `0–30` (`Device::new_cuda(0)`,
+  $\le 10^{-3}$ NLL/ECE/TV parity, $10^{-6}$ exact canaries, strict `E-GPU-1`/`E-GPU-2`
+  refusals, honest telemetry, CPU reference oracle for integer grids and log replay).
+  `G-GPU-6` requires zero per-step H2D/D2H host sync in active `T1g-resident` and `T2-T4`
+  inner loops. `G-GPU-7` measures the batched-$[M]$ crossover $M_\text{cross}$.
+  `G31a–G31d` gate T4 residency, sub-linear amortized $M$-scaling (`< 6×` `M=1` at `M=64`
+  on `L1`), `F16` Tensor Core throughput ($\ge 2.5\times$ `F32` at $\le 2\times 10^{-3}$
+  $\Delta$NLL), and the `14.5 GB` VRAM ceiling. `G32a–G32d` gate non-interpolating LLM
+  scaling across $M$ and whether multi-axis configuration diversity beats seed-only
+  control. `G33a–G33c` gate GPU-batched elite-buffer repulsion on non-interpolating LLMs.
+  `G34a–G34d` gate Stage 30 external-label fidelity power, 4-bit adapter serving, Q4 base
+  feasibility, and the matched-VRAM-bytes contest against a single larger `FP16` model.
+  `G35a–G35e` gate distillation below T1's `0.011`-nat floor, 4-bit teacher gap resolution,
+  SPU domain-shift adaptation, GPU-batched ES parity, and cached hidden-state replay / P4.
+  `G36a–G36d` gate non-tied LLM preference slates, off-diagonal `UK-XEVAL-SELF` parity,
+  joint $J_k$ coherence, and escalation AUC (withdrawing $w$ from ranking if it trails the
+  independence score).
+- **GPU & T2-T4 falsifiers and stop rules.**
+  - `E-GPU-1` / `E-GPU-2` (missing CUDA or OOM) → immediate refusal with no verdict row;
+    never fall back silently to CPU (`G-GPU-3`).
+  - `G-GPU-6` fails → stop throughput/scaling claims until per-step PCIe sync is removed.
+  - `G31b`/`G31c` fail → record the measured curve verbatim under `G-GPU-4`; do not force a
+    speedup claim.
+  - `G32c` fails → configuration diversity did not outperform seed-only noise at that scale;
+    never substitute a paused member-weighting rule (Invariant 11).
+  - `G33b` or `G33c` fails on non-interpolating LLMs → retire weight/function repulsion at
+    LLM scale rather than tuning $\lambda$.
+  - `G34d` favours the single larger `FP16` model at matched VRAM bytes → declare the single
+    larger model the deployment winner and demote multi-member low-bit serving on T4.
+  - `G35a` stays at or above `0.011` nats → record student capacity as the limit and keep
+    the $M$-member ensemble as the deployment artifact.
+  - `T2-ext` claims (FP16 `8B+`, BF16, FP8/NVFP4) remain out of scope for Colab T4 and
+    require their own pinned hardware run.
 
 ---
 
@@ -4507,6 +5116,21 @@ arms (7b, 7c) are void because their training rows contained no wrong answers.
   choices, `bits`, `block`, `quantizer`, `injection`, `radial_restore`) is part of the
   artifact identity, so a rerun with different provenance cannot present as a replay, and a
   quantized artifact cannot present as its fp32 source.
+- **Colab T4 GPU & `T2-T4` logging rules (proposed 2026-12-15b).**
+  - GPU parity logs write to `logs/pcnl_hap_gates/` with `device=gpu`; `T2-T4` LLM
+    campaign logs write to `logs/pcnl_t4_gates/`.
+  - Every GPU log records a run header containing `nvidia-smi` GPU name, driver version,
+    CUDA version (`12.8`), compute capability (`7.5`), pinned base model ID and SHA-256
+    digest, compute/master/storage dtypes (`F16`/`F32`/`Q4_K`/`INT4`), static VRAM budget,
+    measured peak VRAM bytes, and H2D/D2H transfer byte counts.
+  - Every `LlmConfigMember` configuration tuple $\mathcal{C}_k$ (sites, rank, norm mode,
+    prompt/prefix id, data shard, serving precision, calibrated $T_k$) is hashed into the
+    manifest identity.
+  - Activation checkpointing and `M_chunk` chunking must preserve deterministic per-member
+    RNG seeding and identical gradient accumulation regardless of chunk size.
+  - Because free Colab T4 VMs recycle, `T2-T4` campaigns stream per-row NDJSON and write
+    resumable adapter-only `safetensors` checkpoints after each family / configuration chunk
+    to persistent storage.
 
 ---
 
@@ -4544,8 +5168,19 @@ row |
 | `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n/12-13o/12-13p/12-13q/12-13r/12-13s/12-13t) — 30 tests pass; all `796` rows in `37` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), Stage 24's `g24a`–`g24c` (the rise of `jsd` with the budget is read from the per-budget rows, and the paired error is recomputed for each budget), Stage 25's `g25a`–`g25c` and Stage 26's `g26a`–`g26c` (the void flag must equal the premise's negation, and a void stage carries no scored verdict), Stage 27's `g27a`–`g27c` (the cost ratio is recomputed from the two `bits_per_value` fields, and the paired difference from the per-family rows), Stages 28 and 29's `g28a`–`g29c` (a void gate is unscored exactly when its premise failed, and the swap's sign is read from the stored means), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
 | `tests/quantization_gates.rs` | per-matrix radial invariance (normalized vs standard), the $\rho$ range, the gauge spread, and the grid round-trip | **done** — G3b(a), the $1/\lVert W\rVert$ law and the radial-free property; the $\rho$-range and gauge-spread clauses need a multi-gauge run, which is `adapters::tests` for the *pair* and not for a served artifact |
 
-| `src/device.rs` | one `OnceLock`-backed `stage_device()` / `stage_device_label()` seam for every tensor in the crate; CPU when the `cuda` feature is absent or `AVM_PCNL_DEVICE` is not `gpu`, CUDA device 0 otherwise | **proposed** (2026-12-15) — all 177 `Device::Cpu` sites in `src/`, `examples/` and `tests/` route through it; compile-checked with `--features cuda` in the CUDA 12.8 container; no GPU gate run yet (§3b) |
+| `src/device.rs` | one `OnceLock`-backed `stage_device()` / `stage_device_label()` seam for every tensor in the crate; CPU when the `cuda` feature is absent or `AVM_PCNL_DEVICE` is not `gpu`, CUDA device 0 otherwise | **proposed** (2026-12-15, tightened 2026-12-15b) — all 177 `Device::Cpu` sites in `src/`, `examples/` and `tests/` route through it; compile-checked with `--features cuda` in the CUDA 12.8 container; requires tightening `cuda_if_available(0)` to strict `Device::new_cuda(0)` refusal (`E-GPU-1`, `G-GPU-3`); no GPU gate run yet (§3b) |
 | `pcnl/Cargo.toml` (`[features] cuda`) | `cuda = ["candle-core/cuda", "candle-nn/cuda"]`, default off so every recorded T1 number and CPU test stays byte-identical | **proposed** (2026-12-15) — same commit as `src/device.rs`; the prebuilt Colab bundle carries a build-context copy of this feature, the crate now declares it |
+| `src/gpu_optim.rs` | GPU-resident `F32`-master AdamW + dynamic loss scaling for `F16` mixed precision (`U1`, `U3`), eliminating per-step host `Vec` roundtrips | **proposed** (2026-12-15b) — nothing exists yet (§3b, §3c) |
+| `src/gpu_ensemble.rs` | Stacked `[M, ...]` rank-bucketed batched adapter GEMMs (`U2`), GPU-resident `d_f`/`d_W`/Gram repulsion, elite buffer, activation-checkpointing & `M_chunk` scheduler, and static `14.5 GB` VRAM guard (`U6`) | **proposed** (2026-12-15b) — nothing exists yet (§3b, §3c) |
+| `src/gpu_quant.rs` | GPU block-32/128 INT8/INT4 quantization/dequantization, radial restore, and Q4 base tile dequantization (`U4`), unit-tested to $10^{-6}$ parity against `src/quantize.rs` (`G-GPU-5`) | **proposed** (2026-12-15b) — nothing exists yet (§3b, §3c) |
+| `src/llm_base.rs` | Pinned open-weight LLM loader (`safetensors` FP16 & GGUF Q4_K with SHA-256 verification), single-pass shared frozen base forward, KV-prefix and penultimate hidden-state GPU cache (`U2`, `U4`, `U5`) | **proposed** (2026-12-15b) — nothing exists yet (§3c) |
+| `src/llm_config.rs` | `LlmConfigMember` configuration tuple $\mathcal{C}_k$ (structural sites/rank, prompt/soft-prefix, data-shard, serving precision, temperature), manifest hashing, and resumable `safetensors` checkpointing (`U7`) | **proposed** (2026-12-15b) — nothing exists yet (§3c) |
+| `examples/t4_bench.rs` | Stage 31 driver: `T1g-parity` vs `T1g-resident`, `F16` vs `F32` throughput/parity, and `L0–L3` batched-$[M]$ VRAM/latency sweep | **proposed** (2026-12-15b) — nothing exists yet (Stage 31) |
+| `examples/t4_llm_ensemble.rs` | Stages 32–34 driver: LLM configuration scaling (`M=1..128`), GPU diversity repulsion, 4-bit serving & Stage 30 external ladder, and matched-VRAM-bytes contest | **proposed** (2026-12-15b) — nothing exists yet (Stages 32–34) |
+| `examples/t4_llm_update.rs` | Stage 35 driver: GPU transfer-pool distillation ($S_\text{prior}$), Task C 4-round domain-shift SPU ($S_\text{post}$), GPU-batched ES, cached hidden-state replay, and P4 order | **proposed** (2026-12-15b) — nothing exists yet (Stage 35) |
+| `examples/t4_llm_xeval.rs` | Stage 36 driver: multi-configuration LLM preference slates, GPU `PairMask` (`UK-XEVAL-SELF`), and joint escalation gate $J_k$ | **proposed** (2026-12-15b) — nothing exists yet (Stage 36) |
+| `tests/gpu_parity.rs` | Unit/integration checks for `G-GPU-1..7`: strict `E-GPU-1` refusal, `F16`/`F32` parity, `src/gpu_quant.rs` vs `src/quantize.rs` parity, zero per-step H2D/D2H sync assertion, and batched-vs-serial adapter equivalence | **proposed** (2026-12-15b) — nothing exists yet (§3b, §3c) |
+| `australVM/colab/gpu-build/` (updated) | CUDA `12.8.1` (`CUDA_COMPUTE_CAP=75`, SM 7.5) Colab tarball build updated to include the `T1g-resident` & `T2-T4` binaries and Task A/B/C dataset + checkpoint prefetch helper | **proposed** (2026-12-15b) — base `12.8.1` container already exists; `T2-T4` binary entries pending implementation |
 
 ---
 
@@ -4596,8 +5231,10 @@ until then.
 ## 10. Open questions this plan deliberately does not answer
 
 1. Whether a *single* shared adapter site is enough at larger widths; Stage 0 measures
-   capacity, it does not search sites.
+   capacity, it does not search sites. *(LLM-scale counterpart across `Q,V` / `Q,K,V,O` /
+   `Attn+MLP` sites and layer bands is tested in Stage 32, §3c.)*
 2. Whether function-space diversity survives model scale; T1 answers the proxy only.
+   *(Tested at `0.5B–4B` LLM scale on non-interpolating Task A benchmarks in Stages 32–33.)*
 3. Whether a distilled student can ever carry member-posterior information; P4 measures
    the gap, it does not close it.
 4. Whether the sequential update should run on members and then distill; both orders are
@@ -4621,7 +5258,8 @@ until then.
    `0.001` nats above uniform, so the arm has almost nothing to lose, and the accuracy gate
    is vacuous (both cells `1.0000` on the fit rows). The learned codebook therefore stays a
    storage option with an **unmeasured** serving cost below `3×10^{-4}` nats, not a
-   recommendation.
+   recommendation. *(LLM-scale serving comparison across block INT4, angular, learned
+   codebook, and Stage 30's external fidelity ladder is tested in Stage 34.)*
 7. Whether 4-bit member quantization preserves the *distilled* student's information (the
    $\mathrm{jsd}_\text{teacher}$ gap). Stage 2b measures member-level TV and served
    fidelity; the student-side information question stays open. **Answered for the served
@@ -4650,7 +5288,9 @@ until then.
    `0.8944`/`0.9000`), so the declared student family has a floor near `0.01` nats, `170×` the
    gap. The comparison therefore cannot reach the gap's scale with any student in this
    family, whatever the objective or budget, and item 7 stays **bounded** at
-   `≈3.5×10^{-3}` — now for a measured reason, not a suspicion.
+   `≈3.5×10^{-3}` — now for a measured reason, not a suspicion. *(Tested with rank-$r_s$
+   adapter student capacity and `N_transfer ∈ {4096, 16384}` GPU transfer pools on `L1` in
+   Stage 35.)*
 8. Whether any weighting of members — by fit, entropy, or in logit space — would beat
    the equal-weight probability mean. Deliberately not answered: those schemes are
    paused (2026-12-11d), and this plan neither runs them nor claims the negative.
@@ -4690,7 +5330,8 @@ until then.
    fits agree on every fit row, so the cell trains nothing (`b=1` exactly, `G19c` void).
    The condition is therefore **disagreement**, not weakness: a strong ensemble whose
    members miss different rows (Stage 17's split) keeps a gain, and one whose members
-   agree everywhere cannot have one.
+   agree everywhere cannot have one. *(Tested across disagreeing LLM configurations on
+   Task B candidate slates in Stage 36.)*
 10. Whether $J_k$ is accurate enough to drive a decision rule. **Answered
     (2026-12-12v): yes for ranking, no for its dependence weight.** At threshold `0.9`,
     `78.9%` of sets are answered without review at a `1.06%` failure rate, against `43.5%`
@@ -4736,3 +5377,10 @@ until then.
     at all: three independently seeded full fits agree on every fit row (`b=1` exactly,
     `G19c` void). A feature predicts another member's favourite only where the members
     disagree — that is the whole condition, and strength matters only through it.
+    *(Tested on multi-candidate LLM slates in Stage 36, where configurations disagree
+    naturally.)*
+14. **Proposed (2026-12-15b):** Whether heterogeneous multi-base LLM ensembles (combining
+    distinct open-weight base scales/families via co-residency or sequential staging)
+    outperform homogeneous-base multi-configuration ensembles (`Stage 32`) at matched
+    Colab T4 VRAM and compute. Declared as the §3c extension arm, unrun until Stages
+    31–36 close.
