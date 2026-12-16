@@ -10,16 +10,17 @@
 //! The fragment is closed and small, and every construct outside it is
 //! refused with its own message rather than dropped:
 //!
-//!   • `fn NAME(x: i64, ...) -> i64 { ... }` or `-> (i64, i64)`, with an
-//!     optional leading `pub`. A parameter of any other type is refused, and
-//!     so is a return type other than `i64` or `(i64, i64)` (the type is
-//!     shown, as the MIR reader shows it). One parameter may be `&mut i64`:
+//!   • `fn NAME(x: i64, ...) -> i64 { ... }`, `-> bool`, or `-> (i64, i64)`,
+//!     with an optional leading `pub`. Parameters may be `i64` or `bool`, and
+//!     a parameter of any other type is refused, as is a return type other
+//!     than `i64`, `bool` or `(i64, i64)` (the type is shown, as the MIR
+//!     reader shows it). One parameter may be `&mut i64`:
 //!     it is lowered as `i64` and returned as the first half of the pair
 //!     `(i64, i64)`, with the Rust return as the second — M2's convention for
 //!     `&mut T`. `*x` reads it and `*x = EXPR;` rebinds it at the top level of
 //!     the body (not inside an `if` arm, where the write would not thread out);
-//!   • statement lists of `let NAME: i64 = EXPR;` (or `let NAME = EXPR;`)
-//!     ending in a tail expression or `return EXPR;`;
+//!   • statement lists of `let NAME: i64 = EXPR;` (or `bool`, or no
+//!     annotation) ending in a tail expression or `return EXPR;`;
 //!   • `+ - *` as `Add64`/`Sub64`/`Mul64` and `< <= > >= ==` as the matching
 //!     `PrimOp`; `!=` is `Not(Eq64(a, b))` in the encoding the Austral parser
 //!     uses for `not` (a second `Bool(false)` operand, which the reducer
@@ -99,9 +100,9 @@ pub fn lower_rust_function(src: &str) -> Result<(String, CoreIR), String> {
                     ));
                 }
                 mut_param = Some(id.clone());
-            } else if ty != "i64" {
+            } else if ty != "i64" && ty != "bool" {
                 return Err(format!(
-                    "parameter `{}` has type `{}`; the fragment requires `i64`",
+                    "parameter `{}` has type `{}`; the fragment requires `i64` or `bool`",
                     id, ty
                 ));
             }
@@ -131,9 +132,9 @@ pub fn lower_rust_function(src: &str) -> Result<(String, CoreIR), String> {
                 result
             ));
         }
-    } else if result != "i64" && result != "(i64, i64)" {
+    } else if result != "i64" && result != "bool" && result != "(i64, i64)" {
         return Err(format!(
-            "returns {}; the fragment is `i64` or the returned pair `(i64, i64)`",
+            "returns {}; the fragment is `i64`, `bool` or the returned pair `(i64, i64)`",
             result
         ));
     }
@@ -1015,9 +1016,9 @@ impl<'a> Parser<'a> {
                     self.bump();
                     self.skip_ws();
                     let ty = self.parse_type_word()?;
-                    if ty != "i64" {
+                    if ty != "i64" && ty != "bool" {
                         return Err(format!(
-                            "binding `{}` has type `{}`; the fragment binds `i64`",
+                            "binding `{}` has type `{}`; the fragment binds `i64` or `bool`",
                             id, ty
                         ));
                     }
@@ -1346,6 +1347,18 @@ mod tests {
     }
 
     #[test]
+    fn bool_parameters_and_a_bool_return_match_the_austral_term() {
+        let (_, term) = lower(
+            "pub fn pick(flag: bool, x: i64, y: i64) -> bool { if flag { x > 0 } else { y < 0 } }",
+        );
+        let (_, austral) = parse_austral_function(
+            "function pick(flag: Bool, x: Int64, y: Int64): Bool is return (if flag then x > 0 else y < 0); end;",
+        )
+        .expect("Austral reference parses");
+        assert_eq!(term, austral);
+    }
+
+    #[test]
     fn if_arms_may_return_and_a_let_is_a_binding() {
         let (_, term) = lower(
             "fn choose(n: i64) -> i64 { let k: i64 = 2; if n < k { return 1; } else { return 2; } }",
@@ -1456,7 +1469,7 @@ mod tests {
         assert!(refused("fn f(x: i64) -> i64 { while x < 2 { x = x + 1; } x }").contains("while"));
         assert!(refused("fn f(x: i64) -> i64 { match x { _ => 1 } }").contains("match"));
         assert!(refused("fn f(x: i64) -> i64 { g(x) }").contains("call"));
-        assert!(refused("fn f(x: i64, y: bool) -> i64 { x }").contains("bool"));
+        assert!(refused("fn f(x: i64, y: u8) -> i64 { x }").contains("u8"));
         assert!(refused("fn f(x: i64) -> i64 { let mut y: i64 = 1; y }").contains("mut"));
         assert!(
             refused("fn f(x: i64) -> i64 { if x < 2 { 1 } else if x < 3 { 2 } else { 3 } }")
