@@ -51,12 +51,12 @@
 //!     `39999/40000` ceiling (the variance floor stays the binding low end).
 
 use fock_sirk::joint_sirk::{
-    JointKrylovMethod, JointSirkOptions, JointSirkResult, hashimoto_unitary_shifts,
-    joint_inner_product, solve_joint_sirk,
+    JointKrylovMethod, JointSirkOptions, JointSirkResult, evolve_restarted_joint,
+    hashimoto_unitary_shifts, joint_inner_product, solve_joint_sirk,
 };
 use fock_sirk::sm_defect::{
     AmplitudeBound, AmplitudeIntervalTerms, DefectTerms, amplitude_interval_terms, amplitude_terms,
-    defect_terms, reduced_growth,
+    defect_terms, phi4_dyadic_certificate_json, reduced_growth,
 };
 use fock_sirk::{Certificate, GapCertificate, emit_gap_certificate_ndjson};
 use nalgebra::{DMatrix, DVector};
@@ -2663,4 +2663,311 @@ fn completed_quartic_gram_restores_positivity_at_the_chain() {
             completed_form.re, diagonal_form.re, bare_form.re
         );
     }
+}
+
+/// Real-shift Euclidean contraction `‖e^{-τ H_win} ψ‖ ≤ e^{-τ gap} ‖ψ‖` on both
+/// the even (`gap = 7/64`) and odd (`gap = 39/64`) continuous-momentum parity windows.
+#[test]
+fn euclidean_semigroup_real_shift_contraction_and_gap_ceiling() {
+    let model = ScalarMomCont::unit();
+    let h = model.hamiltonian();
+    let even_win = WindowOperator::build(&h, &ScalarMomCont::window_labels_of_parity(6, 0));
+    let odd_win = WindowOperator::build(&h, &ScalarMomCont::window_labels_of_parity(6, 1));
+    let even_seed = seed(&model, &vacuum_support());
+    let odd_seed = seed(&model, &[([1, 0, 0, 0], 1.0)]);
+    let even_j = even_win.seed_index(&even_seed);
+    let odd_j = odd_win.seed_index(&odd_seed);
+
+    let mut prev_even = 1.0_f64;
+    let mut prev_odd = 1.0_f64;
+    for &tau in &[0.1_f64, 0.5, 1.0] {
+        let even_col = (even_win.matrix.clone() * C::new(-tau, 0.0))
+            .exp()
+            .column(even_j)
+            .into_owned();
+        let odd_col = (odd_win.matrix.clone() * C::new(-tau, 0.0))
+            .exp()
+            .column(odd_j)
+            .into_owned();
+        let norm_even = even_col.norm();
+        let norm_odd = odd_col.norm();
+        let ceil_even = (-tau * (7.0 / 64.0)).exp();
+        let ceil_odd = (-tau * (39.0 / 64.0)).exp();
+        assert!(
+            norm_even <= ceil_even + 1e-12 && norm_even < prev_even,
+            "even Euclidean semigroup contraction failed at tau={tau}: {norm_even} vs {ceil_even}"
+        );
+        assert!(
+            norm_odd <= ceil_odd + 1e-12 && norm_odd < prev_odd && norm_odd < norm_even,
+            "odd Euclidean semigroup contraction failed at tau={tau}: {norm_odd} vs {ceil_odd}"
+        );
+        prev_even = norm_even;
+        prev_odd = norm_odd;
+    }
+}
+
+/// Multi-step restarted Hashimoto–SIRK chaining (`evolve_restarted_joint`) tracks the
+/// exact window evolution within the accumulated per-restart defect charges
+/// (`restarted_duhamel_state_error_bound`).
+#[test]
+fn restarted_hashimoto_sirk_chaining_on_phi4_window() {
+    let model = ScalarMomCont::unit();
+    let h = model.hamiltonian();
+    let window = ScalarMomCont::window_labels(4);
+    let initial = seed(&model, &vacuum_support());
+    let total_time = 0.04;
+    let steps = 4usize;
+    let step_time = total_time / steps as f64;
+    let shifts = physical_shifts(step_time, 10.0, 3.0, 2);
+
+    let evo = evolve_restarted_joint(
+        &h,
+        &initial,
+        total_time,
+        steps,
+        &shifts,
+        &options(window.clone(), shift_invert()),
+    )
+    .expect("restarted joint SIRK evolution");
+
+    assert_eq!(evo.defect_certificates.len(), steps);
+    assert_eq!(evo.norms.len(), steps + 1);
+    assert!(
+        evo.orthogonality_defects.iter().all(|&d| d < 1e-10),
+        "reorthogonalized Krylov bases must stay orthonormal: {:?}",
+        evo.orthogonality_defects
+    );
+    assert!(
+        evo.norms.iter().all(|&n| n > 0.99 && n <= 1.0 + 1e-10)
+            && evo.norms.windows(2).all(|w| w[1] <= w[0] + 1e-12),
+        "restarted Hashimoto contraction must stay positive and non-expansive: {:?}",
+        evo.norms
+    );
+
+    let win_op = WindowOperator::build(&h, &window);
+    let j = win_op.seed_index(&initial);
+    let exact_col = (win_op.matrix.clone() * C::new(0.0, -total_time))
+        .exp()
+        .column(j)
+        .into_owned();
+    let exact_vec: NestedVector = win_op
+        .index
+        .iter()
+        .map(|(lbl, &row)| (lbl.clone(), exact_col[row]))
+        .filter(|(_, amp)| amp.norm() > 0.0)
+        .collect();
+    let p_exact = exact_col[j].norm_sqr();
+    let p_restarted = joint_inner_product(&initial, &evo.state).norm_sqr();
+    let mut diff_vec = exact_vec.clone();
+    for (lbl, amp) in &evo.state {
+        *diff_vec.entry(lbl.clone()).or_default() -= *amp;
+    }
+    let state_err_sq: f64 = diff_vec.values().map(|z| z.norm_sqr()).sum();
+    let state_err = state_err_sq.sqrt();
+    let total_step_bound: f64 = evo
+        .defect_certificates
+        .iter()
+        .map(|c| c.state_weighted_bound)
+        .sum();
+    assert!(
+        state_err <= total_step_bound + 1e-12,
+        "restarted state error {state_err:e} exceeded accumulated defect ceiling {total_step_bound:e}"
+    );
+    let prob_err = (p_exact - p_restarted).abs();
+    assert!(
+        prob_err <= 2.0 * total_step_bound + total_step_bound * total_step_bound + 1e-12,
+        "restarted return probability error {prob_err:e} exceeded bound from {total_step_bound:e}"
+    );
+}
+
+/// Cutoff tail decay in `docs/fixtures/phi4_momentum_sirk_sweep.json` shrinks
+/// monotonically across `C = 4 .. 44`, matches live recomputations at `C = 4, 8`,
+/// and yields a Duhamel tail ceiling `2 t · tail(C) + (t · tail(C))²` dominating
+/// the return-probability variation relative to `C = 44`.
+#[test]
+fn empirical_window_cutoff_tail_decay_matches_sweep_fixture() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../docs/fixtures/phi4_momentum_sirk_sweep.json"
+    );
+    let text = std::fs::read_to_string(path).expect("sweep fixture");
+    let record: serde_json::Value = serde_json::from_str(&text).expect("sweep JSON");
+    let tail_cells = record["cutoff_sweep"]["tail_sweep_fixed_rank_2"]
+        .as_array()
+        .expect("tail_sweep_fixed_rank_2");
+    let contrast_cells = record["cutoff_sweep"]["method_contrast_fixed_rank_4"]
+        .as_array()
+        .expect("method_contrast_fixed_rank_4");
+    assert_eq!(tail_cells.len(), 17);
+    assert_eq!(contrast_cells.len(), 17);
+
+    let tails: Vec<f64> = tail_cells
+        .iter()
+        .map(|c| c["window_tail_norm_max"].as_f64().unwrap())
+        .collect();
+    assert!(
+        tails.windows(2).all(|w| w[1] < w[0]),
+        "window tail norms must decay strictly with cutoff: {tails:?}"
+    );
+
+    let t = 0.05_f64;
+    let model = ScalarMomCont::unit();
+    let h = model.hamiltonian();
+    let initial = seed(&model, &vacuum_support());
+    let shifts = physical_shifts(t, 8.0, 3.0, 2);
+    for (idx, cutoff) in [(0usize, 4u32), (1usize, 8u32)] {
+        let live = solve(
+            &h,
+            &initial,
+            &shifts,
+            ScalarMomCont::window_labels(cutoff),
+            shift_invert(),
+        );
+        let live_tail = live
+            .projected_action_tail_norms
+            .iter()
+            .copied()
+            .fold(0.0_f64, f64::max);
+        assert_close(
+            live_tail,
+            tails[idx],
+            1e-10,
+            &format!("live C={cutoff} tail matches sweep fixture"),
+        );
+    }
+
+    let p_ref = contrast_cells
+        .last()
+        .unwrap()["return_probability_window_exact"]
+        .as_f64()
+        .unwrap();
+    for (idx, cell) in contrast_cells.iter().enumerate() {
+        let p_c = cell["return_probability_window_exact"].as_f64().unwrap();
+        let eta = t * tails[idx];
+        let duhamel_ceil = 2.0 * eta + eta * eta;
+        assert!(
+            (p_c - p_ref).abs() <= duhamel_ceil,
+            "at idx={idx}, |P(C)-P(44)| = {:e} exceeded Duhamel ceiling {duhamel_ceil:e}",
+            (p_c - p_ref).abs()
+        );
+    }
+}
+
+/// Bit-exact IEEE-754 dyadic-rational certificate export via
+/// `sm_defect::phi4_dyadic_certificate_json` round-trips every exported matrix/vector
+/// entry to identical IEEE-754 bits and records consistent `2^K` denominator powers.
+#[test]
+fn dyadic_rational_certificate_export_round_trip() {
+    let t = 0.01_f64;
+    let model = ScalarMomCont::unit();
+    let h = model.hamiltonian();
+    let initial = seed(&model, &vacuum_support());
+    let result = solve(
+        &h,
+        &initial,
+        &[C::new(0.0, 10.0), C::new(0.0, 5.0)],
+        ScalarMomCont::window_labels(2),
+        shift_invert(),
+    );
+    let mut label_set: BTreeSet<JointOuterBasis> = BTreeSet::new();
+    for vec in result
+        .orthonormal_basis
+        .iter()
+        .chain(result.orthonormal_images.iter())
+    {
+        for k in vec.keys() {
+            label_set.insert(k.clone());
+        }
+    }
+    let labels: Vec<JointOuterBasis> = label_set.into_iter().collect();
+    let n_rows = labels.len();
+    let r = result.orthonormal_basis.len();
+    let mut v_mat = DMatrix::<C>::zeros(n_rows, r);
+    let mut hv_mat = DMatrix::<C>::zeros(n_rows, r);
+    for (col, (b_vec, i_vec)) in result
+        .orthonormal_basis
+        .iter()
+        .zip(result.orthonormal_images.iter())
+        .enumerate()
+    {
+        for (row, lbl) in labels.iter().enumerate() {
+            if let Some(&val) = b_vec.get(lbl) {
+                v_mat[(row, col)] = val;
+            }
+            if let Some(&val) = i_vec.get(lbl) {
+                hv_mat[(row, col)] = val;
+            }
+        }
+    }
+    let c_vec = DVector::<C>::from_iterator(
+        r,
+        result
+            .orthonormal_basis
+            .iter()
+            .map(|b| joint_inner_product(b, &initial)),
+    );
+    let coeffs = result.time_evolve(t).expect("finite time");
+    let state = result.reconstruct(&coeffs).expect("reconstruct");
+    let amp = joint_inner_product(&initial, &state);
+    let live = amplitude_interval_terms(
+        &result.orthonormal_basis,
+        &result.orthonormal_images,
+        &result.function_generator,
+        &initial,
+        t,
+        &result.shift_solve_error_bounds,
+        result.neumann_shift_margin,
+    );
+    let margin = result.neumann_shift_margin.max(1e-16);
+    let payload = phi4_dyadic_certificate_json(
+        &v_mat,
+        &hv_mat,
+        &result.function_generator,
+        &c_vec,
+        margin,
+        amp.re,
+        amp.im,
+        live.amplitude_bound.hi,
+    )
+    .expect("dyadic certificate export");
+
+    assert_eq!(payload["schema"], "phi4-dyadic-crt-certificate/v1");
+    let check_scalar = |obj: &serde_json::Value, orig: f64, label: &str| {
+        let m = obj["mantissa"].as_i64().expect("mantissa");
+        let e = obj["exp"].as_i64().expect("exp") as i32;
+        let den_pow2 = obj["den_pow2"].as_u64().expect("den_pow2") as u32;
+        let expected_pow = if m == 0 || e >= 0 { 0 } else { (-e) as u32 };
+        assert_eq!(den_pow2, expected_pow, "{label} den_pow2 mismatch");
+        let recon = if m == 0 {
+            0.0
+        } else {
+            (m as f64) * 2.0_f64.powi(e)
+        };
+        assert_eq!(recon.to_bits(), orig.to_bits(), "{label} bit-exact mismatch");
+    };
+    let check_matrix = |arr: &serde_json::Value, mat: &DMatrix<C>, name: &str| {
+        let rows = arr.as_array().expect("rows array");
+        assert_eq!(rows.len(), mat.nrows());
+        for (i, row) in rows.iter().enumerate() {
+            let cols = row.as_array().expect("cols array");
+            assert_eq!(cols.len(), mat.ncols());
+            for (j, entry) in cols.iter().enumerate() {
+                check_scalar(&entry["re"], mat[(i, j)].re, &format!("{name}[{i},{j}].re"));
+                check_scalar(&entry["im"], mat[(i, j)].im, &format!("{name}[{i},{j}].im"));
+            }
+        }
+    };
+    check_matrix(&payload["basis_V"], &v_mat, "basis_V");
+    check_matrix(&payload["action_HV"], &hv_mat, "action_HV");
+    check_matrix(&payload["generator_G"], &result.function_generator, "generator_G");
+    let c_arr = payload["seed_c"].as_array().expect("seed_c");
+    assert_eq!(c_arr.len(), r);
+    for (i, entry) in c_arr.iter().enumerate() {
+        check_scalar(&entry["re"], c_vec[i].re, &format!("seed_c[{i}].re"));
+        check_scalar(&entry["im"], c_vec[i].im, &format!("seed_c[{i}].im"));
+    }
+    check_scalar(&payload["amplitude"]["re"], amp.re, "amplitude.re");
+    check_scalar(&payload["amplitude"]["im"], amp.im, "amplitude.im");
+    check_scalar(&payload["neumann_shift_margin"], margin, "neumann_shift_margin");
+    check_scalar(&payload["duhamel_bound"], live.amplitude_bound.hi, "duhamel_bound");
 }

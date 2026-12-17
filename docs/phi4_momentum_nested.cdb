@@ -450,23 +450,27 @@ def amp_ceil(value, den=10**10):
     return sp.Rational(sp.ceiling(sp.N(value, 50)*den), den)
 
 
+def amp_floor(value, den=10**10):
+    return sp.Rational(sp.floor(sp.N(value, 50)*den), den)
+
+
 def amp_abs_ceil(expr):
     return amp_ceil(sp.sqrt(sp.N(sp.re(expr)**2 + sp.im(expr)**2, 60)))
 
 
-# Signed overlap: int_0^t <V e^{(t-s)G}c, D e^{sG}c> ds, coefficient-wise.
+# Signed overlap: int_0^t <conj(V e^{(t-s)G}c), D e^{sG}c> ds, coefficient-wise.
 amp_S = sp.zeros(1, 1)
 for amp_j in range(amp_degree):
     for amp_i in range(amp_degree):
         amp_S += (amp_t**(amp_j+amp_i+1)/(amp_j+amp_i+1)) * (
-            amp_c.H*amp_shift[amp_j].H*Vfull.H*gram11*D*amp_tay[amp_i]*amp_c)
+            amp_c.T*amp_shift[amp_j].T*Vfull.T*gram11*D*amp_tay[amp_i]*amp_c)
 amp_S = sp.simplify(amp_S[0])
 # The unsigned predecessor: sqrt(t int_0^t |<u,r>|^2 ds), the Cauchy-Schwarz
 # route the signed overlap replaced (VERIFY_PHI4_MOMENTUM.md section 8.3).
 amp_poly = [sp.zeros(1, 1) for _ in range(2*amp_degree-1)]
 for amp_j in range(amp_degree):
     for amp_i in range(amp_degree):
-        amp_poly[amp_j+amp_i] += (amp_c.H*amp_shift[amp_j].H*Vfull.H*gram11
+        amp_poly[amp_j+amp_i] += (amp_c.T*amp_shift[amp_j].T*Vfull.T*gram11
                                   * D*amp_tay[amp_i]*amp_c)
 amp_sq = [sp.Integer(0)]*(2*len(amp_poly)-1)
 for amp_a in range(len(amp_poly)):
@@ -518,7 +522,7 @@ print("PHI4_MOM_CHECK|amplitude-charge-below-state-norm-charge|0")
 print("CHECK amplitude-charge-below-state-norm-charge (0 = ok): 0")
 # Two-sided interval for the full-action return probability, against the
 # section-5 interval: the CEILING tightens, the variance floor does not move.
-amp_lo = amp_ceil((amp_A_mod - amp_charge)**2)
+amp_lo = amp_floor((amp_A_mod - amp_charge)**2)
 amp_hi = amp_ceil((amp_A_mod + amp_charge)**2)
 assert amp_hi < sp.Rational(39999, 40000) and amp_hi < 1
 assert amp_lo < sp.Rational(319447, 320000)
@@ -799,3 +803,82 @@ fixture = {
               "cross_particle_defect": "dGamma(B)^2-dGamma(B^2)=c^2 N(N-1)"},
 }
 print("PHI4_MOM_FIXTURE|" + json.dumps(fixture, sort_keys=True))
+
+# ---------------------------------------------------------------------------
+# 8b. Additional U5 symbolic checks (R5.1, R5.2, R5.4).
+# ---------------------------------------------------------------------------
+k2_mom, alpha_odd = sp.symbols("k2_mom alpha_odd", positive=True, real=True)
+
+# R5.1: combined momentum+wall completion across low-k and high-k single-well regimes.
+combined_low = (k2_mom * x**2 / 2 + lam * (x**2 - v**2)**2 / 4) - (
+    (lam / 4) * (x**2 - (v**2 - k2_mom / lam))**2 + k2_mom * v**2 / 2 - k2_mom**2 / (4 * lam)
+)
+check("combined-momentum-wall-low-k", combined_low)
+
+combined_general = (k2_mom * x**2 / 2 + lam * (x**2 - v**2)**2 / 4) - (
+    (alpha**2 / 2) * x**2
+    + (lam / 4) * (x**2 - (v**2 + (alpha**2 - k2_mom) / lam))**2
+    + lam * v**4 / 4
+    - (lam / 4) * (v**2 + (alpha**2 - k2_mom) / lam)**2
+)
+check("combined-momentum-wall-general-alpha", combined_general)
+
+high_k_centre = sp.simplify(v**2 + (alpha**2 - k2_mom) / lam).subs(alpha, sp.sqrt(k2_mom - lam * v**2))
+check("combined-momentum-wall-high-k-centre-zero", high_k_centre)
+high_k_floor = sp.simplify(
+    alpha / 2 + lam * v**4 / 4 - (lam / 4) * (v**2 + (alpha**2 - k2_mom) / lam)**2
+).subs(alpha, sp.sqrt(k2_mom - lam * v**2))
+check("combined-momentum-wall-single-well-floor", high_k_floor - (sp.sqrt(k2_mom - lam * v**2) / 2 + lam * v**4 / 4))
+distinguish(
+    "drop-constant-in-single-well-floor",
+    high_k_floor,
+    sp.sqrt(k2_mom - lam * v**2) / 2,
+    {k2_mom: 5, lam: 1, v: 1},
+)
+
+# R5.2: odd-parity 3*alpha/2 oscillator expectation, 39/64 unit floor, and odd seed moments.
+psi_odd_gauss = x * sp.exp(-alpha_odd * x**2 / 2)
+odd_num = sp.integrate((sp.diff(psi_odd_gauss, x)**2 + alpha_odd**2 * x**2 * psi_odd_gauss**2) / 2, (x, -sp.oo, sp.oo))
+odd_den = sp.integrate(psi_odd_gauss**2, (x, -sp.oo, sp.oo))
+check("odd-harmonic-3alpha-over-2", odd_num / odd_den - 3 * alpha_odd / 2)
+
+odd_unit_floor = sp.Rational(39, 32) * alpha
+check(
+    "odd-unit-floor-39-64",
+    (sp.Rational(3, 2) * alpha - alpha**2 * v**2 / 2 - alpha**4 / (4 * lam) - sp.Rational(39, 32) * alpha).subs(
+        {alpha: sp.Rational(1, 2), lam: 1, v: 1}
+    ),
+)
+check("odd-general-floor-gap-eval-unit", odd_unit_floor.subs(alpha, sp.Rational(1, 2)) - sp.Rational(39, 64))
+
+odd_seed = He(1, x)
+act_odd_seed = act(odd_seed)
+odd_mean = gauss_expect(odd_seed * act_odd_seed)
+odd_var = sp.simplify(gauss_expect(act_odd_seed * act_odd_seed) - odd_mean**2)
+check("odd-seed-mean-59-8", odd_mean - sp.Rational(59, 8))
+check("odd-seed-var-3147-32", odd_var - sp.Rational(3147, 32))
+
+# R5.4: 2-particle dGamma(h) vs dGamma(h^2) on |psi, psi> through O(t^2).
+mu1, sig1, h1_env, t_two = sp.symbols("mu1 sig1 h1_env t_two", real=True)
+H1_two = sp.Matrix([[mu1, sig1], [sig1, h1_env]])
+I2_two = sp.eye(2)
+# Full 4x4 2-particle lift dGamma(h) = h \otimes I + I \otimes h on C^2 \otimes C^2
+dG_two = sp.kronecker_product(H1_two, I2_two) + sp.kronecker_product(I2_two, H1_two)
+dG_sq_two = sp.kronecker_product(H1_two * H1_two, I2_two) + sp.kronecker_product(I2_two, H1_two * H1_two)
+seed_1 = sp.Matrix([1, 0])
+seed_2 = sp.kronecker_product(seed_1, seed_1)
+flow_1 = (I2_two - sp.I * t_two * H1_two - sp.Rational(1, 2) * t_two**2 * (H1_two * H1_two)) * seed_1
+prod_flow_2 = sp.kronecker_product(flow_1, flow_1)
+dgamma_flow_2 = (sp.eye(4) - sp.I * t_two * dG_two - sp.Rational(1, 2) * t_two**2 * (dG_two * dG_two)) * seed_2
+# Check agreement up through O(t^2)
+diff_o2 = sp.Matrix([sp.series(prod_flow_2[idx] - dgamma_flow_2[idx], t_two, 0, 3).removeO() for idx in range(4)])
+check("two-particle-dgamma-second-order", diff_o2)
+wrong_flow_2 = (sp.eye(4) - sp.I * t_two * dG_two - sp.Rational(1, 2) * t_two**2 * dG_sq_two) * seed_2
+diff_wrong_o2 = sp.Matrix([sp.series(prod_flow_2[idx] - wrong_flow_2[idx], t_two, 0, 3).removeO() for idx in range(4)])
+# The cross-particle term -t^2 (h|psi> \otimes h|psi>) makes the coeff of t^2 nonzero:
+distinguish(
+    "dgamma-h-sq-vs-dgamma-sq",
+    dgamma_flow_2[0],
+    wrong_flow_2[0],
+    {mu1: 2, sig1: 1, h1_env: 3, t_two: 1},
+)
