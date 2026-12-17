@@ -3095,6 +3095,93 @@ fn stage_49_tv_census_verdicts_replay() {
     assert_eq!(compare, 3, "{name}: all three band seeds compared");
 }
 
+#[test]
+fn stage_50_tv_census_off_verdicts_replay() {
+    // Stage 50 repeats Stage 49's TV check on the four site logs outside the deployed arm.
+    // It re-derives the gates from the 8 cell rows: 3 void (Stage 33), 5 scored (Stages 34, 41).
+    // G50a-G50c pass; G50d fails because the declared power count counted family rows as cells.
+    let name = "stage50_tv_census_off.ndjson";
+    let all = rows(name);
+    let cells: Vec<&Value> = all.iter().filter(|r| kind(r) == "TV_OFF_ROW").collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "TV_OFF_VERDICT")
+        .collect();
+    assert_eq!(cells.len(), 8, "{name}: eight cell rows");
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict");
+    let v = verdicts[0].clone();
+    assert_eq!(num(&v, "stage"), 50.0, "{name}: stage number");
+    assert_eq!(num(&v, "logs"), 4.0, "{name}: the declared log list");
+    assert_eq!(num(&v, "cells"), 5.0, "{name}: five scored cells");
+    assert_eq!(num(&v, "rows"), 8.0, "{name}: eight rows");
+    assert!(
+        v["dropped"].as_array().unwrap().is_empty(),
+        "{name}: nothing dropped"
+    );
+
+    let mut scored = 0usize;
+    let mut void_cells = 0usize;
+    let mut scored_by_stage: std::collections::BTreeMap<u64, usize> = Default::default();
+    let mut min_site1 = f64::INFINITY;
+    let mut min_full = f64::INFINITY;
+    for r in &cells {
+        let site1 = r["site1_tv"].as_array().expect("site1_tv");
+        let full = r["full_tv"].as_array().expect("full_tv");
+        let readout = r["readout_tv"].as_array().expect("readout_tv");
+        assert_eq!((site1.len(), full.len(), readout.len()), (3, 3, 3));
+        let mean = |arr: &Vec<Value>| -> f64 {
+            arr.iter().map(|x| x.as_f64().unwrap()).sum::<f64>() / 3.0
+        };
+        short_close(name, "site1_mean", num(r, "site1_mean"), mean(site1));
+        short_close(name, "full_mean", num(r, "full_mean"), mean(full));
+        short_close(name, "readout_mean", num(r, "readout_mean"), mean(readout));
+        let mut above = 0u64;
+        for i in 0..3 {
+            let a = site1[i].as_f64().unwrap();
+            let b = full[i].as_f64().unwrap();
+            if a >= b {
+                above += 1;
+            }
+            assert_eq!(
+                readout[i].as_f64().unwrap(),
+                0.0,
+                "{name}: the readout control has zero TV"
+            );
+        }
+        assert_eq!(num(r, "site1_above_full_families"), above as f64);
+        if boolean(r, "void") {
+            void_cells += 1;
+            assert_eq!(num(r, "base_fit_acc"), 1.0, "{name}: void means base acc 1.0");
+            assert_eq!(r["source_stage"].as_u64(), Some(33), "{name}: only Stage 33 is void");
+        } else {
+            scored += 1;
+            *scored_by_stage
+                .entry(r["source_stage"].as_u64().expect("source_stage"))
+                .or_insert(0) += 1;
+            assert!(num(r, "site1_mean") > 0.0, "{name}: site1 TV > 0 (G50a)");
+            assert_eq!(above, 3, "{name}: site1 TV >= full TV in every family (G50b)");
+            assert!(num(r, "base_fit_acc") < 1.0, "{name}: scored means headroom");
+            min_site1 = min_site1.min(num(r, "site1_mean"));
+            min_full = min_full.min(num(r, "full_mean"));
+        }
+    }
+    assert_eq!((scored, void_cells), (5, 3), "{name}: scored and void counts");
+    assert_eq!(scored_by_stage.get(&34).copied(), Some(3));
+    assert_eq!(scored_by_stage.get(&41).copied(), Some(2));
+    short_close(name, "min_site1_mean", num(&v, "min_site1_mean"), min_site1);
+    short_close(name, "min_full_mean", num(&v, "min_full_mean"), min_full);
+    assert_eq!(v["a"].as_str(), Some("PASS"), "{name}: G50a passes");
+    assert_eq!(v["b"].as_str(), Some("PASS"), "{name}: G50b passes");
+    assert_eq!(v["c"].as_str(), Some("PASS"), "{name}: G50c passes");
+    assert_eq!(
+        v["d"].as_str(),
+        Some("FAIL"),
+        "{name}: G50d fails as declared"
+    );
+    let by = v["scored_by_stage"].as_array().expect("scored_by_stage");
+    assert_eq!(by.len(), 2, "{name}: two scored source stages");
+}
+
 /// Local closeness helper for the TV census (the shared one takes a different argument order).
 fn short_close(name: &str, what: &str, logged: f64, recomputed: f64) {
     assert!(
