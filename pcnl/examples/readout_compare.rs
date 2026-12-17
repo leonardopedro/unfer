@@ -29,7 +29,7 @@
 //! cargo run --release -p pcnl --example readout_compare
 //! ```
 
-use candle_core::{Device, Tensor};
+use candle_core::{Tensor};
 use pcnl::experiment::{Config, expected_calibration_error, run_experiment, softmax_rows};
 use pcnl::model::{Shapes, Variant, forward};
 use pcnl::persist::{load_trajectory, slug};
@@ -54,7 +54,7 @@ fn state_probs(
     x: &Tensor,
     n_test: usize,
 ) -> Option<Vec<Vec<f64>>> {
-    let dev = Device::Cpu;
+    let dev = pcnl::device::stage_device();
     let t = Tensor::from_vec(theta.to_vec(), vec![theta.len()], &dev).ok()?;
     let logits = forward(&t, shapes, variant, x).ok()?;
     let rows = logits.to_vec2::<f32>().ok()?;

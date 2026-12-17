@@ -7,7 +7,7 @@
 //! identity, monotone averaging, compression identities and checkpoint
 //! round-trips.
 
-use candle_core::{Device, Tensor};
+use candle_core::{Tensor};
 use pcnl::distill::{SpreadHead, fit_softmax_student, softmax, vector_stats};
 use pcnl::ensemble::{Ensemble, KneeRule, WarmEntryConfig, WarmStop, warm_entry};
 use pcnl::ensemble_diag::{
@@ -189,7 +189,7 @@ fn potential_adapter_uses_the_same_phi_and_gradient() {
         fn mean_grad_with(&self, theta: &Tensor, _norm: NormGrad) -> Option<Tensor> {
             let v = theta.to_vec1::<f32>().unwrap();
             let g: Vec<f32> = v.iter().map(|x| x / 2.0).collect();
-            Tensor::from_vec(g, v.len(), &Device::Cpu).ok()
+            Tensor::from_vec(g, v.len(), pcnl::device::stage_device()).ok()
         }
         fn label(&self) -> &'static str {
             "quad"
@@ -205,7 +205,7 @@ fn potential_adapter_uses_the_same_phi_and_gradient() {
     };
     let lambda = 2.0;
     let p = SatisficingPotential::new(QuadPotential, cfg, lambda).unwrap();
-    let theta = Tensor::from_vec(vec![0.6f32, -0.4], 2, &Device::Cpu).unwrap();
+    let theta = Tensor::from_vec(vec![0.6f32, -0.4], 2, pcnl::device::stage_device()).unwrap();
     let l = p.loss(&theta);
     assert!((l - 2.0 * (0.36 + 0.16)).abs() < 1e-6);
     let (expected_phi, _) = cfg.phi_and_weight(l);
@@ -224,7 +224,7 @@ fn potential_adapter_uses_the_same_phi_and_gradient() {
     // FD of mean_loss; the target's λn multiplier restores Φ.
     let fd = fd_grad(
         |t| {
-            let tt = Tensor::from_vec(t.to_vec(), t.len(), &Device::Cpu).ok()?;
+            let tt = Tensor::from_vec(t.to_vec(), t.len(), pcnl::device::stage_device()).ok()?;
             Some(p.mean_loss(&tt))
         },
         &[0.6, -0.4],

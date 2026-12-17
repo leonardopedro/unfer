@@ -18,11 +18,19 @@ The two occurrences of a field at the same inner coordinate share its ladder ope
 with $s=b+b^\dagger$, $p_s=i(b^\dagger-b)/2$ at unit width. Apply complete ordered
 words, including contractions and the constant, before projecting. The outer operator is
 $H=\sum_{ij}\langle e_i,h e_j\rangle C^\dagger(e_i)A(e_j)$ over a countable basis of
-continuous functions on $\mathbb{R}^3_k\times\mathbb{R}_s$. It annihilates the
+continuous functions on $\mathbb{R}^3_k\times\mathbb{R}_s$ (with no outer quartic couplings,
+since non-derivative $\lambda\varphi^4$ interactions live inside $h$ per
+[`book.tex`](../../timepiece/book.tex) §"Quadratic Ordering", and
+[`ChapterSecondQuantizationFriedrichs.lean`](../../timepiece/BookProof/ChapterSecondQuantizationFriedrichs.lean)
+proves $(d\Gamma(h))_F = \overline{d\Gamma(h_F)}$ and $\Gamma(e^{-it h_F}) = e^{-it (d\Gamma(h))_F}$
+on `FockH` and `hbosonicFock` without boundedness or one-particle ESA). It annihilates the
 empty outer vacuum, agrees with $h$ on one excitation, and lifts $cI$ to $cN_{\rm out}$.
 The quadratic spatial gradient gives a diagonal Fourier multiplier and requires no
-derivative constraints. Continuous momentum-convolution integrals beyond fibrewise $h$ are
-checked in §4.
+derivative constraints; because the quartic potential $\frac{\lambda}{4}(s^2-v^2)^2$
+contains no field derivatives and $(k, s)$ are decoupled coordinates in $h$, **no quartic
+convolution and no outer quartic couplings are needed** — `ScalarMomCont` / `momContModel`
+IS the full `book.tex` continuous 3+1D scalar Hamiltonian. Classical Fourier-convolution and
+multi-packet exchange checks are retained as contrast diagnostics in §4.
 [Scalar builder](../nested_fock_algebra/src/phi4_momentum.rs) · [Analytic plan](PHI4_ANALYTIC_PLAN.md)
 
 ## 2. Reproducible fibre baseline (P11–P13)
@@ -30,39 +38,40 @@ checked in §4.
 | Existing calculation | Result and regression use |
 |---|---|
 | Ordered action at unit widths, $\lambda=v=1$ | Compare all three columns in the eleven-mode Mehler table using the physical Gram metric. Mean $17/8$, variance $553/32$, seed tail squared $9/2$. The independent-jet comparison has the same mean but variance $145/32$ and lacks the $\mathrm{He}_2(s)\sum_j\mathrm{He}_2(k_j)$ coupling. |
-| Rank two, degree-two even window, physical shifts $10,5$, $t=0.01$ | The SIRK return is $0.9978594340$, the dense same-window reference $0.9987243519$, and the $C=12$ reference $0.9982985830$. Compare the last with the full-orbit analytic interval $[319447/320000,39999/40000]$. Record the raw compressed discrepancy and leakage separately. |
-| Independent cutoff and rank sweeps (`C = 4..44`) at $t=0.05$ | At fixed rank $m=2$ the outside-window tail shrinks monotonically $1.79 \to 0.0208$ over $C=4\dots 44$, while rank-4 inside-window error **plateaus flat at $2.88\times 10^{-3}$** across $C=8\dots 44$ ($151\text{ min}$ on the original host, $150.3\text{ min}$ across all 44 cells on the 2026-12-02 `x86_64` record). **Do not extend $C > 24$ at fixed $m \le 4$** — the solver is Krylov-rank-limited here, not cutoff-limited. Forward products are a measured same-window comparison. |
-| Response to coupling or packet width at $C=8,m=4$ (historical pre-`Q6` baseline) and $C=12,m=4,6$ (`Q7`) | Dense/Lanczos window differences at $C=8$ are $-0.00161315$ ($\lambda:1\to1.1$) and $-0.05616051$ (`width_k`: $1\to1.5$); identical-cell and diagonal-phase `change_of_basis` null differences are zero. On the historical `C = 8` sampled-amplitude sweep, `width_k` excluded zero while $\lambda$ still included it (`0.001786` charge vs `0.001613` shift). Since `Q6`–`Q7`, the `certified` tier uses `sm_defect::amplitude_interval_terms` with `conjugate_nested(&w)` and excludes zero for **both** responses at `C = 12` (`m = 6` and `m = 4`); the un-enclosed sampled point estimate is recorded separately as `sampled_charge`. |
-| Absolute floor and parity | Check each sector against the unit fibre lower bound $7/64$ (and after `R4`/`R8`, the odd-`φ` sector against the sharp $39/64$ bound) and record the odd–even splitting separately. Finite Ritz values above the floor are consistency checks. |
+| Rank two, degree-two even window, physical shifts $10,5$, $t=0.01$ | The SIRK return is $0.9978594340$, the dense same-window reference $0.9987243519$, and the $C=12$ reference $0.9982985830$. Compare the last with the full-orbit analytic interval $[319447/320000,39999/40000]$ and the repaired §8.11 (`S5.1`) signed-overlap interval $[9957696603/10000000000,9999513983/10000000000]$. Record the raw compressed discrepancy and leakage separately. |
+| Independent cutoff and rank sweeps (`C = 4..44`) at $t=0.05$ | At fixed rank $m=2$ the outside-window tail shrinks monotonically $1.79 \to 0.0208$ over $C=4\dots 44$ (`~0.79×` per `+2` step), while rank-4 inside-window error **plateaus flat at $2.88\times 10^{-3}$** across $C=8\dots 44$ ($151\text{ min}$ on the original host, $154.2\text{ min}$ across all 44 cells on the promoted 2026-12-07 `x86_64` record). **Do not extend $C > 24$ at fixed $m \le 4$** — the solver is Krylov-rank-limited here, not cutoff-limited. Forward products are a measured same-window comparison. |
+| Response to coupling or packet width at $C=8,m=4$ (historical pre-`Q6` baseline) and $C=12,m=4,6$ (`Q7`/`R7`) | Dense/Lanczos window differences at $C=8$ are $-0.00161315$ ($\lambda:1\to1.1$) and $-0.05616051$ (`width_k`: $1\to1.5$); identical-cell and diagonal-phase `change_of_basis` null differences are zero. Since `Q6`–`Q7` and `R7`, `sm_defect::amplitude_interval_terms` excludes zero for **both** responses at `C = 12` (`m = 6` and `m = 4`); the un-enclosed sampled point estimate is recorded separately as `sampled_charge`. |
+| Absolute floor and parity | Check the even sector against $7/64$ and the odd-`φ` sector against the sharp $39/64$ bound (`R4`/`R8`), recording odd–even splitting (`1.40127`) and seeded Ritz brackets. Finite Ritz values above the floor are consistency checks. |
 
 Periodic 1- and 2-site data and the static jet remain frozen comparison controls for
 different Hamiltonians.
 [Exact table](fixtures/phi4_momentum_mehler.json) · [Sweep](fixtures/phi4_momentum_sirk_sweep.json) ·
 [Tests](../fock_sirk/tests/phi4_momentum_sirk.rs) · [Replay, timings and measurements](VERIFY_PHI4_MOMENTUM.md)
 
-## 3. Completed `Q6`–`Q8` & Dec 2026 Numerical Baseline
+## 3. Completed `Q6`–`Q8`, `R7`–`R9`, and `U3`/`U4a`–`U4b`/`U6` Baseline
 
-> **Status (2026-12-04).** `Q6`–`Q8` and the Dec 2026 solver/verification campaign are
-> implemented and measured; see [`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md) §§5.8–5.12 and §8.
+> **Status (2026-12-17).** `Q6`–`Q8`, `R7`–`R9`, `R6a`, `R5.1`/`R5.2`/`R5.3`/`R5.4` (§5b + §8b), `U1`–`U6` (IEEE-754 `DyadicRat` export in `sm_defect.rs`, 4 new tests in `phi4_momentum_sirk.rs`, and Lean `U1`/`U2`/`U3`/`U4b`) are implemented, verified, and synced into `Book/`; see [`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md) §§5.8–5.12 and §8.
 
 1. **Default replay budget & promoted 44-cell record (`Q8`, Dec 2026):**
    Cutoffs `C > 24` in [`examples/phi4_momentum_sirk.rs`](../fock_sirk/examples/phi4_momentum_sirk.rs)
    are gated behind `PHI4_EXTENDED_CUTOFFS=1`; a default run reuses skipped cells from the
-   checked-in record via `scripts/sweep-phi4-cells`. Coordinate window solves, Givens GMRES,
-   Lanczos seed-column references, and AVX2/NEON SIMD kernels (`scripts/check-phi4-cross-target`,
-   `scripts/compare-phi4-leaves`) produced the promoted 2026-12-07 44-cell record (`154.2 min`
-   cell time), gated against drift by `scripts/check-phi4-doc-timings.py`. The 20-test
-   integration suite [`tests/phi4_momentum_sirk.rs`](../fock_sirk/tests/phi4_momentum_sirk.rs)
+   checked-in record via `scripts/sweep-phi4-cells` (which now aborts on sustained host load as
+   well as bursts). Coordinate window solves, Givens GMRES, Lanczos seed-column references, and
+   AVX2/NEON SIMD kernels (`scripts/check-phi4-cross-target`, `scripts/compare-phi4-leaves`)
+   produced the promoted 2026-12-07 44-cell record (`154.2 min` cell time), gated against drift
+   by `scripts/check-phi4-doc-timings.py` and [`phi4_doc_timings.rs`](../fock_sirk/tests/phi4_doc_timings.rs).
+   The 24-test integration suite [`tests/phi4_momentum_sirk.rs`](../fock_sirk/tests/phi4_momentum_sirk.rs)
    finishes in `32.1 s` of test time (`64 s` wall) in release on the host of record;
    `scripts/check-phi4-doc-counts.py` keeps that count and the ones in
    [`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md) in step with the sources.
-2. **Duhamel conjugation fix & rigorous `amplitude_interval_terms` (`Q6`):**
-   [`sm_defect.rs`](../fock_sirk/src/sm_defect.rs) uses `conjugate_nested(&w)` for
-   $e^{+i(t-s)H}\psi = \overline{e^{-i(t-s)H}\psi}$ (tested by
-   `adjoint_flow_is_the_conjugate_of_the_forward_flow`) and step-wise degree-24 Taylor
-   interval arithmetic (`h‖G‖ ≤ 1/2`, signed overlap integration, piecewise Cauchy–Schwarz
-   $F(\tau)$, and interval sup of $\|r\|$) in `amplitude_interval_terms`. Heuristic sampled runs
-   were renamed cleanly (`response_cell` / `sampled_charge`).
+2. **Duhamel conjugation fix & `R7`-hardened `amplitude_interval_terms` (`Q6`, `R7`):**
+   [`sm_defect.rs`](../fock_sirk/src/sm_defect.rs) uses `conjugate_nested(&w)` in `amplitude_terms`
+   and hardens `amplitude_interval_terms` (`VERIFY_PHI4_MOMENTUM.md` §8.6): `ComplexInterval`
+   coefficients throughout, exact analytical polynomial integration $\int_0^1 x^k\,dx = 1/(k+1)$
+   (bilinear $u\,r = \langle\bar{u}, r\rangle$, matching Lean `ChapterScalarAmplitudeDefect.innerHam_time_reversal_seed`),
+   explicit `orthogonality_defect` (`3.67e-15`) & `real_symmetry_defect` (`0`) charges,
+   `JointSirkResult::neumann_shift_margin < 1` checked where `B` is formed, and `"integrand_integration"` /
+   `"declared_inputs"` JSON metadata replacing `"sampled_values_enclosed": false`.
 3. **Hashimoto–Nodera rank/shift tuning (`Q7`) per [`Hashimoto.md`](../../papers/Hashimoto.md) §4 Theorem 4.1:**
    At `C = 12, t = 0.05` with shifts `N = 600, h = 50`, the rigorous paired interval excludes
    zero for **both** responses at rank 6 (`λ` `[-2.365e-3, -1.001e-3]` against `-1.683e-3`;
@@ -70,14 +79,35 @@ different Hamiltonians.
    `9.042e-3` charges), while containing zero on both the identical-cell null (`[-6.8e-4, 6.8e-4]`)
    and the diagonal-phase `change_of_basis` control (`3.1e-15` inside `8.09e-5` with
    `‖Ph'P − PhP‖_F = 78.6`). Rank 3 cannot certify (amplitude error 40 % of response).
-4. **Effective momentum-support & tolerance sweep (§8.5):**
-   Each sweep cell records `momentum_support` from
-   [`vacuum_momentum_support_radius`](../nested_fock_algebra/src/phi4_momentum.rs) (`0.155876 × width_k`
-   at $\delta = 10^{-3}$), plus `momentum_support_tolerance_sweep` ($10^{-3}\dots 10^{-9}$, floor
-   `0.077899 → 0.000777` at factor $\approx 0.464$ per decade), instantiating Lean's
-   `dispersion_floor_composed_of_support_leakage`.
+4. **Effective momentum-support, combined floor & certified parity brackets (`§8.5`, `R8` partial):**
+   Every sweep cell records `momentum_support` (`0.155876 × width_k` at $\delta = 10^{-3}$) plus
+   `combined_wall_floor` (`1.21364e-1 > 7/64`, and `1.39564` single-well at `width_k = 2.5` with
+   $\lambda v^4/4$ control) and `momentum_support_tolerance_sweep` ($10^{-3}\dots 10^{-9}$, floor
+   `0.077899 → 0.000777`), matching Lean's `dispersion_floor_composed_of_support_leakage` and
+   `dispersion_wall_combined_floor`. `parity_ritz_brackets_certify_the_sharp_odd_floor` checks
+   the even (`0.66171 ≥ 7/64`) and odd (`2.06298 ≥ 39/64`) window Ritz brackets and seeded Krylov
+   errors (`1.1503` even, `2.7509` odd).
+5. **Two-particle outer factorization & completed quartic contrast (`R9`, `R5.3` + `S1`/`S3`/`S5.1`):**
+   `two_particle_outer_flow_is_the_square_of_the_one_particle_flow` verifies $P_2(t) = 0.934699$ vs
+   $P_1(t)^2 = 0.934683$ (`1.62e-5` defect, dynamically exercising `apply_outer_labels` and
+   $d\Gamma(h)^2 \ne d\Gamma(h^2)$) — now formalized on the continuum completed bosonic Fock space
+   `hbosonicFock` by [`ChapterSecondQuantizationFriedrichs.lean`](../../timepiece/BookProof/ChapterSecondQuantizationFriedrichs.lean)
+   and specialized to `momContModel p` in [`ChapterScalarSirkIntegration.lean`](../../timepiece/BookProof/Phi4/ChapterScalarSirkIntegration.lean)
+   (`momCont_outerStoneFlow_eq_gammaBosonic`, `momCont_outer_purePow_return_amplitude`,
+   `momCont_outer_return_prob_error` with $|P_n - P_1^n| \le n\varepsilon_1$, plus `phi4_sirk_error_bound_selfAdjoint`
+   and `phi4_sirk_error_bound_leaky`);
+   `bare_packet_exchange_is_unbounded_below_at_the_chain` and
+   `completed_quartic_gram_restores_positivity_at_the_chain` contrast `-9.798, -37.947, -81.976`
+   against `+0.9180, +3.0509, +7.5048`; and `rank_two_signed_amplitude_bound_binds_the_full_action`
+   binds the repaired `S5.1` [`fixtures/phi4_rank2_amplitude_bound.json`](fixtures/phi4_rank2_amplitude_bound.json)
+   (`return_interval = [9957696603/10000000000, 9999513983/10000000000]`), backed by the proved general
+   finite-rank Duhamel theorems in [`ChapterScalarAmplitudeDefect.lean`](../../timepiece/BookProof/Phi4/ChapterScalarAmplitudeDefect.lean).
 
-## 4. Continuous momentum-convolution verification (`Q8` & `R6a`/`R9`)
+## 4. Classical Fourier-Convolution & Exchange Contrast Benchmarks (`Q8` & `R6a`/`R9`)
+
+Retained purely as contrast/regression diagnostics (showing why naive deterministic-field
+convolutions or outer exchange truncations fail `packetExchangeFam_two_unbounded_below`, whereas
+`book.tex`'s decoupled-$(k, \varphi)$ $d\Gamma(h_{\mathrm{cont}})$ stays positive and essentially self-adjoint):
 
 1. **Continuous classical packet integral baseline (done):** `localized_packet_wall` in
    [`nested_fock_algebra/src/phi4_momentum.rs`](../nested_fock_algebra/src/phi4_momentum.rs) evaluates
@@ -85,75 +115,36 @@ different Hamiltonians.
    coefficient, background $\lambda v^4/(4\cdot 2^{3/2})$ retained), checked against
    [`fixtures/phi4_localized_wall.json`](fixtures/phi4_localized_wall.json) in
    [`tests/phi4_momentum_sirk.rs`](../fock_sirk/tests/phi4_momentum_sirk.rs).
-2. **Continuous Mehler–Hermite convolution fixture test (`Q8`, done):**
-   `continuous_mehler_convolution_matches_fixture` and
+2. **Continuous Mehler–Hermite convolution & overlap Gram (`Q8` + `R6a`, done):**
+   `continuous_mehler_convolution_matches_fixture` (5 even and odd pairs) and
    `continuous_mehler_convolution_matches_numerical_integration` bind
-   [`fixtures/phi4_momentum_convolution.json`](fixtures/phi4_momentum_convolution.json)
-   (emitted by `phi4_momentum_nested.cdb` §7) to `1e-12` and against continuous Simpson
-   quadrature on $\mathbb{R}$ (`1e-9`) — **strictly on continuous $\mathbb{R}^3_{\vec k}$
-   with zero finite-mode or lattice momentum discretization**.
-3. **Extension (`R6a`/`R9`) — odd parity, the overlap Gram and the localized quartic Gram `W` (done):**
-   `docs/phi4_momentum_nested.cdb` §7 now admits the odd modes and the pairs
-   `(1,0,0)∗(0,0,0)` and `(1,0,0)∗(0,1,0)`, and §7b forms the continuous
-   $3\times 3$ $\Psi_{\alpha\beta}$ overlap Gram; both are bound by
-   `nested_fock_algebra/src/phi4_momentum.rs` (`continuous_mehler_overlap`,
-   `continuous_overlap_gram_is_parity_block_diagonal`) and recorded in
-   [`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md) §8.1/§8.9. Because this host has no
-   `cadabra2-cli`, the section was executed by `scripts/gen-phi4-fixtures` under plain
-   `sympy 1.13.3`; the `.cdb` gate still needs the engine for its Cadabra checks, but without
-   it the gate now records an engine-free verdict — `[ENGINE-FREE] phi4_momentum_nested` from
-   `scripts/gen-phi4-fixtures --check`, covering §2b/§4–§5b/§7/§7b and requiring all three
-   fixtures byte-identical (`VERIFY_PHI4_MOMENTUM.md` §8.9/§8.11) — never counted as a Cadabra PASS. §2b computes the $2\times 2$ localized
-   quartic Gram $W_{jk} = \lambda/4\int|\chi|^2 f_j^2 f_k^2$ (positive definite, entries verified
-   against a direct 3-D Gaussian integral) and records the completed-chain forms in
-   `docs/fixtures/phi4_localized_quartic_gram.json`; `localized_quartic_gram` and
-   `completed_quartic_gram_restores_positivity_at_the_chain` bind them, so `R6a` is complete.
+   [`fixtures/phi4_momentum_convolution.json`](fixtures/phi4_momentum_convolution.json) to `1e-12`
+   and continuous Simpson quadrature on $\mathbb{R}$ (`1e-9`) — **strictly on continuous
+   $\mathbb{R}^3_{\vec k}$ with zero finite-mode or lattice momentum discretization**.
+   `continuous_overlap_gram_is_parity_block_diagonal` binds the $3\times 3$ real $\Psi$ Gram
+   (`64/32/32/48/32 · π^{9/2}`, `det = 65536 π^{27/2}`, exact zero even/odd block), and
+   `localized_quartic_gram_is_positive_definite` binds
+   [`fixtures/phi4_localized_quartic_gram.json`](fixtures/phi4_localized_quartic_gram.json) (`14` unit tests).
 
-## 5. Next Numerical Experiments & Soundness Hardening (`R7`–`R9`)
+## 5. Soundness Hardening & Bounded-Error Closure (`U3`–`U6` DONE, 2026-12-17)
 
-Guided by Lean 4 theorems (`R1`–`R4`, `R6`) and the 2026-12-04 audit of `sm_defect.rs` and
-`phi4_momentum_sirk.rs`, execute `R7`–`R9`.
+### Bounded Error Through SIRK (4-Layer Numerical Telescope)
 
-**Status (2026-12-05):** `R7` and `R8` are implemented; the measured values, their
-reproduction against the record, and the two new tests are recorded in
-[`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md) §8.6 and §8.7. `R9` is implemented in full, including
-both halves of `R6a`: the two-particle outer factorization (`R5.4`) and the bare
-exchange form are measured in §8.8, the odd-parity convolutions and the `3×3` overlap Gram
-in §8.9, and the localized quartic Gram $W_{jk}$ with the completed contrast in §8.10.
+Because `ScalarMomCont` / `momContModel` IS the exact `book.tex` continuous 3+1D Hamiltonian (no separate model-discrepancy layer $\varepsilon_{\mathrm{model}}$ is needed), the SIRK prediction error decomposes cleanly across four numerical/approximation layers:
+$$\varepsilon_{\mathrm{total}} \le \varepsilon_{\mathrm{win}}(C) + \varepsilon_{\mathrm{Krylov}}(m) + \varepsilon_{\mathrm{solve}}(\mathrm{tol}) + \varepsilon_{\mathrm{prec}}(f64/\mathrm{CRT}).$$
+- **Closed in Lean (`S1`, `S3`, `S7`, `U3`, `U4b`):** [`ChapterScalarAmplitudeDefect`](../../timepiece/BookProof/Phi4/ChapterScalarAmplitudeDefect.lean) proves general finite-rank Duhamel state, second-order signed return-amplitude, orthogonality-defect, and multi-step restart bounds; [`ChapterScalarSirkIntegration`](../../timepiece/BookProof/Phi4/ChapterScalarSirkIntegration.lean) & [`ChapterScalarMomRankTwo`](../../timepiece/BookProof/Phi4/ChapterScalarMomRankTwo.lean) prove unconditional `C = 1`, leaky, complex-shift numerical-ball / numerical-range (`phi4_sirk_numericalBall_error_bound`, `phi4_sirk_numericalRange_decay_bound`), budget non-growth (`phi4_sirk_budget_nonGrowth`), restart (`phi4_sirk_restart_accumulation`), single-time shift-invert convergence (`phi4_window_singleTime_shiftInvert_tendsto`), finite-window defect (`phi4_window_flow_error_bound`, `phi4_window_return_prob_error_bound`, `phi4_window_zero_leakage_of_mem_window`), `n`-particle propagation `|P_n - P_1^n| ≤ n ε_1`, and exact `ℚ` U-SIRK (`MomRankTwo.phi4_rank2_uSirk_error_bound`); and [`ChapterScalarCrtCertificate`](../../timepiece/BookProof/Phi4/ChapterScalarCrtCertificate.lean) proves `neumann_inv_perturbation`, `dyadic_crt_exact_recovery`, `crtSystem_3_5_7_11`, `phi4_ieee_dyadic_crt_duhamel_return_bound`, `phi4_rank2_dyadic_crt_return_certificate`, and `phi4_horner_certInterval_duhamel_return_bound`.
+- **Honest scope note:** `phi4_sirk_numericalBall_error_bound` / `phi4_sirk_numericalRange_decay_bound` take the Taylor-coefficient decay `‖a n‖ ≤ D / R ^ n` as an explicit hypothesis, and `phi4_window_flow_error_bound` / `phi4_window_return_prob_error_bound` bound finite-window discrepancy linearly in `‖truncDefect (innerSelfAdjoint p) V hV‖` rather than a closed-form analytic decay rate in Hermite degree `C` (while Rust empirically checks the `C = 4..44` decay).
+- **Closed in Rust (`U4a`, `U6`):**
+  1. **Exact IEEE-754 dyadic-rational export in `sm_defect.rs` (`U4a`):** [`sm_defect.rs`](../fock_sirk/src/sm_defect.rs) implements `DyadicRat`, `f64_to_dyadic`, `dyadic_matrix_json`, `dyadic_vector_json`, and `phi4_dyadic_certificate_json`, matching Lean `ChapterScalarCrtCertificate.phi4_ieee_dyadic_crt_duhamel_return_bound`.
+  2. **24-test integration suite in `tests/phi4_momentum_sirk.rs` (`U6`):** adds `euclidean_semigroup_real_shift_contraction_and_gap_ceiling` ($e^{-th}$ with `C = 1`), `restarted_hashimoto_sirk_chaining_on_phi4_window` ($K = 5, 10$ via `joint_sirk::evolve_restarted_joint`), `empirical_window_cutoff_tail_decay_matches_sweep_fixture` (`1.79 → 0.0208` over `C = 4..44`), and `dyadic_rational_certificate_export_round_trip`.
+  3. **Cadabra2/SymPy §8b (`U5`):** `phi4_momentum_nested.cdb` §8b encodes `R5.1`, `R5.2` (`39/64`, `59/8`), and `R5.4` (2-particle factorization).
 
-1. **Harden `sm_defect::amplitude_interval_terms` (`R7`, closing `B5` & matching `R1`):**
-   - Assert/charge real symmetry of `(H, ψ)` (adding the imaginary-part defect if nonzero)
-     and explicitly charge `orthogonality_defect` $\|V^*V - I\|$ inside `amplitude_interval_terms`
-     instead of assuming an exact isometry.
-   - Preserve `ComplexInterval` for `coefficients` when forming `residual` and
-     `interval_coefficients` (removing the `.hi` collapse at line 832 of [`sm_defect.rs`](../fock_sirk/src/sm_defect.rs)).
-   - Replace plain-`f64` Newton `gauss_legendre` on the Taylor polynomials with **exact
-     analytical interval polynomial integration** $\int_0^1 \sum_k c_k x^k\,dx = \sum_k c_k/(k+1)$
-     in outward-rounded `Interval`/`ComplexInterval` arithmetic.
-   - Verify $\|B^{-1}\| \|\Delta B\| < 1$ before applying Neumann-series shift-residual
-     inflation, and clean up the stale `"sampled_values_enclosed": false` JSON metadata.
-2. **Lean-motivated SIRK, parity, and floor probes (`R8`, matching `R3` & `R4`):**
-   - **Real-shift Euclidean semigroup (`C = 1`):** solve $(h + \gamma)^{-1}$ at `C = 8..12`
-     for $e^{-th}$ ($t = 0.05, 0.25$) and verify $\langle \psi, e^{-th}\psi\rangle \le e^{-\mathrm{contGap}\cdot t}$
-     (`ChapterCrouzeixSelfAdjoint`).
-   - **Restarted Hashimoto–SIRK:** run $K = 5, 10$ restarts of step $\Delta t = 0.05$ at
-     `C = 12, m = 4..6` (`t = 0.25, 0.5`), keeping $\|G\|\Delta t$ moderate and chaining
-     `amplitude_interval_terms` (`ChapterSirkRestart`).
-   - **Certified odd/even parity Ritz brackets:** emit `ChapterSirkCertificateReader`-compatible
-     even & odd parity Ritz + residual certificates asserting the sharp **`39/64`** odd-`φ`
-     floor (`R4`) and the `phi4_seeded_ritz_error` bracket.
-   - **Combined momentum+wall floor:** compute and record the `R4` combined floor beside
-     `momentum_support` (showing it strictly exceeds `7/64` even at $\delta = 10^{-3}$), plus
-     a high-`k` (`width_k = 2.5`) test checking the $\tfrac12\sqrt{k_{\mathrm{eff}}^2 - \lambda v^2} + \lambda v^4/4$
-     single-well closure.
-3. **Bind `R5`/`R6` fixtures, completed-quartic contrast, and 2-particle outer factorization (`R9`):**
-   - Bind the `R5`/`R6` Cadabra2 extensions in [`phi4_momentum.rs`](../nested_fock_algebra/src/phi4_momentum.rs).
-   - Add a numerical witness in [`tests/phi4_momentum_sirk.rs`](../fock_sirk/tests/phi4_momentum_sirk.rs)
-     on $|2m, 2m\rangle - |2m - 2, 2m + 2\rangle$ contrasting bare exchange
-     ($-2\,\mathrm{chainCoef}(m) < 0$) against the completed continuous-integral Gram quartic ($\ge 0$).
-   - Add a **2-particle outer factorization** SIRK test evolving $|\psi, \psi\rangle$ under
-     $d\Gamma(h)$, checking $P_2(t) = P_1(t)^2$ against `ChapterOuterSemigroupFactorization`
-     and dynamically exercising `apply_outer_labels` and $d\Gamma(h)^2 \ne d\Gamma(h^2)$.
+### Next End-to-End Certification Tasks (`V3b`, `V4` in [`PHI4_IMPROVEMENT_PLAN.md`](../../timepiece/PHI4_IMPROVEMENT_PLAN.md))
+
+1. **`V3b` (Live Rust-to-Lean dyadic certificate emission & verification):**
+   Extend [`sm_defect.rs`](../fock_sirk/src/sm_defect.rs)'s `phi4_dyadic_certificate_json` (which already emits bit-exact `DyadicRat` `(mantissa, exponent)` pairs) with a clean `ℚ` Lean-literal exporter emitting concrete window/Krylov certificate data (`C = 2, m = 2` and `C = 8, m = 4` at `t = 0.05`) into `BookProof/Phi4/ChapterScalarLiveCert.lean` (ensuring any chosen `CrtSystem k` modulus exceeds `2 * 2^K * |q| + 1`, or rounding outward to coarse scale `K ≤ 8` under `crtSystem_3_5_7_11`), and check `neumann_shift_margin < 1` + `phi4_taylor_duhamel_return_bound` (`V3a`) by `decide`/`norm_num` inside Lean. *(Note: if adding a `#[test]` in `tests/phi4_momentum_sirk.rs`, update `"The N-test integration suite"` above and in [`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md), and re-run `scripts/check-phi4-doc-counts.py`.)*
+2. **`V4` (Strict `cadabra2-cli` replay):**
+   On a host where `cadabra2-cli` is available, run `bash scripts/verify_cdb_modules.sh --strict`, targeted `cargo test -p fock_sirk --release --lib sm_defect` + `--test phi4_momentum_sirk` (never bare workspace `cargo test`), `scripts/gen-phi4-fixtures --check`, and `scripts/check-phi4-doc-timings.py && scripts/check-phi4-doc-counts.py`, then record the observed `PASS / FAIL 0` count in [`VERIFY_PHI4_MOMENTUM.md`](VERIFY_PHI4_MOMENTUM.md).
 
 *(Scope note: All work stays strictly inside the continuous-momentum `book.tex` Mehler / nested-Fock
 and `Hashimoto.md` SIRK framework; frozen lattice/static-jet/Higgs benchmarks are comparison controls only.)*

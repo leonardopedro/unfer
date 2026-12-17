@@ -41,8 +41,8 @@ use crate::normalize::NormGrad;
 use crate::policy_model::{DtBatch, DtShapes, dt_forward};
 use crate::vector_model::EnergyTarget;
 
-fn dev() -> Device {
-    Device::Cpu
+fn dev() -> &'static Device {
+    crate::device::stage_device()
 }
 
 /// A length-1 DT sequence per state: `(g = bin 0, o_t = x, a_t = recorded action)`.

@@ -48,13 +48,39 @@ pub fn parse_austral_statements(src: &str) -> Result<CoreIR, String> {
     Ok(term)
 }
 
+/// Where a statement list stopped: the end of input or a token that belongs
+/// to the enclosing `if` statement.
+#[derive(Debug, PartialEq, Eq)]
+enum BodyStop {
+    Eof,
+    Else,
+    EndIf,
+}
+
 fn parse_body(p: &mut Parser<'_>) -> Result<CoreIR, String> {
+    let (term, stop) = parse_stmt_list(p, false)?;
+    if stop != BodyStop::Eof {
+        return Err(format!("unexpected `if` clause at byte {}", p.pos));
+    }
+    Ok(term)
+}
+
+fn parse_stmt_list(p: &mut Parser<'_>, nested: bool) -> Result<(CoreIR, BodyStop), String> {
     // Statements in program order; folded into a chain from the inside out.
     let mut stmts: Vec<Stmt> = Vec::new();
     let mut result: Option<CoreIR> = None;
+    let mut stop = BodyStop::Eof;
     loop {
         p.skip_ws();
         if p.at_end() {
+            break;
+        }
+        if nested && p.keyword("else") {
+            stop = BodyStop::Else;
+            break;
+        }
+        if nested && p.keyword("end") {
+            stop = BodyStop::EndIf;
             break;
         }
         if p.keyword("return") {
@@ -65,6 +91,49 @@ fn parse_body(p: &mut Parser<'_>) -> Result<CoreIR, String> {
             p.expect_char(';')?;
             p.skip_ws();
             result = Some(e);
+            break;
+        }
+        // Statement `if`: `if COND then BODY else BODY end if;`, each body
+        // ending in `return`. It lowers to the same `Ite` the expression form
+        // and the Rust front use, so a statement branch is comparable.
+        if p.keyword("if") {
+            p.bump_word("if");
+            p.skip_ws();
+            let cond = p.parse_expr()?;
+            p.skip_ws();
+            if !p.keyword("then") {
+                return Err(format!(
+                    "expected `then` after the condition of `if` at byte {}",
+                    p.pos
+                ));
+            }
+            p.bump_word("then");
+            let (yes, yes_stop) = parse_stmt_list(p, true)?;
+            if yes_stop != BodyStop::Else {
+                return Err(format!(
+                    "expected `else` in the `if` statement at byte {}",
+                    p.pos
+                ));
+            }
+            p.bump_word("else");
+            let (no, no_stop) = parse_stmt_list(p, true)?;
+            if no_stop != BodyStop::EndIf {
+                return Err(format!(
+                    "expected `end if;` in the `if` statement at byte {}",
+                    p.pos
+                ));
+            }
+            p.bump_word("end");
+            p.skip_ws();
+            p.bump_word("if");
+            p.skip_ws();
+            p.expect_char(';')?;
+            p.skip_ws();
+            result = Some(CoreIR::Ite(
+                Box::new(cond),
+                Box::new(yes),
+                Box::new(no),
+            ));
             break;
         }
         if p.keyword("let") {
@@ -126,12 +195,20 @@ fn parse_body(p: &mut Parser<'_>) -> Result<CoreIR, String> {
             continue;
         }
         return Err(format!(
-            "expected `let`, `clone`, `destroy`, or `return` statement at byte {}: `{}`",
+            "expected `let`, `clone`, `destroy`, `if`, or `return` statement at byte {}: `{}`",
             p.pos,
             p.rest_preview()
         ));
     }
     let mut term = result.ok_or_else(|| "empty statement list (no `return` found)".to_string())?;
+    if nested {
+        p.skip_ws();
+        if p.keyword("else") {
+            stop = BodyStop::Else;
+        } else if p.keyword("end") {
+            stop = BodyStop::EndIf;
+        }
+    }
     // Fold the statements from the inside out: the first statement is the
     // outermost binder — `let x = 1; clone x -> y, z; return e;` becomes
     // Let(x, 1, Clone(x, y, z, e)).
@@ -142,7 +219,7 @@ fn parse_body(p: &mut Parser<'_>) -> Result<CoreIR, String> {
             Stmt::Drop(id) => CoreIR::Drop(id, Box::new(term)),
         };
     }
-    Ok(term)
+    Ok((term, stop))
 }
 
 /// One statement of the subset's statement list, in program order.

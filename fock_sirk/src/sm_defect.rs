@@ -2112,3 +2112,183 @@ pub fn certificates_json(
         .map(|(step, terms)| (format!("step_{step}"), certificate_json(terms, hashes)))
         .collect()
 }
+
+// ---------------------------------------------------------------------------
+// U4: Exact IEEE-754 dyadic-rational export for Lean / CRT certificates
+// ---------------------------------------------------------------------------
+
+/// Canonical exact IEEE-754 binary dyadic rational `mantissa * 2^exp`.
+///
+/// Zero is represented as `{ mantissa: 0, exp: 0 }`; every nonzero finite double
+/// has odd `mantissa` and satisfies `(mantissa as f64) * 2.0_f64.powi(exp as i32) == x`
+/// bit-for-bit (including subnormals).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DyadicRat {
+    pub mantissa: i64,
+    pub exp: i16,
+}
+
+impl DyadicRat {
+    /// Nonnegative `K` such that the reduced denominator divides `2^K`
+    /// (matches `ChapterScalarCrtCertificate.IsDyadic K q`).
+    pub fn den_pow2(self) -> u32 {
+        if self.exp < 0 {
+            (-self.exp) as u32
+        } else {
+            0
+        }
+    }
+
+    pub fn to_json(self) -> Value {
+        json!({
+            "mantissa": self.mantissa,
+            "exp": self.exp,
+            "den_pow2": self.den_pow2(),
+        })
+    }
+
+    /// Reconstruct the `f64` value when representable within normal exponent range.
+    pub fn to_f64(self) -> f64 {
+        if self.mantissa == 0 {
+            0.0
+        } else {
+            (self.mantissa as f64) * 2.0_f64.powi(self.exp as i32)
+        }
+    }
+}
+
+/// Decompose a finite `f64` into its bit-exact canonical dyadic rational `mantissa * 2^exp`.
+/// Returns `None` for `NaN` or `±Inf`.
+pub fn f64_to_dyadic(x: f64) -> Option<DyadicRat> {
+    if !x.is_finite() {
+        return None;
+    }
+    if x == 0.0 {
+        return Some(DyadicRat {
+            mantissa: 0,
+            exp: 0,
+        });
+    }
+    let bits = x.to_bits();
+    let sign = (bits >> 63) != 0;
+    let biased_exp = ((bits >> 52) & 0x7ff) as i32;
+    let frac = bits & ((1u64 << 52) - 1);
+    let (sig, mut exp): (u64, i32) = if biased_exp == 0 {
+        (frac, 1 - 1023 - 52)
+    } else {
+        ((1u64 << 52) | frac, biased_exp - 1023 - 52)
+    };
+    let tz = sig.trailing_zeros();
+    let reduced = (sig >> tz) as i64;
+    exp += tz as i32;
+    Some(DyadicRat {
+        mantissa: if sign { -reduced } else { reduced },
+        exp: exp as i16,
+    })
+}
+
+fn dyadic_matrix_json(mat: &DMatrix<nalgebra::Complex<f64>>) -> Result<Value, DefectError> {
+    let mut rows = Vec::with_capacity(mat.nrows());
+    for i in 0..mat.nrows() {
+        let mut row = Vec::with_capacity(mat.ncols());
+        for j in 0..mat.ncols() {
+            let z = mat[(i, j)];
+            let re = f64_to_dyadic(z.re).ok_or(DefectError::NegativeOrNonfinite("matrix.re"))?;
+            let im = f64_to_dyadic(z.im).ok_or(DefectError::NegativeOrNonfinite("matrix.im"))?;
+            row.push(json!({ "re": re.to_json(), "im": im.to_json() }));
+        }
+        rows.push(Value::Array(row));
+    }
+    Ok(Value::Array(rows))
+}
+
+fn dyadic_vector_json(vec: &DVector<nalgebra::Complex<f64>>) -> Result<Value, DefectError> {
+    let mut out = Vec::with_capacity(vec.len());
+    for i in 0..vec.len() {
+        let z = vec[i];
+        let re = f64_to_dyadic(z.re).ok_or(DefectError::NegativeOrNonfinite("vector.re"))?;
+        let im = f64_to_dyadic(z.im).ok_or(DefectError::NegativeOrNonfinite("vector.im"))?;
+        out.push(json!({ "re": re.to_json(), "im": im.to_json() }));
+    }
+    Ok(Value::Array(out))
+}
+
+/// Export an exact dyadic-rational certificate payload (`phi4-dyadic-crt-certificate/v1`)
+/// matching the Lean `phi4_dyadic_crt_duhamel_return_bound` hypotheses.
+#[allow(clippy::too_many_arguments)]
+pub fn phi4_dyadic_certificate_json(
+    v: &DMatrix<nalgebra::Complex<f64>>,
+    hv: &DMatrix<nalgebra::Complex<f64>>,
+    g: &DMatrix<nalgebra::Complex<f64>>,
+    c: &DVector<nalgebra::Complex<f64>>,
+    neumann_shift_margin: f64,
+    amplitude_re: f64,
+    amplitude_im: f64,
+    duhamel_bound: f64,
+) -> Result<Value, DefectError> {
+    if !neumann_shift_margin.is_finite() || neumann_shift_margin <= 0.0 {
+        return Err(DefectError::NegativeOrNonfinite("neumann_shift_margin"));
+    }
+    if !duhamel_bound.is_finite() || duhamel_bound < 0.0 {
+        return Err(DefectError::NegativeOrNonfinite("duhamel_bound"));
+    }
+    let a_re = f64_to_dyadic(amplitude_re).ok_or(DefectError::NegativeOrNonfinite("amplitude_re"))?;
+    let a_im = f64_to_dyadic(amplitude_im).ok_or(DefectError::NegativeOrNonfinite("amplitude_im"))?;
+    let margin_d = f64_to_dyadic(neumann_shift_margin)
+        .ok_or(DefectError::NegativeOrNonfinite("neumann_shift_margin"))?;
+    let bound_d =
+        f64_to_dyadic(duhamel_bound).ok_or(DefectError::NegativeOrNonfinite("duhamel_bound"))?;
+    let k_max = a_re
+        .den_pow2()
+        .max(a_im.den_pow2())
+        .max(margin_d.den_pow2())
+        .max(bound_d.den_pow2());
+    let amp_mod = amplitude_re.hypot(amplitude_im);
+    let lo_prob = (amp_mod - duhamel_bound).max(0.0).powi(2);
+    let hi_prob = (amp_mod + duhamel_bound).powi(2);
+    Ok(json!({
+        "schema": "phi4-dyadic-crt-certificate/v1",
+        "lean_theorem": "BookProof.Phi4.phi4_dyadic_crt_duhamel_return_bound",
+        "basis_V": dyadic_matrix_json(v)?,
+        "action_HV": dyadic_matrix_json(hv)?,
+        "generator_G": dyadic_matrix_json(g)?,
+        "seed_c": dyadic_vector_json(c)?,
+        "neumann_shift_margin": margin_d.to_json(),
+        "amplitude": {
+            "re": a_re.to_json(),
+            "im": a_im.to_json(),
+            "mod": amp_mod,
+        },
+        "duhamel_bound": bound_d.to_json(),
+        "dyadic_exponent_K": k_max,
+        "return_probability_interval": [lo_prob, hi_prob],
+    }))
+}
+
+#[cfg(test)]
+mod dyadic_tests {
+    use super::*;
+
+    #[test]
+    fn f64_to_dyadic_roundtrip_normal_zero_subnormal() {
+        for &val in &[
+            0.0,
+            -0.0,
+            1.0,
+            -0.5,
+            3.141592653589793,
+            f64::MIN_POSITIVE,
+            f64::MIN_POSITIVE / 16.0,
+            1e-320,
+        ] {
+            let d = f64_to_dyadic(val).expect("finite double");
+            assert_eq!(d.to_f64(), val);
+            if val != 0.0 {
+                assert_ne!(d.mantissa & 1, 0, "canonical mantissa must be odd");
+            }
+        }
+        assert!(f64_to_dyadic(f64::NAN).is_none());
+        assert!(f64_to_dyadic(f64::INFINITY).is_none());
+        assert!(f64_to_dyadic(f64::NEG_INFINITY).is_none());
+    }
+}

@@ -20,7 +20,7 @@
 //! | `batch_gradient_noise_below_the_pathwise_ceiling` | M5 `sg_pcnl_noise_covariance_bound` |
 //! | `covariance_shrinks_with_batch_size` | §3B.2's variance form (empirical target, not a theorem) |
 
-use candle_core::{Device, Tensor};
+use candle_core::{Tensor};
 use pcnl::model::{Shapes, Variant, init_flat, loss_and_grad};
 use pcnl::normalize::normalize_last;
 use pcnl::task::{Dataset, Task};
@@ -59,7 +59,7 @@ fn sphere_projection_derivative_matches_finite_differences() {
     for seed in 0..4u64 {
         let v = init_flat(&s, 1.0, seed);
         let p = v.elem_count();
-        let dev = Device::Cpu;
+        let dev = pcnl::device::stage_device();
         let mut rng_state = seed.wrapping_add(77);
         let mut next_f64 = move || {
             // tiny LCG so the test's directions are reproducible
@@ -329,7 +329,7 @@ fn batch_gradient_noise_below_the_pathwise_ceiling() {
             idx.swap(i, j);
         }
         idx.truncate(batch);
-        let xi = Tensor::from_vec(idx.clone(), vec![batch], &Device::Cpu).unwrap();
+        let xi = Tensor::from_vec(idx.clone(), vec![batch], pcnl::device::stage_device()).unwrap();
         let bx = data.train_x.index_select(&xi, 0).unwrap();
         let by = data.train_y.index_select(&xi, 0).unwrap();
         let (_, sum) = data
@@ -406,7 +406,7 @@ fn covariance_shrinks_with_batch_size() {
                 idx.swap(i, j);
             }
             idx.truncate(batch);
-            let xi = Tensor::from_vec(idx, vec![batch], &Device::Cpu).unwrap();
+            let xi = Tensor::from_vec(idx, vec![batch], pcnl::device::stage_device()).unwrap();
             let bx = data.train_x.index_select(&xi, 0).unwrap();
             let by = data.train_y.index_select(&xi, 0).unwrap();
             let sum = data

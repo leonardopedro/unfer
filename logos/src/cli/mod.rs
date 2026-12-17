@@ -45,7 +45,7 @@ pub fn run_cli(args: Vec<String>) {
     if args.len() < 2 {
         eprintln!("Usage: logos <subcommand> [args]");
         eprintln!(
-            "Subcommands: parse, run, verify, hash, l1, unf, iso, iso-ocaml, extract-word, formalize, mm0"
+            "Subcommands: parse, run, verify, hash, l1, unf, iso, iso-ocaml, iso-rust, rust-cps, extract-word, formalize, mm0"
         );
         process::exit(1);
     }
@@ -59,13 +59,15 @@ pub fn run_cli(args: Vec<String>) {
         "unf" => cmd_unf(&args[2..]),
         "iso" => cmd_iso(&args[2..]),
         "iso-ocaml" => cmd_iso_ocaml(&args[2..]),
+        "iso-rust" => cmd_iso_rust(&args[2..]),
+        "rust-cps" => cmd_rust_cps(&args[2..]),
         "extract-word" => cmd_extract_word(&args[2..]),
         "formalize" => process::exit(formalize::run(&args[2..])),
         "mm0" => process::exit(crate::mm0::run(&args[2..])),
         _ => {
             eprintln!("Unknown subcommand: {}", args[1]);
             eprintln!(
-                "Subcommands: parse, run, verify, hash, l1, unf, iso, iso-ocaml, extract-word, formalize, mm0"
+                "Subcommands: parse, run, verify, hash, l1, unf, iso, iso-ocaml, iso-rust, rust-cps, extract-word, formalize, mm0"
             );
             process::exit(1);
         }
@@ -727,6 +729,158 @@ fn usage_iso_ocaml() -> ! {
         "Usage: logos iso-ocaml <a.ml> <b.aum> [--entry NAME] [--json]\n\
          \x20      logos iso-ocaml --manifest pairs.json [--json]"
     );
+    process::exit(2);
+}
+
+/// The Rust side of the translation bridge (`rust_front`, M2's fragment): two
+/// files — a Rust function and an Austral module or function — lowered by
+/// their own front ends and compared by UNF hash plus the checked witness.
+/// Exit 0 equivalent, 1 different, 2 the sources could not be compared.
+fn cmd_iso_rust(args: &[String]) {
+    let mut json = false;
+    let mut entry: Option<String> = None;
+    let mut positional: Vec<String> = Vec::new();
+    let mut iter = args.iter();
+    while let Some(a) = iter.next() {
+        match a.as_str() {
+            "--json" => json = true,
+            "--entry" => {
+                entry = Some(iter.next().cloned().unwrap_or_else(|| usage_iso_rust()));
+            }
+            "-h" | "--help" => usage_iso_rust(),
+            other => positional.push(other.to_string()),
+        }
+    }
+    if positional.len() != 2 {
+        usage_iso_rust();
+    }
+    let outcome = match (
+        std::fs::read_to_string(&positional[0]),
+        std::fs::read_to_string(&positional[1]),
+    ) {
+        (Ok(rust), Ok(au)) => iso_rust_report(&rust, &au, entry.as_deref(), json),
+        (Err(e), _) | (_, Err(e)) => Err((format!("error: {e}"), 2)),
+    };
+    match outcome {
+        Ok((line, 0)) => println!("{line}"),
+        Ok((line, code)) => {
+            println!("{line}");
+            process::exit(code);
+        }
+        Err((msg, code)) => {
+            eprintln!("{msg}");
+            process::exit(code);
+        }
+    }
+}
+
+fn usage_iso_rust() -> ! {
+    eprintln!("Usage: logos iso-rust <a.rs> <b.aum> [--entry NAME] [--json]");
+    process::exit(2);
+}
+
+fn iso_rust_report(
+    rust: &str,
+    austral: &str,
+    entry: Option<&str>,
+    json: bool,
+) -> Result<(String, i32), (String, i32)> {
+    let fail = |e: String| (format!("error: {e}"), 2);
+    let comparison = crate::translate::compare_rust_austral(rust, austral, entry).map_err(fail)?;
+    let equivalent = comparison.witness.is_some();
+    let pairs: Vec<(u32, u32)> = comparison
+        .witness
+        .as_ref()
+        .map(|w| w.pairs.clone())
+        .unwrap_or_default();
+    let witness = if equivalent {
+        pairs
+            .iter()
+            .map(|(a, b)| format!("{a}>{b}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    } else {
+        "-".to_string()
+    };
+    let line = if json {
+        let report = serde_json::json!({
+            "function": comparison.function,
+            "equivalent": equivalent,
+            "verified": comparison.verified(),
+            "unf_hash_rust": comparison.rust.unf_hash,
+            "unf_hash_austral": comparison.austral.unf_hash,
+            "sym_expr_rust": comparison.rust.sym_expr.to_prefix_string(),
+            "sym_expr_austral": comparison.austral.sym_expr.to_prefix_string(),
+            "witness": if equivalent {
+                serde_json::Value::from(
+                    pairs
+                        .iter()
+                        .map(|(a, b)| serde_json::json!([a, b]))
+                        .collect::<Vec<_>>()
+                )
+            } else {
+                serde_json::Value::Null
+            },
+        });
+        serde_json::to_string(&report).expect("a report of strings and pairs serializes")
+    } else {
+        format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            comparison.function,
+            equivalent,
+            comparison.verified(),
+            comparison.rust.unf_hash,
+            comparison.austral.unf_hash,
+            witness,
+            comparison.rust.sym_expr.to_prefix_string(),
+            comparison.austral.sym_expr.to_prefix_string(),
+        )
+    };
+    Ok((line, if equivalent { 0 } else { 1 }))
+}
+
+fn cmd_rust_cps(args: &[String]) {
+    let mut entry: Option<String> = None;
+    let mut positional: Vec<String> = Vec::new();
+    let mut iter = args.iter();
+    while let Some(a) = iter.next() {
+        match a.as_str() {
+            "--entry" => {
+                entry = Some(iter.next().cloned().unwrap_or_else(|| usage_rust_cps()));
+            }
+            "-h" | "--help" => usage_rust_cps(),
+            other => positional.push(other.to_string()),
+        }
+    }
+    if positional.len() != 1 {
+        usage_rust_cps();
+    }
+    let src = match std::fs::read_to_string(&positional[0]) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("error: {e}");
+            process::exit(2);
+        }
+    };
+    match crate::rust_front::lower_rust_cps_body(&src) {
+        Ok((name, body)) => {
+            if let Some(want) = entry.as_deref()
+                && want != name
+            {
+                eprintln!("error: the Rust source defines `{name}`, not `{want}`");
+                process::exit(2);
+            }
+            println!("{body}");
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            process::exit(2);
+        }
+    }
+}
+
+fn usage_rust_cps() -> ! {
+    eprintln!("Usage: logos rust-cps <file.rs> [--entry NAME]");
     process::exit(2);
 }
 

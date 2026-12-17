@@ -58,8 +58,8 @@ const STUDENT_LR: f64 = 0.05;
 const SPU_EPOCHS: usize = 30;
 const SPU_LR: f64 = 0.1;
 
-fn dev() -> Device {
-    Device::Cpu
+fn dev() -> &'static Device {
+    pcnl::device::stage_device()
 }
 
 fn init_flat(n: usize, std: f64, seed: u64) -> Vec<f32> {

@@ -70,11 +70,11 @@ pub fn normalize_fro_with(w: &Tensor, mode: NormGrad) -> Result<Tensor> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use candle_core::{Device, Tensor};
+    use candle_core::{Tensor};
 
     #[test]
     fn normalize_last_puts_rows_on_the_unit_sphere() {
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         let x = Tensor::from_vec(vec![3.0f32, 4.0, 0.0, 5.0, 12.0, 0.0], &[2, 3], dev).unwrap();
         let y = normalize_last(&x).unwrap();
         let norms: Vec<f32> = y
@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn normalize_last_stays_finite_at_the_origin() {
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         let z = Tensor::zeros(3, candle_core::DType::F32, dev).unwrap();
         let y = normalize_last(&z).unwrap();
         assert!(
@@ -188,7 +188,7 @@ mod tests {
     /// `c = 2` matches the f64 prediction to f32 precision.
     #[test]
     fn normalize_fro_epsilon_defect_matches_the_analytic_order() {
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         let w = vec![0.3f32, -1.2, 4.0, 0.5, -0.7, 2.1];
         let rho_f64 = w.iter().map(|x| (*x as f64).powi(2)).sum::<f64>().sqrt();
         let base = normalize_fro(&Tensor::from_vec(w.clone(), &[2, 3], dev).unwrap()).unwrap();
@@ -213,7 +213,7 @@ mod tests {
     /// the scalar's dtype path (f32 norm → f64 reciprocal vs f32 broadcast).
     #[test]
     fn norm_grad_modes_agree_on_the_value() {
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         for scale in [1e-3f32, 1.0, 40.0] {
             let w = Tensor::from_vec(
                 [0.3, -1.2, 4.0, 0.5, -0.7, 2.1]
@@ -248,7 +248,7 @@ mod tests {
     #[test]
     fn exact_norm_gradient_matches_finite_differences() {
         use candle_core::Var;
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         let base = [0.3f64, -1.2, 4.0, 0.5, -0.7, 2.1];
         for scale in [0.05f64, 1.0, 30.0] {
             let w0: Vec<f32> = base.iter().map(|x| (x * scale) as f32).collect();
@@ -301,7 +301,7 @@ mod tests {
 
     #[test]
     fn normalize_fro_unit_frobenius() {
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         let w = Tensor::from_vec(vec![1.0f32, 2.0, 3.0, 4.0], &[2, 2], dev).unwrap();
         let nw = normalize_fro(&w).unwrap();
         let fro = nw

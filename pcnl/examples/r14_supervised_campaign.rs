@@ -19,7 +19,7 @@
 //! cargo run --offline --release -p pcnl --example r14_supervised_campaign
 //! ```
 
-use candle_core::{Device, Tensor};
+use candle_core::{Tensor};
 use pcnl::distill::{SpreadHead, VectorEnsembleStats, vector_stats};
 use pcnl::ensemble::{Ensemble, KneeRule, WarmEntryConfig, member_record, warm_entry};
 use pcnl::ensemble_diag::{
@@ -79,7 +79,7 @@ impl<T: EnergyTarget> EnergyTarget for Sharp<'_, T> {
 }
 
 fn tensor(v: &[f32]) -> Tensor {
-    Tensor::from_vec(v.to_vec(), v.len(), &Device::Cpu).expect("cpu tensor")
+    Tensor::from_vec(v.to_vec(), v.len(), pcnl::device::stage_device()).expect("cpu tensor")
 }
 
 fn weights(t: &Tensor) -> Vec<f32> {

@@ -21,7 +21,7 @@ use std::hint::black_box;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use candle_core::{Device, Tensor};
+use candle_core::{Tensor};
 use pcnl::distill::{ensemble_probs, fit_softmax_student};
 use pcnl::ensemble::{KneeRule, WarmEntryConfig, warm_entry};
 use pcnl::mdp::{BehaviourPolicy, Corpus, MdpEnv};
@@ -148,7 +148,7 @@ fn serving_log(case: &str, members: usize, model_bytes: usize, student_bytes: us
 }
 
 fn main() {
-    let device = Device::Cpu;
+    let device = pcnl::device::stage_device();
     let shapes = VectorShapes::new(768, 2).expect("shapes");
     let dim = shapes.flat_size();
     let table = EmbeddingTable::load(std::path::Path::new(

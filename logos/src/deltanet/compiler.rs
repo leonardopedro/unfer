@@ -8,6 +8,20 @@ pub fn compile_to_net(term: &CoreIR) -> Result<Net, String> {
     Ok(net)
 }
 
+/// The port for a variable name: its binder's port when the name is in scope,
+/// else a fresh `Entity` node. A parameter stripped off by [`strip_lams`] is a
+/// free `Entity` (the same node `CoreIR::Var` gives it), so a duplicator or
+/// eraser on a parameter needs that node too, not an "unbound variable" error.
+fn free_or_bound_port(id: &str, net: &mut Net) -> Port {
+    match net.var_bindings.get(id) {
+        Some(port) => port.clone(),
+        None => {
+            let node = net.alloc_node(AgentKind::Entity(id.to_string()));
+            Port::principal(node)
+        }
+    }
+}
+
 fn emit(term: &CoreIR, net: &mut Net) -> Result<Port, String> {
     match term {
         CoreIR::Var(id) => {
@@ -84,7 +98,7 @@ fn emit(term: &CoreIR, net: &mut Net) -> Result<Port, String> {
         }
         CoreIR::Clone(id, id1, id2, body) => {
             let node = net.alloc_node(AgentKind::Dup(0));
-            let orig_port = net.lookup_var_port(id)?;
+            let orig_port = free_or_bound_port(id, net);
             net.wire(Port::principal(node), orig_port);
             let p1 = Port::new(node, 1);
             let p2 = Port::new(node, 2);
@@ -97,7 +111,7 @@ fn emit(term: &CoreIR, net: &mut Net) -> Result<Port, String> {
         }
         CoreIR::Drop(id, body) => {
             let node = net.alloc_node(AgentKind::Era);
-            let orig_port = net.lookup_var_port(id)?;
+            let orig_port = free_or_bound_port(id, net);
             net.wire(Port::principal(node), orig_port);
             emit(body, net)
         }

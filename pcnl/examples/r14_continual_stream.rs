@@ -41,7 +41,7 @@
 
 use std::collections::BTreeMap;
 
-use candle_core::{Device, Tensor};
+use candle_core::{Tensor};
 use pcnl::ensemble::{KneeRule, WarmEntryConfig, warm_entry};
 use pcnl::ensemble_diag::in_region_fraction;
 use pcnl::satisficing::{Hinge, Satisficing, SatisficingConfig};
@@ -84,7 +84,7 @@ impl EnergyTarget for PerRow<'_> {
 }
 
 fn tensor(v: &[f32]) -> Tensor {
-    Tensor::from_vec(v.to_vec(), v.len(), &Device::Cpu).expect("cpu tensor")
+    Tensor::from_vec(v.to_vec(), v.len(), pcnl::device::stage_device()).expect("cpu tensor")
 }
 
 fn flat(t: &Tensor) -> Vec<f32> {

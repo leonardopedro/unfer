@@ -119,7 +119,7 @@ fn descend(
 
 fn main() {
     let cfg = Config::default();
-    let dev = Device::Cpu;
+    let dev = pcnl::device::stage_device();
     let p = cfg.shapes.flat_size();
     let radius = cfg.sigma * (p as f64).sqrt();
     let data_a = Dataset::new(Task::A, cfg.k, cfg.n_train, cfg.n_test, cfg.seed);

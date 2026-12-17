@@ -300,8 +300,14 @@ fn count_uses(term: &CoreIR, id: &str) -> usize {
             }
             n
         }
-        CoreIR::Fold(f, init, list) | CoreIR::Ite(f, init, list) => {
+        CoreIR::Fold(f, init, list) => {
             count_uses(f, id) + count_uses(init, id) + count_uses(list, id)
+        }
+        // An `if` runs one arm, so a linear value used once in each arm is
+        // consumed once: the uses along a path are the larger arm's, not the
+        // sum. The compiler's own linearity check is branch-sensitive too.
+        CoreIR::Ite(f, yes, no) => {
+            count_uses(f, id) + count_uses(yes, id).max(count_uses(no, id))
         }
         CoreIR::Prim(_, args) => args.iter().map(|a| count_uses(a, id)).sum(),
         CoreIR::Clone(b, _c1, _c2, body) => {

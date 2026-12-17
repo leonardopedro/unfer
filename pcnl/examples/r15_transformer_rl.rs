@@ -79,8 +79,8 @@ const DISTILL_STEPS: usize = 600;
 const DISTILL_LR: f64 = 0.02;
 const PERTURB: f32 = 0.05;
 
-fn dev() -> Device {
-    Device::Cpu
+fn dev() -> &'static Device {
+    pcnl::device::stage_device()
 }
 
 fn flat(t: &Tensor) -> Vec<f32> {

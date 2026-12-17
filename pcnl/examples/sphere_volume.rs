@@ -36,7 +36,7 @@
 //! cargo run --release -p pcnl --example sphere_volume -- --draws 8000
 //! ```
 
-use candle_core::{Device, Tensor};
+use candle_core::{Tensor};
 use pcnl::model::{Shapes, Variant, forward, init_flat};
 use pcnl::task::{Dataset, Task, adam};
 
@@ -128,7 +128,7 @@ fn haar_direction(shapes: &Shapes, radius: f64, seed: u64) -> Tensor {
         .iter()
         .map(|x| ((*x as f64) / n * radius) as f32)
         .collect();
-    Tensor::from_vec(scaled, vec![shapes.flat_size()], &Device::Cpu).expect("cpu")
+    Tensor::from_vec(scaled, vec![shapes.flat_size()], pcnl::device::stage_device()).expect("cpu")
 }
 
 /// `2·Φ(−z)` — the two-sided Gaussian tail — via the large-`z` asymptotic

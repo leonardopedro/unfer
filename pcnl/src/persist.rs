@@ -108,10 +108,10 @@ mod tests {
             Tensor::from_vec(
                 (0..8).map(|i| i as f32 * 0.25).collect(),
                 &[8usize],
-                &candle_core::Device::Cpu,
+                crate::device::stage_device(),
             )
             .unwrap(),
-            Tensor::from_vec(vec![1.5f32; 8], &[8usize], &candle_core::Device::Cpu).unwrap(),
+            Tensor::from_vec(vec![1.5f32; 8], &[8usize], crate::device::stage_device()).unwrap(),
         ];
         let (path, n) = save_chain_trajectory(&dir, "cosine/nGPT-lite", 3, &samples).unwrap();
         assert_eq!(n, 2);

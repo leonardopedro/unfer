@@ -228,7 +228,7 @@ fn fit_potential<P: Potential>(
     lr: f64,
     snapshot_after: Option<usize>,
 ) -> Fit {
-    let dev = Device::Cpu;
+    let dev = pcnl::device::stage_device();
     assert_eq!(theta0.len(), size, "initial vector does not match the head");
     let mut theta = Tensor::from_vec(theta0, size, &dev).expect("theta");
     let mut m = Tensor::zeros(theta.dims(), DType::F32, &dev).expect("m");
@@ -276,7 +276,7 @@ fn adam_graph<F>(theta0: Vec<f32>, steps: usize, lr: f64, mut loss_fn: F) -> Vec
 where
     F: FnMut(&Tensor) -> candle_core::Result<Tensor>,
 {
-    let dev = Device::Cpu;
+    let dev = pcnl::device::stage_device();
     let mut theta = Tensor::from_vec(theta0.clone(), theta0.len(), &dev).expect("theta");
     let mut m = Tensor::zeros(theta.dims(), DType::F32, &dev).expect("m");
     let mut v = Tensor::zeros(theta.dims(), DType::F32, &dev).expect("v");
@@ -462,7 +462,7 @@ impl<'a> HeadEnergy<'a> {
         if theta.len() != self.dim {
             return None;
         }
-        Tensor::from_vec(theta.to_vec(), self.dim, &Device::Cpu).ok()
+        Tensor::from_vec(theta.to_vec(), self.dim, pcnl::device::stage_device()).ok()
     }
 }
 
@@ -560,7 +560,7 @@ fn print_arm(label: &Arm, family: u64, params: usize, s: &Scores) {
 }
 
 fn run_calib() {
-    let dev = Device::Cpu;
+    let dev = pcnl::device::stage_device();
     println!(
         "r15_2=protocol hidden=32,16 members={MEMBERS} seeds={} adam_steps={ADAM_STEPS} lr={ADAM_LR} cal_per_class={CAL_PER_CLASS} cal_label_noise={CAL_LABEL_NOISE} swa_last={SWA_LAST} importance_temperature={IMPORTANCE_TEMPERATURE} held_out_class={HELD_OUT_CLASS}",
         SEED_FAMILIES.len()
@@ -1059,8 +1059,8 @@ fn pairs_dataset(task: Task, k: usize, pairs: &[(usize, usize)]) -> Dataset {
         ys.push(task.label(a, b, k) as u32 + 1);
     }
     let n = pairs.len();
-    let x = Tensor::from_vec(xs, (n, 3), &Device::Cpu).expect("pair tokens");
-    let y = Tensor::from_vec(ys, n, &Device::Cpu).expect("pair labels");
+    let x = Tensor::from_vec(xs, (n, 3), pcnl::device::stage_device()).expect("pair tokens");
+    let y = Tensor::from_vec(ys, n, pcnl::device::stage_device()).expect("pair labels");
     Dataset {
         k,
         train_x: x.clone(),
@@ -1169,7 +1169,7 @@ fn run_cosine() {
                 rows.push((
                     name,
                     *variant,
-                    Tensor::from_vec(theta.clone(), theta.len(), &Device::Cpu).expect("student"),
+                    Tensor::from_vec(theta.clone(), theta.len(), pcnl::device::stage_device()).expect("student"),
                 ));
             }
             for (name, variant, theta) in rows {

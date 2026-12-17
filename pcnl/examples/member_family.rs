@@ -67,8 +67,8 @@ const SEEDS: [u64; 3] = [101, 202, 303];
 const ETA: f64 = 1.0;
 const LAM_FRAC: f64 = 0.05;
 
-fn dev() -> Device {
-    Device::Cpu
+fn dev() -> &'static Device {
+    pcnl::device::stage_device()
 }
 
 /// Deterministic Gaussian draws, same convention as `vector_model::init_flat_prior`.

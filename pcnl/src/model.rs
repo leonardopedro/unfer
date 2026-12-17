@@ -310,7 +310,7 @@ pub fn init_flat(shapes: &Shapes, init_std: f64, seed: u64) -> Tensor {
             (z as f64 * init_std) as f32
         })
         .collect();
-    Tensor::from_vec(v, vec![shapes.flat_size()], &Device::Cpu).expect("cpu tensor")
+    Tensor::from_vec(v, vec![shapes.flat_size()], crate::device::stage_device()).expect("cpu tensor")
 }
 
 #[cfg(test)]
@@ -359,8 +359,8 @@ mod tests {
     fn both_variants_forward_and_backprop() {
         let s = tiny();
         let theta = init_flat(&s, 0.2, 3);
-        let tokens = Tensor::from_vec(vec![0u32, 1, 2, 0, 3, 4], &[2, 3], &Device::Cpu).unwrap();
-        let targets = Tensor::from_vec(vec![3u32, 5], &[2], &Device::Cpu).unwrap();
+        let tokens = Tensor::from_vec(vec![0u32, 1, 2, 0, 3, 4], &[2, 3], crate::device::stage_device()).unwrap();
+        let targets = Tensor::from_vec(vec![3u32, 5], &[2], crate::device::stage_device()).unwrap();
         for variant in [Variant::Cosine, Variant::Standard] {
             let (loss, g) = loss_and_grad(&theta, &s, variant, &tokens, &targets).unwrap();
             assert!(loss.is_finite() && loss > 0.0, "{variant:?} loss {loss}");

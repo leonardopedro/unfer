@@ -30,7 +30,7 @@
 //! cargo run --release -p pcnl --example dt_gradient_gap
 //! ```
 
-use candle_core::{Device, Tensor};
+use candle_core::{Tensor};
 use pcnl::mdp::{BehaviourPolicy, Corpus, DtSpec, MdpEnv};
 use pcnl::model::Variant;
 use pcnl::normalize::NormGrad;
@@ -47,7 +47,7 @@ fn unit(len: usize, seed: u64) -> Tensor {
         .sum::<f64>()
         .sqrt();
     let v: Vec<f32> = raw.iter().map(|v| (f64::from(*v) / n) as f32).collect();
-    Tensor::from_vec(v, len, &Device::Cpu).expect("cpu")
+    Tensor::from_vec(v, len, pcnl::device::stage_device()).expect("cpu")
 }
 
 fn l2(t: &Tensor) -> f64 {

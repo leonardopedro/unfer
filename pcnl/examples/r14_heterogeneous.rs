@@ -16,7 +16,7 @@
 //! cargo run --offline --release -p pcnl --example r14_heterogeneous
 //! ```
 
-use candle_core::{Device, Tensor};
+use candle_core::{Tensor};
 use pcnl::ensemble_diag::{effective_rank, prediction_spread, rmse};
 use pcnl::satisficing::{Hinge, Satisficing, SatisficingConfig};
 use pcnl::text_head::{EmbeddingTable, Split};
@@ -119,7 +119,7 @@ fn teacher_mean_on(members: &[Trained], x: &[f32], n: usize) -> Vec<f32> {
 }
 
 fn latency_us(members: &[Trained], x_row: &[f32], n: usize) -> f64 {
-    let device = Device::Cpu;
+    let device = pcnl::device::stage_device();
     let tensors: Vec<(Tensor, Tensor, VectorShapes)> = members
         .iter()
         .map(|m| {

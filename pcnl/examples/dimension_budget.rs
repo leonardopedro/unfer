@@ -53,7 +53,7 @@
 //! the geometry is forward-free and the profile is `rays × radii` pairs of
 //! forward passes.
 
-use candle_core::{Device, Tensor};
+use candle_core::{Tensor};
 use pcnl::budget;
 use pcnl::experiment::Config;
 use pcnl::model::{Variant, init_flat};
@@ -188,7 +188,7 @@ impl Env {
                 .map(|x| (*x * self.radius) as f32)
                 .collect::<Vec<f32>>(),
             vec![self.p_dim],
-            &Device::Cpu,
+            pcnl::device::stage_device(),
         )
         .expect("lift")
     }

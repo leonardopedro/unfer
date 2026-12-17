@@ -97,8 +97,8 @@ const SOFT_STEPS: [usize; 3] = [MEMBER_STEPS, 1200, 4000];
 const CB_BLOCK: usize = 32;
 const CB_BITS: u8 = 4;
 
-fn dev() -> Device {
-    Device::Cpu
+fn dev() -> &'static Device {
+    pcnl::device::stage_device()
 }
 
 fn init_flat(n: usize, std: f64, seed: u64) -> Vec<f32> {

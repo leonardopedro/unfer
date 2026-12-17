@@ -66,7 +66,7 @@
 
 use crate::manifest::Fnv;
 use crate::policy_model::{DtBatch, DtShapes};
-use candle_core::{Device, Result, Tensor};
+use candle_core::{Result, Tensor};
 use rand::{Rng, SeedableRng};
 use rand_distr::StandardNormal;
 
@@ -614,7 +614,7 @@ impl Corpus {
                 act.push(traj.actions[k] as u32);
             }
         }
-        let dev = &Device::Cpu;
+        let dev = crate::device::stage_device();
         let mask = vec![1.0f32; b * t];
         DtBatch::new(
             Tensor::from_vec(rtg, (b, t), dev)?,

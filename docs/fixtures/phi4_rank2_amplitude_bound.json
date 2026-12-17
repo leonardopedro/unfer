@@ -1,5 +1,5 @@
 {
-  "amplitude_charge": "2535359/2500000000",
+  "amplitude_charge": "654097/625000000",
   "arena": "full action on L2(R^3_k x R_phi); D = i V G - H V, seed = first Krylov column",
   "compressed_amplitude_im": -0.02055808435005243,
   "compressed_amplitude_re": 0.9987175772921512,
@@ -24,16 +24,16 @@
   "replacement_steps": 8,
   "replacement_upper": "3078563/10000000000",
   "return_interval": [
-    "4979171737/5000000000",
-    "4999432889/5000000000"
+    "9957696603/10000000000",
+    "9999513983/10000000000"
   ],
   "schema": "phi4-rank2-amplitude-bound/v1",
   "shift_norm_upper": "401/100",
-  "signed_overlap_im": -0.00048690035551002253,
-  "signed_overlap_re": -0.0005116341887232707,
-  "signed_overlap_upper": "882859/1250000000",
+  "signed_overlap_im": -0.00040728577531881405,
+  "signed_overlap_re": -0.0006162743612880506,
+  "signed_overlap_upper": "1846747/2500000000",
   "state_norm_charge": "530977/20000000",
   "t": "1/100",
   "taylor_degree": 12,
-  "unsigned_overlap_upper": "177321/25000000"
+  "unsigned_overlap_upper": "14779217/2000000000"
 }

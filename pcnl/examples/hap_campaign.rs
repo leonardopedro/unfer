@@ -67,8 +67,8 @@ const QUANT_BLOCK: usize = 32;
 const G3B8_TOL: f64 = 0.005;
 const G3B4_TOL: f64 = 0.02;
 
-fn dev() -> Device {
-    Device::Cpu
+fn dev() -> &'static Device {
+    pcnl::device::stage_device()
 }
 
 fn init_flat(n: usize, std: f64, seed: u64) -> Vec<f32> {

@@ -137,7 +137,7 @@ fn main() {
         let tn = Tensor::from_vec(
             un.iter().map(|x| (*x * radius) as f32).collect(),
             vec![p],
-            &candle_core::Device::Cpu,
+            pcnl::device::stage_device(),
         )
         .unwrap();
         let l = data_b
@@ -164,7 +164,7 @@ fn main() {
         let tn = Tensor::from_vec(
             un.iter().map(|x| (*x * radius) as f32).collect(),
             vec![p],
-            &candle_core::Device::Cpu,
+            pcnl::device::stage_device(),
         )
         .unwrap();
         let g1 = data_b
