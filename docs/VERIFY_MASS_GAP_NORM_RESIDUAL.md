@@ -249,9 +249,9 @@ they do not claim a continuum Yang–Mills mass gap or a full-spectrum gap.
 Replay on this tree (`cadabra2-cli 2.5.15 private`):
 
 ```text
-cadabra2-cli -q -n docs/yang_mills_hamiltonian.cdb   # 10 zero-intent checks
-cadabra2-cli -q -n docs/qym_magnetic_packet.cdb      # 41 zero-intent checks
-bash scripts/verify_cdb_modules.sh --strict          # PASS 31  FAIL 0  UNAVAILABLE 0  NOTE 4
+cadabra2-cli -q -n docs/yang_mills_hamiltonian.cdb   # 8 zero-intent checks
+cadabra2-cli -q -n docs/qym_magnetic_packet.cdb      # 87 zero-intent checks
+bash scripts/verify_cdb_modules.sh --strict          # PASS 32  FAIL 0  UNAVAILABLE 0  NOTE 4
 python3 scripts/check_qym_magnetic_packet.py         # pass
 python3 scripts/check_qym_packet_floor.py            # pass
 bash scripts/check-non-claims                        # PASS, 0 overclaims
