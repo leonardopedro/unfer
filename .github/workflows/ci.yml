@@ -221,6 +221,27 @@ jobs:
             done
           fi
           exit "$status"
+      # UL7b.2's two MM0 replays (§7) need the DeltaNet reflectors built
+      # from ../australVM. They link austral_lib, which links the Rust
+      # cranelift bridge, and the pinned tree does not carry lib/BuiltInModules.ml
+      # (generated) or the release bridge .so. `make bridge` generates the
+      # module, builds and stages the bridge, and runs `dune build lib/ bin/`
+      # in the flake's OCaml devShell -- the same command cross-repo runs.
+      # CARGO_FLAGS= lets cargo fetch the bridge's crates in this job (which
+      # has no earlier australVM release build to warm the cache). Without
+      # this step the replay fails naming the missing reflector.
+      - name: build the australVM DeltaNet reflectors (UL7b.2 MM0 replays)
+        run: |
+          rc=0
+          nix develop ../australVM -c bash -c 'make -C ../australVM bridge CARGO_FLAGS=' \
+            > /tmp/australvm-bridge.log 2>&1 || rc=$?
+          tail -40 /tmp/australvm-bridge.log
+          if [ $rc -ne 0 ]; then
+            body=$(tail -25 /tmp/australvm-bridge.log \
+              | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n')
+            echo "::error::australvm-bridge rc=$rc | $body"
+            exit $rc
+          fi
       - name: run scripts/check-ultrafinitist-usmk
         run: |
           nix shell --impure \
