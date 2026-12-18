@@ -22,6 +22,8 @@
 //! cargo run --offline --release -p pcnl --example hap_update_campaign
 //! ```
 
+#![allow(clippy::type_complexity)]
+
 use candle_core::{D, Device, Tensor, Var};
 use nalgebra::DMatrix;
 use pcnl::adapters::dw_between;
@@ -118,7 +120,7 @@ fn train_base_steps(head: &MlpHeadPotential, n: usize, seed: u64, steps: usize) 
     let mut theta = init_flat(n, INIT_STD, seed);
     let (mut m, mut v) = (vec![0.0f64; n], vec![0.0f64; n]);
     for t in 1..=steps {
-        let t_theta = Tensor::from_vec(theta.clone(), n, &dev()).expect("theta");
+        let t_theta = Tensor::from_vec(theta.clone(), n, dev()).expect("theta");
         let Some(grad) = head.mean_grad_with(&t_theta, NormGrad::Exact) else {
             break;
         };
@@ -260,18 +262,16 @@ fn train_member_steps(
     let mut adam_u = Adam::new(u.len());
     let mut adam_v = Adam::new(v.len());
 
-    let x_t = Tensor::from_vec(x_fit.to_vec(), (rows, din), &dev()).expect("x");
-    let y_t = Tensor::from_vec(y_fit.to_vec(), rows, &dev()).expect("y");
-    let w1_base = Tensor::from_vec(base.w1.clone(), (din, hid), &dev()).expect("w1");
-    let b1_t = Tensor::from_vec(base.b1.clone(), hid, &dev()).expect("b1");
+    let x_t = Tensor::from_vec(x_fit.to_vec(), (rows, din), dev()).expect("x");
+    let y_t = Tensor::from_vec(y_fit.to_vec(), rows, dev()).expect("y");
+    let w1_base = Tensor::from_vec(base.w1.clone(), (din, hid), dev()).expect("w1");
+    let b1_t = Tensor::from_vec(base.b1.clone(), hid, dev()).expect("b1");
 
     for _ in 0..steps {
-        let u_var =
-            Var::from_tensor(&Tensor::from_vec(to_f32(&u), (din, RANK), &dev()).expect("u"))
-                .expect("u var");
-        let v_var =
-            Var::from_tensor(&Tensor::from_vec(to_f32(&v), (RANK, hid), &dev()).expect("v"))
-                .expect("v var");
+        let u_var = Var::from_tensor(&Tensor::from_vec(to_f32(&u), (din, RANK), dev()).expect("u"))
+            .expect("u var");
+        let v_var = Var::from_tensor(&Tensor::from_vec(to_f32(&v), (RANK, hid), dev()).expect("v"))
+            .expect("v var");
         let delta_t = u_var.as_tensor().matmul(v_var.as_tensor()).expect("delta");
         let w1 = w1_base.broadcast_add(&delta_t).expect("w1+delta");
         let hid_t = x_t
@@ -280,11 +280,11 @@ fn train_member_steps(
             .and_then(|z| z.tanh())
             .expect("hidden");
         let w2_var = Var::from_tensor(
-            &Tensor::from_vec(to_f32(&w2), (hid, base.classes), &dev()).expect("w2"),
+            &Tensor::from_vec(to_f32(&w2), (hid, base.classes), dev()).expect("w2"),
         )
         .expect("w2 var");
         let b2_var =
-            Var::from_tensor(&Tensor::from_vec(to_f32(&b2), base.classes, &dev()).expect("b2"))
+            Var::from_tensor(&Tensor::from_vec(to_f32(&b2), base.classes, dev()).expect("b2"))
                 .expect("b2 var");
         let logits = hid_t
             .matmul(w2_var.as_tensor())
@@ -298,7 +298,7 @@ fn train_member_steps(
             let g: Vec<f32> = (0..din * hid)
                 .map(|idx| (lam * grad_r[(idx / hid, idx % hid)]) as f32)
                 .collect();
-            let g_t = Tensor::from_vec(g, (din, hid), &dev()).expect("pen grad");
+            let g_t = Tensor::from_vec(g, (din, hid), dev()).expect("pen grad");
             let pen = delta_t
                 .mul(&g_t)
                 .and_then(|x| x.sum_all())
@@ -343,16 +343,16 @@ fn probs_and_hidden(member: &Member, base: &Base, x: &[f32], rows: usize) -> Vec
             w1[i * base.hid + j] = (f64::from(w1[i * base.hid + j]) + member.delta[(i, j)]) as f32;
         }
     }
-    let x_t = Tensor::from_vec(x.to_vec(), (rows, base.din), &dev()).expect("x");
-    let w1_t = Tensor::from_vec(w1, (base.din, base.hid), &dev()).expect("w1");
-    let b1_t = Tensor::from_vec(base.b1.clone(), base.hid, &dev()).expect("b1");
+    let x_t = Tensor::from_vec(x.to_vec(), (rows, base.din), dev()).expect("x");
+    let w1_t = Tensor::from_vec(w1, (base.din, base.hid), dev()).expect("w1");
+    let b1_t = Tensor::from_vec(base.b1.clone(), base.hid, dev()).expect("b1");
     let hidden = x_t
         .matmul(&w1_t)
         .and_then(|z| z.broadcast_add(&b1_t))
         .and_then(|z| z.tanh())
         .expect("hidden");
-    let w2_t = Tensor::from_vec(member.w2.clone(), (base.hid, base.classes), &dev()).expect("w2");
-    let b2_t = Tensor::from_vec(member.b2.clone(), base.classes, &dev()).expect("b2");
+    let w2_t = Tensor::from_vec(member.w2.clone(), (base.hid, base.classes), dev()).expect("w2");
+    let b2_t = Tensor::from_vec(member.b2.clone(), base.classes, dev()).expect("b2");
     let logits = hidden
         .matmul(&w2_t)
         .and_then(|z| z.broadcast_add(&b2_t))
@@ -937,13 +937,13 @@ fn synthetic_g5(path: &str) -> Result<(), Box<dyn std::error::Error>> {
             let (b1, b2, eps) = (0.9f64, 0.999f64, 1e-8f64);
             let (mut m, mut v) = (vec![0.0f64; theta.len()], vec![0.0f64; theta.len()]);
             for t in 1..=120 {
-                let t_theta = Tensor::from_vec(theta.clone(), theta.len(), &dev()).expect("theta");
+                let t_theta = Tensor::from_vec(theta.clone(), theta.len(), dev()).expect("theta");
                 let Some(grad) = head.mean_grad_with(&t_theta, NormGrad::Exact) else {
                     break;
                 };
                 let g = grad.to_vec1::<f32>().expect("g");
-                let bc1 = 1.0 - b1.powi(t as i32);
-                let bc2 = 1.0 - b2.powi(t as i32);
+                let bc1 = 1.0 - b1.powi(t);
+                let bc2 = 1.0 - b2.powi(t);
                 for i in 0..theta.len() {
                     let gi = f64::from(g[i]);
                     m[i] = b1 * m[i] + (1.0 - b1) * gi;
@@ -1036,9 +1036,9 @@ fn synthetic_g5(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     for i in 0..xs.len() {
         let mut c = vec![0.0; CLASSES];
         let mut start = 0usize;
-        for j in 0..xs.len() {
+        for (j, counts) in new_counts.iter().enumerate() {
             if j < i {
-                start += new_counts[j].iter().sum::<u32>() as usize;
+                start += counts.iter().sum::<u32>() as usize;
             }
         }
         let n_rows = new_counts[i].iter().sum::<u32>() as usize;
@@ -1469,22 +1469,19 @@ fn g3bf_qat(
         let n_fit = fit_y.len();
         let (cal_x, cal_y) = (cal.x(Split::Train), cal.y(Split::Train));
         let n_cal = cal_y.len();
-        let seeds: Vec<u64> = (0..MEMBERS as u64).map(|k| k).collect();
+        let seeds: Vec<u64> = (0..MEMBERS as u64).collect();
 
         // Byte budget from the predeclared adapter shape, not from any result.
         let ens_bytes =
             MEMBERS as f64 * adapter_bytes(dim, RANK, base.hid, classes, SERVING_BITS as f64);
         let h_fp = (1..=MAX_STUDENT_H)
-            .filter(|&h| student_bytes(dim, h, classes, 32.0) <= ens_bytes)
-            .next_back()
+            .rfind(|&h| student_bytes(dim, h, classes, 32.0) <= ens_bytes)
             .unwrap_or(1);
         let h_b = (1..=MAX_STUDENT_H)
-            .filter(|&h| student_bytes(dim, h, classes, SERVING_BITS as f64) <= ens_bytes)
-            .next_back()
+            .rfind(|&h| student_bytes(dim, h, classes, SERVING_BITS as f64) <= ens_bytes)
             .unwrap_or(1);
         let r1 = (1..=base.hid)
-            .filter(|&r| adapter_bytes(dim, r, base.hid, classes, SERVING_BITS as f64) <= ens_bytes)
-            .next_back()
+            .rfind(|&r| adapter_bytes(dim, r, base.hid, classes, SERVING_BITS as f64) <= ens_bytes)
             .unwrap_or(1);
 
         for &family in &FAMILIES {

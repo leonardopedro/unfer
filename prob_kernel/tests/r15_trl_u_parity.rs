@@ -20,9 +20,7 @@
 //! engine is a skip here, never a pass.
 
 use pcnl::ensemble_diag::tv_distance;
-use prob_kernel::usmk::{
-    DEFAULT_LN_TERMS, Enclosure, ProbVec, Rat, decide_gram, gram_matrix, ln_enclosure,
-};
+use prob_kernel::usmk::{DEFAULT_LN_TERMS, ProbVec, Rat, decide_gram, gram_matrix, ln_enclosure};
 use prob_kernel::whyml::{TRL_U_THEORY_GOALS, TrlUDeclaration, trl_u_emit};
 use unfer_protocol::WhymlOp;
 

@@ -40,7 +40,7 @@
 
 use crate::normalize::NormGrad;
 use crate::target::Potential;
-use candle_core::{D, Device, Tensor, Var};
+use candle_core::{D, Tensor, Var};
 use safetensors::tensor::{Dtype, SafeTensors};
 use std::path::Path;
 
@@ -841,9 +841,9 @@ impl MlpHeadPotential {
 
     fn tensors(&self) -> Result<(Tensor, Tensor), EmbeddingError> {
         let dev = crate::device::stage_device();
-        let x = Tensor::from_vec(self.x.clone(), (self.y.len(), self.dim), &dev)
+        let x = Tensor::from_vec(self.x.clone(), (self.y.len(), self.dim), dev)
             .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
-        let y = Tensor::from_vec(self.y.clone(), self.y.len(), &dev)
+        let y = Tensor::from_vec(self.y.clone(), self.y.len(), dev)
             .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
         Ok((x, y))
     }
@@ -930,9 +930,9 @@ impl MlpHeadPotential {
             )));
         }
         let dev = crate::device::stage_device();
-        let x = Tensor::from_vec(x.to_vec(), (rows, self.dim), &dev)
+        let x = Tensor::from_vec(x.to_vec(), (rows, self.dim), dev)
             .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
-        let t = Tensor::from_vec(theta.to_vec(), expected, &dev)
+        let t = Tensor::from_vec(theta.to_vec(), expected, dev)
             .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
         let logits = Self::logits_with(
             &t,
@@ -970,9 +970,9 @@ pub fn predict_proba_mlp(
         )));
     }
     let dev = crate::device::stage_device();
-    let x = Tensor::from_vec(table.x(split).to_vec(), (n, table.dim), &dev)
+    let x = Tensor::from_vec(table.x(split).to_vec(), (n, table.dim), dev)
         .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
-    let t = Tensor::from_vec(theta.to_vec(), expected, &dev)
+    let t = Tensor::from_vec(theta.to_vec(), expected, dev)
         .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
     let logits = MlpHeadPotential::logits(&t, &x, hidden, table.dim, table.classes)
         .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
@@ -1006,9 +1006,9 @@ pub fn mlp_logits(
         )));
     }
     let dev = crate::device::stage_device();
-    let x = Tensor::from_vec(table.x(split).to_vec(), (n, table.dim), &dev)
+    let x = Tensor::from_vec(table.x(split).to_vec(), (n, table.dim), dev)
         .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
-    let t = Tensor::from_vec(theta.to_vec(), expected, &dev)
+    let t = Tensor::from_vec(theta.to_vec(), expected, dev)
         .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
     MlpHeadPotential::logits(&t, &x, hidden, table.dim, table.classes)
         .map_err(|e| EmbeddingError::Candle(e.to_string()))
@@ -1212,9 +1212,9 @@ impl KlHeadPotential {
 
     fn tensors(&self) -> Result<(Tensor, Tensor), EmbeddingError> {
         let dev = crate::device::stage_device();
-        let x = Tensor::from_vec(self.x.clone(), (self.rows, self.dim), &dev)
+        let x = Tensor::from_vec(self.x.clone(), (self.rows, self.dim), dev)
             .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
-        let t = Tensor::from_vec(self.t.clone(), (self.rows, self.classes), &dev)
+        let t = Tensor::from_vec(self.t.clone(), (self.rows, self.classes), dev)
             .map_err(|e| EmbeddingError::Candle(e.to_string()))?;
         Ok((x, t))
     }

@@ -236,14 +236,14 @@ fn main() {
             let e = Tensor::from_vec(
                 x[row * shapes.input..(row + 1) * shapes.input].to_vec(),
                 shapes.input,
-                &device,
+                device,
             )
             .expect("embedding");
             mean_rows(
                 &hitrun
                     .iter()
                     .map(|w| {
-                        let t = Tensor::from_vec(w.clone(), dim, &device).expect("theta");
+                        let t = Tensor::from_vec(w.clone(), dim, device).expect("theta");
                         forward(&t, &shapes, &e)
                             .expect("forward")
                             .to_vec1::<f32>()
@@ -311,15 +311,15 @@ fn main() {
     // Prebuilt tensors: forward-only cost.
     let heat: Vec<Tensor> = members_held
         .iter()
-        .map(|w| Tensor::from_vec(w.clone(), dim, &device).expect("theta"))
+        .map(|w| Tensor::from_vec(w.clone(), dim, device).expect("theta"))
         .collect();
-    let student_heat = Tensor::from_vec(student.clone(), dim, &device).expect("theta");
+    let student_heat = Tensor::from_vec(student.clone(), dim, device).expect("theta");
     let emb_batch: Vec<Tensor> = (0..8)
         .map(|i| {
             Tensor::from_vec(
                 x[i * shapes.input..(i + 1) * shapes.input].to_vec(),
                 shapes.input,
-                &device,
+                device,
             )
             .expect("embedding")
         })
@@ -458,7 +458,7 @@ fn main() {
             .collect::<Vec<_>>(),
     );
     let compressed_heat =
-        Tensor::from_vec(compressed.clone(), compressed.len(), &device).expect("theta");
+        Tensor::from_vec(compressed.clone(), compressed.len(), device).expect("theta");
     let mut ci = 0usize;
     let s = bench(
         || {
@@ -598,7 +598,7 @@ fn main() {
         let batch_x: Vec<f32> = (0..batch)
             .flat_map(|row| x[row * 768..(row + 1) * 768].to_vec())
             .collect();
-        let batch_emb = Tensor::from_vec(batch_x, (batch, 768), &device).expect("batch emb");
+        let batch_emb = Tensor::from_vec(batch_x, (batch, 768), device).expect("batch emb");
 
         let ens = {
             let heat = &heat;
@@ -756,7 +756,7 @@ fn main() {
         }
         let batches_emb: Vec<Tensor> = big
             .chunks(tbatch * 768)
-            .map(|c| Tensor::from_vec(c.to_vec(), (tbatch, 768), &device).expect("emb"))
+            .map(|c| Tensor::from_vec(c.to_vec(), (tbatch, 768), device).expect("emb"))
             .collect();
         let big_states: Vec<&Vec<f64>> = (0..trows).map(|r| &states[r % states.len()]).collect();
 

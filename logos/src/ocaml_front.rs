@@ -182,7 +182,6 @@ pub type Types = HashMap<String, TypeDecl>;
 /// Tags are handed out per declaration (0, 1, …). The net compares tags
 /// within one `Match`, whose scrutinee's type the fronts have already agreed
 /// on, so two unrelated types may both use tag 0.
-
 /// A function's declared ports, in order, plus its result. This is what a
 /// conversion subject is allowed to disagree about without being *equivalent*:
 /// two subjects with different ports are not compared at all.

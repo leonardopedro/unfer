@@ -22,7 +22,7 @@
 //! both variants to keep `P` identical; `τ` is fixed, not learnable.
 
 use crate::normalize::{NormGrad, normalize_fro_with, normalize_last};
-use candle_core::{D, Device, Result, Tensor};
+use candle_core::{D, Result, Tensor};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Variant {

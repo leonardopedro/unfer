@@ -5,6 +5,8 @@
 //! Run with:
 //!   cargo run --release -p fock_sirk --example phi4_perturbation_sirk
 
+#![allow(clippy::type_complexity)]
+
 use fock_sirk::joint_sirk::{
     JointKrylovMethod, JointSirkResult, hashimoto_unitary_shifts, joint_inner_product, joint_norm,
     solve_joint_sirk,

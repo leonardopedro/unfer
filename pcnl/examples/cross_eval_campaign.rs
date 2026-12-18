@@ -21,6 +21,8 @@
 //! cargo run --offline --release -p pcnl --example cross_eval_campaign
 //! ```
 
+#![allow(clippy::needless_range_loop)]
+
 use std::fs::File;
 use std::io::Write;
 
@@ -130,7 +132,7 @@ fn train_steps(
     };
     let (mut m, mut v) = (vec![0.0f64; n], vec![0.0f64; n]);
     for t in 1..=steps {
-        let t_theta = Tensor::from_vec(theta.clone(), n, &dev()).expect("theta");
+        let t_theta = Tensor::from_vec(theta.clone(), n, dev()).expect("theta");
         let Some(grad) = head.mean_grad_with(&t_theta, NormGrad::Exact) else {
             break;
         };
@@ -1245,7 +1247,7 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             let test: Vec<PreferenceItem> = cont_items
                 .iter()
                 .zip(&cont_labels)
-                .filter(|(_, l)| l.iter().any(|c| *c == h))
+                .filter(|(_, l)| l.contains(&h))
                 .map(|(it, _)| it.clone())
                 .collect();
             if train.is_empty() || test.is_empty() || tie_share(&train) >= 1.0 {
@@ -2545,8 +2547,8 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         pref_hold_nll: pref_hold,
         pref_untrained_nll: pref_untrained,
         pref_uniform_nll: pref_uniform,
-        pref_agree: pref_agree,
-        pref_chance: pref_chance,
+        pref_agree,
+        pref_chance,
         pref_items_train: pref_items.len(),
         pref_items_test: pref_test.len(),
         pref_bytes,
@@ -2555,20 +2557,20 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         pref_id_train_nll: pref_id_train,
         pref_id_hold_nll: pref_id_hold,
         pref_id_shuf_nll: pref_id_shuf,
-        pref_id_agree: pref_id_agree,
+        pref_id_agree,
         pref_id_bytes: pref_id.bytes(),
         pref_id_span,
         pref_peer_tied,
         pref_peer_b: pref_peer.b,
         pref_peer_hold_nll: pref_peer_hold,
         pref_peer_shuf_nll: pref_peer_shuf,
-        pref_peer_agree: pref_peer_agree,
+        pref_peer_agree,
         pref_cont_b: pref_cont.b,
         pref_cont_hold_nll: pref_cont_hold,
         pref_cont_shuf_nll: pref_cont_shuf,
-        pref_cont_agree: pref_cont_agree,
-        pref_cont_fit_tied: pref_cont_fit_tied,
-        pref_cont_tied: pref_cont_tied,
+        pref_cont_agree,
+        pref_cont_fit_tied,
+        pref_cont_tied,
         weak,
         nonfit,
         strong,

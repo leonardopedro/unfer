@@ -23,6 +23,8 @@
 //! cargo run --offline --release -p pcnl --example hap_replay_estimator
 //! ```
 
+#![allow(clippy::type_complexity)]
+
 use pcnl::bayes::{
     EsConfig, ReplayMode, StagedHead, es_gradient, loglik_logit_grad, record, replay, softmax,
 };

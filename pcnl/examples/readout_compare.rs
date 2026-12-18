@@ -55,7 +55,7 @@ fn state_probs(
     n_test: usize,
 ) -> Option<Vec<Vec<f64>>> {
     let dev = pcnl::device::stage_device();
-    let t = Tensor::from_vec(theta.to_vec(), vec![theta.len()], &dev).ok()?;
+    let t = Tensor::from_vec(theta.to_vec(), vec![theta.len()], dev).ok()?;
     let logits = forward(&t, shapes, variant, x).ok()?;
     let rows = logits.to_vec2::<f32>().ok()?;
     if rows.len() != n_test {

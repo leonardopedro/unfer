@@ -2307,7 +2307,7 @@ mod dyadic_tests {
             -0.0,
             1.0,
             -0.5,
-            3.141592653589793,
+            std::f64::consts::PI,
             f64::MIN_POSITIVE,
             f64::MIN_POSITIVE / 16.0,
             1e-320,

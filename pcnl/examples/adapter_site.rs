@@ -51,6 +51,8 @@
 //! cargo run --offline -p pcnl --example adapter_site -- 50     # the off-arm TV census (no training)
 //! ```
 
+#![allow(clippy::type_complexity)]
+
 use std::time::Instant;
 
 use candle_core::{D, Device, Tensor, Var};
@@ -1108,7 +1110,7 @@ fn run_tv_census(stage: u32, log: &str) -> Result<(), Box<dyn std::error::Error>
             .count();
         if !void {
             scored += 1;
-            if !(site1_mean > 0.0) {
+            if site1_mean.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
                 all_positive = false;
             }
             if above != FAMILIES.len() {
@@ -1150,7 +1152,7 @@ fn run_tv_census(stage: u32, log: &str) -> Result<(), Box<dyn std::error::Error>
         band_seeds += 1;
         let narrow = ns / nn as f64;
         let wide = ws / wn as f64;
-        if !(wide < narrow) {
+        if wide.partial_cmp(&narrow) != Some(std::cmp::Ordering::Less) {
             d_ok = false;
         }
         band_rows.push(json!({
@@ -1318,7 +1320,7 @@ fn run_tv_census_off(stage: u32, log: &str) -> Result<(), Box<dyn std::error::Er
         if !void {
             scored += 1;
             *scored_by_stage.entry(src).or_insert(0) += 1;
-            if !(site1_mean > 0.0) {
+            if site1_mean.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
                 all_positive = false;
             }
             if above != FAMILIES.len() {
@@ -1577,7 +1579,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if stages.contains(&47) {
         // Stage 47 (declared 2026-12-14q): the crossing's upper end on a third base seed.
-        for seed in [5501u64] {
+        {
+            let seed = 5501u64;
             let base_fit = table.train_subset(30, seed)?;
             run_arm_strong_seeded(
                 47,

@@ -62,7 +62,7 @@ use crate::model::{LayerSlices, Variant, layer};
 use crate::normalize::{NormGrad, normalize_last};
 use crate::target::Potential;
 use candle_core::Var;
-use candle_core::{D, Device, Result, Tensor};
+use candle_core::{D, Result, Tensor};
 
 /// Static shapes of the toy decision transformer. `P` is derived, never stored
 /// twice.

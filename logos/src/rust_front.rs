@@ -54,9 +54,9 @@ pub fn lower_rust_function(src: &str) -> Result<(String, CoreIR), String> {
 /// The lowering shared by [`lower_rust_function`] and [`lower_rust_cps_body`]:
 /// the term before linearity, plus the statement-`if` shape when the whole
 /// body was one (`Some((cond, yes, no))`).
-fn lower_rust_function_raw(
-    src: &str,
-) -> Result<(String, CoreIR, Option<(CoreIR, CoreIR, CoreIR)>), String> {
+type RawFunction = (String, CoreIR, Option<(CoreIR, CoreIR, CoreIR)>);
+
+fn lower_rust_function_raw(src: &str) -> Result<RawFunction, String> {
     let mut p = Parser::new(src);
     p.skip_ws();
     if p.keyword("pub") {

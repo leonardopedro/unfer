@@ -44,7 +44,7 @@
 
 use crate::normalize::NormGrad;
 use crate::target::Potential;
-use candle_core::{DType, Device, Tensor, Var};
+use candle_core::{DType, Tensor, Var};
 use rand::{Rng, RngCore, SeedableRng};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

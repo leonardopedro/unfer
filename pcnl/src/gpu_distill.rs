@@ -139,10 +139,10 @@ pub fn compute_ensemble_metrics(
         let mut tv_acc = 0.0;
         let mut pairs = 0usize;
         for row_i in 0..n {
+            let rows: Vec<&[f64]> = member_probs.iter().map(|mk| mk[row_i].as_slice()).collect();
             for a in 0..m {
                 for b in (a + 1)..m {
-                    tv_acc += tv_distance(&member_probs[a][row_i], &member_probs[b][row_i])
-                        .unwrap_or(0.0);
+                    tv_acc += tv_distance(rows[a], rows[b]).unwrap_or(0.0);
                     pairs += 1;
                 }
             }
@@ -183,6 +183,7 @@ fn normalize_adapters(a: &Tensor, b: &Tensor) -> Result<(Tensor, Tensor)> {
     Ok((a.broadcast_div(&na)?, b.broadcast_div(&nb)?))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn forward_member_logits_raw(
     a: &Tensor,
     b: &Tensor,
@@ -335,10 +336,10 @@ pub fn train_mode_b_ensemble(
         if let Some(gb) = grads.get(&adapters_for_rep.b) {
             opt_b.step(&adapters_for_rep.b, gb)?;
         }
-        if spec.prompt_bias_scale > 0.0 {
-            if let Some(gbias) = grads.get(&bias_var) {
-                opt_bias.step(&bias_var, gbias)?;
-            }
+        if spec.prompt_bias_scale > 0.0
+            && let Some(gbias) = grads.get(&bias_var)
+        {
+            opt_bias.step(&bias_var, gbias)?;
         }
     }
 
@@ -695,7 +696,7 @@ pub fn distill_single_student(
     let mut last_reward: Option<f64> = None;
     let mut kappa_val: Option<f64> = None;
 
-    let batch = n_tr.min(256).max(1);
+    let batch = n_tr.clamp(1, 256);
     for step in 0..steps {
         let start = (step * batch) % n_tr;
         let len = batch.min(n_tr - start);
@@ -768,7 +769,7 @@ pub fn distill_single_student(
         .unwrap_or(1.0);
 
     let id_probs_s = student.probs_vec(id_x, id_base_logits, compute_dtype)?;
-    let metrics_id = compute_ensemble_metrics(&[id_probs_s.clone()], id_labels);
+    let metrics_id = compute_ensemble_metrics(std::slice::from_ref(&id_probs_s), id_labels);
     let teacher_id_probs = teacher.predict_member_probs(id_x, id_base_logits, compute_dtype)?;
     let mut jsd_sum = 0.0;
     for row_i in 0..id_labels.len() {
@@ -842,9 +843,11 @@ mod tests {
         }
         let x = Tensor::from_vec(x_vec, (n, d), &dev).unwrap();
         let bl = Tensor::from_vec(l_vec, (n, c), &dev).unwrap();
-        let mut spec = ConfigAxisSpec::default();
-        spec.data_shard_parts = 3;
-        spec.steps = 25;
+        let spec = ConfigAxisSpec {
+            data_shard_parts: 3,
+            steps: 25,
+            ..Default::default()
+        };
         let mut ens = train_mode_b_ensemble(&x, &bl, &labels, 4, &spec, &dev, false).unwrap();
         ens.calibrate_members(&x, &bl, &labels, DType::F32).unwrap();
         let probs = ens.predict_member_probs(&x, &bl, DType::F32).unwrap();

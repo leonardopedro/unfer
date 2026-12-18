@@ -32,7 +32,7 @@
 use crate::model::{LayerSlices, Variant, layer};
 use crate::normalize::NormGrad;
 use crate::target::Potential;
-use candle_core::{DType, Device, Tensor, Var};
+use candle_core::{DType, Tensor, Var};
 use nalgebra::DMatrix;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};

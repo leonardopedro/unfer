@@ -59,7 +59,7 @@ fn nearest(
     let n_q = query_y.len();
     let mut hits = 0usize;
     let mut cos_sum = 0.0f64;
-    for q in 0..n_q {
+    for (q, &qy) in query_y.iter().enumerate() {
         let mut best = f64::NEG_INFINITY;
         let mut best_i = 0usize;
         for r in 0..n_ref {
@@ -72,7 +72,7 @@ fn nearest(
                 best_i = r;
             }
         }
-        if ref_y[best_i] == query_y[q] {
+        if ref_y[best_i] == qy {
             hits += 1;
         }
         cos_sum += best;

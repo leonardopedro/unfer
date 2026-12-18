@@ -107,7 +107,7 @@ impl PairMask {
 pub fn pair_features(x: &[f64], answer: usize, classes: usize) -> Vec<f64> {
     let mut z = Vec::with_capacity(x.len() + classes);
     z.extend_from_slice(x);
-    z.extend(std::iter::repeat(0.0).take(classes));
+    z.extend(std::iter::repeat_n(0.0, classes));
     if answer < classes {
         z[x.len() + answer] = 1.0;
     }

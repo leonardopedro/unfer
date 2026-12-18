@@ -398,10 +398,7 @@ fn stage_11_peer_support_cannot_train() {
     assert_eq!(boolean(&v, "g11a"), g11a, "{name}: g11a");
     assert_eq!(boolean(&v, "g11b"), g11b, "{name}: g11b");
     assert_eq!(boolean(&v, "g11c"), g11c, "{name}: g11c");
-    assert!(
-        g11a == false && g11b == false,
-        "{name}: both NLL gates fail"
-    );
+    assert!(!g11a && !g11b, "{name}: both NLL gates fail");
     assert!(g11c, "{name}: g11c is the declared vacuous `0 >= 0` pass");
 }
 
@@ -1816,7 +1813,7 @@ fn stage_24_student_budget_sweep_replay() {
     );
     // Every per-family difference row agrees with the verdict's budget index, and the
     // pooled mean is the mean of the three family means (equal row counts).
-    for b in 0..budgets.len() {
+    for (b, &mean_b) in means.iter().enumerate().take(budgets.len()) {
         let sub: Vec<&Value> = diffs
             .iter()
             .filter(|r| num(r, "budget") as usize == b)
@@ -1827,7 +1824,7 @@ fn stage_24_student_budget_sweep_replay() {
             "{name}: every paired error is positive"
         );
         let fam_mean = sub.iter().map(|r| num(r, "mean")).sum::<f64>() / sub.len() as f64;
-        close(name, "pooled mean", means[b], fam_mean);
+        close(name, "pooled mean", mean_b, fam_mean);
     }
 }
 
@@ -2037,9 +2034,9 @@ fn stage_26_soft_budget_verdicts_replay() {
     assert_eq!(boolean(&v, "g26a"), floor && falls, "{name}: g26a");
     assert!(!boolean(&v, "g26a"), "{name}: the recorded premise fails");
     // Neither student's divergence falls, and the gap to 1e-3 is two orders of magnitude.
-    for i in 0..2 {
+    for (i, &js_i) in stored_js[hi].iter().enumerate() {
         assert!(
-            stored_js[hi][i] > 1e-3,
+            js_i > 1e-3,
             "{name}: student {i} never reaches the 1e-3 floor"
         );
     }

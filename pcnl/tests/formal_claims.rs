@@ -69,7 +69,7 @@ fn sphere_projection_derivative_matches_finite_differences() {
         let h = Tensor::from_vec(
             (0..p).map(|_| next_f64() as f32).collect::<Vec<_>>(),
             vec![p],
-            &dev,
+            dev,
         )
         .unwrap();
         let vn = v.to_vec1::<f32>().unwrap();

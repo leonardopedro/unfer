@@ -250,7 +250,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .map(|(p, &y)| -p[y].max(1e-12).ln())
                 .sum::<f64>()
                 / y_ev.len().max(1) as f64;
-            let mean_cos = cos_sum / n_dn.min(32).max(1) as f64;
+            let mean_cos = cos_sum / n_dn.clamp(1, 32) as f64;
             es_cosines.push(mean_cos);
             let row = json!({
                 "kind": "T4_SPU_ROW",
@@ -258,7 +258,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "device": label,
                 "domain_id": dom,
                 "kappa": kappa,
-                "q_dir_kl_gap": spu_kl_gap / n_dn.min(32).max(1) as f64,
+                "q_dir_kl_gap": spu_kl_gap / n_dn.clamp(1, 32) as f64,
                 "q_exact_eval_nll": exact_nll,
                 "es_cosine_vs_analytic": mean_cos,
                 "synthetic": synthetic,

@@ -203,10 +203,10 @@ fn trajectory_batch(corpus: &Corpus, edges: &[f32]) -> DtBatch {
         }
     }
     DtBatch::new(
-        Tensor::from_vec(rtg, (b, t), &dev()).expect("rtg"),
-        Tensor::from_vec(state, (b, t, 2), &dev()).expect("state"),
-        Tensor::from_vec(act, (b, t), &dev()).expect("act"),
-        Tensor::from_vec(vec![1.0f32; b * t], (b, t), &dev()).expect("mask"),
+        Tensor::from_vec(rtg, (b, t), dev()).expect("rtg"),
+        Tensor::from_vec(state, (b, t, 2), dev()).expect("state"),
+        Tensor::from_vec(act, (b, t), dev()).expect("act"),
+        Tensor::from_vec(vec![1.0f32; b * t], (b, t), dev()).expect("mask"),
     )
     .expect("trajectory batch")
 }
@@ -214,7 +214,7 @@ fn trajectory_batch(corpus: &Corpus, edges: &[f32]) -> DtBatch {
 fn train_nll(shapes: DtShapes, batch: &DtBatch, start: Vec<f32>) -> Vec<f32> {
     let mut theta = start;
     adam(&mut theta, ADAM_STEPS, ADAM_LR, |t| {
-        let ctx = Tensor::from_vec(t.to_vec(), t.len(), &dev()).ok()?;
+        let ctx = Tensor::from_vec(t.to_vec(), t.len(), dev()).ok()?;
         let (_, grad) =
             dt_loss_and_grad(&ctx, &shapes, Variant::Standard, batch, NormGrad::Stopped).ok()?;
         grad.flatten_all().ok()?.to_vec1::<f32>().ok()
@@ -236,7 +236,7 @@ fn batch_nll(members: &[Vec<f32>], shapes: &DtShapes, batch: &DtBatch) -> f64 {
     let targets: Vec<usize> = targets.into_iter().map(|a| a as usize).collect();
     let mut total = 0.0;
     for th in members {
-        let t = Tensor::from_vec(th.clone(), th.len(), &dev()).expect("theta");
+        let t = Tensor::from_vec(th.clone(), th.len(), dev()).expect("theta");
         let dists = dt_step_distributions(&t, shapes, Variant::Standard, batch).expect("dists");
         total += nll_of(&dists, &targets);
     }
@@ -255,7 +255,7 @@ fn nll_of(probs: &[Vec<f64>], targets: &[usize]) -> f64 {
 fn bma_probs(members: &[Vec<f32>], shapes: &DtShapes, batch: &DtBatch) -> Vec<Vec<f64>> {
     let mut out: Vec<Vec<f64>> = Vec::new();
     for th in members {
-        let t = Tensor::from_vec(th.clone(), th.len(), &dev()).expect("theta");
+        let t = Tensor::from_vec(th.clone(), th.len(), dev()).expect("theta");
         let dists = dt_step_distributions(&t, shapes, Variant::Standard, batch).expect("dists");
         if out.is_empty() {
             out = dists;
@@ -294,7 +294,7 @@ fn episode_probs(
     }
     let mut all: Vec<Vec<Vec<f64>>> = Vec::with_capacity(members.len());
     for th in members {
-        let tt = Tensor::from_vec(th.clone(), th.len(), &dev()).expect("theta");
+        let tt = Tensor::from_vec(th.clone(), th.len(), dev()).expect("theta");
         all.push(dt_step_distributions(&tt, shapes, Variant::Standard, batch).expect("dists"));
     }
     let mut out = Vec::with_capacity(b * t);
@@ -456,18 +456,18 @@ fn train_student(
             .map(|v| *v as f32)
             .collect::<Vec<f32>>(),
         (n, a),
-        &dev(),
+        dev(),
     )
     .expect("teacher");
     let w = Tensor::from_vec(
         weights.iter().map(|x| *x as f32).collect::<Vec<f32>>(),
         (n, 1),
-        &dev(),
+        dev(),
     )
     .expect("weights");
     let mut theta = start;
     adam(&mut theta, DISTILL_STEPS, DISTILL_LR, |t| {
-        let var = Var::from_tensor(&Tensor::from_vec(t.to_vec(), t.len(), &dev()).ok()?).ok()?;
+        let var = Var::from_tensor(&Tensor::from_vec(t.to_vec(), t.len(), dev()).ok()?).ok()?;
         let probs = pcnl::policy_rl::probs_of(var.as_tensor(), shapes, &batch).ok()?;
         let logp = probs.clamp(1e-12f32, 1.0f32).ok()?.log().ok()?;
         let term = tt.mul(&logp).ok()?.neg().ok()?;
@@ -590,7 +590,7 @@ fn main() {
         let targets: Vec<usize> = targets.into_iter().map(|a| a as usize).collect();
         let mut train_nlls = Vec::new();
         for th in &per_step_ref {
-            let t = Tensor::from_vec(th.clone(), th.len(), &dev()).expect("theta");
+            let t = Tensor::from_vec(th.clone(), th.len(), dev()).expect("theta");
             let d =
                 dt_step_distributions(&t, &shapes, Variant::Standard, &step_batch).expect("dists");
             train_nlls.push(nll_of(&d, &targets));
@@ -664,7 +664,7 @@ fn main() {
                 // same state/action pairs from the per-step batch instead.
                 let t: Vec<Tensor> = members
                     .iter()
-                    .map(|th| Tensor::from_vec(th.clone(), th.len(), &dev()).expect("theta"))
+                    .map(|th| Tensor::from_vec(th.clone(), th.len(), dev()).expect("theta"))
                     .collect();
                 let mut dists: Vec<Vec<f64>> = Vec::new();
                 for tt in &t {

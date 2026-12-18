@@ -2,6 +2,8 @@
 //! `PairMask` / `UK-XEVAL-SELF` enforcement, and Fréchet-bounded joint escalation $J_k$.
 //! Refuses cleanly (`E-ASSET-CUNREFUSED`, exit 2) without `AVM_LLM_BASE` and `AVM_TASK_B`.
 
+#![allow(clippy::type_complexity)]
+
 use std::io::Write;
 
 use rand::rngs::StdRng;

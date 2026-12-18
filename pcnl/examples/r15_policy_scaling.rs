@@ -116,7 +116,7 @@ fn supervised_warm(
 ) -> Vec<f32> {
     let mut theta = start;
     adam(&mut theta, steps, lr, |t| {
-        let ctx = Tensor::from_vec(t.to_vec(), t.len(), &dev()).ok()?;
+        let ctx = Tensor::from_vec(t.to_vec(), t.len(), dev()).ok()?;
         let (_, grad) =
             dt_loss_and_grad(&ctx, shapes, Variant::Standard, batch, NormGrad::Stopped).ok()?;
         grad.flatten_all().ok()?.to_vec1::<f32>().ok()
@@ -654,7 +654,7 @@ fn main() {
                 .expect("vec");
             let sb = state_batch(&vis_states, &vec![0u32; vis_states.len()]);
             let kl_now = |th: &Vec<f32>| -> f64 {
-                let t = Tensor::from_vec(th.clone(), th.len(), &dev()).expect("theta");
+                let t = Tensor::from_vec(th.clone(), th.len(), dev()).expect("theta");
                 let p = probs_of(&t, &sh, &sb)
                     .expect("probs")
                     .to_vec2::<f32>()
@@ -668,7 +668,7 @@ fn main() {
             let init_kl = kl_now(&th);
             let last = adam(&mut th, 800, 0.02, |t| {
                 let var =
-                    Var::from_tensor(&Tensor::from_vec(t.to_vec(), t.len(), &dev()).ok()?).ok()?;
+                    Var::from_tensor(&Tensor::from_vec(t.to_vec(), t.len(), dev()).ok()?).ok()?;
                 let p = probs_of(var.as_tensor(), &sh, &sb).ok()?;
                 let tt = Tensor::from_vec(
                     teacher
@@ -678,13 +678,13 @@ fn main() {
                         .map(|v| v as f32)
                         .collect::<Vec<f32>>(),
                     (teacher.len(), ACTIONS),
-                    &dev(),
+                    dev(),
                 )
                 .ok()?;
                 let w = Tensor::from_vec(
                     vis_w.iter().map(|x| *x as f32).collect::<Vec<f32>>(),
                     (vis_w.len(), 1),
-                    &dev(),
+                    dev(),
                 )
                 .ok()?;
                 let log_t = tt.clamp(1e-12f32, 1e32f32).ok()?.log().ok()?;
@@ -966,7 +966,7 @@ fn report_scores(
     let mut nll = 0.0;
     let mut inr = 0.0;
     for th in members {
-        let t = Tensor::from_vec(th.clone(), th.len(), &dev()).expect("theta");
+        let t = Tensor::from_vec(th.clone(), th.len(), dev()).expect("theta");
         let p = probs_of(&t, shapes, &b).expect("probs");
         let mut acc = 0.0;
         for (i, y) in test_acts.iter().enumerate() {
