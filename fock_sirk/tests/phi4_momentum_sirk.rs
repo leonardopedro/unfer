@@ -2971,3 +2971,93 @@ fn dyadic_rational_certificate_export_round_trip() {
     check_scalar(&payload["neumann_shift_margin"], margin, "neumann_shift_margin");
     check_scalar(&payload["duhamel_bound"], live.amplitude_bound.hi, "duhamel_bound");
 }
+
+/// V3b live-certificate exporter: writes the two canonical `phi4-dyadic-crt-certificate/v1`
+/// payloads (`C = 2, m = 2, t = 0.01` and `C = 8, m = 4, t = 0.05`) under
+/// `target/phi4_live_cert_*.json` for kernel-checked Lean transcription.
+#[test]
+fn export_live_certificate_cells() {
+    let export = |name: &str, t: f64, cutoff: u32, shifts: Vec<C>| {
+        let model = ScalarMomCont::unit();
+        let h = model.hamiltonian();
+        let initial = seed(&model, &vacuum_support());
+        let result = solve(
+            &h,
+            &initial,
+            &shifts,
+            ScalarMomCont::window_labels(cutoff),
+            shift_invert(),
+        );
+        let mut label_set: BTreeSet<JointOuterBasis> = BTreeSet::new();
+        for vec in result
+            .orthonormal_basis
+            .iter()
+            .chain(result.orthonormal_images.iter())
+        {
+            for k in vec.keys() {
+                label_set.insert(k.clone());
+            }
+        }
+        let labels: Vec<JointOuterBasis> = label_set.into_iter().collect();
+        let n_rows = labels.len();
+        let r = result.orthonormal_basis.len();
+        let mut v_mat = DMatrix::<C>::zeros(n_rows, r);
+        let mut hv_mat = DMatrix::<C>::zeros(n_rows, r);
+        for (col, (b_vec, i_vec)) in result
+            .orthonormal_basis
+            .iter()
+            .zip(result.orthonormal_images.iter())
+            .enumerate()
+        {
+            for (row, lbl) in labels.iter().enumerate() {
+                if let Some(&val) = b_vec.get(lbl) {
+                    v_mat[(row, col)] = val;
+                }
+                if let Some(&val) = i_vec.get(lbl) {
+                    hv_mat[(row, col)] = val;
+                }
+            }
+        }
+        let c_vec = DVector::<C>::from_iterator(
+            r,
+            result
+                .orthonormal_basis
+                .iter()
+                .map(|b| joint_inner_product(b, &initial)),
+        );
+        let coeffs = result.time_evolve(t).expect("finite time");
+        let state = result.reconstruct(&coeffs).expect("reconstruct");
+        let amp = joint_inner_product(&initial, &state);
+        let live = amplitude_interval_terms(
+            &result.orthonormal_basis,
+            &result.orthonormal_images,
+            &result.function_generator,
+            &initial,
+            t,
+            &result.shift_solve_error_bounds,
+            result.neumann_shift_margin,
+        );
+        let margin = result.neumann_shift_margin.max(1e-16);
+        let payload = phi4_dyadic_certificate_json(
+            &v_mat,
+            &hv_mat,
+            &result.function_generator,
+            &c_vec,
+            margin,
+            amp.re,
+            amp.im,
+            live.amplitude_bound.hi,
+        )
+        .expect("dyadic certificate export");
+        let path = format!("../target/phi4_live_cert_{name}.json");
+        std::fs::write(&path, serde_json::to_string_pretty(&payload).unwrap()).expect("write");
+        eprintln!("wrote {} (rank {})", path, r);
+    };
+    export(
+        "c2m2",
+        0.01,
+        2,
+        vec![C::new(0.0, 10.0), C::new(0.0, 5.0)],
+    );
+    export("c8m4", 0.05, 8, physical_shifts(0.05, 14.0, 3.0, 4));
+}

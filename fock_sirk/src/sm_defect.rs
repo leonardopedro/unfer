@@ -2147,6 +2147,22 @@ impl DyadicRat {
         })
     }
 
+    /// Deterministic Lean 4 `ℚ` literal for this dyadic rational.
+    /// Emits `(m : ℚ)` for zero integer exponent, `((m : ℚ) * (2 : ℚ) ^ e)` for
+    /// positive exponents, and `((m : ℚ) / (2 : ℚ) ^ k)` for negative exponents.
+    pub fn to_lean_rat(self) -> String {
+        if self.mantissa == 0 {
+            return "(0 : ℚ)".to_string();
+        }
+        if self.exp == 0 {
+            format!("({} : ℚ)", self.mantissa)
+        } else if self.exp > 0 {
+            format!("(({} : ℚ) * (2 : ℚ) ^ {})", self.mantissa, self.exp)
+        } else {
+            format!("(({} : ℚ) / (2 : ℚ) ^ {})", self.mantissa, -(self.exp as i32))
+        }
+    }
+
     /// Reconstruct the `f64` value when representable within normal exponent range.
     pub fn to_f64(self) -> f64 {
         if self.mantissa == 0 {
@@ -2244,8 +2260,21 @@ pub fn phi4_dyadic_certificate_json(
         .max(margin_d.den_pow2())
         .max(bound_d.den_pow2());
     let amp_mod = amplitude_re.hypot(amplitude_im);
-    let lo_prob = (amp_mod - duhamel_bound).max(0.0).powi(2);
-    let hi_prob = (amp_mod + duhamel_bound).powi(2);
+    // Outward-rounded enclosure of `(|amp| ± duhamel_bound)^2`: the exact
+    // rational amplitude and bound are the dyadic values exported above.
+    let amp_sq = Interval::point(amplitude_re)
+        .mul(Interval::point(amplitude_re))
+        .add(Interval::point(amplitude_im).mul(Interval::point(amplitude_im)));
+    let amp_mod_lo = down(amp_sq.lo.max(0.0).sqrt());
+    let amp_mod_hi = up(amp_sq.hi.max(0.0).sqrt());
+    let lo_rad = down(amp_mod_lo - duhamel_bound);
+    let lo_prob = if lo_rad <= 0.0 {
+        0.0
+    } else {
+        mul_down(lo_rad, lo_rad)
+    };
+    let hi_rad = up(amp_mod_hi + duhamel_bound);
+    let hi_prob = mul_up(hi_rad, hi_rad);
     Ok(json!({
         "schema": "phi4-dyadic-crt-certificate/v1",
         "lean_theorem": "BookProof.Phi4.phi4_dyadic_crt_duhamel_return_bound",
@@ -2290,5 +2319,17 @@ mod dyadic_tests {
         assert!(f64_to_dyadic(f64::NAN).is_none());
         assert!(f64_to_dyadic(f64::INFINITY).is_none());
         assert!(f64_to_dyadic(f64::NEG_INFINITY).is_none());
+    }
+
+    #[test]
+    fn dyadic_lean_rat_literals_are_canonical() {
+        let lit = |x: f64| f64_to_dyadic(x).expect("finite double").to_lean_rat();
+        assert_eq!(lit(0.0), "(0 : ℚ)");
+        assert_eq!(lit(-0.0), "(0 : ℚ)");
+        assert_eq!(lit(3.0), "(3 : ℚ)");
+        assert_eq!(lit(-0.5), "((-1 : ℚ) / (2 : ℚ) ^ 1)");
+        assert_eq!(lit(0.5), "((1 : ℚ) / (2 : ℚ) ^ 1)");
+        assert_eq!(lit(1.0), "(1 : ℚ)");
+        assert_eq!(lit(-6.0), "((-3 : ℚ) * (2 : ℚ) ^ 1)");
     }
 }

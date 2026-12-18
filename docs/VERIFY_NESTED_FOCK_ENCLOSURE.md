@@ -58,6 +58,29 @@ This is finite formal CCR/scalar-entry algebra. The last checks do not model
 noncommuting inner fields or prove the complete coupled QG Hamiltonian. None
 proves positivity, ESA, an infinite-mode limit or a physical spectral gap.
 
+## QED live certificate and scope (2026-12-17)
+
+`fock_sirk/src/qed_certificate.rs` and `fock_sirk/tests/qed_live_certificate.rs`
+(3 tests) export exact free-QED quadratic data with no trusted `f64`:
+
+* the free-photon energy interval for `p_k = (k + 1)/2`: exact dyadic values
+  `ω₀ = 1/2`, `ω₁ = 1`, `ω₂ = 3/2` and endpoints `[1/2, 3/2]`. Pinned fixture:
+  `docs/fixtures/qed_photon_energy_v1.json`, SHA-256
+  `68bede68a4488379b5cdcf565503d090270a72f4fb63d7073a1bd0dfc046873f`;
+* the abelian `g = 0` two-mode Weyl-gauge cell
+  `H = ½p₀² + ½p₁² + ½(A₀ − A₁)²` on `n₀ + n₁ ≤ 2` (`rows = cols = 6`, `m = 3`),
+  with exact outward-rounded seam bounds. Pinned fixture:
+  `docs/fixtures/qed_live_cert_g0n2.json`, SHA-256
+  `7209c3c3e72fff77a4970076cba91900f1aaac4b548aa9396aaba8ed901f25cc`.
+
+The Lean reader in `../timepiece/BookProof/Qed/ChapterQedLiveCert.lean`
+parses the exact decimals, checks the interval predicates, and links the
+recorded energies to `diagOnePart_quadForm_basis`.  `docs/qed_abelian_maxwell.cdb`
+adds the abelian-limit, Maxwell-square, massless no-gap mutation control and
+ghost-vacuum decoupling checks for strict replay.  The records are finite
+quadratic/energy data, not a physical photon mass gap or an interacting
+charged-matter QED construction.
+
 ## Next engine-equipped checks
 
 From the `unfer` root, run (do not treat a missing engine as a pass):

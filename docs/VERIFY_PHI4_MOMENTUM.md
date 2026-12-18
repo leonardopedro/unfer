@@ -53,7 +53,7 @@ The operator keeps the full nonnegative square including `λv⁴/4`, forms the
 
 | file | SHA-256 |
 |---|---|
-| `docs/phi4_momentum_nested.cdb` | `afaa18890cec4caf55f4746c1c78f44f2e1153b23f284e56656038269b6871df` |
+| `docs/phi4_momentum_nested.cdb` | `8bd40b2644044316b9b83136fe3942b21595658e53bff66c2ab9b7500daf8e7b` |
 | `docs/fixtures/phi4_localized_wall.json` | `9ede665e2a613d220afdad9495d83082e0a024d0bce27ec1157bf795aeb57d16` |
 | `docs/fixtures/phi4_momentum_mehler.json` | `9b1e9c15ccbb53c876a4818f8d2898d8faec5f26c54d0664406cbcc9912d15bb` |
 | `docs/fixtures/phi4_momentum_convolution.json` | `16628297941667b9411fdf55ac868cd78ad67df20e8380351e06c9615336af4a` |
@@ -138,7 +138,7 @@ cargo test -p nested_fock_algebra phi4_momentum   # 14 tests, ~0.5 s
 scripts/gen-phi4-fixtures
 
 # the P12 suite (needs a C compiler, e.g. via `nix shell nixpkgs#gcc`)
-cargo test -p fock_sirk --test phi4_momentum_sirk   # 24 tests; 32.1 s test time
+cargo test -p fock_sirk --test phi4_momentum_sirk   # 25 tests; 32.1 s test time
                                                     # (64 s wall) in release on the host of record
 
 # the timings quoted in this note against the checked-in record — the `cargo
@@ -2068,7 +2068,7 @@ CADABRA_CLI="$PWD/.nix-roots/cadabra/bin/cadabra2-cli" \
 # included, under cadabra2 2.5.15 (2026-12-07)
 
 cargo test -p nested_fock_algebra --lib phi4_momentum
-cargo test -p fock_sirk --release --test phi4_momentum_sirk   # 24 tests, ~33 s test time
+cargo test -p fock_sirk --release --test phi4_momentum_sirk   # 25 tests, ~33 s test time
 cargo test -p fock_sirk --release --test sm_defect            # 3 tests
 ```
 
@@ -2517,7 +2517,7 @@ seven places rather than six:
    `fraction_tolerance = 1e-3`.
 
 `tighter_recording_tolerance_shrinks_the_leakage_floor_constant` keeps the
-same monotonicity check on the live functions alone; the suite is 24 tests when
+same monotonicity check on the live functions alone; the suite is 25 tests when
 both pass (14 at the time this section was written; `R9` added five and `R5.3`
 one). Replay:
 
@@ -2804,7 +2804,7 @@ determinant, symmetry and the `λ`-linearity to the fixture (`1e-12`), and the `
 test above rebuilds `Q_comp` from the ladder operators, asserts the positive/negative
 contrast, binds the three completed/diagonal/bare rows, and checks the `W₀₀, W₁₁` deletion
 identity. `crates`-side counts: `nested_fock_algebra` `14 passed`, `fock_sirk`'s
-`phi4_momentum_sirk` binary `24 tests`.
+`phi4_momentum_sirk` binary `25 tests`.
 
 **Provenance.** Same engine run as §8.9: §2b is `PASS` under the flake's Cadabra2 2.5.14,
 and `scripts/gen-phi4-fixtures --only=gram` regenerates
@@ -2894,3 +2894,67 @@ under `sympy 1.13.3`
 (`ac696f3db4735af03ec466545bc6c8b6ea1b295d5b60ea1cd688a5461c275021`). The
 harness entry spans §4–§5b because the bound consumes the rank-2 Krylov data, so
 it is the slow entry of the engine-free path (`~101 s` of `~161 s`).
+
+## 9. `V1`–`V4` execution status (2026-12-17)
+
+- **`V1` DONE.** `ChapterScalarSirkIntegration.lean` proves `numBallLE_shiftInvertC`,
+  `numRange_subset_realSegment_shiftInvert_edge`, `innerSelfAdjoint_floor`,
+  `phi4_shiftInvert_numBall`, `phi4_sirk_apriori_realShift_decay`,
+  `cauchy_coeff_bound`, `phi4_flowSymbol`, `phi4_flowSymbol_taylor_bound`, and
+  `phi4_sirk_apriori_complexShift_decay`. The module builds with
+  `lake build BookProof.Phi4.ChapterScalarSirkIntegration` (exit `0`); every
+  public declaration is audited in `Work/Phi4Audit.lean`.
+- **`V2` DONE.**
+  `ChapterScalarWindows.lean` defines the polynomial-degree window `polyWindow`,
+  proves `polyWindow_finiteDimensional`, `pgLp_mem_polyWindow`,
+  `polyWindow_le_core`, `polyWindow_le_domain`, `polyWindow_mono`, the basis
+  identification `polyWindow_eq_galerkinSpan`, the Hermite coefficient split
+  `coef_sub_projOp_polyWindow`, the Chebyshev tail bound
+  `norm_sq_sub_projOp_polyWindow_le`, the boundary-band degree-shift lemma
+  `phi4_window_boundary_band_bound` via `totalDegree_innerHam_poly_le`, and
+  `phi4_window_polyWindow_truncDefect_eq_zero` (the discarded block vanishes on
+  degrees `≤ C - 4`). `ChapterScalarSirkIntegration.lean` proves
+  `phi4_window_duhamel_vector_tail`, the conditional cutoff rate
+  `phi4_window_cutoff_rate_of_moment_bound` (`O((C+4)^2 (C-2)^{-k} t)` from a
+  uniform residual), the Hermite ladder bound `phi4PolyHam_ladderOrd` /
+  `hn_phi4PolyHam_le`, the residual bound
+  `phi4_window_residual_le_of_hn_moment`, the time-dependent moment cutoff rate
+  `phi4_window_cutoff_rate_of_hn_moment_integral`, the uniform number-moment
+  cutoff rate `phi4_window_cutoff_rate_of_hn_moment_bound` (`O((C+1)^{-k} t)`
+  from a uniform Hermite weighted moment bound
+  `hn (2k + phi4LadderOrder p) w_C(s) ≤ M^2`), and the return-probability
+  corollaries `phi4_window_return_prob_error_of_hn_moment_integral` and
+  `phi4_window_return_prob_error_of_hn_moment_bound`.
+  The Markov/Chebyshev passage is now formalized; the uniform Hermite moment
+  bound on the truncated trajectory remains an explicit hypothesis.
+- **`V3a` DONE.** `ChapterScalarCrtCertificate.lean` proves
+  `norm_apply_exp_sub_taylor_le` and `phi4_taylor_duhamel_return_bound`
+  (operator-exponential Taylor remainder fed into the Horner/CRT Duhamel
+  bound). The module builds with
+  `lake build BookProof.Phi4.ChapterScalarCrtCertificate` (exit `0`); both
+  declarations are audited in `Work/Phi4Audit.lean`.
+- **`V3b` DONE.** `sm_defect.rs` adds `DyadicRat::to_lean_rat`, a
+  deterministic Lean `ℚ` literal emitter, covered by the unit test
+  `dyadic_lean_rat_literals_are_canonical` (targeted
+  `cargo test -p fock_sirk --release --lib sm_defect`: `2 passed`), plus an
+  outward-rounded `return_probability_interval`. The integration test
+  `export_live_certificate_cells` writes the `C = 2, m = 2` and `C = 8, m = 4`,
+  `t = 0.05` certificates (integration suite now `25` tests).
+  `ChapterScalarLiveCert.lean` kernel-checks their exact dyadic constants,
+  margin/CRT ranges, and return-probability enclosures with a 14-prime CRT
+  system (`crtSystem_47`), and builds with
+  `lake build BookProof.Phi4.ChapterScalarLiveCert Work.Phi4Audit` (exit `0`).
+- **`V4` DONE.** Using the GC-rooted engine
+  `CADABRA_CLI="$PWD/.nix-roots/cadabra/bin/cadabra2-cli"` (observed version
+  `2.5.15 private`), `bash scripts/verify_cdb_modules.sh --strict` completed with
+  `PASS 27  FAIL 0  UNAVAILABLE 0  NOTE 4`; `phi4_momentum_nested` ran with
+  `77` zero-intent checks all reaching `0`. The strict run exposed a Python
+  variable-shadowing bug in `docs/phi4_momentum_nested.cdb`: the convolution
+  loop rebound the SymPy symbol `alpha` to a tuple, and §8b later evaluated
+  `alpha**2`. Renaming the loop variables to `alpha_pair` / `beta_pair` fixed
+  the crash without changing any fixture output. The remaining V4 checks also
+  passed: `cargo test -p fock_sirk --release --lib sm_defect` (`2 passed`),
+  `cargo test -p fock_sirk --release --test phi4_momentum_sirk` (`25 passed`),
+  `python3 scripts/gen-phi4-fixtures --check` (fixtures byte-identical), and
+  `python3 scripts/check-phi4-doc-timings.py && python3 scripts/check-phi4-doc-counts.py`.
+  The module SHA-256 is `8bd40b2644044316b9b83136fe3942b21595658e53bff66c2ab9b7500daf8e7b`.
