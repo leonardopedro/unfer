@@ -147,8 +147,10 @@ growing a new common denominator per operation.
   the linked `.ml`, exactly as `cps_gate.mlw` ⇄ `lib/Cps_gate.ml` is compared
   (measured 7/7 pins byte-identical, every goal `Valid`).
 - **UL5–UL7** — MM0 preservation proofs for `Tast + TRL-U → CoreIR/CPS`,
-  the `clif`/`isa`/`mlir_pass`/`layout_certificate` transfer certificates,
-  `trusted_edges.json`, and the Why3 self-extension round trip.   One UL5 clause
+  the `clif`/`isa`/`mlir_pass`/`layout_certificate` transfer certificates
+  (UL6's transfer half now carries per-edge `plan_ceiling_<edge>` and the
+  plan's live-cell domain `live_<edge>_cell`), `trusted_edges.json`, and the
+  Why3 self-extension round trip.   One UL5 clause
   is measured already: a declared lane is free at codegen (`Liquid_Profile`
   reaches the hardware gate, which is where it is read, and two builds of one
   program that differ only in the declaration emit identical CPS bytes). The
