@@ -246,7 +246,7 @@ pub fn parse_module(src: &str) -> Result<Vec<Function>, OcamlError> {
 /// not a subject: `authorize_gate.ml` contains `gate_verdict`, whose `if` has
 /// no net agent, while the entry under comparison is `authorize`. Nothing is
 /// dropped silently — a skipped definition is **not in scope** for the rest of
-/// the module, so any call to it is refused by name ([`parse_atom`]'s "not a
+/// the module, so any call to it is refused by name (`parse_atom`'s "not a
 /// parameter, a local binding, or an earlier function"); only definitions that
 /// nothing calls can be skipped, and they are reported with this reason.
 #[derive(Debug, Clone, PartialEq, Eq)]
