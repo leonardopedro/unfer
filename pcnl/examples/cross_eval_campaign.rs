@@ -27,19 +27,18 @@ use std::io::Write;
 use candle_core::{Device, Tensor};
 use pcnl::ensemble_diag::reliability;
 use pcnl::evaluate::{
-    Calibrator, Evaluator, IdentityItem, IdentityPreference, PairMask, Preference,
-    PreferenceItem, auc, check_pair, coherent,
-    fit_dependence, joint_at_least_two, measured_pair_moment, pair_features, safe_logit,
-    select_by_correlation,
+    Calibrator, Evaluator, IdentityItem, IdentityPreference, PairMask, Preference, PreferenceItem,
+    auc, check_pair, coherent, fit_dependence, joint_at_least_two, measured_pair_moment,
+    pair_features, safe_logit, select_by_correlation,
 };
 /// Stage 7j's five declared thresholds; nothing outside this table is reported.
 const TAUS: [f64; 5] = [0.5, 0.7, 0.8, 0.9, 0.95];
 
-use pcnl::quantize::{
-    codebook_bits, frobenius, quantize, quantize_angular, quantize_codebook, restore_radius,
-    QuantSpec,
-};
 use pcnl::normalize::NormGrad;
+use pcnl::quantize::{
+    QuantSpec, codebook_bits, frobenius, quantize, quantize_angular, quantize_codebook,
+    restore_radius,
+};
 use pcnl::target::Potential;
 use pcnl::text_head::{EmbeddingTable, LossKind, MlpHeadPotential, Split};
 
@@ -752,8 +751,8 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             .map(|(_, _, _, p, _)| safe_logit(*p))
             .collect();
         let m = logits.iter().sum::<f64>() / logits.len().max(1) as f64;
-        let var = logits.iter().map(|z| (z - m) * (z - m)).sum::<f64>()
-            / logits.len().max(1) as f64;
+        let var =
+            logits.iter().map(|z| (z - m) * (z - m)).sum::<f64>() / logits.len().max(1) as f64;
         (m, var.sqrt().max(1e-8))
     };
     let zstd = |p: f64| (safe_logit(p) - bel_mu) / bel_sd;
@@ -773,9 +772,21 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
     let mut bonly: Vec<Evaluator> = Vec::with_capacity(MEMBERS);
     for k in 0..MEMBERS {
         let mut eb = Evaluator::new(fdim + 1, family + 17 * k as u64);
-        eb.fit_cross(k, &items_belief[k], BELIEF_STEPS, BELIEF_LR, family + k as u64)?;
+        eb.fit_cross(
+            k,
+            &items_belief[k],
+            BELIEF_STEPS,
+            BELIEF_LR,
+            family + k as u64,
+        )?;
         let mut eo = Evaluator::new(1, family + 19 * k as u64);
-        eo.fit_cross(k, &items_bonly[k], BELIEF_STEPS, BELIEF_LR, family + k as u64)?;
+        eo.fit_cross(
+            k,
+            &items_bonly[k],
+            BELIEF_STEPS,
+            BELIEF_LR,
+            family + k as u64,
+        )?;
         bel.push(eb);
         bonly.push(eo);
     }
@@ -808,8 +819,8 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             }
         }
     }
-    let gate_rate = bel_items.iter().filter(|(_, ok, _, _)| *ok).count() as f64
-        / bel_items.len().max(1) as f64;
+    let gate_rate =
+        bel_items.iter().filter(|(_, ok, _, _)| *ok).count() as f64 / bel_items.len().max(1) as f64;
 
     // Stage 7f (declared 2026-12-12r): the shipped calibrator, same rows and split.
     let mut cal: Vec<Calibrator> = Vec::with_capacity(MEMBERS);
@@ -1280,14 +1291,22 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             conf_test_tied: tie_share(&conf_test),
             cont_test_tied: tie_share(&cont_test),
             hold_b: hold_b / nf,
-            hold_b_min: if hold_b_min.is_finite() { hold_b_min } else { 0.0 },
-            hold_b_max: if hold_b_max.is_finite() { hold_b_max } else { 0.0 },
+            hold_b_min: if hold_b_min.is_finite() {
+                hold_b_min
+            } else {
+                0.0
+            },
+            hold_b_max: if hold_b_max.is_finite() {
+                hold_b_max
+            } else {
+                0.0
+            },
             hold_nll: hold_nll / nf,
             hold_untrained: hold_untrained / nf,
             hold_shuf: hold_shuf / nf,
             hold_agree: hold_agree / nf,
             hold_tied: hold_tied / nf,
-                        hold_items: hold_items as f64 / nf,
+            hold_items: hold_items as f64 / nf,
             hold_bad: hold_bad as f64,
             hold_folds: hold_folds as f64,
             cont_fit_items: cont_items,
@@ -1356,7 +1375,13 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             }
             let subset = EmbeddingTable::from_rows(dim, classes, &rows)?;
             let h = MlpHeadPotential::new_with_loss(&subset, &HIDDEN, LossKind::Nll)?;
-            let t = train_steps(&h, h.flat_size(), family + 11 * k as u64, MEMBER_STEPS, None);
+            let t = train_steps(
+                &h,
+                h.flat_size(),
+                family + 11 * k as u64,
+                MEMBER_STEPS,
+                None,
+            );
             let p = head.proba_rows(&t, x_fit, n_fit)?;
             let mut hits = 0usize;
             let mut n = 0usize;
@@ -1397,7 +1422,13 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             }
             let subset = EmbeddingTable::from_rows(dim, classes, &rows)?;
             let h = MlpHeadPotential::new_with_loss(&subset, &HIDDEN, LossKind::Nll)?;
-            let t = train_steps(&h, h.flat_size(), family + 11 * k as u64, MEMBER_STEPS, None);
+            let t = train_steps(
+                &h,
+                h.flat_size(),
+                family + 11 * k as u64,
+                MEMBER_STEPS,
+                None,
+            );
             thetas.push(t);
         }
         let mut seen = 0.0f64;
@@ -1491,15 +1522,16 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         }
         Ok(seen / seen_n.max(1) as f64)
     };
-    let quant_arm = |bits: u8, radius: bool, seed: u64| -> Result<PrefArm, Box<dyn std::error::Error>> {
-        let raw = split_thetas()?;
-        let (thetas, rel, rho) = serve(&raw, bits, radius);
-        let acc = seen_acc(&thetas)?;
-        let mut arm = arm_from(thetas, acc, seed, None);
-        arm.quant_rel = rel;
-        arm.quant_rho = rho;
-        Ok(arm)
-    };
+    let quant_arm =
+        |bits: u8, radius: bool, seed: u64| -> Result<PrefArm, Box<dyn std::error::Error>> {
+            let raw = split_thetas()?;
+            let (thetas, rel, rho) = serve(&raw, bits, radius);
+            let acc = seen_acc(&thetas)?;
+            let mut arm = arm_from(thetas, acc, seed, None);
+            arm.quant_rel = rel;
+            arm.quant_rho = rho;
+            Ok(arm)
+        };
 
     let weak = pref_arm(WEAK_BASE_STEPS, WEAK_MEMBER_STEPS, family ^ 0x1313);
     let nonfit = pref_arm(WEAK_BASE_STEPS, NONFIT_MEMBER_STEPS, family ^ 0x1414);
@@ -1533,7 +1565,10 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             .collect();
         let fp_test: Vec<Vec<Vec<f64>>> = fp
             .iter()
-            .map(|t| head.proba_rows(t, x_test, n_test).expect("paired test probs"))
+            .map(|t| {
+                head.proba_rows(t, x_test, n_test)
+                    .expect("paired test probs")
+            })
             .collect();
         let mut rng = rand::rngs::StdRng::seed_from_u64(family ^ 0x2121);
         let fit_plan = plan_of(&fp_fit, n_fit, FIT_DRAWS, &mut rng);
@@ -1598,11 +1633,9 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         let params = raw.first().map(|t| t.len()).unwrap_or(0);
         let weight_len: usize = blocks.iter().map(|&(_, len)| len).sum();
         let bias_len = params.saturating_sub(weight_len);
-        let cb_per_value = (codebook_bits(weight_len, CB_BLOCK, CB_BITS)
-            + 32.0 * bias_len as f64)
+        let cb_per_value = (codebook_bits(weight_len, CB_BLOCK, CB_BITS) + 32.0 * bias_len as f64)
             / params.max(1) as f64;
-        let i4_per_value = (4.0 * params as f64
-            + 32.0 * (params.div_ceil(QUANT_BLOCK)) as f64)
+        let i4_per_value = (4.0 * params as f64 + 32.0 * (params.div_ceil(QUANT_BLOCK)) as f64)
             / params.max(1) as f64;
         let mut rel = 0.0f64;
         let mut rho = 0.0f64;
@@ -1623,11 +1656,17 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         let fp = serve(&raw, 0, false).0;
         let fp_fit: Vec<Vec<Vec<f64>>> = fp
             .iter()
-            .map(|t| head.proba_rows(t, x_fit, n_fit).expect("codebook fit probs"))
+            .map(|t| {
+                head.proba_rows(t, x_fit, n_fit)
+                    .expect("codebook fit probs")
+            })
             .collect();
         let fp_test: Vec<Vec<Vec<f64>>> = fp
             .iter()
-            .map(|t| head.proba_rows(t, x_test, n_test).expect("codebook test probs"))
+            .map(|t| {
+                head.proba_rows(t, x_test, n_test)
+                    .expect("codebook test probs")
+            })
             .collect();
         let mut rng = rand::rngs::StdRng::seed_from_u64(family ^ 0x2121);
         let fit_plan = plan_of(&fp_fit, n_fit, FIT_DRAWS, &mut rng);
@@ -1657,7 +1696,10 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             .collect();
         let fp_test: Vec<Vec<Vec<f64>>> = fp
             .iter()
-            .map(|t| head.proba_rows(t, x_test, n_test).expect("damage test probs"))
+            .map(|t| {
+                head.proba_rows(t, x_test, n_test)
+                    .expect("damage test probs")
+            })
             .collect();
         let mut rng = rand::rngs::StdRng::seed_from_u64(family ^ 0x2121);
         let fit_plan = plan_of(&fp_fit, n_fit, FIT_DRAWS, &mut rng);
@@ -1780,9 +1822,8 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             (0..rows)
                 .map(|r| {
                     let mut out: Vec<usize> = vec![truth[r] as usize];
-                    let mut pool: Vec<usize> = (0..labels)
-                        .filter(|c| *c != truth[r] as usize)
-                        .collect();
+                    let mut pool: Vec<usize> =
+                        (0..labels).filter(|c| *c != truth[r] as usize).collect();
                     for _ in 0..MEMBERS.saturating_sub(1) {
                         if pool.is_empty() {
                             break;
@@ -1814,10 +1855,7 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
                     .position(|a| *a == truth[r] as usize)
                     .unwrap_or(0);
                 for k in 0..MEMBERS {
-                    let z: Vec<f64> = ans
-                        .iter()
-                        .map(|a| safe_logit(probs[k][r][*a]))
-                        .collect();
+                    let z: Vec<f64> = ans.iter().map(|a| safe_logit(probs[k][r][*a])).collect();
                     out.push((z, chosen));
                 }
             }
@@ -1874,9 +1912,8 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             (0..rows)
                 .map(|r| {
                     let mut out: Vec<usize> = vec![truth[r] as usize];
-                    let mut pool: Vec<usize> = (0..labels)
-                        .filter(|c| *c != truth[r] as usize)
-                        .collect();
+                    let mut pool: Vec<usize> =
+                        (0..labels).filter(|c| *c != truth[r] as usize).collect();
                     for _ in 0..MEMBERS.saturating_sub(1) {
                         if pool.is_empty() {
                             break;
@@ -1906,10 +1943,7 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
                     .position(|a| *a == truth[r] as usize)
                     .unwrap_or(0);
                 for k in 0..MEMBERS {
-                    let z: Vec<f64> = ans
-                        .iter()
-                        .map(|a| safe_logit(probs[k][r][*a]))
-                        .collect();
+                    let z: Vec<f64> = ans.iter().map(|a| safe_logit(probs[k][r][*a])).collect();
                     out.push((z, chosen));
                 }
             }
@@ -1948,9 +1982,7 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             (
                 "random",
                 (0..MEMBERS)
-                    .map(|k| {
-                        train_steps(&head, head.flat_size(), family + 11 * k as u64, 0, None)
-                    })
+                    .map(|k| train_steps(&head, head.flat_size(), family + 11 * k as u64, 0, None))
                     .collect(),
             ),
         ];
@@ -1981,10 +2013,7 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         let fit_of = |thetas: &[Vec<f32>]| -> Vec<Vec<Vec<f64>>> {
             thetas
                 .iter()
-                .map(|t| {
-                    head.proba_rows(t, x_fit, n_fit)
-                        .expect("teacher fit probs")
-                })
+                .map(|t| head.proba_rows(t, x_fit, n_fit).expect("teacher fit probs"))
                 .collect()
         };
         let test_of = |thetas: &[Vec<f32>]| -> Vec<Vec<Vec<f64>>> {
@@ -2035,8 +2064,7 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
                     .iter()
                     .enumerate()
                     .map(|(r, row)| {
-                        -row
-                            .get(y_test[r] as usize)
+                        -row.get(y_test[r] as usize)
                             .copied()
                             .unwrap_or(0.0)
                             .max(1e-12)
@@ -2101,26 +2129,25 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
                 ("int4", &q4_fit_mean, family + 0x2401),
             ] {
                 let t = soft(teacher, steps, seed)?;
-            let p = head.proba_rows(&t, x_test, n_test)?;
-            let acc = acc_of(&p, y_test);
-            let nll = p
-                .iter()
-                .enumerate()
-                .map(|(r, row)| {
-                    -row
-                        .get(y_test[r] as usize)
-                        .copied()
-                        .unwrap_or(0.0)
-                        .max(1e-12)
-                        .ln()
-                })
-                .sum::<f64>()
-                / n_test.max(1) as f64;
-            let js = p
-                .iter()
-                .enumerate()
-                .map(|(r, row)| js_divergence(row, &fp_test_mean[r]))
-                .collect();
+                let p = head.proba_rows(&t, x_test, n_test)?;
+                let acc = acc_of(&p, y_test);
+                let nll = p
+                    .iter()
+                    .enumerate()
+                    .map(|(r, row)| {
+                        -row.get(y_test[r] as usize)
+                            .copied()
+                            .unwrap_or(0.0)
+                            .max(1e-12)
+                            .ln()
+                    })
+                    .sum::<f64>()
+                    / n_test.max(1) as f64;
+                let js = p
+                    .iter()
+                    .enumerate()
+                    .map(|(r, row)| js_divergence(row, &fp_test_mean[r]))
+                    .collect();
                 soft_students.push(StudentArm {
                     label,
                     acc,
@@ -2131,7 +2158,10 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
             soft_sweep.push((steps, soft_students));
         }
         // The first budget is Stage 25's, so its pair is the one that arm logs.
-        let soft_students = soft_sweep.first().map(|(_, s)| s.clone()).unwrap_or_default();
+        let soft_students = soft_sweep
+            .first()
+            .map(|(_, s)| s.clone())
+            .unwrap_or_default();
         (students, teacher_js, sweep, soft_students, soft_sweep)
     };
 
@@ -2244,8 +2274,16 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         curve.push((
             tau,
             cn as f64 / j_model.len().max(1) as f64,
-            if cn == 0 { 0.0 } else { cbad as f64 / cn as f64 },
-            if en == 0 { 0.0 } else { ebad as f64 / en as f64 },
+            if cn == 0 {
+                0.0
+            } else {
+                cbad as f64 / cn as f64
+            },
+            if en == 0 {
+                0.0
+            } else {
+                ebad as f64 / en as f64
+            },
         ));
     }
 
@@ -2367,10 +2405,8 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
     let mut d_row_a2b: Vec<Vec<f64>> = vec![Vec::new(); n_test];
     let mut d_row_cb: Vec<Vec<f64>> = vec![Vec::new(); n_test];
     let mut d_row_cown: Vec<Vec<f64>> = vec![Vec::new(); n_test];
-    for (((r, ok, pa, po), (_, _, pc_, _)), (_, _, pb, _)) in a2_items
-        .iter()
-        .zip(&c_items)
-        .zip(&bonly_items)
+    for (((r, ok, pa, po), (_, _, pc_, _)), (_, _, pb, _)) in
+        a2_items.iter().zip(&c_items).zip(&bonly_items)
     {
         d_row_a2b[*r].push(loss(*pa, *ok) - loss(*pb, *ok));
         d_row_cb[*r].push(loss(*pc_, *ok) - loss(*pb, *ok));
@@ -2382,13 +2418,19 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
     let (d_nll_cown, _) = mean_se(&d_row_cown.iter().map(|v| lmean(v)).collect::<Vec<_>>());
 
     // Stage 7c void clause: NLL of the constant base rate on the same rows.
-    let rate = bel_items.iter().filter(|(_, ok, _, _)| *ok).count() as f64
-        / bel_items.len().max(1) as f64;
-    let bel_floor = bel_items.iter().map(|(_, ok, _, _)| loss(rate, *ok)).sum::<f64>()
+    let rate =
+        bel_items.iter().filter(|(_, ok, _, _)| *ok).count() as f64 / bel_items.len().max(1) as f64;
+    let bel_floor = bel_items
+        .iter()
+        .map(|(_, ok, _, _)| loss(rate, *ok))
+        .sum::<f64>()
         / bel_items.len().max(1) as f64;
 
     let ece_of = |items: &[(usize, bool, f64, f64)], idx: usize| {
-        let conf: Vec<f64> = items.iter().map(|it| if idx == 2 { it.2 } else { it.3 }).collect();
+        let conf: Vec<f64> = items
+            .iter()
+            .map(|it| if idx == 2 { it.2 } else { it.3 })
+            .collect();
         let ok: Vec<bool> = items.iter().map(|it| it.1).collect();
         reliability(&conf, &ok).1
     };
@@ -2422,9 +2464,15 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         family,
         ece_cross: ece_of(&sup_items, 2),
         ece_own: ece_of(&sup_items, 3),
-        nll_cross: sup_items.iter().map(|(_, y, pc, _)| loss(*pc, *y)).sum::<f64>()
+        nll_cross: sup_items
+            .iter()
+            .map(|(_, y, pc, _)| loss(*pc, *y))
+            .sum::<f64>()
             / sup_items.len() as f64,
-        nll_own: sup_items.iter().map(|(_, y, _, po)| loss(*po, *y)).sum::<f64>()
+        nll_own: sup_items
+            .iter()
+            .map(|(_, y, _, po)| loss(*po, *y))
+            .sum::<f64>()
             / sup_items.len() as f64,
         d_nll,
         d_nll_se,
@@ -2434,7 +2482,10 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         w_fit,
         violations,
         ece_cross_rl: ece_of(&rl_items, 2),
-        nll_cross_rl: rl_items.iter().map(|(_, y, pc, _)| loss(*pc, *y)).sum::<f64>()
+        nll_cross_rl: rl_items
+            .iter()
+            .map(|(_, y, pc, _)| loss(*pc, *y))
+            .sum::<f64>()
             / rl_items.len() as f64,
         d_nll_rl,
         self_nll_sup: leak_sup.log_score(&self_sup),
@@ -2443,24 +2494,32 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         cross_nll_leak_rl: leak_rl.log_score(&leak_cross_rl),
         evaluator_bytes: fdim * 8 + 8,
         bel_ece: ece_of(&bel_items, 2),
-        bel_nll: bel_items.iter().map(|(_, y, pc, _)| loss(*pc, *y)).sum::<f64>()
+        bel_nll: bel_items
+            .iter()
+            .map(|(_, y, pc, _)| loss(*pc, *y))
+            .sum::<f64>()
             / bel_items.len() as f64,
         bel_floor,
         train_rate,
         gate_rate,
-        a2_nll: a2_items.iter().map(|(_, y, p, _)| loss(*p, *y)).sum::<f64>()
+        a2_nll: a2_items
+            .iter()
+            .map(|(_, y, p, _)| loss(*p, *y))
+            .sum::<f64>()
             / a2_items.len() as f64,
         a2_ece: ece_of(&a2_items, 2),
         d_nll_a2b,
         d_nll_a2b_se,
-        c_nll: c_items.iter().map(|(_, y, p, _)| loss(*p, *y)).sum::<f64>()
-            / c_items.len() as f64,
+        c_nll: c_items.iter().map(|(_, y, p, _)| loss(*p, *y)).sum::<f64>() / c_items.len() as f64,
         c_ece: ece_of(&c_items, 2),
         d_nll_cb,
         d_nll_cb_se,
         d_nll_cown,
         selected: sel.clone(),
-        cal_nll: cal_items.iter().map(|(_, y, p, _)| loss(*p, *y)).sum::<f64>()
+        cal_nll: cal_items
+            .iter()
+            .map(|(_, y, p, _)| loss(*p, *y))
+            .sum::<f64>()
             / cal_items.len() as f64,
         cal_ece: ece_of(&cal_items, 2),
         d_cal_b,
@@ -2543,7 +2602,10 @@ fn run_family(family: u64) -> Result<FamilyReading, Box<dyn std::error::Error>> 
         d_nll_bel,
         d_nll_bel_se,
         bonly_ece: ece_of(&bonly_items, 2),
-        bonly_nll: bonly_items.iter().map(|(_, y, pc, _)| loss(*pc, *y)).sum::<f64>()
+        bonly_nll: bonly_items
+            .iter()
+            .map(|(_, y, pc, _)| loss(*pc, *y))
+            .sum::<f64>()
             / bonly_items.len() as f64,
         d_nll_bonly,
         d_nll_ab,
@@ -2620,14 +2682,18 @@ fn arm_ref(r: &FamilyReading, which: usize) -> &PrefArm {
 }
 
 fn arm_stats(readings: &[FamilyReading], which: usize) -> ArmStats {
-    let col =
-        |f: &dyn Fn(&PrefArm) -> f64| -> Vec<f64> { readings.iter().map(|r| f(arm_ref(r, which))).collect() };
+    let col = |f: &dyn Fn(&PrefArm) -> f64| -> Vec<f64> {
+        readings.iter().map(|r| f(arm_ref(r, which))).collect()
+    };
     let m = |v: &Vec<f64>| mean_se(v);
     let diff = |a: &Vec<f64>, b: &Vec<f64>| -> (f64, f64) {
         let d: Vec<f64> = a.iter().zip(b).map(|(x, y)| x - y).collect();
         mean_se(&d)
     };
-    let uni = readings.iter().map(|r| r.pref_uniform_nll).collect::<Vec<f64>>();
+    let uni = readings
+        .iter()
+        .map(|r| r.pref_uniform_nll)
+        .collect::<Vec<f64>>();
     let ch = readings.iter().map(|r| r.pref_chance).collect::<Vec<f64>>();
     let conf_hold = col(&|a| a.conf_hold);
     let conf_untrained = col(&|a| a.conf_untrained);
@@ -2762,8 +2828,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         mean_se(&d).1
     };
     let g9c = violations == 0
-        && j_indep.0 - j_model.0
-            >= 2.0 * paired_se(&|r| r.j_brier_indep, &|r| r.j_brier_model)
+        && j_indep.0 - j_model.0 >= 2.0 * paired_se(&|r| r.j_brier_indep, &|r| r.j_brier_model)
         && j_base.0 - j_model.0 >= 2.0 * paired_se(&|r| r.j_brier_base, &|r| r.j_brier_model);
     let g9d = d_nll_rl.0 < 0.0 && d_nll_rl.0.abs() >= 2.0 * d_nll_rl.1 && ece_rl.0 < ece_cross.0;
     let rl_off_gain = agg(&|r| r.nll_cross - r.nll_cross_rl).0;
@@ -2783,13 +2848,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let train_rate = agg(&|r| r.train_rate);
     let gate_rate = agg(&|r| r.gate_rate);
     let classes_present = train_rate.0 >= 0.05 && gate_rate.0 >= 0.05;
-    let fits = classes_present
-        && bel_nll.0 <= bel_floor.0 + 1e-9
-        && bonly_nll.0 <= bel_floor.0 + 1e-9;
-    let g9f = fits
-        && d_nll_bel.0 < 0.0
-        && d_nll_bel.0.abs() >= 2.0 * d_nll_bel.1
-        && bel_ece.0 <= 0.05;
+    let fits =
+        classes_present && bel_nll.0 <= bel_floor.0 + 1e-9 && bonly_nll.0 <= bel_floor.0 + 1e-9;
+    let g9f =
+        fits && d_nll_bel.0 < 0.0 && d_nll_bel.0.abs() >= 2.0 * d_nll_bel.1 && bel_ece.0 <= 0.05;
     let g9g = fits && d_nll_ab.0 < 0.0 && d_nll_ab.0.abs() >= 2.0 * d_nll_ab.1;
 
     // Stage 7e: both arms on 7d's rows, gated against arm B.
@@ -2823,8 +2885,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let gate_event = agg(&|r| r.gate_event);
     let observed_co = agg(&|r| r.observed_co);
     let g9k = viol_joint == 0
-        && jg_base.0 - jg_model.0
-            >= 2.0 * paired_se(&|r| r.jg_base, &|r| r.jg_model);
+        && jg_base.0 - jg_model.0 >= 2.0 * paired_se(&|r| r.jg_base, &|r| r.jg_model);
     let g9l = w_joint.0 <= 1e-9
         || jg_indep.0 - jg_model.0 >= 2.0 * paired_se(&|r| r.jg_indep, &|r| r.jg_model);
 
@@ -2842,7 +2903,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "  G9a ECE cross {:.4}±{:.4} (<= 0.05), NLL cross {:.4} own {:.4}, dNLL {:.4}±{:.4}",
         ece_cross.0, ece_cross.1, nll_cross.0, nll_own.0, d_nll.0, d_nll.1
     );
-    println!("  G9b self-pair refused {refusal:?}, mask pairs {}", mask.pairs().len());
+    println!(
+        "  G9b self-pair refused {refusal:?}, mask pairs {}",
+        mask.pairs().len()
+    );
     println!(
         "  G9c J Brier model {:.4} indep {:.4} base {:.4}, violations {violations}, w {:.3}±{:.3}",
         j_model.0, j_indep.0, j_base.0, w_fit.0, w_fit.1
@@ -2889,7 +2953,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "  G9n/G9o review gate: AUC J {:.4}±{:.4} indep {:.4}, coverage@0.9 {:.4}, error accepted {:.4} escalated {:.4}",
         auc_j.0, auc_j.1, auc_i.0, tau_cov.0, tau_err_acc.0, tau_err_esc.0
     );
-    println!("  evaluator bytes per member {bytes}, ensemble {}", bytes * MEMBERS);
+    println!(
+        "  evaluator bytes per member {bytes}, ensemble {}",
+        bytes * MEMBERS
+    );
     println!(
         "  verdict: G9a {} G9b {} G9c {} G9d {} G9e {}",
         pass(g9a),
@@ -3190,12 +3257,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         >= 2.0 * paired_se(&|r| r.pref_uniform_nll, &|r| r.pref_hold_nll);
     let g9s = pref_untrained.0 - pref_hold.0
         >= 2.0 * paired_se(&|r| r.pref_untrained_nll, &|r| r.pref_hold_nll);
-    let g9t = pref_agree.0 - pref_chance.0
-        >= 2.0 * paired_se(&|r| r.pref_agree, &|r| r.pref_chance);
+    let g9t =
+        pref_agree.0 - pref_chance.0 >= 2.0 * paired_se(&|r| r.pref_agree, &|r| r.pref_chance);
     println!(
         "  Stage 9 preference: b {:.3}±{:.3}, NLL {:.4}±{:.4} untrained {:.4} uniform {:.4}, agree {:.4}±{:.4} chance {:.4}",
-        pref_b.0, pref_b.1, pref_hold.0, pref_hold.1, pref_untrained.0, pref_uniform.0,
-        pref_agree.0, pref_agree.1, pref_chance.0
+        pref_b.0,
+        pref_b.1,
+        pref_hold.0,
+        pref_hold.1,
+        pref_untrained.0,
+        pref_uniform.0,
+        pref_agree.0,
+        pref_agree.1,
+        pref_chance.0
     );
     println!(
         "  Stage 9 verdict: G9r {} G9s {} G9t {}",
@@ -3290,14 +3364,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let d12b = pref_hold.0 - pref_cont_hold.0;
     let d12c = pref_cont_shuf.0 - pref_cont_hold.0;
     let d12d = pref_cont_agree.0 - pref_chance.0;
-    let g12a = d12a > 0.0
-        && d12a > 2.0 * paired_se(&|r| r.pref_uniform_nll, &|r| r.pref_cont_hold_nll);
-    let g12b = d12b > 0.0
-        && d12b > 2.0 * paired_se(&|r| r.pref_hold_nll, &|r| r.pref_cont_hold_nll);
-    let g12c = d12c > 0.0
-        && d12c > 2.0 * paired_se(&|r| r.pref_cont_shuf_nll, &|r| r.pref_cont_hold_nll);
-    let g12d = d12d > 0.0
-        && d12d > 2.0 * paired_se(&|r| r.pref_cont_agree, &|r| r.pref_chance);
+    let g12a =
+        d12a > 0.0 && d12a > 2.0 * paired_se(&|r| r.pref_uniform_nll, &|r| r.pref_cont_hold_nll);
+    let g12b =
+        d12b > 0.0 && d12b > 2.0 * paired_se(&|r| r.pref_hold_nll, &|r| r.pref_cont_hold_nll);
+    let g12c =
+        d12c > 0.0 && d12c > 2.0 * paired_se(&|r| r.pref_cont_shuf_nll, &|r| r.pref_cont_hold_nll);
+    let g12d = d12d > 0.0 && d12d > 2.0 * paired_se(&|r| r.pref_cont_agree, &|r| r.pref_chance);
     println!(
         "  Stage 12 content: b {:.3}±{:.3}, NLL {:.4}±{:.4} one-feature {:.4} shuffled {:.4} uniform {:.4}, agree {:.4}±{:.4}, tied fit {:.3} test {:.3}",
         pref_cont_b.0,
@@ -3520,18 +3593,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let f_tied_m = mean_se(&f_tied).0;
     println!(
         "  Stage 16 family transfer: pairs {:.0}, refused {:.0}, void {}",
-        f_nll.len(), f_bad, fam_void
+        f_nll.len(),
+        f_bad,
+        fam_void
     );
     println!(
         "  Stage 16 content: b {:.3}±{:.3}, NLL {:.4} untrained {:.4} shuffled {:.4} uniform {:.4}, agree {:.4}±{:.4}, tied {:.4}",
-        f_b_m.0, f_b_m.1, f_nll_m, f_unt_m, f_shuf_m, fam_uniform[0], f_agree_m.0, f_agree_m.1, f_tied_m
+        f_b_m.0,
+        f_b_m.1,
+        f_nll_m,
+        f_unt_m,
+        f_shuf_m,
+        fam_uniform[0],
+        f_agree_m.0,
+        f_agree_m.1,
+        f_tied_m
     );
     println!(
         "  Stage 16 gains: untrained {:.4}±{:.4} shuffled {:.4}±{:.4} uniform {:.4}±{:.4} chance {:.4}±{:.4}",
-        fam_paired(&f_unt, &f_nll).0, fam_paired(&f_unt, &f_nll).1,
-        fam_paired(&f_shuf, &f_nll).0, fam_paired(&f_shuf, &f_nll).1,
-        fam_paired(&fam_uniform, &f_nll).0, fam_paired(&fam_uniform, &f_nll).1,
-        fam_paired(&f_agree, &fam_chance).0, fam_paired(&f_agree, &fam_chance).1
+        fam_paired(&f_unt, &f_nll).0,
+        fam_paired(&f_unt, &f_nll).1,
+        fam_paired(&f_shuf, &f_nll).0,
+        fam_paired(&f_shuf, &f_nll).1,
+        fam_paired(&fam_uniform, &f_nll).0,
+        fam_paired(&fam_uniform, &f_nll).1,
+        fam_paired(&f_agree, &fam_chance).0,
+        fam_paired(&f_agree, &fam_chance).1
     );
     println!(
         "  Stage 16 verdict: G16a {} G16b {} G16c {} G16d {}",
@@ -3550,7 +3637,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .copied()
         .fold(f64::INFINITY, f64::min);
     let own_mean = {
-        let v: Vec<f64> = readings.iter().flat_map(|r| r.strong_own.iter()).copied().collect();
+        let v: Vec<f64> = readings
+            .iter()
+            .flat_map(|r| r.strong_own.iter())
+            .copied()
+            .collect();
         mean_se(&v).0
     };
     let g17a = own_min >= 0.90;
@@ -3565,9 +3656,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     println!(
         "  Stage 17 content: b {:.3}±{:.3}, NLL {:.4}±{:.4} untrained {:.4} shuffled {:.4} uniform {:.4}, agree {:.4}±{:.4}, tied {:.4} test {:.4}",
-        strong.cont_b.0, strong.cont_b.1, strong.cont_hold.0, strong.cont_hold.1,
-        strong.cont_untrained.0, strong.cont_shuf.0, pref_uniform.0,
-        strong.cont_agree.0, strong.cont_agree.1, strong.cont_tied.0, strong.cont_test_tied.0
+        strong.cont_b.0,
+        strong.cont_b.1,
+        strong.cont_hold.0,
+        strong.cont_hold.1,
+        strong.cont_untrained.0,
+        strong.cont_shuf.0,
+        pref_uniform.0,
+        strong.cont_agree.0,
+        strong.cont_agree.1,
+        strong.cont_tied.0,
+        strong.cont_test_tied.0
     );
     println!(
         "  Stage 17 verdict: G17a {} G17b {} G17c {} G17d {} G17e {}",
@@ -3614,9 +3713,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sw_b.push(readings.iter().map(|r| sweep_ref(r, i).cont_b).collect());
         sw_void.push(readings.iter().any(|r| sweep_ref(r, i).cont_tied >= 1.0));
     }
-    let g18a = readings
-        .iter()
-        .all(|r| r.sweep.windows(2).all(|w| w[1].1.base_acc > w[0].1.base_acc));
+    let g18a = readings.iter().all(|r| {
+        r.sweep
+            .windows(2)
+            .all(|w| w[1].1.base_acc > w[0].1.base_acc)
+    });
     let (first, last) = (0usize, budgets.len().saturating_sub(1));
     let anchor_void = sw_void.first().copied().unwrap_or(true);
     let g18b = gate(mean_se(&sw_gain[first]), anchor_void)
@@ -3644,8 +3745,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             mean_se(&sw_base[i]).0,
             mean_se(&sw_tied[i]).0,
             mean_se(&sw_b[i]).0,
-            mean_se(&readings.iter().map(|r| sweep_ref(r, i).cont_hold).collect::<Vec<f64>>()).0,
-            mean_se(&readings.iter().map(|r| sweep_ref(r, i).cont_untrained).collect::<Vec<f64>>()).0,
+            mean_se(
+                &readings
+                    .iter()
+                    .map(|r| sweep_ref(r, i).cont_hold)
+                    .collect::<Vec<f64>>()
+            )
+            .0,
+            mean_se(
+                &readings
+                    .iter()
+                    .map(|r| sweep_ref(r, i).cont_untrained)
+                    .collect::<Vec<f64>>()
+            )
+            .0,
             mean_se(&sw_gain[i]).0,
             mean_se(&sw_gain[i]).1,
             if sw_void[i] { " (void)" } else { "" }
@@ -3673,7 +3786,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut ov_b: Vec<Vec<f64>> = Vec::new();
     let mut ov_void: Vec<bool> = Vec::new();
     for i in 0..parts.len() {
-        ov_acc.push(readings.iter().map(|r| overlap_ref(r, i).base_acc).collect());
+        ov_acc.push(
+            readings
+                .iter()
+                .map(|r| overlap_ref(r, i).base_acc)
+                .collect(),
+        );
         ov_gain.push(
             readings
                 .iter()
@@ -3692,13 +3810,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .map(|r| overlap_ref(r, i).cont_agree - r.pref_chance)
                 .collect(),
         );
-        ov_tied.push(readings.iter().map(|r| overlap_ref(r, i).cont_tied).collect());
+        ov_tied.push(
+            readings
+                .iter()
+                .map(|r| overlap_ref(r, i).cont_tied)
+                .collect(),
+        );
         ov_b.push(readings.iter().map(|r| overlap_ref(r, i).cont_b).collect());
         ov_void.push(readings.iter().any(|r| overlap_ref(r, i).cont_tied >= 1.0));
     }
-    let g19a = readings
-        .iter()
-        .all(|r| r.overlap.windows(2).all(|w| w[1].1.cont_tied > w[0].1.cont_tied));
+    let g19a = readings.iter().all(|r| {
+        r.overlap
+            .windows(2)
+            .all(|w| w[1].1.cont_tied > w[0].1.cont_tied)
+    });
     let (o_first, o_last) = (0usize, parts.len().saturating_sub(1));
     let o_end_void = ov_void[o_first] || ov_void[o_last];
     let o_drop: Vec<f64> = ov_gain[o_first]
@@ -3728,8 +3853,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             mean_se(&ov_acc[i]).0,
             mean_se(&ov_tied[i]).0,
             mean_se(&ov_b[i]).0,
-            mean_se(&readings.iter().map(|r| overlap_ref(r, i).cont_hold).collect::<Vec<f64>>()).0,
-            mean_se(&readings.iter().map(|r| overlap_ref(r, i).cont_untrained).collect::<Vec<f64>>()).0,
+            mean_se(
+                &readings
+                    .iter()
+                    .map(|r| overlap_ref(r, i).cont_hold)
+                    .collect::<Vec<f64>>()
+            )
+            .0,
+            mean_se(
+                &readings
+                    .iter()
+                    .map(|r| overlap_ref(r, i).cont_untrained)
+                    .collect::<Vec<f64>>()
+            )
+            .0,
             mean_se(&ov_gain[i]).0,
             mean_se(&ov_gain[i]).1,
             if ov_void[i] { " (void)" } else { "" }
@@ -3848,7 +3985,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .first()
         .map(|r| r.paired.iter().map(|(l, _)| *l).collect())
         .unwrap_or_default();
-    let pr_shape = readings.iter().all(|r| r.paired.len() == PAIRED_CELLS.len());
+    let pr_shape = readings
+        .iter()
+        .all(|r| r.paired.len() == PAIRED_CELLS.len());
     let mut pr_acc: Vec<Vec<f64>> = vec![Vec::new(); PAIRED_CELLS.len()];
     let mut pr_tied: Vec<Vec<f64>> = vec![Vec::new(); PAIRED_CELLS.len()];
     let mut pr_b: Vec<Vec<f64>> = vec![Vec::new(); PAIRED_CELLS.len()];
@@ -3925,7 +4064,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let an_b: Vec<f64> = readings.iter().map(|r| r.angular.cont_b).collect();
     let an_hold: Vec<f64> = readings.iter().map(|r| r.angular.cont_hold).collect();
     let an_untrained: Vec<f64> = readings.iter().map(|r| r.angular.cont_untrained).collect();
-    let an_gain: Vec<f64> = an_untrained.iter().zip(&an_hold).map(|(a, b)| a - b).collect();
+    let an_gain: Vec<f64> = an_untrained
+        .iter()
+        .zip(&an_hold)
+        .map(|(a, b)| a - b)
+        .collect();
     let an_shuf: Vec<f64> = readings
         .iter()
         .map(|r| r.angular.cont_shuf - r.angular.cont_hold)
@@ -4060,8 +4203,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let hi = n_budgets.saturating_sub(1);
-    let ds_premise_acc = ds_shape
-        && ds_acc[hi].iter().flatten().all(|a| *a >= 0.95);
+    let ds_premise_acc = ds_shape && ds_acc[hi].iter().flatten().all(|a| *a >= 0.95);
     let ds_falls = (0..2).all(|i| {
         let lo = mean_se(&ds_js[0][i]).0;
         let top = mean_se(&ds_js[hi][i]).0;
@@ -4160,7 +4302,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Stage 26 (declared 2026-12-13q): the soft student's budget. `G26a` is the premise (the
     // student reaches its own optimum), `G26b` power, `G26c` the question. Per the declared
     // void clause, `G26b`/`G26c` are recorded VOID when the premise fails.
-    let ss_shape = readings.iter().all(|r| r.soft_sweep.len() == SOFT_STEPS.len());
+    let ss_shape = readings
+        .iter()
+        .all(|r| r.soft_sweep.len() == SOFT_STEPS.len());
     let mut ss_js: Vec<Vec<Vec<f64>>> = vec![vec![Vec::new(); 2]; SOFT_STEPS.len()];
     let mut ss_acc: Vec<Vec<Vec<f64>>> = vec![vec![Vec::new(); 2]; SOFT_STEPS.len()];
     let mut ss_diff: Vec<Vec<f64>> = vec![Vec::new(); SOFT_STEPS.len()];
@@ -4257,13 +4401,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             i4_bpv.push(r.int4_bits_per_value);
         }
     }
-    let g27a = cb_shape
-        && (0..readings.len()).all(|i| cb_bpv[i] <= 0.6 * i4_bpv[i]);
+    let g27a = cb_shape && (0..readings.len()).all(|i| cb_bpv[i] <= 0.6 * i4_bpv[i]);
     let cb_void = !cb_shape || !g27a;
     let cbd = mean_se(&cb_diff);
     let g27b = !cb_void && !gate(cbd, false);
-    let g27c = !cb_void
-        && (0..readings.len()).all(|i| cb_acc[i] >= i4_acc[i] - 0.01);
+    let g27c = !cb_void && (0..readings.len()).all(|i| cb_acc[i] >= i4_acc[i] - 0.01);
     println!(
         "  Stage 27 learned codebook: G27a {} G27b {} G27c {}",
         pass(g27a),
@@ -4307,12 +4449,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 dmg_loss[i].push(m);
                 dmg_rel[i].push(arm.quant_rel);
                 let base = &r.damage[0].1.conf_test_losses;
-                dmg_diff[i].extend(
-                    arm.conf_test_losses
-                        .iter()
-                        .zip(base)
-                        .map(|(a, b)| a - b),
-                );
+                dmg_diff[i].extend(arm.conf_test_losses.iter().zip(base).map(|(a, b)| a - b));
             }
         }
     }
@@ -4327,8 +4464,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!(
         "  Stage 28 damage ladder: G28a {} G28b {} G28c {}",
         if dmg_void { "VOID" } else { pass(g28a) },
-        if dmg_void || !g28a { "VOID" } else { pass(g28b) },
-        if dmg_void || !g28a { "VOID" } else { pass(g28c) }
+        if dmg_void || !g28a {
+            "VOID"
+        } else {
+            pass(g28b)
+        },
+        if dmg_void || !g28a {
+            "VOID"
+        } else {
+            pass(g28c)
+        }
     );
     if dmg_shape {
         for (i, label) in DAMAGE_LABELS.iter().enumerate() {
@@ -4345,7 +4490,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Stage 29 (declared 2026-12-13t): the frozen-map arm. `G29a` asks whether a wrong model now
     // costs, `G29b` orders the ladder, `G29c` asks whether int4 still escapes 2 se.
     const FROZEN_LABELS: [&str; 5] = ["fp32", "int8", "int4", "int2", "swap"];
-    let fz_aligned = readings.iter().all(|r| r.frozen_aligned && r.frozen.len() == 5);
+    let fz_aligned = readings
+        .iter()
+        .all(|r| r.frozen_aligned && r.frozen.len() == 5);
     let mut fz_loss: Vec<Vec<f64>> = vec![Vec::new(); 5];
     let mut fz_diff: Vec<Vec<f64>> = vec![Vec::new(); 5];
     if fz_aligned {
@@ -4353,12 +4500,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             for (i, (_, losses)) in r.frozen.iter().enumerate() {
                 fz_loss[i].push(lmean(losses));
                 if i > 0 {
-                    fz_diff[i].extend(
-                        losses
-                            .iter()
-                            .zip(&r.frozen[0].1)
-                            .map(|(a, b)| a - b),
-                    );
+                    fz_diff[i].extend(losses.iter().zip(&r.frozen[0].1).map(|(a, b)| a - b));
                 }
             }
         }
@@ -4402,12 +4544,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             for (i, (_, losses)) in r.external.iter().enumerate() {
                 ex_loss[i].push(lmean(losses));
                 if i > 0 {
-                    ex_diff[i].extend(
-                        losses
-                            .iter()
-                            .zip(&r.external[0].1)
-                            .map(|(a, b)| a - b),
-                    );
+                    ex_diff[i].extend(losses.iter().zip(&r.external[0].1).map(|(a, b)| a - b));
                 }
             }
         }
@@ -4451,12 +4588,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             for (i, (_, losses)) in r.weakmodel.iter().take(6).enumerate() {
                 wk_loss[i].push(lmean(losses));
                 if i > 0 {
-                    wk_diff[i].extend(
-                        losses
-                            .iter()
-                            .zip(&r.weakmodel[0].1)
-                            .map(|(a, b)| a - b),
-                    );
+                    wk_diff[i].extend(losses.iter().zip(&r.weakmodel[0].1).map(|(a, b)| a - b));
                 }
             }
         }
@@ -4467,9 +4599,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|v| if v.is_empty() { (0.0, 0.0) } else { mean_se(v) })
         .collect();
     let g31a = gate(wk_se[4], wk_void);
-    let g31b = g31a
-        && (2..5).all(|i| wk_se[i - 1].0 <= wk_se[i].0)
-        && wk_se[1].0 <= wk_se[2].0;
+    let g31b = g31a && (2..5).all(|i| wk_se[i - 1].0 <= wk_se[i].0) && wk_se[1].0 <= wk_se[2].0;
     let g31c = g31a && !gate(wk_se[2], wk_void);
     println!(
         "  Stage 31 served set: G31a {} G31b {} G31c {} (swap diagnostic {:.2e}±{:.2e})",
@@ -4501,12 +4631,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             for (i, (_, losses)) in r.weakmodel.iter().enumerate() {
                 an_loss[i].push(lmean(losses));
                 if i > 0 {
-                    an_diff[i].extend(
-                        losses
-                            .iter()
-                            .zip(&r.weakmodel[0].1)
-                            .map(|(a, b)| a - b),
-                    );
+                    an_diff[i].extend(losses.iter().zip(&r.weakmodel[0].1).map(|(a, b)| a - b));
                 }
             }
         }
@@ -4516,16 +4641,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|v| if v.is_empty() { (0.0, 0.0) } else { mean_se(v) })
         .collect();
     let g32a = gate(an_se[6], g32_void);
-    let g32b = g32a
-        && an_se[1].0 <= an_se[2].0
-        && an_se[2].0 <= an_se[3].0
-        && an_se[4].0 <= an_se[6].0;
+    let g32b =
+        g32a && an_se[1].0 <= an_se[2].0 && an_se[2].0 <= an_se[3].0 && an_se[4].0 <= an_se[6].0;
     let g32c = g32a && !gate(an_se[2], g32_void);
     println!(
         "  Stage 32 anchor: G32a {} G32b {} G32c {}",
         if g32_void { "VOID" } else { pass(g32a) },
-        if g32_void || !g32a { "VOID" } else { pass(g32b) },
-        if g32_void || !g32a { "VOID" } else { pass(g32c) }
+        if g32_void || !g32a {
+            "VOID"
+        } else {
+            pass(g32b)
+        },
+        if g32_void || !g32a {
+            "VOID"
+        } else {
+            pass(g32c)
+        }
     );
     if !g32_void {
         for (i, label) in ANCHOR_LABELS.iter().enumerate() {
@@ -5260,7 +5391,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let diff = mean_se(&r.paired_diff);
         let se_unpaired_family = (mean_se(&r.paired[0].1.conf_test_losses).1.powi(2)
             + mean_se(&r.paired[1].1.conf_test_losses).1.powi(2))
-            .sqrt();
+        .sqrt();
         let fam = serde_json::json!({
             "kind": "PREF_PAIRED_DIFF",
             "family": r.family,
@@ -5387,12 +5518,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             });
             writeln!(fd, "{row}")?;
         }
-        let d = mean_se(&r.students[1]
-            .js
-            .iter()
-            .zip(&r.students[0].js)
-            .map(|(a, b)| a - b)
-            .collect::<Vec<f64>>());
+        let d = mean_se(
+            &r.students[1]
+                .js
+                .iter()
+                .zip(&r.students[0].js)
+                .map(|(a, b)| a - b)
+                .collect::<Vec<f64>>(),
+        );
         let diff = serde_json::json!({
             "kind": "PREF_DISTILL_DIFF",
             "family": r.family,
@@ -5452,12 +5585,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 });
                 writeln!(fds, "{row}")?;
             }
-            let d = mean_se(&students[1]
-                .js
-                .iter()
-                .zip(&students[0].js)
-                .map(|(a, b)| a - b)
-                .collect::<Vec<f64>>());
+            let d = mean_se(
+                &students[1]
+                    .js
+                    .iter()
+                    .zip(&students[0].js)
+                    .map(|(a, b)| a - b)
+                    .collect::<Vec<f64>>(),
+            );
             let diff = serde_json::json!({
                 "kind": "PREF_DISTILL_SWEEP_DIFF",
                 "family": r.family,
@@ -5874,7 +6009,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for r in &readings {
         for (j, label) in ["fp32", "random"].iter().enumerate() {
             // Index 0 is the reference; the anchor is the last cell of the list.
-            let idx = if j == 0 { 0 } else { r.weakmodel.len().saturating_sub(1) };
+            let idx = if j == 0 {
+                0
+            } else {
+                r.weakmodel.len().saturating_sub(1)
+            };
             let losses = &r.weakmodel[idx].1;
             let d: Vec<f64> = losses
                 .iter()

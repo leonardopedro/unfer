@@ -92,7 +92,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cal_idx = cache.split_indices(SPLIT_CAL);
     let id_idx = cache.split_indices(SPLIT_ID_TEST);
     let ood_raw = cache.split_indices(SPLIT_OOD_HOLDOUT);
-    let ood_idx = if ood_raw.is_empty() { &id_idx } else { &ood_raw };
+    let ood_idx = if ood_raw.is_empty() {
+        &id_idx
+    } else {
+        &ood_raw
+    };
 
     let (x_fit, bl_fit, y_fit) = cache.gather_tensors(&fit_idx, dev, compute_dtype)?;
     let (x_cal, bl_cal, y_cal) = cache.gather_tensors(&cal_idx, dev, compute_dtype)?;
@@ -124,9 +128,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         lambda: lam,
                         bandwidth_eta: 0.5,
                     };
-                    let mut ens = train_mode_b_ensemble(
-                        &x_fit, &bl_fit, &y_fit, m, &spec, dev, prefer_f16,
-                    )?;
+                    let mut ens =
+                        train_mode_b_ensemble(&x_fit, &bl_fit, &y_fit, m, &spec, dev, prefer_f16)?;
                     ens.calibrate_members(&x_cal, &bl_cal, &y_cal, compute_dtype)?;
                     let fit_m = compute_ensemble_metrics(
                         &ens.predict_member_probs(&x_fit, &bl_fit, compute_dtype)?,
@@ -208,9 +211,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         lambda: 0.0,
                         bandwidth_eta: 0.5,
                     };
-                    let mut ens = train_mode_b_ensemble(
-                        &x_fit, &bl_fit, &y_fit, m, &spec, dev, prefer_f16,
-                    )?;
+                    let mut ens =
+                        train_mode_b_ensemble(&x_fit, &bl_fit, &y_fit, m, &spec, dev, prefer_f16)?;
                     ens.calibrate_members(&x_cal, &bl_cal, &y_cal, compute_dtype)?;
                     for &(gname, bits, blk, restore, swap) in &grid {
                         let ev = ens.evaluate_served_quantization(
@@ -361,7 +363,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             let mean_seed = max_m_seed_nll.iter().sum::<f64>() / max_m_seed_nll.len().max(1) as f64;
-            let mean_multi = max_m_multi_nll.iter().sum::<f64>() / max_m_multi_nll.len().max(1) as f64;
+            let mean_multi =
+                max_m_multi_nll.iter().sum::<f64>() / max_m_multi_nll.len().max(1) as f64;
             let verdict = json!({
                 "kind": "T4_CONFIG_VERDICT",
                 "device": label,

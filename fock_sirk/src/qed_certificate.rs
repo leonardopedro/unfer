@@ -16,7 +16,7 @@
 //! The record is an abelian quadratic cell, not a photon mass gap and not an
 //! interacting charged-matter QED model.
 
-use crate::qym_certificate::{dyadic_decimal, qym_matrix_bound_cell, QymMatrixBoundCell};
+use crate::qym_certificate::{QymMatrixBoundCell, dyadic_decimal, qym_matrix_bound_cell};
 use crate::sm_defect::DyadicRat;
 
 /// The abelian cell fixes the coupling to `g = 0`.
@@ -45,9 +45,17 @@ pub struct QedPhotonEnergyInterval {
 
 /// Construct the exact free-photon energy interval record.
 pub fn free_photon_energy_interval() -> QedPhotonEnergyInterval {
-    let at = |k: i64| DyadicRat { mantissa: k, exp: -1 };
+    let at = |k: i64| DyadicRat {
+        mantissa: k,
+        exp: -1,
+    };
     let omega = [at(1), at(2), at(3)];
-    QedPhotonEnergyInterval { modes: 3, omega, low: omega[0], high: omega[2] }
+    QedPhotonEnergyInterval {
+        modes: 3,
+        omega,
+        low: omega[0],
+        high: omega[2],
+    }
 }
 
 /// Emit the compact single-line wire record of the free-photon energy

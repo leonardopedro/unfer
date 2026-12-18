@@ -70,7 +70,7 @@ pub fn normalize_fro_with(w: &Tensor, mode: NormGrad) -> Result<Tensor> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use candle_core::{Tensor};
+    use candle_core::Tensor;
 
     #[test]
     fn normalize_last_puts_rows_on_the_unit_sphere() {

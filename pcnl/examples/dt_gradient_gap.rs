@@ -30,7 +30,7 @@
 //! cargo run --release -p pcnl --example dt_gradient_gap
 //! ```
 
-use candle_core::{Tensor};
+use candle_core::Tensor;
 use pcnl::mdp::{BehaviourPolicy, Corpus, DtSpec, MdpEnv};
 use pcnl::model::Variant;
 use pcnl::normalize::NormGrad;

@@ -21,7 +21,7 @@ use std::hint::black_box;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use candle_core::{Tensor};
+use candle_core::Tensor;
 use pcnl::distill::{ensemble_probs, fit_softmax_student};
 use pcnl::ensemble::{KneeRule, WarmEntryConfig, warm_entry};
 use pcnl::mdp::{BehaviourPolicy, Corpus, MdpEnv};

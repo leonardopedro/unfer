@@ -949,7 +949,7 @@ pub fn guided_shell_jump(
 mod tests {
     use super::*;
     use crate::sampler::dot;
-    
+
     use rand::SeedableRng;
 
     const VON_MISES_K2: f64 = 0.697_774_657_964_008_6; // I₁(2)/I₀(2)
@@ -1424,7 +1424,11 @@ mod tests {
         };
         let target = move |theta: &Tensor| {
             let cell = theta.flatten_all()?.to_vec1::<f32>()?;
-            let g = Tensor::from_vec(vec![-kappa as f32, 0.0, 0.0], vec![3], crate::device::stage_device())?;
+            let g = Tensor::from_vec(
+                vec![-kappa as f32, 0.0, 0.0],
+                vec![3],
+                crate::device::stage_device(),
+            )?;
             Ok((-kappa * cell[0] as f64, g))
         };
         let mut chain = SpherePcn::new(u0, 1.0, 1.0, sched, 1, 1.0).with_preconditioner();

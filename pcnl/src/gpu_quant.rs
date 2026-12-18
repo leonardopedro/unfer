@@ -39,7 +39,11 @@ pub fn gpu_block_roundtrip(
     let orig_dtype = w.dtype();
     let shape = w.shape().dims().to_vec();
     let n = w.elem_count().max(1);
-    let blk = if block_size == 0 || block_size >= n { n } else { block_size };
+    let blk = if block_size == 0 || block_size >= n {
+        n
+    } else {
+        block_size
+    };
     let flat = w.to_dtype(DType::F32)?.reshape(n)?;
     let levels = ((1u32 << (bits - 1)) - 1) as f64;
 
@@ -89,7 +93,11 @@ pub fn gpu_block_roundtrip(
     } else {
         raw_rho
     };
-    let w_rms = if n == 0 || w_norm == 0.0 { 0.0 } else { w_norm / (n as f64).sqrt() };
+    let w_rms = if n == 0 || w_norm == 0.0 {
+        0.0
+    } else {
+        w_norm / (n as f64).sqrt()
+    };
     let w_max = flat.abs()?.max(0)?.to_scalar::<f32>()? as f64;
     let max_over_rms = if w_rms == 0.0 { 0.0 } else { w_max / w_rms };
 
@@ -103,7 +111,11 @@ pub fn gpu_block_roundtrip(
             let y_true = x32.matmul(&w32)?;
             let y_quant = x32.matmul(&wq32)?;
             let y_mean = y_true.mean_all()?.to_scalar::<f32>()? as f64;
-            let sig_var = y_true.affine(1.0, -y_mean)?.sqr()?.mean_all()?.to_scalar::<f32>()? as f64;
+            let sig_var = y_true
+                .affine(1.0, -y_mean)?
+                .sqr()?
+                .mean_all()?
+                .to_scalar::<f32>()? as f64;
             let err_mse = (y_true - y_quant)?.sqr()?.mean_all()?.to_scalar::<f32>()? as f64;
             10.0 * (sig_var.max(1e-12) / err_mse.max(1e-12)).log10()
         } else {
@@ -146,7 +158,12 @@ mod tests {
                     cpu_q.values.clone()
                 };
                 let gpu_rep = gpu_block_roundtrip(&w, 4, blk, restore, Some(&x)).unwrap();
-                let gpu_vals = gpu_rep.tensor.flatten_all().unwrap().to_vec1::<f32>().unwrap();
+                let gpu_vals = gpu_rep
+                    .tensor
+                    .flatten_all()
+                    .unwrap()
+                    .to_vec1::<f32>()
+                    .unwrap();
                 let max_diff = cpu_vals
                     .iter()
                     .zip(&gpu_vals)

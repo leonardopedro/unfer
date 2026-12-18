@@ -135,7 +135,8 @@ fn emit(term: &CoreIR, net: &mut Net) -> Result<Port, String> {
                     .map_err(|_| "match arm binds more than 255 fields")?;
                 structure.push((*tag, arity));
             }
-            let body_slots = u8::try_from(arms.len()).map_err(|_| "match has more than 255 arms")?;
+            let body_slots =
+                u8::try_from(arms.len()).map_err(|_| "match has more than 255 arms")?;
             let binder_slots: u8 = structure.iter().map(|(_, n)| *n).sum();
             // Slot indices are `u8`s, so the arithmetic has to be checked
             // before it wraps rather than after.
@@ -161,10 +162,8 @@ fn emit(term: &CoreIR, net: &mut Net) -> Result<Port, String> {
                     if binder == "_" {
                         continue;
                     }
-                    let previous = net.replace_var(
-                        binder,
-                        Port::new(match_node, first_binder + j as u8),
-                    );
+                    let previous =
+                        net.replace_var(binder, Port::new(match_node, first_binder + j as u8));
                     shadowed.push((binder.clone(), previous));
                 }
                 let body_port = emit(body, net)?;

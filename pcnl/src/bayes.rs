@@ -28,8 +28,8 @@
 //! The estimator in [`EsEstimate`] is a declared comparator: it estimates the
 //! gradient of a *smoothed* loss, and its bias is `O(σ²)`.
 
-use rand::rngs::StdRng;
 use rand::SeedableRng;
+use rand::rngs::StdRng;
 use rand_distr::{Distribution, StandardNormal};
 
 /// Label counts `n_xy` for one input: `counts[label] += 1`.

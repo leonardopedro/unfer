@@ -16,7 +16,7 @@
 //! cargo run --offline --release -p pcnl --example r14_heterogeneous
 //! ```
 
-use candle_core::{Tensor};
+use candle_core::Tensor;
 use pcnl::ensemble_diag::{effective_rank, prediction_spread, rmse};
 use pcnl::satisficing::{Hinge, Satisficing, SatisficingConfig};
 use pcnl::text_head::{EmbeddingTable, Split};

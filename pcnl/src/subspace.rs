@@ -16,7 +16,7 @@
 //! full `P×P` triangular factor is still not offered, because it would need a
 //! `P×P` solve per lift and no reported run uses one.
 
-use candle_core::{Tensor};
+use candle_core::Tensor;
 use rand::{Rng, SeedableRng};
 
 /// Why a basis or subspace was rejected.  Validation is not optional: a

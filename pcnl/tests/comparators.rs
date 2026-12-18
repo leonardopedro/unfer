@@ -109,7 +109,8 @@ fn mh_acceptance_decreases_with_beta() {
         };
         let data = Dataset::new(Task::B, cfg.k, cfg.n_train, cfg.n_test, 43);
         let p = cfg.shapes.flat_size();
-        let theta0 = Tensor::zeros(p, candle_core::DType::F32, pcnl::device::stage_device()).unwrap();
+        let theta0 =
+            Tensor::zeros(p, candle_core::DType::F32, pcnl::device::stage_device()).unwrap();
         let mut accepted = 0usize;
         let mut steps = 0usize;
         for c in 0..2 {

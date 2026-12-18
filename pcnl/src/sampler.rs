@@ -379,7 +379,7 @@ pub fn norm(a: &Tensor) -> Result<f64> {
 mod tests {
     use super::*;
     use crate::diag::{ess, gelman_rubin};
-    
+
     use rand::SeedableRng;
 
     #[test]

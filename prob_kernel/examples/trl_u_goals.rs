@@ -23,7 +23,7 @@
 //! `Truth`-collapsing is easiest to get wrong (an empty pivot list would emit
 //! `True`, and this one must not).
 
-use prob_kernel::usmk::{decide_gram, Enclosure, ProbVec, Rat};
+use prob_kernel::usmk::{Enclosure, ProbVec, Rat, decide_gram};
 use prob_kernel::whyml::{TrlUDeclaration, trl_u_emit};
 use unfer_protocol::WhymlOp;
 
@@ -43,8 +43,7 @@ fn rank_one_gram() -> Vec<Vec<Rat>> {
 
 fn declarations() -> Vec<TrlUDeclaration> {
     let entry = three_quarters();
-    let enclosure =
-        Enclosure::new(half(), entry).expect("1/2 <= 3/4, so the pair is ordered");
+    let enclosure = Enclosure::new(half(), entry).expect("1/2 <= 3/4, so the pair is ordered");
     let simplex = ProbVec::new(vec![
         Rat::new(1, 4).expect("1/4"),
         Rat::new(1, 4).expect("1/4"),

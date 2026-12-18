@@ -685,10 +685,7 @@ impl MlpHeadPotential {
     /// labels.  `targets` is row-major `[N, classes]` over the **train** rows; it
     /// switches the objective to [`LossKind::Soft`].  The stored labels stay, so
     /// `n_terms()` and every accuracy metric keep their meaning.
-    pub fn with_soft_targets(
-        mut self,
-        targets: Vec<f32>,
-    ) -> Result<Self, EmbeddingError> {
+    pub fn with_soft_targets(mut self, targets: Vec<f32>) -> Result<Self, EmbeddingError> {
         if targets.len() != self.y.len() * self.classes {
             return Err(EmbeddingError::Shape(format!(
                 "soft targets have {} values, expected {} rows × {} classes",
@@ -783,15 +780,23 @@ impl MlpHeadPotential {
     fn onehot(&self) -> Result<Tensor, EmbeddingError> {
         // Stage 25: the target matrix is the soft distribution when one is set.
         if let Some(soft) = &self.soft {
-            return Tensor::from_vec(soft.clone(), (self.y.len(), self.classes), crate::device::stage_device())
-                .map_err(|e| EmbeddingError::Candle(e.to_string()));
+            return Tensor::from_vec(
+                soft.clone(),
+                (self.y.len(), self.classes),
+                crate::device::stage_device(),
+            )
+            .map_err(|e| EmbeddingError::Candle(e.to_string()));
         }
         let mut v = vec![0.0f32; self.y.len() * self.classes];
         for (i, &t) in self.y.iter().enumerate() {
             v[i * self.classes + t as usize] = 1.0;
         }
-        Tensor::from_vec(v, (self.y.len(), self.classes), crate::device::stage_device())
-            .map_err(|e| EmbeddingError::Candle(e.to_string()))
+        Tensor::from_vec(
+            v,
+            (self.y.len(), self.classes),
+            crate::device::stage_device(),
+        )
+        .map_err(|e| EmbeddingError::Candle(e.to_string()))
     }
 
     fn weighted_mean(&self, per_row: &Tensor) -> candle_core::Result<Tensor> {
@@ -828,10 +833,7 @@ impl MlpHeadPotential {
             }
             LossKind::Soft => {
                 let p = candle_nn::ops::softmax(logits, D::Minus1)?;
-                let per_row = p
-                    .log()?
-                    .broadcast_mul(onehot)?
-                    .sum(D::Minus1)?;
+                let per_row = p.log()?.broadcast_mul(onehot)?.sum(D::Minus1)?;
                 self.weighted_mean(&per_row)?.affine(-1.0, 0.0)
             }
         }
@@ -1349,7 +1351,8 @@ mod tests {
         for (i, v) in theta.iter_mut().enumerate() {
             *v = 0.02 * (i as f32 * 0.41).sin();
         }
-        let tensor = Tensor::from_vec(theta.clone(), &[theta.len()], crate::device::stage_device()).unwrap();
+        let tensor =
+            Tensor::from_vec(theta.clone(), &[theta.len()], crate::device::stage_device()).unwrap();
         let g = pot
             .mean_grad_with(&tensor, NormGrad::Exact)
             .unwrap()
@@ -1361,8 +1364,12 @@ mod tests {
             let mut minus = theta.clone();
             plus[i] += h;
             minus[i] -= h;
-            let lp = pot.mean_loss(&Tensor::from_vec(plus, &[theta.len()], crate::device::stage_device()).unwrap());
-            let lm = pot.mean_loss(&Tensor::from_vec(minus, &[theta.len()], crate::device::stage_device()).unwrap());
+            let lp = pot.mean_loss(
+                &Tensor::from_vec(plus, &[theta.len()], crate::device::stage_device()).unwrap(),
+            );
+            let lm = pot.mean_loss(
+                &Tensor::from_vec(minus, &[theta.len()], crate::device::stage_device()).unwrap(),
+            );
             let fd = (lp - lm) / (2.0 * h as f64);
             assert!(
                 (fd - g[i] as f64).abs() < 3e-4,
@@ -1392,7 +1399,8 @@ mod tests {
         for (i, v) in theta.iter_mut().enumerate() {
             *v = 0.05 * (i as f32 * 0.37).sin();
         }
-        let tensor = Tensor::from_vec(theta.clone(), &[theta.len()], crate::device::stage_device()).unwrap();
+        let tensor =
+            Tensor::from_vec(theta.clone(), &[theta.len()], crate::device::stage_device()).unwrap();
         let a = nll.mean_loss(&tensor);
         let b = same.mean_loss(&tensor);
         assert!((a - b).abs() < 1e-6, "one-hot soft {b} vs nll {a}");
@@ -1416,8 +1424,12 @@ mod tests {
             let mut minus = theta.clone();
             plus[i] += h;
             minus[i] -= h;
-            let lp = pot.mean_loss(&Tensor::from_vec(plus, &[theta.len()], crate::device::stage_device()).unwrap());
-            let lm = pot.mean_loss(&Tensor::from_vec(minus, &[theta.len()], crate::device::stage_device()).unwrap());
+            let lp = pot.mean_loss(
+                &Tensor::from_vec(plus, &[theta.len()], crate::device::stage_device()).unwrap(),
+            );
+            let lm = pot.mean_loss(
+                &Tensor::from_vec(minus, &[theta.len()], crate::device::stage_device()).unwrap(),
+            );
             let fd = (lp - lm) / (2.0 * h as f64);
             assert!(
                 (fd - g[i] as f64).abs() < 3e-4,
@@ -1426,10 +1438,12 @@ mod tests {
             );
         }
         // A target matrix of the wrong length is refused, not silently reshaped.
-        assert!(MlpHeadPotential::new(&t, &hidden)
-            .unwrap()
-            .with_soft_targets(vec![0.5; 3])
-            .is_err());
+        assert!(
+            MlpHeadPotential::new(&t, &hidden)
+                .unwrap()
+                .with_soft_targets(vec![0.5; 3])
+                .is_err()
+        );
     }
 
     #[test]
@@ -1438,14 +1452,16 @@ mod tests {
         let hidden = [4usize, 3];
         let pot = MlpHeadPotential::new_with_loss(&t, &hidden, LossKind::Brier).unwrap();
         let zero = vec![0.0f32; pot.flat_size()];
-        let at_zero =
-            pot.mean_loss(&Tensor::from_vec(zero.clone(), &[zero.len()], crate::device::stage_device()).unwrap());
+        let at_zero = pot.mean_loss(
+            &Tensor::from_vec(zero.clone(), &[zero.len()], crate::device::stage_device()).unwrap(),
+        );
         assert!((at_zero - 2.0 / 3.0).abs() < 1e-6, "{at_zero}");
         let mut theta = vec![0.0f32; pot.flat_size()];
         for (i, v) in theta.iter_mut().enumerate() {
             *v = 0.02 * (i as f32 * 0.29).cos();
         }
-        let tensor = Tensor::from_vec(theta.clone(), &[theta.len()], crate::device::stage_device()).unwrap();
+        let tensor =
+            Tensor::from_vec(theta.clone(), &[theta.len()], crate::device::stage_device()).unwrap();
         let g = pot
             .mean_grad_with(&tensor, NormGrad::Exact)
             .unwrap()
@@ -1457,8 +1473,12 @@ mod tests {
             let mut minus = theta.clone();
             plus[i] += h;
             minus[i] -= h;
-            let lp = pot.mean_loss(&Tensor::from_vec(plus, &[theta.len()], crate::device::stage_device()).unwrap());
-            let lm = pot.mean_loss(&Tensor::from_vec(minus, &[theta.len()], crate::device::stage_device()).unwrap());
+            let lp = pot.mean_loss(
+                &Tensor::from_vec(plus, &[theta.len()], crate::device::stage_device()).unwrap(),
+            );
+            let lm = pot.mean_loss(
+                &Tensor::from_vec(minus, &[theta.len()], crate::device::stage_device()).unwrap(),
+            );
             let fd = (lp - lm) / (2.0 * h as f64);
             assert!(
                 (fd - g[i] as f64).abs() < 3e-4,
@@ -1496,7 +1516,8 @@ mod tests {
         for (i, v) in theta.iter_mut().enumerate() {
             *v = 0.02 * (i as f32 * 0.31).sin();
         }
-        let tensor = Tensor::from_vec(theta.clone(), &[theta.len()], crate::device::stage_device()).unwrap();
+        let tensor =
+            Tensor::from_vec(theta.clone(), &[theta.len()], crate::device::stage_device()).unwrap();
         let g = pot
             .mean_grad_with(&tensor, NormGrad::Exact)
             .unwrap()
@@ -1508,8 +1529,12 @@ mod tests {
             let mut minus = theta.clone();
             plus[i] += h;
             minus[i] -= h;
-            let lp = pot.mean_loss(&Tensor::from_vec(plus, &[theta.len()], crate::device::stage_device()).unwrap());
-            let lm = pot.mean_loss(&Tensor::from_vec(minus, &[theta.len()], crate::device::stage_device()).unwrap());
+            let lp = pot.mean_loss(
+                &Tensor::from_vec(plus, &[theta.len()], crate::device::stage_device()).unwrap(),
+            );
+            let lm = pot.mean_loss(
+                &Tensor::from_vec(minus, &[theta.len()], crate::device::stage_device()).unwrap(),
+            );
             let fd = (lp - lm) / (2.0 * h as f64);
             assert!(
                 (fd - g[i] as f64).abs() < 3e-4,
@@ -1709,7 +1734,8 @@ mod tests {
         for (i, v) in theta.iter_mut().enumerate() {
             *v = 0.02 * (i as f32 * 0.41).sin();
         }
-        let tensor = Tensor::from_vec(theta.clone(), &[size], crate::device::stage_device()).unwrap();
+        let tensor =
+            Tensor::from_vec(theta.clone(), &[size], crate::device::stage_device()).unwrap();
         let p = predict_proba_mlp(&t, &theta, &hidden, Split::Train).unwrap();
         let mut want = 0.0f64;
         for r in 0..3 {
@@ -1737,8 +1763,12 @@ mod tests {
             let mut minus = theta.clone();
             plus[i] += h;
             minus[i] -= h;
-            let lp = kl.mean_loss(&Tensor::from_vec(plus, &[size], crate::device::stage_device()).unwrap());
-            let lm = kl.mean_loss(&Tensor::from_vec(minus, &[size], crate::device::stage_device()).unwrap());
+            let lp = kl.mean_loss(
+                &Tensor::from_vec(plus, &[size], crate::device::stage_device()).unwrap(),
+            );
+            let lm = kl.mean_loss(
+                &Tensor::from_vec(minus, &[size], crate::device::stage_device()).unwrap(),
+            );
             let fd = (lp - lm) / (2.0 * h as f64);
             assert!(
                 (fd - g[i] as f64).abs() < 3e-4,

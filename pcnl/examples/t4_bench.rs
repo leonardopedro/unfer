@@ -108,14 +108,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             writeln!(&mut file)?;
             println!(
                 "scale={} prec={}({:?}) m={} secs={:.3} vram~{}MB",
-                scale, prec, dtype, m, secs, vram / (1 << 20)
+                scale,
+                prec,
+                dtype,
+                m,
+                secs,
+                vram / (1 << 20)
             );
             rows.push((secs, *m, prec.clone(), vram as f64));
         }
     }
 
     let base32 = rows.iter().find(|r| r.1 == 32 && r.2 == "f32").map(|r| r.0);
-    let m100 = rows.iter().find(|r| r.1 == 100 && r.2 == "f32").map(|r| r.0);
+    let m100 = rows
+        .iter()
+        .find(|r| r.1 == 100 && r.2 == "f32")
+        .map(|r| r.0);
     let is_proxy = scale.eq_ignore_ascii_case("proxy");
     let verdict = json!({
         "kind": "T4_BENCH_VERDICT",

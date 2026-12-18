@@ -10,7 +10,9 @@ use rand::{Rng, SeedableRng};
 
 use crate::bayes::equal_weight_predictive;
 use crate::distill::fit_temperature;
-use crate::ensemble_diag::{brier_multiclass, ece_multiclass, effective_rank, js_dark_knowledge_gap, tv_distance};
+use crate::ensemble_diag::{
+    brier_multiclass, ece_multiclass, effective_rank, js_dark_knowledge_gap, tv_distance,
+};
 use crate::gpu_ensemble::StackedAdapters;
 use crate::gpu_optim::GpuAdam;
 use crate::gpu_quant::gpu_block_roundtrip;
@@ -72,7 +74,10 @@ pub fn active_compute_dtype(dev: &Device, prefer_f16: bool) -> DType {
 /// Compute strictly proper-scoring ensemble metrics under Invariant 11 (equal-weight
 /// probability mixture) plus exact Jensen–Shannon disagreement decomposition.
 /// `member_probs` has shape `[M][N][C]`.
-pub fn compute_ensemble_metrics(member_probs: &[Vec<Vec<f64>>], labels: &[usize]) -> EnsembleMetrics {
+pub fn compute_ensemble_metrics(
+    member_probs: &[Vec<Vec<f64>>],
+    labels: &[usize],
+) -> EnsembleMetrics {
     let m = member_probs.len();
     let n = labels.len();
     if m == 0 || n == 0 {
@@ -112,7 +117,10 @@ pub fn compute_ensemble_metrics(member_probs: &[Vec<Vec<f64>>], labels: &[usize]
         if pred == y {
             correct += 1;
         }
-        let h: f64 = mix.iter().map(|&p| if p > 1e-12 { -p * p.ln() } else { 0.0 }).sum();
+        let h: f64 = mix
+            .iter()
+            .map(|&p| if p > 1e-12 { -p * p.ln() } else { 0.0 })
+            .sum();
         entropy_sum += h;
         mix_probs.push(mix);
     }
@@ -194,7 +202,10 @@ fn forward_member_logits_raw(
     } else {
         (a.clone(), b.clone())
     };
-    let xs = x.to_dtype(compute_dtype)?.unsqueeze(0)?.broadcast_as((m, n, din))?;
+    let xs = x
+        .to_dtype(compute_dtype)?
+        .unsqueeze(0)?
+        .broadcast_as((m, n, din))?;
     let a_c = aa.to_dtype(compute_dtype)?;
     let b_c = bb.to_dtype(compute_dtype)?;
     let delta = xs
@@ -436,7 +447,10 @@ impl ModeBEnsemble {
         let (a_base, b_base) = if self.normalized {
             normalize_adapters(self.adapters.a.as_tensor(), self.adapters.b.as_tensor())?
         } else {
-            (self.adapters.a.as_tensor().clone(), self.adapters.b.as_tensor().clone())
+            (
+                self.adapters.a.as_tensor().clone(),
+                self.adapters.b.as_tensor().clone(),
+            )
         };
 
         let (a_work, b_work) = if swap_members && m >= 2 {
@@ -447,16 +461,27 @@ impl ModeBEnsemble {
                 perm_a.push(a_base.narrow(0, src, 1)?);
                 perm_b.push(b_base.narrow(0, src, 1)?);
             }
-            (Tensor::cat(&perm_a.iter().collect::<Vec<_>>(), 0)?, Tensor::cat(&perm_b.iter().collect::<Vec<_>>(), 0)?)
+            (
+                Tensor::cat(&perm_a.iter().collect::<Vec<_>>(), 0)?,
+                Tensor::cat(&perm_b.iter().collect::<Vec<_>>(), 0)?,
+            )
         } else {
             (a_base, b_base)
         };
 
         let (a_q, b_q, rho, rel_err, snr_db) = if let Some(b_bits) = bits {
-            let rep_a = gpu_block_roundtrip(&a_work.reshape((m * self.adapters.din, self.adapters.rank))?, b_bits, block_size, restore_radius, Some(eval_x))?;
+            let rep_a = gpu_block_roundtrip(
+                &a_work.reshape((m * self.adapters.din, self.adapters.rank))?,
+                b_bits,
+                block_size,
+                restore_radius,
+                Some(eval_x),
+            )?;
             let rep_b = gpu_block_roundtrip(&b_work, b_bits, block_size, restore_radius, None)?;
             (
-                rep_a.tensor.reshape((m, self.adapters.din, self.adapters.rank))?,
+                rep_a
+                    .tensor
+                    .reshape((m, self.adapters.din, self.adapters.rank))?,
                 rep_b.tensor,
                 0.5 * (rep_a.rho + rep_b.rho),
                 0.5 * (rep_a.rel_frob_err + rep_b.rel_frob_err),
@@ -466,11 +491,13 @@ impl ModeBEnsemble {
             (a_work, b_work, 1.0, 0.0, 99.0)
         };
 
-        let eval_raw = self.member_logits_with_weights(&a_q, &b_q, eval_x, eval_base_logits, compute_dtype)?;
+        let eval_raw =
+            self.member_logits_with_weights(&a_q, &b_q, eval_x, eval_base_logits, compute_dtype)?;
         let raw_probs = apply_temperatures(&eval_raw, &self.temps);
         let raw_metrics = compute_ensemble_metrics(&raw_probs, eval_labels);
 
-        let cal_raw = self.member_logits_with_weights(&a_q, &b_q, cal_x, cal_base_logits, compute_dtype)?;
+        let cal_raw =
+            self.member_logits_with_weights(&a_q, &b_q, cal_x, cal_base_logits, compute_dtype)?;
         let mut refit_temps = vec![1.0; m];
         for (k, logits_k) in cal_raw.iter().enumerate() {
             refit_temps[k] = fit_temperature(logits_k, cal_labels)
@@ -507,7 +534,8 @@ impl ModeBEnsemble {
         )?;
         let (m, n, c) = logits.dims3()?;
         let t_vals: Vec<f32> = self.temps.iter().map(|&t| (1.0 / t) as f32).collect();
-        let inv_t = Tensor::from_vec(t_vals, (m, 1, 1), logits.device())?.broadcast_as((m, n, c))?;
+        let inv_t =
+            Tensor::from_vec(t_vals, (m, 1, 1), logits.device())?.broadcast_as((m, n, c))?;
         let scaled = (logits * inv_t)?;
         let probs = candle_nn::ops::softmax(&scaled, 2)?;
         probs.mean(0) // [N, C] equal-weight mixture on device
@@ -581,7 +609,12 @@ pub struct StudentReport {
 }
 
 impl ModeBStudent {
-    pub fn logits_tensor(&self, x: &Tensor, base_logits: &Tensor, compute_dtype: DType) -> Result<Tensor> {
+    pub fn logits_tensor(
+        &self,
+        x: &Tensor,
+        base_logits: &Tensor,
+        compute_dtype: DType,
+    ) -> Result<Tensor> {
         let x_c = x.to_dtype(compute_dtype)?;
         let a_c = self.a.as_tensor().to_dtype(compute_dtype)?;
         let b_c = self.b.as_tensor().to_dtype(compute_dtype)?;
@@ -592,7 +625,12 @@ impl ModeBStudent {
         sum + bias32
     }
 
-    pub fn probs_vec(&self, x: &Tensor, base_logits: &Tensor, compute_dtype: DType) -> Result<Vec<Vec<f64>>> {
+    pub fn probs_vec(
+        &self,
+        x: &Tensor,
+        base_logits: &Tensor,
+        compute_dtype: DType,
+    ) -> Result<Vec<Vec<f64>>> {
         let logits = self.logits_tensor(x, base_logits, compute_dtype)?;
         let (n, c) = logits.dims2()?;
         let flat = logits.flatten_all()?.to_vec1::<f32>()?;
@@ -734,8 +772,12 @@ pub fn distill_single_student(
     let teacher_id_probs = teacher.predict_member_probs(id_x, id_base_logits, compute_dtype)?;
     let mut jsd_sum = 0.0;
     for row_i in 0..id_labels.len() {
-        let row_group: Vec<Vec<f64>> = teacher_id_probs.iter().map(|mk| mk[row_i].clone()).collect();
-        let t_mean = equal_weight_predictive(&row_group.iter().map(|v| v.as_slice()).collect::<Vec<_>>());
+        let row_group: Vec<Vec<f64>> = teacher_id_probs
+            .iter()
+            .map(|mk| mk[row_i].clone())
+            .collect();
+        let t_mean =
+            equal_weight_predictive(&row_group.iter().map(|v| v.as_slice()).collect::<Vec<_>>());
         jsd_sum += js_dark_knowledge_gap(&[t_mean, id_probs_s[row_i].clone()]).unwrap_or(0.0);
     }
     let jsd_teacher_id = jsd_sum / id_labels.len().max(1) as f64;
@@ -791,7 +833,8 @@ mod tests {
             let y = i % c;
             labels.push(y);
             for j in 0..d {
-                x_vec[i * d + j] = if j % c == y { 1.0 } else { -0.2 } + ((i as f32) * 0.01).sin() * 0.1;
+                x_vec[i * d + j] =
+                    if j % c == y { 1.0 } else { -0.2 } + ((i as f32) * 0.01).sin() * 0.1;
             }
             for k in 0..c {
                 l_vec[i * c + k] = if k == y { 0.4 } else { -0.1 };
@@ -812,10 +855,14 @@ mod tests {
         for eng in [
             DistillEngine::D1CachedKl,
             DistillEngine::D2OnlineKl,
-            DistillEngine::D3PeerRlcd { kappa_dist: 1.0, h_floor: 0.05 },
+            DistillEngine::D3PeerRlcd {
+                kappa_dist: 1.0,
+                h_floor: 0.05,
+            },
         ] {
             let (_st, rep) = distill_single_student(
-                &ens, &x, &bl, &x, &bl, &labels, &x, &bl, &labels, None, &m, &eng, 8, 20, 1e-2, 42, &dev, false,
+                &ens, &x, &bl, &x, &bl, &labels, &x, &bl, &labels, None, &m, &eng, 8, 20, 1e-2, 42,
+                &dev, false,
             )
             .unwrap();
             assert!(rep.jsd_teacher_id.is_finite());

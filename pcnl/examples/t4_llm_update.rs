@@ -17,8 +17,8 @@ use pcnl::gpu_distill::{
     distill_single_student, train_mode_b_ensemble,
 };
 use pcnl::llm_cache::{
-    ModeBCache, SPLIT_CAL, SPLIT_D_NEW, SPLIT_FIT, SPLIT_ID_TEST, SPLIT_TRANSFER, load_verified_task,
-    log_dir,
+    ModeBCache, SPLIT_CAL, SPLIT_D_NEW, SPLIT_FIT, SPLIT_ID_TEST, SPLIT_TRANSFER,
+    load_verified_task, log_dir,
 };
 
 fn arg(name: &str, default: &str) -> String {
@@ -220,16 +220,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let n_cnt = counts(&[y_dn[i]], c);
                 let qd = q_dir(&n_cnt, &p_prior, kappa);
                 let q_logits: Vec<f64> = (0..c)
-                    .map(|j| {
-                        dn_logits.iter().map(|mk| mk[i][j]).sum::<f64>() / m as f64
-                    })
+                    .map(|j| dn_logits.iter().map(|mk| mk[i][j]).sum::<f64>() / m as f64)
                     .collect();
                 let q_cur = pcnl::bayes::softmax(&q_logits);
                 let grad_analytic = spu_logit_grad(&n_cnt, &p_prior, &q_cur, kappa);
                 let es = es_gradient(&q_logits, y_dn[i], &es_cfg);
                 let loglik_g = pcnl::bayes::loglik_logit_grad(&q_logits, y_dn[i]);
                 let num: f64 = loglik_g.iter().zip(&es.grad).map(|(a, b)| a * b).sum();
-                let na = loglik_g.iter().map(|a| a * a).sum::<f64>().sqrt().max(1e-12);
+                let na = loglik_g
+                    .iter()
+                    .map(|a| a * a)
+                    .sum::<f64>()
+                    .sqrt()
+                    .max(1e-12);
                 let nb = es.grad.iter().map(|b| b * b).sum::<f64>().sqrt().max(1e-12);
                 cos_sum += num / (na * nb);
                 let _ = grad_analytic;

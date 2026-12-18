@@ -29,7 +29,7 @@
 //! cargo run --release -p pcnl --example readout_compare
 //! ```
 
-use candle_core::{Tensor};
+use candle_core::Tensor;
 use pcnl::experiment::{Config, expected_calibration_error, run_experiment, softmax_rows};
 use pcnl::model::{Shapes, Variant, forward};
 use pcnl::persist::{load_trajectory, slug};

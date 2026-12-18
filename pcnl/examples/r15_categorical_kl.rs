@@ -1169,7 +1169,8 @@ fn run_cosine() {
                 rows.push((
                     name,
                     *variant,
-                    Tensor::from_vec(theta.clone(), theta.len(), pcnl::device::stage_device()).expect("student"),
+                    Tensor::from_vec(theta.clone(), theta.len(), pcnl::device::stage_device())
+                        .expect("student"),
                 ));
             }
             for (name, variant, theta) in rows {

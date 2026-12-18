@@ -39,8 +39,7 @@ impl GpuAdam {
         self.t += 1;
         let g = grad.to_dtype(DType::F32)?;
         self.m = (&self.m * self.b1 + g.affine(1.0 - self.b1, 0.0)?)?;
-        self.v = (&self.v * self.b2
-            + (&g * &g)?.affine(1.0 - self.b2, 0.0)?)?;
+        self.v = (&self.v * self.b2 + (&g * &g)?.affine(1.0 - self.b2, 0.0)?)?;
         let bc1 = 1.0 - self.b1.powi(self.t as i32);
         let bc2 = 1.0 - self.b2.powi(self.t as i32);
         let mhat = (&self.m * (1.0 / bc1))?;

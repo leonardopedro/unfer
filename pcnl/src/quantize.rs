@@ -234,7 +234,10 @@ pub fn codebook_bits(len: usize, block: usize, bits: u8) -> f64 {
 /// grow — the all-zero block is not a special case here, and no test shape has one.
 pub fn quantize_codebook(w: &[f32], block: usize, bits: u8) -> Quantized {
     assert!(block > 0, "block must be > 0");
-    assert!((1..=12).contains(&bits), "codebook bits {bits} outside 1..=12");
+    assert!(
+        (1..=12).contains(&bits),
+        "codebook bits {bits} outside 1..=12"
+    );
     let blocks = w.len().div_ceil(block);
     let k = (1usize << bits).min(blocks.max(1));
     // Unit direction and radius of each block (zero-padded to `block` for the fit).
@@ -255,8 +258,7 @@ pub fn quantize_codebook(w: &[f32], block: usize, bits: u8) -> Quantized {
     let mut cent = vec![0.0f64; k * block];
     for j in 0..k {
         let src = (j * blocks / k).min(blocks.saturating_sub(1));
-        cent[j * block..(j + 1) * block]
-            .copy_from_slice(&dirs[src * block..(src + 1) * block]);
+        cent[j * block..(j + 1) * block].copy_from_slice(&dirs[src * block..(src + 1) * block]);
     }
     let mut assign = vec![0usize; blocks];
     for _ in 0..25 {
@@ -295,7 +297,12 @@ pub fn quantize_codebook(w: &[f32], block: usize, bits: u8) -> Quantized {
                 cent[j * block + i] = sum[j * block + i] / count[j];
             }
             // Renormalize so every codeword is a unit direction.
-            let n = frobenius(&cent[j * block..(j + 1) * block].iter().map(|v| *v as f32).collect::<Vec<f32>>());
+            let n = frobenius(
+                &cent[j * block..(j + 1) * block]
+                    .iter()
+                    .map(|v| *v as f32)
+                    .collect::<Vec<f32>>(),
+            );
             if n > 0.0 {
                 for i in 0..block {
                     cent[j * block + i] /= n;
@@ -353,11 +360,25 @@ mod tests {
         let one = quantize_codebook(&w, 32, 1);
         let two = quantize_codebook(&w, 32, 2);
         let four = quantize_codebook(&w, 32, 4);
-        assert!(two.rel_err <= one.rel_err, "2-bit {} vs 1-bit {}", two.rel_err, one.rel_err);
-        assert!(four.rel_err <= two.rel_err, "4-bit {} vs 2-bit {}", four.rel_err, two.rel_err);
+        assert!(
+            two.rel_err <= one.rel_err,
+            "2-bit {} vs 1-bit {}",
+            two.rel_err,
+            one.rel_err
+        );
+        assert!(
+            four.rel_err <= two.rel_err,
+            "4-bit {} vs 2-bit {}",
+            four.rel_err,
+            two.rel_err
+        );
         // Enough words for every block: the reconstruction is exact up to renormalization.
         let exact = quantize_codebook(&w, 32, 8);
-        assert!(exact.rel_err < 1e-3, "256 words on 64 blocks: {}", exact.rel_err);
+        assert!(
+            exact.rel_err < 1e-3,
+            "256 words on 64 blocks: {}",
+            exact.rel_err
+        );
         assert!(exact.scales.len() == 64);
         // The storage claim is a function, not prose: one index + one radius per block
         // plus the shared table.  The table is amortized, so the cost per value falls as
@@ -365,7 +386,10 @@ mod tests {
         let small = codebook_bits(2048, 32, 4) / 2048.0;
         let large = codebook_bits(65536, 32, 4) / 65536.0;
         assert!(large < small, "amortization: {large} should beat {small}");
-        assert!(large < 2.0, "4-bit codebook costs {large} bits/value at 64k values");
+        assert!(
+            large < 2.0,
+            "4-bit codebook costs {large} bits/value at 64k values"
+        );
     }
 
     #[test]

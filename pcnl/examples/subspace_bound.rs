@@ -27,7 +27,7 @@
 //! cargo run --release -p pcnl --example subspace_bound
 //! ```
 
-use candle_core::{Tensor};
+use candle_core::Tensor;
 use pcnl::experiment::Config;
 use pcnl::model::{Variant, init_flat};
 use pcnl::sampler::norm;

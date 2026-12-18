@@ -22,14 +22,14 @@
 //! cargo run --offline --release -p pcnl --example hap_update_campaign
 //! ```
 
-use candle_core::{Device, Tensor, Var, D};
+use candle_core::{D, Device, Tensor, Var};
 use nalgebra::DMatrix;
 use pcnl::adapters::dw_between;
 use pcnl::bayes::{counts, member_weights, q_dir, q_ent, q_exact, spu_logit_grad, spu_loss};
-use pcnl::distill::{fit_softmax_student, temperature_probs, EnsemblePrior, SoftmaxStudent};
+use pcnl::distill::{EnsemblePrior, SoftmaxStudent, fit_softmax_student, temperature_probs};
 use pcnl::ensemble_diag::effective_rank;
 use pcnl::normalize::NormGrad;
-use pcnl::quantize::{quantize, QuantSpec};
+use pcnl::quantize::{QuantSpec, quantize};
 use pcnl::target::Potential;
 use pcnl::text_head::{EmbeddingTable, LossKind, MlpHeadPotential, Split};
 use serde_json::json;
@@ -396,11 +396,7 @@ fn metrics(probs: &[Vec<f64>], y: &[u32]) -> Metrics {
             p.iter()
                 .enumerate()
                 .fold((0usize, f64::NEG_INFINITY), |(bi, bv), (i, &v)| {
-                    if v > bv {
-                        (i, v)
-                    } else {
-                        (bi, bv)
-                    }
+                    if v > bv { (i, v) } else { (bi, bv) }
                 });
         let b = ((best * 15.0) as usize).min(14);
         bins[b].0 += 1;
@@ -1940,11 +1936,7 @@ fn mean_pairwise_agreement(member_probs: &[Vec<Vec<f64>>]) -> f64 {
             count += 1;
         }
     }
-    if count == 0 {
-        0.0
-    } else {
-        sum / count as f64
-    }
+    if count == 0 { 0.0 } else { sum / count as f64 }
 }
 
 /// Argmax accuracy of each member on given rows — Stage 6's G2c retention test.
@@ -2481,7 +2473,10 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
             let d_pass = rows
                 .iter()
                 .all(|r| r.kept_l0 >= 2 && r.kept_pen >= 2 && r.fit_agree_l0 < 1.0);
-            let dfit: Vec<f64> = rows.iter().map(|r| r.fit_agree_pen - r.fit_agree_l0).collect();
+            let dfit: Vec<f64> = rows
+                .iter()
+                .map(|r| r.fit_agree_pen - r.fit_agree_l0)
+                .collect();
             let (mfit, sfit) = family_stats(&dfit);
             let headroom: Vec<f64> = rows.iter().map(|r| r.fit_agree_l0).collect();
             let pair = (rows[0].base_steps, rows[0].member_steps);
@@ -2494,7 +2489,10 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
                 if b_pass { "PASS" } else { "FAIL" },
                 if c_pass { "PASS" } else { "FAIL" },
                 if d_pass { "PASS" } else { "FAIL" },
-                headroom.iter().map(|v| (v * 1000.0).round() / 1000.0).collect::<Vec<_>>(),
+                headroom
+                    .iter()
+                    .map(|v| (v * 1000.0).round() / 1000.0)
+                    .collect::<Vec<_>>(),
                 if pass { "PASS" } else { "FAIL" }
             );
             append_log(
@@ -2805,8 +2803,15 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
         )?;
         for (bi, &budget) in G2C_BUDGETS.iter().enumerate() {
             // (family, lambda=0 pool, kept l0, penalised pool, kept pen, phi, phi_bar0)
-            let mut prep: Vec<(u64, Vec<Member>, Vec<usize>, Vec<Member>, Vec<usize>, f64, f64)> =
-                Vec::new();
+            let mut prep: Vec<(
+                u64,
+                Vec<Member>,
+                Vec<usize>,
+                Vec<Member>,
+                Vec<usize>,
+                f64,
+                f64,
+            )> = Vec::new();
             for &family in &FAMILIES {
                 let seeds: Vec<u64> = (0..MEMBERS as u64).map(|k| family + 11 * k).collect();
                 let l0: Vec<Member> = seeds
@@ -2856,16 +2861,20 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
                 let phi = members.iter().map(|m| m.phi).sum::<f64>() / members.len() as f64;
                 prep.push((family, l0, keep_l0, members, keep_pen, phi, phi_bar0));
             }
-            let ok = prep
-                .iter()
-                .all(|p| p.2.len() >= 2 && p.4.len() >= 2);
+            let ok = prep.iter().all(|p| p.2.len() >= 2 && p.4.len() >= 2);
             let last = bi + 1 == G2C_BUDGETS.len();
             println!(
                 "  budget {budget} steps: kept pen/l0 {:?} -> {}",
                 prep.iter()
                     .map(|p| (p.4.len(), p.2.len()))
                     .collect::<Vec<_>>(),
-                if ok { "used" } else if last { "vacuous" } else { "too many fit" }
+                if ok {
+                    "used"
+                } else if last {
+                    "vacuous"
+                } else {
+                    "too many fit"
+                }
             );
             append_log(
                 path,
@@ -3016,9 +3025,7 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
         match &weak {
             None => println!("  G2c-d: no scanned base budget produced non-interpolating members"),
             Some((b_steps, base_acc, weak_base, pools)) => {
-                println!(
-                    "  G2c-d uses base {b_steps} steps (base fit-row accuracy {base_acc:.4})"
-                );
+                println!("  G2c-d uses base {b_steps} steps (base fit-row accuracy {base_acc:.4})");
                 for p in pools {
                     emit_noninterp(
                         path,
@@ -3186,13 +3193,20 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
         let temps: Vec<f64> = rows.iter().map(|r| r.temp).collect();
         println!(
             "G3c {scenario}/{split}: untempered dNLL {mn0:+.4} dECE {me0:+.4} | tempered dNLL {mn:+.4} +- {sn:.4}, dECE {me:+.4} +- {se:.4}, T {:?} -> {}{}",
-            temps.iter().map(|t| (t * 100.0).round() / 100.0).collect::<Vec<_>>(),
+            temps
+                .iter()
+                .map(|t| (t * 100.0).round() / 100.0)
+                .collect::<Vec<_>>(),
             if pass { "PASS" } else { "FAIL" },
-            if in_dist { "" } else { " (reported, not gated)" }
+            if in_dist {
+                ""
+            } else {
+                " (reported, not gated)"
+            }
         );
         append_log(
             path,
-                                &json!({"row": "G3C_VERDICT", "scenario": scenario, "split": split,
+            &json!({"row": "G3C_VERDICT", "scenario": scenario, "split": split,
                             "d_nll": mn, "se_nll": sn, "d_ece": me, "se_ece": se,
                             "d_nll_untempered": mn0, "d_ece_untempered": me0,
                             "in_distribution": in_dist, "pass": pass}),
@@ -3200,7 +3214,9 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // ---- G3d verdict: the G3 tolerances at the lower declared floor ----
-    println!("\n# G3d: calibrated student, temperature floor {G3D_TEMP_FLOOR:.2} (family-clustered)");
+    println!(
+        "\n# G3d: calibrated student, temperature floor {G3D_TEMP_FLOOR:.2} (family-clustered)"
+    );
     let mut keys: Vec<(String, String)> = Vec::new();
     for r in &students {
         let k = (r.scenario.clone(), r.split.clone());
@@ -3223,9 +3239,16 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
         let on_floor = temps.iter().all(|&t| (t - G3D_TEMP_FLOOR).abs() < 1e-9);
         println!(
             "G3d {scenario}/{split}: dNLL {mn:+.4} +- {sn:.4}, dECE {me:+.4} +- {se:.4}, T {:?} (on floor: {on_floor}) -> {}{}",
-            temps.iter().map(|t| (t * 100.0).round() / 100.0).collect::<Vec<_>>(),
+            temps
+                .iter()
+                .map(|t| (t * 100.0).round() / 100.0)
+                .collect::<Vec<_>>(),
             if pass { "PASS" } else { "FAIL" },
-            if in_dist { "" } else { " (reported, not gated)" }
+            if in_dist {
+                ""
+            } else {
+                " (reported, not gated)"
+            }
         );
         append_log(
             path,
@@ -3237,7 +3260,9 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // ---- G3e verdict: the G3 tolerances at the `0.10` floor ----
-    println!("\n# G3e: calibrated student, temperature floor {G3E_TEMP_FLOOR:.2} (family-clustered)");
+    println!(
+        "\n# G3e: calibrated student, temperature floor {G3E_TEMP_FLOOR:.2} (family-clustered)"
+    );
     let mut keys: Vec<(String, String)> = Vec::new();
     for r in &students {
         let k = (r.scenario.clone(), r.split.clone());
@@ -3260,9 +3285,16 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
         let on_floor = temps.iter().all(|&t| (t - G3E_TEMP_FLOOR).abs() < 1e-9);
         println!(
             "G3e {scenario}/{split}: dNLL {mn:+.4} +- {sn:.4}, dECE {me:+.4} +- {se:.4}, T {:?} (on floor: {on_floor}) -> {}{}",
-            temps.iter().map(|t| (t * 100.0).round() / 100.0).collect::<Vec<_>>(),
+            temps
+                .iter()
+                .map(|t| (t * 100.0).round() / 100.0)
+                .collect::<Vec<_>>(),
             if pass { "PASS" } else { "FAIL" },
-            if in_dist { "" } else { " (reported, not gated)" }
+            if in_dist {
+                ""
+            } else {
+                " (reported, not gated)"
+            }
         );
         append_log(
             path,
@@ -3301,7 +3333,10 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
             .iter()
             .all(|r| r.kept_l0 >= 2 && r.kept_pen >= 2 && r.fit_agree_l0 < 1.0);
         // Reading only: the fit-row statistic G2 clause (d) asked for.
-        let dfit: Vec<f64> = rows.iter().map(|r| r.fit_agree_pen - r.fit_agree_l0).collect();
+        let dfit: Vec<f64> = rows
+            .iter()
+            .map(|r| r.fit_agree_pen - r.fit_agree_l0)
+            .collect();
         let (mfit, sfit) = family_stats(&dfit);
         let headroom: Vec<f64> = rows.iter().map(|r| r.fit_agree_l0).collect();
         let pass = a_pass && b_pass && c_pass && d_pass;
@@ -3311,7 +3346,10 @@ fn repair_arms(path: &str) -> Result<(), Box<dyn std::error::Error>> {
             if b_pass { "PASS" } else { "FAIL" },
             if c_pass { "PASS" } else { "FAIL" },
             if d_pass { "PASS" } else { "FAIL" },
-            headroom.iter().map(|v| (v * 1000.0).round() / 1000.0).collect::<Vec<_>>(),
+            headroom
+                .iter()
+                .map(|v| (v * 1000.0).round() / 1000.0)
+                .collect::<Vec<_>>(),
             if pass { "PASS" } else { "FAIL" }
         );
         append_log(

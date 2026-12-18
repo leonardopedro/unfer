@@ -81,7 +81,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cal_idx = cache_a.split_indices(SPLIT_CAL);
     let id_idx = cache_a.split_indices(SPLIT_ID_TEST);
     let ood_raw = cache_a.split_indices(SPLIT_OOD_HOLDOUT);
-    let ood_idx = if ood_raw.is_empty() { &id_idx } else { &ood_raw };
+    let ood_idx = if ood_raw.is_empty() {
+        &id_idx
+    } else {
+        &ood_raw
+    };
 
     let (x_fit, bl_fit, y_fit) = cache_a.gather_tensors(&fit_idx, dev, compute_dtype)?;
     let (x_cal, bl_cal, y_cal) = cache_a.gather_tensors(&cal_idx, dev, compute_dtype)?;
@@ -114,7 +118,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         lambda: 0.0,
         bandwidth_eta: 0.5,
     };
-    let mut single = train_mode_b_ensemble(&x_fit, &bl_fit, &y_fit, 1, &single_spec, dev, prefer_f16)?;
+    let mut single =
+        train_mode_b_ensemble(&x_fit, &bl_fit, &y_fit, 1, &single_spec, dev, prefer_f16)?;
     single.calibrate_members(&x_cal, &bl_cal, &y_cal, compute_dtype)?;
     let m1_id = compute_ensemble_metrics(
         &single.predict_member_probs(&x_id, &bl_id, compute_dtype)?,
@@ -231,10 +236,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             alpha: st.alpha,
             temperature: st.temperature,
         };
-        let int4_m = compute_ensemble_metrics(
-            &[st_int4.probs_vec(&x_id, &bl_id, compute_dtype)?],
-            &y_id,
-        );
+        let int4_m =
+            compute_ensemble_metrics(&[st_int4.probs_vec(&x_id, &bl_id, compute_dtype)?], &y_id);
         student_int4_delta = (int4_m.nll - rep.metrics_id.nll).abs();
 
         best_student_nll = best_student_nll.min(rep.metrics_id.nll);

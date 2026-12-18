@@ -131,10 +131,7 @@ fn eval_ready_ites(net: &mut Net) {
             if net.is_freed(i as NodeId) {
                 continue;
             }
-            if !matches!(
-                net.nodes[i].as_ref().map(|n| &n.kind),
-                Some(AgentKind::Ite)
-            ) {
+            if !matches!(net.nodes[i].as_ref().map(|n| &n.kind), Some(AgentKind::Ite)) {
                 continue;
             }
             let condition = match net.get_connected_lit(i as NodeId, 1) {
@@ -149,9 +146,7 @@ fn eval_ready_ites(net: &mut Net) {
                 // Resolve first: the arm on the far side may already have been
                 // rewritten by the `Prim` pass, and wiring an `Era` to a stale
                 // hole left the era live with no partner.
-                (Ok(branch), Ok(dead)) => {
-                    (net.resolve_port(&branch), net.resolve_port(&dead))
-                }
+                (Ok(branch), Ok(dead)) => (net.resolve_port(&branch), net.resolve_port(&dead)),
                 _ => continue,
             };
             let era = net.alloc_node(AgentKind::Era);

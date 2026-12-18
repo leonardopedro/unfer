@@ -7,7 +7,7 @@
 //! identity, monotone averaging, compression identities and checkpoint
 //! round-trips.
 
-use candle_core::{Tensor};
+use candle_core::Tensor;
 use pcnl::distill::{SpreadHead, fit_softmax_student, softmax, vector_stats};
 use pcnl::ensemble::{Ensemble, KneeRule, WarmEntryConfig, WarmStop, warm_entry};
 use pcnl::ensemble_diag::{

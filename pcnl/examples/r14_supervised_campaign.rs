@@ -19,7 +19,7 @@
 //! cargo run --offline --release -p pcnl --example r14_supervised_campaign
 //! ```
 
-use candle_core::{Tensor};
+use candle_core::Tensor;
 use pcnl::distill::{SpreadHead, VectorEnsembleStats, vector_stats};
 use pcnl::ensemble::{Ensemble, KneeRule, WarmEntryConfig, member_record, warm_entry};
 use pcnl::ensemble_diag::{

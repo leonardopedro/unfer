@@ -7,8 +7,8 @@
 //! `0 ≤ eps < mu ≤ dmin − rmax` and `g_bits = 0`.
 
 use fock_sirk::qed_certificate::{
-    emit_qed_abelian_cell_json, emit_qed_photon_energy_json, free_photon_energy_interval,
-    qed_abelian_cell, QED_ABELIAN_COUPLING_BITS,
+    QED_ABELIAN_COUPLING_BITS, emit_qed_abelian_cell_json, emit_qed_photon_energy_json,
+    free_photon_energy_interval, qed_abelian_cell,
 };
 use fock_sirk::qym_certificate::weyl_matrix;
 
@@ -49,7 +49,14 @@ fn qed_free_photon_energy_interval_is_exact_and_deterministic() {
     assert_eq!(r.omega[0].exp, -1);
     assert_eq!(r.omega[1].exp, -1);
     assert_eq!(r.omega[2].exp, -1);
-    assert_eq!((r.omega[0].mantissa, r.omega[1].mantissa, r.omega[2].mantissa), (1, 2, 3));
+    assert_eq!(
+        (
+            r.omega[0].mantissa,
+            r.omega[1].mantissa,
+            r.omega[2].mantissa
+        ),
+        (1, 2, 3)
+    );
     assert_eq!(r.low, r.omega[0]);
     assert_eq!(r.high, r.omega[2]);
     let first = emit_qed_photon_energy_json(&r);

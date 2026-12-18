@@ -327,9 +327,12 @@ fn train_head(
     let init: Vec<f32> = (0..pot.flat_size())
         .map(|_| rng.random_range(-0.01f32..0.01))
         .collect();
-    let mut theta = Tensor::from_vec(init, pot.flat_size(), pcnl::device::stage_device()).expect("theta");
-    let mut m = Tensor::zeros(pot.flat_size(), DType::F32, pcnl::device::stage_device()).expect("m");
-    let mut v = Tensor::zeros(pot.flat_size(), DType::F32, pcnl::device::stage_device()).expect("v");
+    let mut theta =
+        Tensor::from_vec(init, pot.flat_size(), pcnl::device::stage_device()).expect("theta");
+    let mut m =
+        Tensor::zeros(pot.flat_size(), DType::F32, pcnl::device::stage_device()).expect("m");
+    let mut v =
+        Tensor::zeros(pot.flat_size(), DType::F32, pcnl::device::stage_device()).expect("v");
     let (b1, b2, eps) = (0.9f64, 0.999f64, 1e-8f64);
     let mut path = vec![flat(&theta)];
     let mut trace = Vec::with_capacity(steps);
