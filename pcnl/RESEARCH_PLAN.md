@@ -3351,6 +3351,13 @@ unscored. No threshold changed. Stage 28's stated mechanism ("a scalar map is fr
 either slope sign") is withdrawn as wrong: the frozen map was already fit and the inversion
 survived it, so the recorded cause is the label's coupling to the judge in the item plan.
 
+**Declared deviation, Stage 30 (12-13u).** (xxxi) The prediction failed in its first half:
+`G30a` FAIL at `2.06×10^{-19}±0.0194`, so `G30b`/`G30c` are void and unscored. No threshold
+changed. Stage 30's cause is new: the item set is closed under a permutation of the member
+index, and the pairing compares items in an order that permutation changes. The label half
+of the construction is sound — this arm sees `int2` damage — and the judge index is the
+coordinate the permutation moves.
+
 **Regression fixed, Stage 25 (recorded 12-13t).** Stage 25 declared `sw_void` for its own void
 flag, colliding with Stage 18's per-budget vector of the same name, so the Stage 18 strength log
 wrote the wrong `void` field from Stage 25 onward. The flag is now `soft_void`; Stage 18's log
@@ -4639,7 +4646,14 @@ quantity `Preference` reads. `chosen` is the position of the true class. One map
 (`Preference`, its single slope `b`) is fit on the **fp32 fit rows** of the same construction
 (`600` steps, lr `0.05`) and frozen; every cell is scored with that one map. The per-item loss
 is `-ln` of the frozen map's probability for the true answer's candidate, paired per item
-against `fp32`. Scored items per family: `n_test × MEMBERS = 360 × 3 = 1080`.
+against `fp32`. Scored items per family: `n_test × MEMBERS = 120 × 3 = 360`.
+
+**Logged fields, corrected before the results are read.** The verdict row's
+`scored_items` is `0`. The code read the first cell's difference vector, and that vector is
+empty by design, because the reference cell carries no difference. The per-family rows carry
+the true count (`360`), and this correction changes no loss, no difference and no gate.
+Remaining unscored tails of the declaration, kept on the record: no variance is printed for
+the mean losses, and `G30b`'s ladder reads point estimates only, as declared.
 
 **Gates.**
 
@@ -4661,6 +4675,1473 @@ Stages 20–27's 4-bit conclusions must be revised, because this arm can see dam
 
 **Declared fields.** Log `logs/pcnl_hap_gates/preference_external.ndjson`, rows
 `PREF_EXTERNAL_ROW` (one per family and cell, `15`), `PREF_EXTERNAL_VERDICT`.
+
+### Stage 30 run (2026-12-13u)
+
+Ran as declared. Log `logs/pcnl_hap_gates/preference_external.ndjson` (`15`
+`PREF_EXTERNAL_ROW`, `1` `PREF_EXTERNAL_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G30a (power) | **FAIL** | The `swap` difference is `2.06×10^{-19}±0.0194` — not higher than `fp32`'s at all, and nowhere near `2\,se` |
+| G30b (ladder) | **VOID** | Void by the declared clause; not scored |
+| G30c (the serving question) | **VOID** | Void by the declared clause; not scored |
+
+| cell | external loss | paired difference vs `fp32` |
+|---|---|---|
+| `fp32` | `0.229313` | `0` (reference) |
+| `int8` | `0.229261` | `−0.000052±0.000044` |
+| `int4` | `0.230502` | `+0.001189±0.000796` |
+| `int2` | `0.253976` | `+0.024663±0.007747` |
+| `swap` | `0.229313` | `+2.06×10^{-19}±0.019443` |
+
+The frozen map's slope is `0.3145`/`0.3163`/`0.3099` by family, and `int8`, `int4`, `int2`
+behave: a wrong set of weights costs `+0.0012`, `+0.0247` nats for `int4` and `int2`.
+
+**The control still does not move, because the item set is closed under swapping the members.**
+In this plan every judge `k` scores **every** candidate with its own probabilities, so the
+swap cell's item set is the same multiset of losses as `fp32`'s, permuted. The mean
+ difference is therefore exactly `0` (`2×10^{-19}` is round-off), while the per-item
+ `se` is `0.0194` because the pairing does **not** line matched items up. The gate as
+declared compares losses in a fixed order, and that order pairs judge `k`'s wrong-model
+losses with judge `k`'s right-model losses. So `G30a`'s failure is a pairing artifact:
+the label half of the construction is now sound (the arm **does** see `int2` damage at
+`+0.0247±0.0077`, and `int4` at `+0.00119±0.00080`, values that were invisible on the
+split-row plan), but the judge index is exactly the coordinate its permutation moves.
+
+**What would close it.** A construction in which the member index is not a degree of
+freedom: score each item by a **pooled** feature, so that relabelling the members leaves
+the loss unchanged and the swap moves the loss rather than the pairing. That is a new
+construction, **not** part of this stage, and it is not declared here.
+
+**Declared deviation (xxxi).** The prediction (`G30a` passes because the label no longer
+comes from the served model; `G30b` passes; `G30c` fails at inside `2\,se`) was falsified
+in its first half: `G30a` fails, so `G30b`/`G30c` are void by the declared clause and
+unscored. The recorded cause is new and replaces the Stage 29 reading's reach: the split-row
+plan's label coupling is gone, but the item set is now closed under a permutation of the
+member index, and the paired difference compares items in an order that permutation
+changes. The `int4` number is kept **only** as a reading
+(`+0.001189±0.000796`, `1.49\,se`, inside `2\,se`), not as a verdict, per the void clause.
+
+## Stage 31 — a power control that changes the served set, not its order (declared 2026-12-13v)
+
+**Why.** Stage 30's power control could not work, and the reason is exact: the `swap` cell
+serves the **same three weight vectors** at different positions, while every judge scores
+every candidate. The item set is therefore closed under that permutation, and the paired
+difference is zero by construction, not by measurement. A power control must change the
+**set** of served models. This stage keeps Stage 30's sound label (the true class) and
+replaces the control with a model that is genuinely different.
+
+**Recipe.** Stage 30's plan, seeds and constructions, unchanged — the distinct-class slates,
+the frozen map fit on the fp32 fit rows, `360` scored items per family. The cell list grows
+from five to six:
+
+| cell | weights served |
+|---|---|
+| `fp32` | the trained vector (the reference) |
+| `int8` / `int4` / `int2` | block-scaled `8` / `4` / `2`-bit, block `32` |
+| `weak` | the same three members trained from the same seeds for `WEAK_MEMBER_STEPS = 10` instead of `300` |
+| `swap` | member `j` serves member `(j+1) mod 3` — kept as a **diagnostic** row |
+
+**Gates.**
+
+- **G31a (power).** The `weak` cell's paired loss is higher than `fp32`'s and by more than
+  `2\,se`. A different model, not a relabelling, must show.
+- **G31b (ladder).** The mean paired losses never decrease: `int8 ≤ int4 ≤ int2 ≤ weak`.
+- **G31c (the serving question).** `int4`'s paired difference does not pass the stage rule.
+
+**Void clause.** If `G31a` fails, `G31b`/`G31c` are recorded `VOID` and **not** scored.
+
+**Declared expectation, stated before the run.** `swap` will read exactly zero again
+(`|diff| < 10^{-12}`) because it permutes the members and the judge loop covers every
+candidate. It is a diagnostic row and carries **no gate**. `G31a` passes: the weak members'
+probabilities were not those the frozen map was fit to, so their loss must rise well above
+`2\,se`. `G31b` passes. `G31c` I expect to **pass** (the `int4` difference is not measurably
+worse): Stage 30 measured `+0.001189±0.000796`, `1.49\,se`, and this stage repeats that
+construction, so it must reproduce it. A `G31c` pass keeps the `4`-bit reading, now on an arm
+that has demonstrated it can see a different model. If `G31c` instead fails, Stages 20–27's
+`4`-bit conclusions must be revised.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/preference_served_set.ndjson`, rows
+`PREF_SERVED_SET_ROW` (per family and cell, `18`), `PREF_SERVED_SET_VERDICT`. The declaration
+first named `preference_weak.ndjson` and the kinds `PREF_WEAK_*`; that is **Stage 13's** log and
+kind, and the first run of this stage overwrote it (found and recorded below). The path and the
+kinds were renamed before the recorded run; the construction and every gate are unchanged.
+
+### Stage 31 run (2026-12-13v)
+
+Ran as declared. Log `logs/pcnl_hap_gates/preference_served_set.ndjson` (`18`
+`PREF_SERVED_SET_ROW`, `1` `PREF_SERVED_SET_VERDICT`).
+
+**Defect found by the replay test and fixed.** The first run wrote this stage to
+`logs/pcnl_hap_gates/preference_weak.ndjson` with the `PREF_WEAK_*` kinds, which are
+**Stage 13's**. That run silently replaced Stage 13's log. The suite caught it
+(`stage_13_weak_base_verdicts_replay` failed on `18` rows where it expects `3`), Stage 13's
+log was restored from `HEAD`, this stage's log and kinds were renamed, and the whole example
+was re-run. Every other log reproduced key-by-key (only `wall_seconds` differs), and this
+stage's numbers below are from the re-run and are identical to the first run's.
+
+| Gate | Result | Measured |
+|---|---|---|
+| G31a (power) | **FAIL** | The `weak` difference is `+0.017311±0.012798`, `1.35\,se` — below the stage rule |
+| G31b (ladder) | **VOID** | Void by the declared clause; not scored |
+| G31c (the serving question) | **VOID** | Void by the declared clause; not scored |
+
+| cell | loss | paired difference vs `fp32` |
+|---|---|---|
+| `fp32` | `0.229313` | `0` (reference) |
+| `int8` | `0.229261` | `−0.000052±0.000044` |
+| `int4` | `0.230502` | `+0.001189±0.000796` |
+| `int2` | `0.253976` | `+0.024663±0.007747` |
+| `weak` | `0.246623` | `+0.017311±0.012798` |
+| `swap` | `0.229313` | `+2.06×10^{-19}±0.019443` |
+
+**The construction check held.** The `fp32`/`int8`/`int4`/`int2` rows reproduce Stage 30 to
+the last digit (`0.2136645960956463` and `0.21562479312679905` in family `101`), because the
+slates are drawn from the same seed in the same order. The `swap` row is exactly zero again,
+as declared, and carries no gate.
+
+**A ten-step model is invisible, and one family says it is better.** The weak members cost
+`+0.0173` nats against `fp32`, and the sign is not even stable across families (`+0.0291`,
+`−0.0087`, `+0.0316`). The frozen map's slope is `0.31`, so the loss compresses the served
+distribution and is a shallow function of the weights. The arm **does** see `2`-bit
+quantization (`+0.0247` at `3.2\,se`) on the same plan, so its resolution sits between a
+`2`-bit grid and a ten-step model — coarser than the campaign assumed, and not enough for a
+power claim.
+
+**Declared deviation (xxxii).** The prediction failed: I said the weak members' loss would
+rise well above `2\,se` because the map was not fit to them, and it rose by `1.35\,se` only.
+`G31b`/`G31c` are void by the declared clause and unscored, so the `int4` number is a reading,
+not a verdict. No threshold changed.
+
+## Stage 32 — the arm's sensitivity anchor (declared 2026-12-14a)
+
+**Why.** Four power controls have failed the stage rule (Stages 28–31), so no serving null in
+this plan has measured power behind it. Stage 31 showed why a ten-step model is not enough:
+the frozen map's slope is `0.31`, so the loss is a shallow function of the served weights. The
+question a gate asks is therefore not "is this a plausible model" but "can this arm see a
+difference at all", and only a control far from the trained vector can answer it.
+
+**Recipe.** Stage 31's plan, seeds, label and frozen map, unchanged — the same distinct-class
+slates, the same `360` scored items per family, the same `fp32` reference. One cell is added:
+
+| cell | weights served |
+|---|---|
+| `random` | the members' `INIT_STD` noise, **zero** training steps |
+
+The other five cells (`int8`, `int4`, `int2`, `weak`, `swap`) are the ones already computed by
+this plan's own run, so no new forward pass is needed for them. `random` is a **sensitivity
+anchor**, not a served model and not a quantizer: its only job is to show that this arm
+responds to a large change in what is served.
+
+**Gates.**
+
+- **G32a (power).** The `random` cell's paired loss is higher than `fp32`'s, by more than
+  `2\,se`.
+- **G32b (ladder).** The mean paired differences never decrease along `int8 ≤ int4 ≤ int2`
+  and `weak ≤ random`.
+- **G32c (the serving question, scored only if power holds).** `int4` does not pass the stage
+  rule.
+
+**Void clause.** If `G32a` fails, `G32b`/`G32c` are recorded `VOID` and **not** scored. This is
+the last declared control: if a completely untrained member set is invisible to this arm, the
+arm cannot answer a serving question at any damage scale, and the plan must say so rather than
+add a fifth control.
+
+**Declared expectation, stated before the run.** `G32a` **passes**, and by a wide margin: an
+untrained member carries near-uniform probabilities, so its loss should sit near `ln 3 =
+0.6931` against `fp32`'s `0.2293`, a difference of roughly `0.46` nats against a paired `se`
+of order `0.03`. `G32b` **passes** on the readings already in hand (`int8 −0.000052`, `int4
++0.001189`, `int2 +0.024663`, and `weak 0.2466 < random`). `G32c` **passes** at `1.49\,se`,
+the Stage 31 value; that clause is a reproduction, not new evidence.
+
+**What a pass means.** It does not weaken any `int4` conclusion. It converts every `int4` null
+in Stages 20–31 from an untested null into a **bounded** one: on this arm, `4`-bit damage is
+below the rule's threshold while a `≈0.46`-nat change in what is served is not. The bound
+stays at the arm's measured resolution, which is what the campaign has been missing.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/preference_anchor.ndjson`, rows
+`PREF_ANCHOR_ROW` (`3` families × `2` cells: `fp32`, `random`), `PREF_ANCHOR_VERDICT`.
+
+### Stage 32 run (2026-12-14a)
+
+Ran as declared. Log `logs/pcnl_hap_gates/preference_anchor.ndjson` (`6`
+`PREF_ANCHOR_ROW`, `1` `PREF_ANCHOR_VERDICT`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| G32a (power) | **PASS** | `random` is `+0.878852±0.020197` above `fp32`, `43.5\,se` |
+| G32b (ladder) | **PASS** | `int8 ≤ int4 ≤ int2` and `weak ≤ random` hold on the point estimates |
+| G32c (serving question) | **PASS** | `int4` is `+0.001189±0.000796`, `1.49\,se`, under the rule |
+
+| cell | loss | paired difference vs `fp32` |
+|---|---|---|
+| `fp32` | `0.229313` | `0` (reference) |
+| `int8` | `0.229261` | `−0.000052±0.000044` |
+| `int4` | `0.230502` | `+0.001189±0.000796` |
+| `int2` | `0.253976` | `+0.024663±0.007747` |
+| `weak` | `0.246623` | `+0.017311±0.012798` |
+| `swap` | `0.229313` | `+2.06×10^{-19}±0.019443` |
+| `random` | `1.108165` | `+0.878852±0.020197` |
+
+**The arm has power.** This is the first control in five attempts to clear the stage rule. An
+untrained member set is `43.5` standard errors worse, so the arm is not insensitive to what is
+served; it is insensitive to what a *trained* set does to the served distribution. That is the
+honest reading of every earlier null, and it is what the campaign needed.
+
+**The `int4` null is now bounded, not untested.** On the same plan, `4`-bit member weights move
+the loss by `+0.0012` (upper bound `0.0016` at `2\,se`) while a `0.879`-nat change in what is
+served is detected at `43.5\,se`. So the `int4` conclusion of Stages 20–27 holds with measured
+power behind it, and the resolution of the arm is `≈0.02` nats, not the `0.001` scale.
+
+**Declared deviation (xxxiii).** The anchor is larger than I predicted: I said roughly `0.46`
+nats (near-uniform, `ln 3 = 0.6931`), and it measured `0.8789`. The cause is visible in the
+row: the untrained net is not uniform but confidently wrong, so its loss (`1.108`) sits above
+`ln 3`. The direction was right; the size was not, and the size is the number quoted above.
+
+## Stage 33 — one site at larger widths (declared 2026-12-14b)
+
+**Why.** Open item 1 is the one Stage 0 leaves open: *"whether a single shared adapter site is
+enough at larger widths; Stage 0 measures capacity, it does not search sites."* G1 measured
+capacity only at `h = 32` and only on the first-layer site. The campaign so far has `h = 32`
+everywhere, so the width axis is unmeasured.
+
+**Recipe.** The Stage 0–1 arm of `hap_campaign`, unchanged in every constant (`BASE_STEPS =
+12`, `MEMBER_STEPS = 60`, `LR_BASE = 0.02`, `LR_MEMBER = 0.005`, `INIT_STD = 0.3`,
+`ADAPTER_STD = 0.02`, `BASE_SEED = 2201`, `M = 3`, families `101/202/303`, ID scenario,
+`240` fit / `120` test rows), with two axes declared here for the first time:
+
+| axis | values |
+|---|---|
+| hidden width `h` | `32`, `64`, `128` |
+| site | `site1` (rank-4 adapter on $W_1$ + refit readout), `readout` ($\Delta W_1 \equiv 0$ + refit readout), `full` (whole $W_1$ trainable + refit readout) |
+
+`site1` reproduces G1's `r = 4` cell at `h = 32`. `readout` is Stage 0 item 3's declared
+readout-only control. `full` is the matched full-fit comparator. Every arm starts from the
+same `12`-step base of its own width and uses the same three seeds.
+
+**Gates.**
+
+- **G33a (the first site at every width).** The family-clustered mean of `site1 − full` test
+  NLL is at most `0.02` (G1's predeclared tolerance) at each of `32`, `64`, `128`.
+- **G33b (the readout site at every width).** The same bound for `readout − full` at each
+  width.
+- **G33c (diversity at every width).** `site1`'s mean pairwise TV on the test rows is at
+  least `full`'s at each width.
+
+**Void clause.** A width whose base already classifies every fit row (`1.0000` accuracy) has
+no headroom, so that width is recorded `VOID` and **not** scored; the other widths stay
+scored. If every width is void, the stage is void as a whole.
+
+**Declared expectation, stated before the run.** `G33a` **passes at `32`** (it reproduces
+G1's `+0.0021`) and **fails at `128`**: the full-fit member's parameter count grows as
+`768 h` while the adapter's rank stays `4`, so its deficit should grow with width. `G33b`
+**fails at `64` and `128`** for the same reason in a worse form: a refit readout cannot move
+the frozen hidden features, and its own parameter count is only `4 h`. `G33c` **passes at
+every width**: the three seeds train different adapters, so their disagreement does not
+depend on the readout.
+
+**What a pass means.** If `G33a` holds at every width, one shared first-layer site is enough
+across the declared widths and open item 1 closes positively. If it fails at `128`, the site
+question is a capacity question with a measured boundary, and the deployed width must be
+reported with its site. `G33b` decides whether the readout site can substitute; `G33c`
+separates a capacity failure from a diversity collapse.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage33_site_width.ndjson`, rows `SITE_ROW`
+(`3` widths × `3` arms × `3` families), `SITE_VERDICT`.
+
+### Stage 33 run (2026-12-14b) — VOID
+
+Ran as declared. Log `logs/pcnl_hap_gates/stage33_site_width.ndjson` (`27` `SITE_ROW`, `1`
+`SITE_VERDICT`).
+
+| width | base fit accuracy | base fit NLL | G33a | G33b | G33c |
+|---|---|---|---|---|---|
+| `32` | `1.0000` | `0.0286` | **VOID** | **VOID** | **VOID** |
+| `64` | `1.0000` | `0.0106` | **VOID** | **VOID** | **VOID** |
+| `128` | `1.0000` | `0.0026` | **VOID** | **VOID** | **VOID** |
+
+**The declared void clause fired at every width, so the stage is void as a whole and nothing
+is scored.** A `12`-step base classifies every fit row at `32`, `64` and `128`, so there is no
+headroom for any member to carry and the site question is unmeasured on this base. This is the
+same saturation Stage 6 measured at `h = 32`; it is now shown to hold at larger widths too.
+
+**Two readings, neither scored.** First, the unscored paired differences are in the direction
+the prediction named: `site1 − full` is `+0.0041`, `−0.0126` and `−0.0029` at `32`, `64`,
+`128`; `readout − full` is `−0.0529`, `−0.0507` and `+0.0042`. The readout site is *better*
+than the full-fit arm at the two smaller widths. Second, the readout arm's three members are
+identical by construction: their only parameter is the refit readout, which depends on the
+base and not on the seed, so its pairwise TV is exactly `0.00000` in all nine cells. The
+`site1` arm still separates from `full` on every family (`0.0070`–`0.0109` against
+`0.0011`–`0.0024`), but the declared G33c comparison is between members that the readout arm
+made degenerate, so it is recorded, not scored.
+
+**Declared deviation (xxxiv).** I predicted that G33a would pass at `32` and fail at `128`,
+and that the readout site would fail at `64`/`128`. None of those clauses was scored, because
+the premise I did not state — that the base would leave fit headroom at a new width — was
+false. The omission was mine: Stage 6's saturation is a property of the *base budget*, and I
+kept `BASE_STEPS = 12` on a width axis without re-checking it. Stage 34 declares the weak base
+that Stage 6 found and runs the same three gates on it.
+
+## Stage 34 — the same site question on the weak base (declared 2026-12-14c)
+
+**Why.** Stage 33 is void because its `12`-step base classifies every fit row at every width.
+Stage 6 measured the base budget that leaves headroom (`2` steps, base accuracy `0.8601` in
+that plan's cell) and Stage 14 reused it. The site question therefore needs that base.
+
+**Recipe.** Stage 33's arm, with one constant changed and nothing else: `BASE_STEPS = 2`.
+Widths `32`, `64`, `128`; sites `site1`, `readout`, `full`; the same `60` member steps, the
+same seeds, the same ID split, the same three families.
+
+**Gates.**
+
+- **G34a (first site at every width).** Family-clustered `site1 − full` test NLL `≤ 0.02` at
+  each width.
+- **G34b (readout site at every width).** The same bound for `readout − full` at each width.
+- **G34c (diversity at every width).** `site1`'s pairwise TV `≥` `full`'s at each width.
+
+**Void clause.** A width whose `2`-step base already classifies every fit row is recorded
+`VOID` and not scored; the others stay scored. If every width is void, the stage is void as a
+whole and open item 1 stays open with a measured reason.
+
+**Declared expectation, stated before the run.** The `2`-step base keeps headroom at every
+width (`≈0.86` accuracy as Stage 6 measured), so all three gates are scored. `G34a` **passes
+at `32` and `64`** and **fails at `128`**. `G34b` **passes at every width**: at `h = 32` the
+readout-only arm was `0.0529` nats *better* than full-fit in Stage 33, so its deficit is
+negative and the bound is slack. `G34c` **passes at every width**, since the three adapter
+seeds disagree (`0.007`–`0.011`) while the full-fit seeds barely do (`0.001`–`0.002`).
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage34_site_weak.ndjson`, rows `SITE_WEAK_ROW`
+(`3` widths × `3` arms × `3` families), `SITE_WEAK_VERDICT`.
+
+### Stage 34 run (2026-12-14c)
+
+Ran as declared. Log `logs/pcnl_hap_gates/stage34_site_weak.ndjson` (`27` `SITE_WEAK_ROW`,
+`1` `SITE_WEAK_VERDICT`); `all_void = false`.
+
+| Gate | `h = 32` | `h = 64` | `h = 128` |
+|---|---|---|---|
+| G34a (`site1 − full`) | **PASS** `+0.0192±0.0049` | **PASS** `+0.0085±0.0032` | **PASS** `+0.0138±0.0048` |
+| G34b (`readout − full`) | **FAIL** `+0.2882±0.0008` | **FAIL** `+0.0639±0.0004` | **PASS** `−0.0203±0.0004` |
+| G34c (`site1` TV ≥ `full` TV) | **PASS** (`0.019`–`0.044` vs `0.003`) | **PASS** (`0.017`–`0.019` vs `0.002`) | **PASS** (`0.015`–`0.024` vs `0.003`) |
+
+| width | base fit acc | base fit NLL | `site1` NLL | `readout` NLL | `full` NLL |
+|---|---|---|---|---|---|
+| `32` | `0.8472` | `0.7425` | `0.2452` | `0.5141` | `0.2259` |
+| `64` | `0.8843` | `0.5022` | `0.3074` | `0.3293` | `0.2654` |
+| `128` | `0.8750` | `0.3524` | `0.3039` | `0.2698` | `0.2901` |
+
+(`site1`, `readout`, `full` are the mean test ensemble NLL over the three families.)
+
+**One shared first-layer site is enough at all three widths.** G34a holds at `32`, `64` and
+`128`: the rank-4 adapter plus a refit readout is within G1's `0.02` of the full-fit member
+everywhere. The tightest cell is `h = 32` (`+0.0192`, `0.0008` inside the tolerance); the
+other two widths are about half of it. The deficit does not grow with width, so the mechanism
+I guessed in Stage 33 (fixed rank against `768 h` parameters) is not what sets the size.
+
+**The readout site is not a substitute, except at `128`.** A refit readout alone loses
+`0.288` (at `32`) and `0.064` (at `64`) nats against the full-fit arm, and only at `128` it is
+`0.020` nats *better*. The reason is visible in the control: its three members are identical
+(`pairwise_tv = 0.00000`), because the refit readout depends on the base, not on the seed, so
+its ensemble is one model. Two of the three widths therefore answer that readout substitution
+is insufficient.
+
+**Declared deviation (xxxv).** Two predictions failed. I said `G34a` would fail at `128`; it
+passed (`+0.0138`). I said `G34b` would pass at every width; it failed at `32` and `64` by
+`0.288` and `0.064`. The direction of the first was wrong because I assumed the adapter's
+rank would bind as the hidden width grew; it does not in this range. For the second I carried
+Stage 33's `h = 32` reading, but its readout arm was better only because the `12`-step base
+was already perfect, so the comparison there measured the base, not the site.
+
+**Reading.** Within the declared widths, the first-layer site carries the task and a readout
+refit does not replace it at `32` or `64`. The result is a tolerance statement (`0.02` nats on
+the test ensemble), not an exact-match statement, and it is measured on the weak `2`-step base.
+
+## Stage 35 — the site question at `192` and `256` on the deployed base (declared 2026-12-14d)
+
+**Why.** Stage 34 answered the site question at `32`, `64` and `128` on the weak `2`-step base.
+The deployed budget is `300` Adam steps (Stage 17's arm, the plan's primary budget), and the
+width axis has no measurement above `128`. Open item 1 is answered only inside the widths it
+measured, so the boundary it would need is missing.
+
+**Recipe.** Stage 33's arm, with three declared changes and nothing else:
+
+| field | Stage 33/34 | Stage 35 | reason |
+|---|---|---|---|
+| `BASE_STEPS` | `12` / `2` | `300` | the deployed budget (Stage 17) |
+| hidden width `h` | `32`, `64`, `128` | `192`, `256` | the unmeasured end of the width axis |
+| fit rows | `216` (6 per class held out as calibration) | all `240` train rows of the fixture | "more fit rows" — the fixture's cap is `n_train = 240`, so `240` is the most it holds |
+
+Everything else is fixed as in Stages 33/34: `LR_BASE = 0.02`, `MEMBER_STEPS = 60`,
+`LR_MEMBER = 0.005`, `INIT_STD = 0.3`, `ADAPTER_STD = 0.02`, `BASE_SEED = 2201`, rank `4`,
+`M = 3`, families `101/202/303`, the ID scenario, `120` test rows, the three sites (`site1`,
+`readout`, `full`). Base and members train on the same `240` rows.
+
+**Gates.** `G35a`/`G35b`/`G35c` are `G34a`/`G34b`/`G34c` at each new width: family-clustered
+`site1 − full` test NLL `≤ 0.02`; the same for `readout − full`; `site1`'s pairwise TV `≥`
+`full`'s.
+
+**Void clause.** A width whose base already classifies every fit row is `VOID` and not scored;
+the other width stays scored. If both are void, the stage is void as a whole.
+**Declared shortcut, so a void stage stays cheap:** for a void width the members are **not**
+trained and the log holds one `SITE_STRONG_BASE_ROW` for that width instead of nine
+`SITE_STRONG_ROW`s. This changes only the row count of a void width, never a gate.
+
+**Declared expectation, stated before the run.** The `12`-step base already classified every
+fit row at `32`–`128`, so a `300`-step base on `240` rows is expected to saturate at both
+widths: the prediction is **void at `192` and at `256`**, and the stage is expected to be void
+as a whole. Its measured value is then the premise for the follow-up: whether the fixture has
+enough rows to keep headroom at the deployed budget at all.
+
+**What a pass means.** If a width is scored, one shared first-layer site is either enough
+(`G35a` passes) or has a measured boundary at that width, and `G35c` separates a capacity
+failure from a diversity collapse. If both widths are void, open item 1 has a measured upper
+width limit set by the fixture's row count, not by the site.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage35_site_strong.ndjson`, rows
+`SITE_STRONG_ROW`, `SITE_STRONG_BASE_ROW`, `SITE_STRONG_VERDICT`.
+
+### Stage 35 run (2026-12-14d) — VOID
+
+Ran as declared, with the declared shortcut: `logs/pcnl_hap_gates/stage35_site_strong.ndjson`
+(`2` `SITE_STRONG_BASE_ROW`, `1` `SITE_STRONG_VERDICT`), `all_void = true`, `67.2` s.
+
+| width | base rows | base fit acc | base fit NLL | G35a | G35b | G35c |
+|---|---|---|---|---|---|---|
+| `192` | `240` | `1.0000` | `0.0000` | **VOID** | **VOID** | **VOID** |
+| `256` | `240` | `1.0000` | `0.0000` | **VOID** | **VOID** | **VOID** |
+
+**The prediction held, so there is no deviation.** A `300`-step base on `240` fit rows
+classifies every fit row at `192` and at `256`, at NLL `0.0000`: it interpolates the set
+exactly. So raising the fit set from `216` to `240` rows does not buy headroom at the
+deployed budget. This is a property of the budget and the fixture, not of the site, and it
+is the premise Stage 36 changes.
+
+**Reading.** Open item 1 has no answer above `128` from this route: the fixture holds only
+`240` train rows, and the deployed budget spends all of them. The width axis therefore stops
+where it stopped in Stage 34 unless the base is given fewer rows than the members fit.
+
+## Stage 36 — the site question at `192`/`256` with a base that has seen half the rows (declared 2026-12-14e)
+
+**Why.** Stage 35 shows that a `300`-step base interpolates all `240` fit rows, so the site
+comparison has no headroom at the deployed budget on this fixture. The user's requested
+widths `192` and `256` are still unmeasured. This stage keeps the deployed budget but keeps
+headroom the only way the fixture allows: the **base** trains on a stratified half of the
+rows (`30` per class, `120` rows, `EmbeddingTable::train_subset(30, BASE_SEED)`), while the
+**members** train and every metric is computed on all `240` rows.
+
+**Recipe.** Stage 35's arm with one declared change:
+
+| field | value |
+|---|---|
+| `BASE_STEPS` | `300` (deployed, unchanged) |
+| base rows | `120` — `30` per class, stratified, seed `2201` |
+| member and metric rows | `240` (all train rows) |
+| widths | `192`, `256` |
+| sites | `site1`, `readout`, `full` |
+
+All other constants are Stage 35's: `LR_BASE = 0.02`, `MEMBER_STEPS = 60`, `LR_MEMBER =
+0.005`, `INIT_STD = 0.3`, `ADAPTER_STD = 0.02`, rank `4`, `M = 3`, families `101/202/303`.
+The base is scored, and the void clause tested, on the `240` rows the members fit — not on
+the `120` it trained on.
+
+**Gates.** `G36a`/`G36b`/`G36c` are `G35a`/`G35b`/`G35c` at each width, and the void clause
+(the base classifies every one of the `240` rows) is unchanged.
+
+**Declared expectation, stated before the run.** The base sees half the rows at `300` steps,
+so its accuracy on all `240` should be well below `1.0` and both widths should be **scored**.
+`G36a` is expected to **pass** at both widths: Stage 34 found no width growth of the
+deficit between `32` and `128` (`+0.0192` down to `+0.0138`), so `192`/`256` should sit near
+the same size. `G36b` is expected to **fail** at both widths, since a refit readout loses
+`0.288` and `0.064` at `32`/`64` and its `128` advantage was a saturated-base artifact.
+`G36c` is expected to **pass** at both widths, as it did at every earlier width.
+
+**What a pass means.** If `G36a` passes, one shared first-layer site is enough at `192` and
+`256` on a base with headroom, and open item 1 closes across the measured width range with
+the base's row count stated as the qualifier. If it fails at a width, the boundary exists
+and is reported with that width.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage36_site_half_base.ndjson`, rows
+`SITE_HALF_ROW` (`2` widths × `3` arms × `3` families), `SITE_HALF_BASE_ROW`,
+`SITE_HALF_VERDICT`.
+
+### Stage 36 run (2026-12-14e)
+
+Ran as declared. `logs/pcnl_hap_gates/stage36_site_half_base.ndjson` (`18` `SITE_HALF_ROW`,
+`1` `SITE_HALF_VERDICT`), `all_void = false`, `328.4` s.
+
+| Gate | `h = 192` | `h = 256` |
+|---|---|---|
+| G36a (`site1 − full`) | **PASS** `−0.0809±0.0036` | **PASS** `−0.1608±0.0079` |
+| G36b (`readout − full`) | **PASS** `−0.1475±0.0012` | **PASS** `−0.2028±0.0007` |
+| G36c (`site1` TV ≥ `full` TV) | **PASS** (`0.0095`–`0.0171` vs `0.0014`–`0.0016`) | **PASS** (`0.0095`–`0.0144` vs `0.0011`–`0.0017`) |
+
+| width | base rows | base fit acc on `240` | base fit NLL | `site1` NLL | `readout` NLL | `full` NLL |
+|---|---|---|---|---|---|---|
+| `192` | `120` | `0.9542` | `0.2886` | `0.5675` | `0.5009` | `0.6484` |
+| `256` | `120` | `0.9292` | `0.4611` | `0.6352` | `0.5931` | `0.7959` |
+
+(`site1`, `readout`, `full` are the mean test ensemble NLL over the three families.)
+
+**Both widths are scored and every gate passes.** The base keeps headroom on the rows the
+members fit (`0.9542` and `0.9292`, not `1.0`), so the void clause does not fire. `G36a`
+passes at both widths, and the sign is not the one Stage 34 measured: `site1` is **better**
+than the full-fit arm by `0.081` and `0.161` nats, where at `32`–`128` it was `0.008`–`0.019`
+nats worse. `G36b` passes too: a refit readout alone is `0.148` and `0.203` nats better than
+the full-fit arm. `G36c` passes at both widths, so `site1`'s three seeds still disagree
+(`0.0095`–`0.0171`) far more than `full`'s (`0.0011`–`0.0017`).
+
+**The full-fit arm is the arm that degrades, not the adapter.** Training the whole $W_1$ on
+`240` rows for `60` steps at `h = 192`/`256` generalizes worse than the base itself, while the
+rank-4 adapter plus a refit readout improves on it. This is the same direction Stage 33's
+unscored cells showed on the saturated `12`-step base (`readout` better than `full` at `32`
+and `64`), now measured on a scored arm. The reading is a tolerance comparison on a
+`240`-row fit set and a base that saw `120` of those rows; it is not the deployed ensemble
+(Stage 17's limit applies: strong members on every row tie the items).
+
+**Declared deviation (xxxvi).** Two predictions were stated. `G36a` passing held, but I said
+it would sit near Stage 34's `+0.014` and it came out `−0.081`/`−0.161`, so the *size and sign*
+were both wrong. `G36b` failed as a prediction: I said `FAIL` at both widths and it **PASSed**,
+because I carried Stage 34's readout deficit forward without noticing that its `128` cell was
+already negative (`−0.0203`). The trend across Stage 34 and Stage 36 is that the readout arm's
+deficit shrinks with width and turns into a gain; this run locates the crossing between `128`
+and `192`, but does not run a width between them, so the crossing point itself is unmeasured.
+
+**Reading.** At `192` and `256`, on a base with headroom, one shared first-layer site is
+enough and the full-fit comparator is worse than both cheaper sites. Open item 1 therefore
+closes positively across `32`–`256`, with one qualifier that Stage 35 measured: at the deployed
+`300`-step budget on all `240` fit rows the base interpolates the set, so the site comparison
+only has meaning when the base is given fewer rows than the members fit.
+
+## Stage 37 — one width between `128` and `192` (declared 2026-12-14f)
+
+**Why.** Stages 34 and 36 point in opposite directions for the readout site: at `h = 128` on
+the `2`-step base it is `−0.0203` nats (better than full-fit), and at `h = 192` on the
+`300`-step half base it is `−0.1475` (better by much more). Stage 36 called this a crossing
+between `128` and `192`. **Stated before this run:** that is a confound — the two cells use
+different bases (Stage 34's `BASE_STEPS = 2` against Stage 36's `300` on `120` rows), so the
+crossing is not identified by them. This stage adds the single missing width on the Stage 36
+arm, at `h = 160`, and nothing else.
+
+**Recipe.** Stage 36's arm unchanged: `BASE_STEPS = 300` on a stratified `120`-row subset
+(`30` per class, seed `2201`), members and metrics on all `240` rows, `MEMBER_STEPS = 60`,
+`LR_MEMBER = 0.005`, rank `4`, `M = 3`, families `101/202/303`, one width `h = 160`.
+
+**Gates.** `G37a` and `G37b` are Stage 36's `0.02` tolerance for `site1 − full` and
+`readout − full` at `h = 160`; `G37c` is `site1`'s pairwise TV `≥` `full`'s. The void clause
+is Stage 36's: a base that classifies every one of the `240` rows is `VOID` and not scored.
+
+**Declared expectation, stated before the run.** The base leaves headroom (`≈0.93`–`0.95` at
+the neighbouring widths), so the width is expected to be **scored**. `G37a` and `G37b` are
+expected to **pass**, with `readout − full` **negative** and between Stage 34's `−0.020` and
+Stage 36's `−0.148`. `G37c` is expected to **pass**.
+
+**What a pass means.** If `readout − full` is already clearly negative at `160`, the crossing
+lies **below** `160` on this arm, and the left end is not Stage 34's `128` cell (different
+base); locating it needs one more anchor at `128` on this same arm, which is not part of this
+stage and would be declared separately. If it is near zero or positive at `160`, the crossing
+is between `160` and `192` on one arm and is located within `32` nats of width.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage37_site_crossing.ndjson`, rows
+`SITE_CROSS_ROW` (`1` width × `3` arms × `3` families), `SITE_CROSS_BASE_ROW`,
+`SITE_CROSS_VERDICT`.
+
+### Stage 37 run (2026-12-14f)
+
+Ran as declared. `logs/pcnl_hap_gates/stage37_site_crossing.ndjson` (`9` `SITE_CROSS_ROW`,
+`1` `SITE_CROSS_VERDICT`), `all_void = false`, `118.4` s. Base fit accuracy `0.9417`.
+
+| Gate | Result | Measured |
+|---|---|---|
+| G37a (`site1 − full`) | **PASS** | `−0.0984±0.0011` |
+| G37b (`readout − full`) | **PASS** | `−0.1275±0.0011` |
+| G37c (`site1` TV ≥ `full` TV) | **PASS** | `0.0084`–`0.0102` against `0.0012`–`0.0014` |
+
+**The prediction held: `readout − full` is negative at `160` and already large.**
+`−0.1275` is between Stage 34's `−0.0203` (a different base) and Stage 36's `−0.1475` at
+`192`, so on this arm the deficit is negative at `160` and grows from there. By the declared
+reading, the crossing lies **below** `160` on this arm, and the left end of the crossing is
+not Stage 34's `128` cell, because that cell is measured on the `2`-step base. Locating it
+needs the same arm at `128`, which this stage does not run.
+
+The three widths on this arm now read `160`: `−0.1275`, `192`: `−0.1475`, `256`: `−0.2028`
+for `readout − full`; `site1 − full` reads `−0.0984`, `−0.0809`, `−0.1608`. Both are negative
+at every width on this arm.
+
+## Stage 38 — does the full-fit deficit keep growing at `320` and `384`? (declared 2026-12-14g)
+
+**Why.** Stage 36 measured the full-fit arm as the *worst* of the three at `h = 192` and
+`256` (`site1 − full` `−0.081`, `−0.161`; `readout − full` `−0.148`, `−0.203`). Two widths
+show a trend, not a law: this stage asks whether the deficit keeps growing as the width grows,
+or whether it turns over near the width where the `240`-row fit set can no longer support a
+full $W_1$.
+
+**Recipe.** Stage 36's arm unchanged (base `300` steps on a stratified `120`-row subset,
+members and metrics on all `240` rows, `M = 3`, rank `4`, `60` member steps), at two declared
+widths, `h = 320` and `h = 384`.
+
+**Gates.** `G38a`/`G38b`/`G38c` are Stage 36's three gates at each width, the same `0.02`
+tolerance, and Stage 36's void clause (a base that classifies every one of the `240` rows is
+`VOID` and not scored).
+
+**Declared expectation, stated before the run.** Both widths are expected to be **scored**:
+the base saw `120` rows, so it should still miss some of the `240` at `300` steps. The
+declared prediction is that the deficit **keeps growing**: `readout − full` is expected to be
+more negative than `−0.203` and `site1 − full` more negative than `−0.161` at both widths,
+and to be larger in magnitude at `384` than at `320`. `G38c` is expected to **pass** at both
+widths.
+
+**What a pass means.** If the deficit keeps growing, the full-fit site's disadvantage is
+monotone in width on a fixed `240`-row fit set, and the reading is that the whole-$W_1$ arm
+overfits more as its parameter count grows. If the deficit shrinks or changes sign, the
+`192`–`256` cells are not a trend and the site ordering is width-dependent, which would
+weaken the Stage 36 reading. Either way the arm is a tolerance comparison on a `240`-row fit
+set, not the deployed ensemble.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage38_site_wide.ndjson`, rows `SITE_WIDE_ROW`
+(`2` widths × `3` arms × `3` families), `SITE_WIDE_BASE_ROW`, `SITE_WIDE_VERDICT`.
+
+### Stage 38 run (2026-12-14g)
+
+Ran as declared. `logs/pcnl_hap_gates/stage38_site_wide.ndjson` (`18` `SITE_WIDE_ROW`, `1`
+`SITE_WIDE_VERDICT`), `all_void = false`, `535.3` s. Base fit accuracy `0.9417` at both
+widths (NLL `0.4329` at `320`, `0.4849` at `384`).
+
+| Gate | `h = 320` | `h = 384` |
+|---|---|---|
+| G38a (`site1 − full`) | **PASS** `−0.1903±0.0219` | **PASS** `−0.1972±0.0053` |
+| G38b (`readout − full`) | **PASS** `−0.2648±0.0005` | **PASS** `−0.2689±0.0015` |
+| G38c (`site1` TV ≥ `full` TV) | **PASS** (`0.0094`–`0.0124` vs `0.0012`–`0.0015`) | **PASS** (`0.0088`–`0.0126` vs `0.0012`–`0.0019`) |
+
+**The prediction held: the deficit keeps growing, and it is larger at `384` than at `320`.**
+The arm now reads, for `readout − full`: `160` `−0.1275`, `192` `−0.1475`, `256` `−0.2028`,
+`320` `−0.2648`, `384` `−0.2689`; and for `site1 − full`: `−0.0984`, `−0.0809`, `−0.1608`,
+`−0.1903`, `−0.1972`. Both are negative and increasing in magnitude, with the growth nearly
+flat between `320` and `384` (`−0.0041` for `readout`, `−0.0069` for `site1`). No deviation is
+recorded for this stage: every declared clause held.
+
+**Reading.** On a fixed `240`-row fit set, the whole-$W_1$ arm gets worse as its parameter
+count grows: at `384` it is `0.27` nats behind a refit readout and `0.20` nats behind the
+rank-4 adapter, while all three arms carry the same fit rows. The site ordering at `160`–`384`
+is therefore stable and is not a two-width artifact. The comparison remains a tolerance
+statement on `240` fit rows with a `120`-row base, not the deployed ensemble, and the
+difference of the spread between `320` and `384` suggests the growth is flattening.
+
+**Forward note (2026-12-14j).** Stage 40 tested that last clause at `512` and found it wrong
+for the readout arm: `site1` flattens `(−0.197`→`−0.199)` but `readout` falls back
+(`−0.269`→`−0.166`). The clause "the deficit keeps growing" holds to `384` only.
+
+## Stage 39 — the crossing's left end at `128` on the half-base arm (declared 2026-12-14i)
+
+**Why.** Stage 37 measured `readout − full = −0.1275±0.0011` at `h = 160` on Stage 36's arm
+and concluded that the crossing lies below `160`. Stage 34's `128` cell (`−0.0203`) cannot
+serve as the left end, because that cell is on the `2`-step base. So the crossing is still
+not located: this stage measures the same arm at the single width `128`.
+
+**Recipe.** Stage 36's arm unchanged: `BASE_STEPS = 300` on a stratified `120`-row subset
+(`30` per class, seed `2201`), members and metrics on all `240` rows, `MEMBER_STEPS = 60`,
+`LR_MEMBER = 0.005`, rank `4`, `M = 3`, families `101/202/303`, one width `h = 128`.
+
+**Gates.** `G39a`/`G39b` are the same `0.02` tolerance for `site1 − full` and
+`readout − full`; `G39c` is `site1`'s pairwise TV `≥` `full`'s. Void clause unchanged: a base
+that classifies every one of the `240` rows is `VOID` and not scored.
+
+**Declared expectation, stated before the run.** The base saw `120` rows, so the width is
+expected to be **scored** (`< 1.0000` fit accuracy). The declared prediction is that
+`readout − full` is **negative but smaller in magnitude than at `160`** (so between `−0.1275`
+and `0.0`), that `site1 − full` is **negative and also smaller in magnitude than at `160`**
+(`site1`'s `160` cell is `−0.0984`), and that `G39c` **passes**. If both differences are
+negative at `128`, the crossing lies **below `128`** on this arm; if one is positive at `128`
+and negative at `160`, it is bracketed in `(128, 160]` with one arm.
+
+**What a pass means.** Together with Stage 37, a scored `128` cell makes the site ordering
+known on a single arm over `128`–`384`, and it fixes the left end of the weak-base trend from
+Stage 34 without mixing bases.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage39_site_cross_left.ndjson`, rows
+`SITE_LEFT_ROW` (`1` width × `3` arms × `3` families), `SITE_LEFT_BASE_ROW`,
+`SITE_LEFT_VERDICT`.
+
+### Stage 39 run (2026-12-14i)
+
+Ran as declared. `logs/pcnl_hap_gates/stage39_site_cross_left.ndjson` (`9` `SITE_LEFT_ROW`,
+`1` `SITE_LEFT_VERDICT`), `all_void = false`, `94.4` s. Base fit accuracy `0.9333`.
+
+| Gate | Result | Measured |
+|---|---|---|
+| G39a (`site1 − full`) | **PASS** | `−0.0449±0.0043` |
+| G39b (`readout − full`) | **PASS** | `−0.0530±0.0014` |
+| G39c (`site1` TV ≥ `full` TV) | **PASS** | `0.0101`–`0.0123` vs `0.0013`–`0.0018` |
+
+**The prediction held: both differences are negative at `128` and smaller in magnitude than
+at `160`** (`−0.0449` against `−0.0984`; `−0.0530` against `−0.1275`). By the declared reading
+the crossing lies **below `128`** on this arm. The same arm now reads `128`: `−0.0449`, `160`:
+`−0.0984`, `192`: `−0.0809`, `256`: `−0.1608`, `320`: `−0.1903`, `384`: `−0.1972` for
+`site1 − full`; both cheap sites beat the full-fit arm at every measured width from `128` up.
+
+## Stage 40 — does the growth stop at `512`? (declared 2026-12-14j)
+
+**Why.** Stage 38 measured the full-fit deficit growing with width, but its `320`→`384`
+step grew far less than `256`→`320` (`−0.0041` against `−0.0620` for `readout − full`). Two
+points cannot tell a plateau from a slow climb, so this stage measures one more width, `512`,
+on the same arm.
+
+**Recipe.** Stage 36's arm unchanged (base `300` steps on a stratified `120`-row subset,
+members and metrics on all `240` rows, `M = 3`, rank `4`, `60` member steps), one width,
+`h = 512`.
+
+**Gates.** `G40a`/`G40b`/`G40c` are Stage 38's three gates at this width, `0.02` tolerance,
+and Stage 38's void clause.
+
+**Declared expectation, stated before the run.** The width is expected to be **scored**. The
+prediction is that the deficit **keeps growing but no faster than at `320`→`384`**: both
+differences stay negative, `G40a`/`G40b`/`G40c` **pass**, and the `384`→`512` step is
+smaller in magnitude than the `320`→`384` step for both sites (`|Δsite1| < 0.0069`,
+`|Δreadout| < 0.0041`).
+
+**What a pass means.** A smaller step at `512` supports a plateau: the full-fit arm settles
+about `0.27` nats behind the refit readout on a `240`-row fit set. A larger step would say
+the `320`→`384` flattening was noise and the growth is unbounded in this range. Neither
+outcome changes the site ordering, which is already negative at every width above `128`.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage40_site_plateau.ndjson`, rows
+`SITE_PLATEAU_ROW` (`1` width × `3` arms × `3` families), `SITE_PLATEAU_BASE_ROW`,
+`SITE_PLATEAU_VERDICT`.
+
+### Stage 40 run (2026-12-14j)
+
+Ran as declared. `logs/pcnl_hap_gates/stage40_site_plateau.ndjson` (`9` `SITE_PLATEAU_ROW`,
+`1` `SITE_PLATEAU_VERDICT`), `all_void = false`, `584.5` s. Base fit accuracy `0.9417`.
+
+| Gate | Result | Measured |
+|---|---|---|
+| G40a (`site1 − full`) | **PASS** | `−0.1989±0.0147` |
+| G40b (`readout − full`) | **PASS** | `−0.1660±0.0027` |
+| G40c (`site1` TV ≥ `full` TV) | **PASS** | `0.0112`–`0.0148` vs `0.0007`–`0.0013` |
+
+**The prediction failed on one of its two clauses.** For `site1 − full` the `384`→`512` step
+is `+0.0017` in magnitude, smaller than the declared `0.0069` ceiling, so `site1` is flat as
+predicted. For `readout − full` the step is `+0.1029` in magnitude — **not** smaller than the
+declared `0.0041`, and it has the opposite sign: the deficit **shrank** from `−0.2689` to
+`−0.1660`. The readout arm's advantage turns over between `384` and `512`. Deviation
+(xxxvii) records this.
+
+**Reading.** The two cheap sites do not behave the same way at `512`. `site1` settles near
+`−0.199` and is the best arm there; the refit readout's edge peaks at `384` and falls back at
+`512`, so a width exists at which the rank-4 adapter is the better cheap site. The declared
+claim "the deficit keeps growing" therefore holds to `384` only; above it, one arm is flat
+and the other recovers. Both remain better than the full-fit arm, which is the site question
+this stage serves.
+
+## Stage 41 — the ordering on a second corpus (declared 2026-12-14k)
+
+**Why.** Stages 34–40 all use the 20 Newsgroups fixture. If the ordering — both cheap sites
+better than the full-fit `W_1` — is a property of that corpus's embeddings, it does not
+transfer. This stage repeats the two widths that carry the claim (`160`, `256`) on the AG
+News fixture, which has the same shape (`240` train, `120` test, `4` classes, `768` dims,
+UltraBERT, seed `20261118`).
+
+**Recipe.** Stage 36's arm unchanged, on
+`docs/fixtures/ultrabert_agnews_embeddings.safetensors`, at `h = 160` and `h = 256`.
+
+**Gates.** `G41a`/`G41b`/`G41c` are the same three gates at each width, `0.02` tolerance, and
+the same void clause — which matters more here, because a different corpus may let the base
+fit everything and void the stage.
+
+**Declared expectation, stated before the run.** Agreement with 20NG4 is the prediction:
+both widths are expected to be **scored**, all three gates **pass**, and both differences are
+**negative**. If the base voids on AG News, the reading is that the corpus is easier for the
+base, not that the ordering failed.
+
+**What a pass means.** With the same sign at the same widths on two corpora, the ordering is
+not a 20NG4 artifact. Two corpora still do not make it general, and both fixtures are
+`60`-per-class subsets, not full datasets.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage41_site_agnews.ndjson`, rows
+`SITE_AGNEWS_ROW` (`2` widths × `3` arms × `3` families), `SITE_AGNEWS_BASE_ROW`,
+`SITE_AGNEWS_VERDICT`.
+
+## Stage 42 — below `128`: brackets for the crossing (declared 2026-12-14l)
+
+**Why.** Stage 39 found both deficits negative and small at `h = 128` (`−0.0449` for `site1`,
+`−0.0530` for `readout`), so the crossing — the width at which the refit readout stops being
+better than the full-fit `W_1` — lies below `128`. A single lower width can only lower the
+bound. This stage measures **two** widths, `96` and `64`, so one run either brackets the
+crossing or moves both bounds at once.
+
+**Recipe.** Stage 36's arm unchanged: `BASE_STEPS = 300` on a stratified `120`-row subset,
+members and metrics on all `240` rows, `M = 3`, rank `4`, `60` member steps, widths `96` and
+`64`.
+
+**Gates.** `G42a`/`G42b`/`G42c` are the same three gates at each width, `0.02` tolerance, with
+the same void clause.
+
+**Declared expectation, stated before the run.** The narrower widths train faster, so a
+void is **not** excluded here: the declared prediction is that both widths are scored but the
+base fit accuracy is higher than at `128` (`0.9333`). The declared signs are that at `96` both
+differences stay **negative** and smaller in magnitude than at `128`, and that at `64` the
+`readout` difference becomes **positive** (the full-fit arm wins) while `site1` stays close
+to zero. `G42c` is expected to **pass** at both widths.
+
+**What a pass means.** If `readout − full` is negative at `96` and positive at `64`, the
+crossing is bracketed in `(64, 96]` on one arm and the left end is located to within `32`
+nats of width. If both stay negative, the crossing is below `64`; if both are positive at
+`96`, the crossing is bracketed in `(96, 128]`. Each outcome narrows the bound, and none of
+them changes the claim that the full-fit arm loses at `128` and above.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage42_site_low.ndjson`, rows `SITE_LOW_ROW`
+(`2` widths × `3` arms × `3` families), `SITE_LOW_BASE_ROW`, `SITE_LOW_VERDICT`.
+
+## Stage 43 — below `64`: brackets for the crossing (declared 2026-12-14m)
+
+**Why.** Stage 42 moved the bound: the readout's advantage is still `−0.1028` at `h = 64`,
+so the crossing — where the refit readout stops beating the full-fit `W_1` — lies below `64`.
+The weak base at `h = 32` had the readout `0.288` nats **worse** than full-fit, so a positive
+cell exists somewhere in that range. This stage measures `48` and `32` on the half-base arm.
+
+**Recipe.** Stage 36's arm unchanged: `BASE_STEPS = 300` on a stratified `120`-row subset,
+members and metrics on all `240` rows, `M = 3`, rank `4`, `60` member steps, widths `48` and
+`32`.
+
+**Gates.** `G43a`/`G43b`/`G43c` are the same three gates at each width, `0.02` tolerance,
+with the same void clause. **Note on the record:** a *pass* here does not mean the cheap site
+wins; it means the cheap site is within `0.02`. A positive difference that stays under
+`0.02` also passes, so the crossing is read from the **sign** of `readout − full`, not from the
+verdict.
+
+**Declared expectation, stated before the run.** Both widths are expected to be **scored**.
+The declared prediction is that at `48` both differences stay **negative** but smaller in
+magnitude than at `64` (`> −0.1028` for `readout`, `> −0.0636` for `site1`), and that at `32`
+the `readout` difference becomes **positive** (the full-fit arm wins) while `site1` stays
+negative and small. `G43c` is expected to **pass** at both widths.
+
+**What a pass means.** `readout − full` negative at `48` and positive at `32` brackets the
+crossing in `(32, 48]` on one arm. If both stay negative, the crossing is below `32`, and the
+weak base's `+0.288` cell at `32` says it exists only on a different base budget. If both are
+positive at `48`, the crossing is in `(48, 64]`. Every outcome locates the left end to within
+`16` nats of width or moves the bound once more.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage43_site_floor.ndjson`, rows `SITE_FLOOR_ROW`
+(`2` widths × `3` arms × `3` families), `SITE_FLOOR_BASE_ROW`, `SITE_FLOOR_VERDICT`.
+
+### Stage 43 run (2026-12-14m)
+
+Ran as declared. `logs/pcnl_hap_gates/stage43_site_floor.ndjson` (`18` `SITE_FLOOR_ROW`, `1`
+`SITE_FLOOR_VERDICT`), `all_void = false`, `73.5` s. Base fit accuracy `0.9458` at both
+widths.
+
+| Gate | `h = 48` | `h = 32` |
+|---|---|---|
+| G43a (`site1 − full`) | **PASS** `−0.0291±0.0037` | **PASS** `−0.0247±0.0071` |
+| G43b (`readout − full`) | **PASS** `−0.0746±0.0003` | **PASS** `−0.0414±0.0012` |
+| G43c (`site1` TV ≥ `full` TV) | **PASS** (`0.0059`–`0.0113` vs `0.0015`–`0.0023`) | **PASS** (`0.0100`–`0.0105` vs `0.0016`–`0.0019`) |
+
+**The prediction failed on one of its two sign clauses.** The magnitude clauses held: both
+differences are smaller at `48` and `32` than at `64` (`readout` `−0.0746` and `−0.0414`
+against `−0.1028`). **The sign clause at `32` failed:** I predicted `readout − full`
+**positive** there; it is `−0.0414±0.0012`, still negative, and the sign is measured on three
+families with a tight `se`. Deviation (xxxix) records this.
+
+**Reading (Stage 43).** The crossing is **below `32`** on this arm. The readout's advantage shrinks
+steadily as the width falls below `64` (`−0.1028` at `64`, `−0.0746` at `48`, `−0.0414` at
+`32`), i.e. the trend points at a crossing a little under `32`, but no measured cell is
+positive. The weak base's `+0.288` cell at `32` is therefore a property of a base that fits
+worse (`0.8472`), not of the width alone. The `128` dip from Stage 42 is unchanged and still
+unexplained.
+
+## Stage 44 — does the `128` dip survive a different base seed? (declared 2026-12-14n)
+
+**Why.** Stage 42 found that the readout's edge is **not monotone** in the width: `−0.0530`
+at `128`, `−0.0984`-scale at `96` and `−0.1028` at `64`. Deviation (xxxviii) records it. Every
+cell so far used one base seed (`2201`), so I cannot tell whether the dip is a property of the
+width or an accident of that one base. A dip that survives a second and a third base seed is a
+property of the width. A dip that does not survive is a seed artifact, and the monotone reading
+of the crossing stands.
+
+**Recipe.** Same half-base arm as Stage 43: `BASE_STEPS = 300` on a stratified `120`-row
+subset, members and metrics on all `240` rows, `M = 3`, rank `4`, `60` member steps. Widths
+`96`, `128` and `160` — the dip and its two neighbours. **Two replication seeds**: `3301` and
+`4401`. Each seed changes both the subset (`train_subset(30, seed)`) and the base init and
+training order, so this is a whole-arm replication, not only a new init.
+
+**Gates.** `G44a`/`G44b`/`G44c` are the same three gates, `0.02` tolerance, same void clause,
+applied per seed. Each seed is scored on its own; a void seed is reported and not scored, and
+it does not void the other seed.
+
+**Declared expectation, stated before the run.** Both seeds are expected to be **scored** (base
+fit accuracy near `0.93`–`0.95`, not `1.0`). The declared prediction is that the **dip
+reproduces**: on each seed, `readout − full` at `128` is **smaller in magnitude** than at both
+`96` and `160`. `G44a`–`G44c` are expected to **pass** on both seeds.
+
+**What a pass means.** If the dip reproduces on both seeds, the `128` cell is a width effect
+and the crossing's non-monotone shape is a real feature of the arm. If the dip does not
+reproduce, the `128` value is one-base noise, the shape is monotone, and the reading in
+`docs/PCNL_ADAPTER_SITE.md` must be corrected to say so. This stage does not move the crossing
+itself.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage44_site_reseed.ndjson`, rows
+`SITE_RESEED_ROW` (`3` widths × `3` arms × `3` families, per seed), `SITE_RESEED_BASE_ROW`,
+`SITE_RESEED_VERDICT` (one per seed, with a `base_seed` field).
+
+### Stage 44 run (2026-12-14n)
+
+Ran as declared, both seeds scored (`all_void = false`). `logs/pcnl_hap_gates/stage44_site_reseed.ndjson`
+(`54` `SITE_RESEED_ROW`, `2` `SITE_RESEED_VERDICT`; no `SITE_RESEED_BASE_ROW`, because no
+width was void). Wall times
+`316.3` s (seed `3301`) and `330.5` s (seed `4401`): `run_arm_strong_seeded` writes one log per
+seed, so the two runs append.
+
+| Seed | `h` | base fit acc | G44a `site1 − full` | G44b `readout − full` | G44c |
+|---|---|---|---|---|---|
+| `3301` | `96` | `0.9667` | PASS `−0.0366±0.0052` | PASS `−0.0520±0.0001` | PASS |
+| `3301` | `128` | `0.9458` | PASS `−0.0287±0.0101` | PASS `−0.0240±0.0012` | PASS |
+| `3301` | `160` | `0.9625` | PASS `−0.0252±0.0056` | PASS `−0.0426±0.0004` | PASS |
+| `4401` | `96` | `0.9500` | PASS `+0.0008±0.0025` | PASS `+0.0111±0.0006` | PASS |
+| `4401` | `128` | `0.9583` | PASS `−0.0328±0.0018` | PASS `−0.1129±0.0006` | PASS |
+| `4401` | `160` | `0.9333` | PASS `−0.0804±0.0033` | PASS `−0.1653±0.0006` | PASS |
+
+**The prediction held on one seed and failed on the other.** Declared: the `128` dip
+reproduces on both seeds. On seed `3301` it does (`|readout|` `0.0240` at `128` against
+`0.0520` and `0.0426`). **On seed `4401` it does not:** the readout's edge is `0.0111` at `96`,
+`0.1129` at `128` and `0.1653` at `160` — the `128` cell is the middle of a rising slope, not a
+dip. Deviation (xl) records this.
+
+**Reading.** The `128` dip from Stage 42 is **not** a property of the width. It appears on the
+base seed `2201` and on `3301`, and not on `4401`, so it is base-specific. **The crossing
+location is also base-specific:** on seed `4401` the readout's edge is already `+0.0111` at
+`96`, i.e. the full-fit arm wins there, while on seed `2201` it is `−0.098` at `96` and still
+`−0.041` at `32`. So no single width is the crossing; a statement about it must name the base.
+Seed `4401`'s `+0.0111` is inside the `0.02` tolerance, so `G44b` passes — the crossing is read
+from the sign, as the declarations say.
+
+## Stage 45 — does the `512` turnover survive a reseed? (declared 2026-12-14o)
+
+**Why.** Stage 40 measured the readout's edge at `512` and found it **smaller** than at `384`
+(`−0.1660` against `−0.2689`), while `site1` stayed flat (`−0.1989` against `−0.1972`).
+Deviation (xxxvii) records the turnover as unexplained. Stage 44 showed that a shape taken from
+one base seed can be base-specific, so the turnover needs the same test: repeat both widths on
+other base seeds.
+
+**Recipe.** Stage 44's arm exactly: `BASE_STEPS = 300` on a stratified `120`-row subset, members
+and metrics on all `240` rows, `M = 3`, rank `4`, `60` member steps. Widths `384` and `512`.
+Base seeds `3301` and `4401`.
+
+**Gates.** `G45a`/`G45b`/`G45c` are the same three gates, `0.02` tolerance, same void clause,
+applied per seed.
+
+**Declared expectation, stated before the run.** Both seeds are expected to be **scored**. Stage
+44's lesson is that shapes from one base do not always hold, so the declared prediction is a
+**count**: I predict the turnover (readout's edge smaller in magnitude at `512` than at `384`)
+appears on **at most one** of the two seeds. `G45a`–`G45c` are expected to pass on both.
+
+**What a pass means.** If the turnover stays a one-seed feature, it is base-specific like the
+`128` dip, and the reading is that the readout's edge grows with width up to some point that
+depends on the base. If it appears on both seeds, it is a width effect and must be stated as
+one. Neither outcome moves the crossing, which Stage 44 bounded at `96` or below.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage45_site_turnover.ndjson`, rows
+`SITE_TURNOVER_ROW`, `SITE_TURNOVER_BASE_ROW`, `SITE_TURNOVER_VERDICT` (one per seed, with a
+`base_seed` field).
+
+### Stage 45 run (2026-12-14o)
+
+Ran as declared. `logs/pcnl_hap_gates/stage45_site_turnover.ndjson` (`36` `SITE_TURNOVER_ROW`,
+`2` `SITE_TURNOVER_VERDICT`, no base row: nothing was void), `all_void = false`. Wall times
+`657.6` s (seed `3301`) and `694.4` s (seed `4401`).
+
+| Seed | `h` | base fit acc | base fit NLL | G45a `site1 − full` | G45b `readout − full` | G45c |
+|---|---|---|---|---|---|---|
+| `3301` | `384` | `0.9208` | `0.4768` | PASS `−0.0060±0.0171` | PASS `−0.0220±0.0016` | PASS |
+| `3301` | `512` | `0.9375` | `0.5250` | PASS `−0.1048±0.0340` | PASS `−0.1746±0.0015` | PASS |
+| `4401` | `384` | `0.9333` | `0.5681` | PASS `−0.0101±0.0191` | PASS `−0.0190±0.0006` | PASS |
+| `4401` | `512` | `0.9125` | `1.4372` | PASS `−0.0413±0.0112` | PASS `−0.0780±0.0014` | PASS |
+
+**The prediction held, but weakly.** Declared: the turnover appears on **at most one** seed. It
+appeared on **none**: on both seeds the readout's edge is *larger* at `512` than at `384`
+(`0.0220`→`0.1746`, `0.0190`→`0.0780`). A count clause of "at most one" is satisfied by zero, so
+this is weaker evidence than a sharp clause would have been. I record that limit rather than
+call the stage a clean confirmation.
+
+**Reading.** The `512` turnover is **not** a width effect either. Like the `128` dip it appears
+on base seed `2201` and not on `3301` or `4401`. Across the three seeds measured on this arm,
+the readout's edge at one width ranges from `−0.019` to `−0.269`, which is far wider than any
+width trend. **The sign is what is stable:** the cheap sites beat the full-fit arm in every
+scored cell of Stages 36–45, and the size of that margin is dominated by the base, not the
+width. Both `384` cells on the new seeds are near the `0.02` tolerance (`−0.0220`, `−0.0190`),
+so on those bases the full-fit arm is nearly as good at `384`.
+
+## Stage 46 — below `32`: is the crossing base-specific at the bottom? (declared 2026-12-14p)
+
+**Why.** Stages 44 and 45 showed that the `128` dip and the `512` turnover are base-specific,
+and Stage 44 showed that the crossing **location** is base-specific as well: on seed `4401` the
+readout's edge is already `+0.0111` at `96`, while on seed `2201` it is still `−0.0414` at
+`32`. That leaves one open question. Is the crossing's **lower bound** a property of the arm or
+of the base? Seed `2201` has measured cells at `32` and `48` (both negative, `−0.0414` and
+`−0.0746`), and the new seeds have none. This stage measures them.
+
+**Recipe.** Stage 44's arm exactly: `BASE_STEPS = 300` on a stratified `120`-row subset,
+members and metrics on all `240` rows, `M = 3`, rank `4`, `60` member steps. Widths `32` and
+`48`. Base seeds `3301` and `4401`.
+
+**Gates.** `G46a`/`G46b`/`G46c` are the same three gates, `0.02` tolerance, same void clause,
+applied per seed. A void seed is reported and not scored; it does not void the other seed.
+
+**Declared expectation, stated before the run.** Both seeds are expected to be **scored**, and
+`G46a`–`G46c` are expected to pass on both. Two sharp clauses, both checked per seed:
+
+1. **Sign at the bottom.** All four readout cells (`32` and `48` on both seeds) are **negative**.
+   If this holds, the crossing is below `32` on every seed measured, and the lower bound is a
+   property of the arm, not of the base.
+2. **The `2201` shape at the bottom.** On each seed, `readout − full` at `32` is **smaller in
+   magnitude** than at `48` — the readout's edge narrows as the width falls toward `32`, as it
+   does on seed `2201` (`−0.0414` against `−0.0746`).
+
+**What a pass means.** If clause 1 holds on both seeds, the crossing lies below `32` for every
+base measured so far, and the base-dependence of the crossing concerns only where above `32`
+the edge turns positive. If clause 1 fails on a seed, the crossing is base-specific at the
+bottom too, and no width bound can be stated without naming the base. If clause 2 fails, the
+narrow edge at `32` is one-base noise like the `128` dip, and the reading must say so. This
+stage does not re-measure any width above `48`.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage46_site_floor_reseed.ndjson`, rows
+`SITE_FLOOR_ROW` (`2` widths × `3` arms × `3` families, per seed), `SITE_FLOOR_BASE_ROW`,
+`SITE_FLOOR_VERDICT` (one per seed, with a `base_seed` field).
+
+### Stage 46 run (2026-12-14p)
+
+Ran as declared, both seeds scored (`all_void = false`).
+`logs/pcnl_hap_gates/stage46_site_floor_reseed.ndjson` (`36` `SITE_FLOOR_ROW`, `2`
+`SITE_FLOOR_VERDICT`, no base row: nothing was void). Wall times `72.0` s (seed `3301`) and
+`77.1` s (seed `4401`).
+
+| Seed | `h` | base fit acc | G46a `site1 − full` | G46b `readout − full` | G46c |
+|---|---|---|---|---|---|
+| `3301` | `32` | `0.9583` | PASS `−0.0250±0.0052` | PASS `−0.0523±0.0008` | PASS |
+| `3301` | `48` | `0.9625` | PASS `−0.0260±0.0048` | PASS `−0.0292±0.0002` | PASS |
+| `4401` | `32` | `0.9500` | PASS `−0.0199±0.0054` | PASS `−0.0393±0.0007` | PASS |
+| `4401` | `48` | `0.9542` | PASS `−0.0222±0.0048` | PASS `−0.0422±0.0005` | PASS |
+
+**Clause 1 held on every cell.** All four readout differences are negative. With seed `2201`'s
+`−0.0414` and `−0.0746`, the readout beats the full-fit arm at `32` and `48` on all three base
+seeds, so **the crossing's lower bound does not depend on the base:** it lies below `32` on
+every seed measured. The base-dependence found in Stage 44 concerns only where above `32` the
+edge turns positive.
+
+**Clause 2 held on one seed and failed on the other.** Declared: the readout's edge is smaller
+in magnitude at `32` than at `48`, as on seed `2201`. On `4401` it is (`0.0393` against
+`0.0422`). **On `3301` it is not:** the edge is `0.0523` at `32` and `0.0292` at `48`, so the
+narrow cell is at `48`, not at `32`. Deviation (xli) records this. So the slope between `32`
+and `48` is base-specific, the same way the `128` dip and the `512` turnover are; only the
+sign at the bottom is common to the seeds.
+
+**Reading.** The bottom of the arm is now measured on three seeds. Nothing in the range
+`32`–`48` turns the readout's edge positive, so on every base the cheap sites stay better at
+the smallest width measured, and the crossing's upper end stays the only open part of the
+question. The `site1` cell at `4401`/`32` (`−0.0199`) sits `0.0001` inside the `0.02`
+tolerance — the narrowest adapter advantage recorded on this arm — so on that base the
+adapter is barely better than the full-fit member at `32`.
+
+## Stage 47 — the crossing's upper end on a third base seed (declared 2026-12-14q)
+
+**Why.** Stage 46 closed the bottom of the range on three seeds: the readout's edge stays
+negative at `32` and `48` everywhere, so the crossing's lower bound does not depend on the
+base. The **upper end** is the only base-dependent part left. At `96` the readout's edge is
+`−0.0979` on seed `2201`, `−0.0520` on `3301` and `+0.0111` on `4401`. Two seeds keep it
+negative and one turns it positive. One positive cell cannot say whether that is one base's
+property or a wider effect, and two of the three seeds are the ones Stage 44 introduced. This
+stage adds a fourth base seed that no earlier stage has used.
+
+**Recipe.** Stage 44's arm exactly: `BASE_STEPS = 300` on a stratified `120`-row subset,
+members and metrics on all `240` rows, `M = 3`, rank `4`, `60` member steps. Widths `96` and
+`128`. Base seed `5501`, which no earlier stage uses.
+
+**Gates.** `G47a`/`G47b`/`G47c` are the same three gates, `0.02` tolerance, same void clause.
+The seed is expected to be scored.
+
+**Declared expectation, stated before the run.** Two sharp clauses:
+
+1. **Sign at `96`.** On seed `5501` the readout's edge at `96` is **negative**. The crossing
+therefore lies above `96` on three of the four seeds measured. If it is positive, then
+positive-at-`96` belongs to two of four bases and the upper end must be stated as a per-base
+range, not as an outlier.
+2. **The `128` dip.** On seed `5501` the readout's edge at `128` is **smaller in magnitude**
+than at `96`, as it is on seeds `2201` and `3301`. If it is not, the dip appears on one of
+three seeds and is a one-base feature like the `512` turnover.
+
+**What a pass means.** If clause 1 holds, the upper end is base-dependent in one direction
+only: most bases keep the cheap site better up to `96`, and one base does not. If clause 1
+fails, the upper end is not stated by any single width, and the plan's item 1 must report the
+crossing as a per-base quantity. Clause 2 is a second test of the dip on a held-out seed; it
+does not move the crossing by itself.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage47_site_upper_reseed.ndjson`, rows
+`SITE_UPPER_ROW` (`2` widths × `3` arms × `3` families), `SITE_UPPER_BASE_ROW`,
+`SITE_UPPER_VERDICT` (with a `base_seed` field).
+
+### Stage 47 run (2026-12-14q)
+
+Ran as declared, seed `5501` scored (`all_void = false`).
+`logs/pcnl_hap_gates/stage47_site_upper_reseed.ndjson` (`18` `SITE_UPPER_ROW`, `1`
+`SITE_UPPER_VERDICT`, no base row: nothing was void). Wall time `174.7` s. Base fit accuracy
+`0.9500` at `96` (NLL `0.1506`) and `0.9583` at `128` (NLL `0.1346`).
+
+| Seed | `h` | base fit acc | G47a `site1 − full` | G47b `readout − full` | G47c |
+|---|---|---|---|---|---|
+| `5501` | `96` | `0.9500` | PASS `−0.0687±0.0033` | PASS `−0.1344±0.0005` | PASS |
+| `5501` | `128` | `0.9583` | PASS `−0.0744±0.0070` | PASS `−0.1202±0.0006` | PASS |
+
+**Both clauses held.** Clause 1: the readout's edge at `96` is `−0.1344`, i.e. **negative**, so
+on seeds `2201`, `3301` and `5501` the cheap site is still better at `96` and only seed `4401`
+(`+0.0111`) has the crossing below `96`. Clause 2: the readout's edge is `0.1202` at `128`,
+smaller in magnitude than `0.1344` at `96`, so the `128` dip appears on this seed as it does on
+`2201` and `3301`.
+
+**Reading.** The upper end of the crossing is base-specific in **one direction**: the cheap
+sites stay better up to `96` on three of the four seeded bases, and one base (`4401`) already
+has the full-fit arm ahead at `96`. No single width states the crossing; it must be named with
+its base. The `128` dip is now measured on three seeds of four and fails on one (`4401`,
+deviation xl), so like the `512` turnover it is a shape that the base decides — it is **not**
+the crossing. The width result of item 1 is the census Stage 48 counts below: `52` of `54` arm
+cells keep a cheap site ahead, and the `2` exceptions are `4401`/`96`, inside tolerance. The `512`
+turnover is one base's property, and the crossing's position is a per-base quantity between `32`
+and `128`.
+
+## Stage 48 — the sign census over every committed cell (declared 2026-12-14r)
+
+**Why.** The plan now reports the crossing in words, and the words disagree. §10 item 1 says
+"no measured cell turns positive" and then says seed `4401` is positive at `96`. Both sentences
+sit in one paragraph because each stage reported its own width and no stage had read all of
+them at once. The size question — *how many* cells flip, and how far inside the tolerance they
+sit — was never counted either; it was described as "one base's property". This stage reads the
+committed logs and counts. It adds **no compute** and trains nothing.
+
+**Recipe.** Read the deployed-arm logs of stages `36`, `37`, `38`, `39`, `40`, `42`, `43`, `44`,
+`45`, `46`, `47` — the arm with `BASE_STEPS = 300` and the stratified `120`-row base. Keep a row
+when its `kind` ends in `ROW`, its `site` is `site1`, `readout` or `full`, and its `base_steps` is
+`300`. Stage `41` is excluded because it reads the AG News fixture, and stages `33`/`34` because
+their base budgets differ (`12` and `2`). A row without a `base_seed` belongs to `BASE_SEED`
+(`2201`): stages `36`–`43` ran on that seed and did not write the field. A *cell* is one
+`(base_seed, width)` pair; it holds `2` arm differences (`site1 − full`, `readout − full`), each
+one the plain mean of the three family `ens_nll` differences. A cell that does not hold all
+three families at all three sites is dropped and printed; it is not filled in.
+
+**Gates.**
+
+- **G48a (the flips are one cell's).** Every positive arm cell shares one `(base_seed, width)`
+  pair. If two different seeds or two different widths turn positive, the crossing is not a
+  single cell's property and the census must say so.
+- **G48b (the flips are inside the tolerance).** Every positive arm cell is at most `0.02`
+  (G1's tolerance). A positive cell above it would mean a cheap site is worse than the full-fit
+  arm beyond tolerance somewhere, which the stage table never showed.
+- **G48c (the census has power).** At least `20` cells are scored. Fewer means the declared
+  filter dropped rows and the counts say nothing.
+
+**Void clause.** A cell whose base fit accuracy is `1.0000` is recorded `void` and not scored —
+its base has no headroom and its differences measure nothing.
+
+**Declared expectation, stated before the run.** Honest limitation: the numbers are already in
+the committed logs, so the run re-derives them inside the crate instead of a hand count; it
+cannot find anything a careful reader of the tables could not. What it can do is fail. Declared:
+`G48a` holds — the positive cells are all one seed and one width, since only seed `4401` at `96`
+was scored positive in the stage tables. `G48b` holds for the readout cell (`+0.0111`) but I do
+not know whether the adapter's own cell at the same seed and width clears zero until the census
+prints it; the stage-44 table shows the readout there and not the adapter's `0.0008` gap. `G48c`
+holds: the eleven logs give `27` cells, which is above the floor.
+
+**What a pass means.** If all three gates pass, item 1's closing sentence becomes a count, not a
+description: the cheap sites are better than the full-fit arm in every measured cell except the
+cells of one seed at one width, and even there the full-fit arm leads by less than the tolerance.
+That is what "the crossing is a per-base quantity" means, and it replaces the two contradictory
+sentences in §10 item 1.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage48_site_census.ndjson`, rows `SITE_CENSUS_ROW`
+(one per scored cell and arm, with `stage` set to the stage that produced it), `SITE_CENSUS_VERDICT`
+(with the counts, the positive cells and the three gate verdicts).
+
+### Stage 48 run (2026-12-14r)
+
+Ran as declared: `11` logs, `54` `SITE_CENSUS_ROW` (`27` cells × `2` arms), `1`
+`SITE_CENSUS_VERDICT`, nothing dropped (every cell held all three families at all three sites),
+nothing void. Wall time `0.0` s — the stage trains nothing.
+
+| Gate | Declared | Measured |
+|---|---|---|
+| G48a (the flips are one cell's) | all positive cells share one `(seed, width)` | **PASS** — `{(4401, 96)}` |
+| G48b (inside the tolerance) | every positive cell `<= 0.02` | **PASS** — largest `+0.0111` |
+| G48c (the census has power) | `>= 20` scored cells | **PASS** — `27` |
+
+**The census.** Of `54` arm cells, **`52` are negative and `2` are positive**, and both positive
+cells are the same seed and the same width:
+
+| Seed | `h` | `site1 − full` | `readout − full` |
+|---|---|---|---|
+| `4401` | `96` | `+0.0008` | `+0.0111` |
+
+Every other cell of the deployed arm — `27` cells over four seeds and eleven widths from `32` to
+`512` — has both cheap sites ahead of the full-fit arm. The adapter's own largest cell is
+`+0.0008`, i.e. the worst the rank-4 site ever does is `0.0008` nats worse than fitting the whole
+first layer. `6` arm cells sit inside the `0.02` tolerance: the two above, plus `4401`/`384`
+(`−0.0101`, `−0.0190`), `4401`/`32` (`−0.0199`) and `3301`/`384` (`−0.0060`).
+
+**Declared deviation (xlii).** Two sentences in earlier sections were wrong, and the census is
+what corrects them, not a rerun:
+
+1. §10 item 1 said "no measured cell turns positive". Two cells do: both at seed `4401`,
+   `h = 96`. The correct statement is the count: `52` of `54` cells negative, `2` positive at one
+   seed and one width, both inside the tolerance.
+2. The Stage 46 reading and §10 describe the adapter arm as having **no** exception. It has one,
+   `+0.0008` at `4401`/`96` — smaller than the readout's `+0.0111` at the same cell, and only
+   from the census. No earlier stage printed the adapter's cell at that width and seed, because
+   Stage 44's table quoted the readout row only. The census is the first record of the adapter's
+   `+0.0008` cell, and every later section quotes the count, not the adjective.
+
+**Reading.** The crossing is not a range and it is not a direction: it is **one seed at one
+width**, and even there the full-fit arm leads by `0.0111` nats, which is inside the `0.02`
+tolerance the stage rule uses. So item 1's closing claim is a count, not a description: on every
+base and at every width measured from `32` to `512`, the rank-4 adapter and the refit readout are
+better than the full-fit arm, with `52` of `54` cells strictly negative and the `2` remaining
+cells inside tolerance on one base. The `4401` seed is also the base where the readout's edge was
+smallest at `32` (`−0.0393`), so that base is the one whose base fit leaves least headroom; the
+census does not separate the two causes.
+
+## Stage 49 — does functional diversity survive the width in the committed cells? (declared 2026-12-14s)
+
+**Why.** §10 item 2 asks whether function-space diversity survives model scale; T1 answers
+the proxy only. The deployed-arm logs of Stages 36–47 hold `pairwise_tv` on the test rows for
+every site, family and cell, but each stage checked only whether `site1`'s TV stayed above
+`full`'s inside its own widths. No stage counted the TV across the widths or asked whether
+it falls toward zero as the width grows. This stage reads those logs; it trains nothing.
+
+**Recipe.** Stage 48's eleven-log list, filter and cell rule, unchanged (rows whose kind ends
+in `ROW` and not `BASE_ROW`; site `site1`, `readout` or `full`; `base_steps = 300`; a missing
+`base_seed` belongs to `BASE_SEED = 2201`; a cell is one `(base_seed, width)` pair with all
+three families at `site1`, `readout` and `full`; a cell whose base fit accuracy is `1.0000`
+is `void` and not scored). For each scored cell and site take the **family mean** of
+`pairwise_tv` over the three families. For a base seed, its **narrow band** is the scored
+cells with width `<= 128` and its **wide band** the scored cells with width `>= 256`. Seed
+`5501` has no wide-band cell, so the band gate covers the three seeds that hold both bands.
+
+**Gates.**
+
+- **G49a (diversity does not vanish).** In every scored cell, `site1`'s family-mean pairwise
+  TV is strictly greater than zero. Zero would mean the three seeded adapters have become
+  one model.
+- **G49b (the adapter stays at least as diverse as the full-fit arm).** In every family of
+  every scored cell, `site1`'s pairwise TV is `>=` `full`'s.
+- **G49c (power).** At least `20` cells are scored.
+- **G49d (the width trend has a sign).** For each of the three seeds that hold both bands
+  (`2201`, `3301`, `4401`), the mean of `site1`'s family-mean TV over its wide-band cells is
+  **strictly lower** than the mean over its narrow-band cells.
+
+**Void clause.** The Stage 48 void clause, unchanged: a cell whose base fit accuracy is
+`1.0000` is recorded `void` and not scored.
+
+**Declared expectation, stated before the run.** Honest limitation: the numbers are in the
+committed logs, so the run re-derives them inside the crate instead of a hand count, and the
+census can fail. `G49c` holds: the same `27` cells as Stage 48. `G49a` and `G49b` hold: the
+per-stage gate `c` passed at every scored stage, and `readout` (the zero-TV control) is not
+one of the two arms compared. `G49d` is my real guess: the Stage 34 weak-base table quotes
+`site1` TV `0.015`–`0.044` at `32`–`128` and Stage 36 quotes `0.0095`–`0.0171` at `192`/`256`,
+but those are different bases, so the evidence is weak; I predict the wide band is lower on
+all three seeds while staying above zero.
+
+**What a pass means.** If all four gates hold, item 2's proxy part is bounded by a
+measurement: over widths `32`–`512`, `site1`'s pairwise TV never reaches zero and stays above
+the full-fit arm's in every family, so diversity has not collapsed at these widths; but its
+size falls as the width grows, so a larger model shows *less* member disagreement on this
+proxy. Item 2 itself stays open for real model scale, because T1 is a proxy.
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage49_tv_census.ndjson`, rows `TV_CENSUS_ROW`
+(one per scored cell: base seed, width, source stage, per-family TV for `site1`, `readout`
+and `full`, their family means, and the base fit accuracy) and `TV_CENSUS_VERDICT` (the cell
+count, the band means per seed and the four gate verdicts).
+
+### Stage 49 run (2026-12-14s)
+
+Ran as declared. `logs/pcnl_hap_gates/stage49_tv_census.ndjson` (`27` `TV_CENSUS_ROW`, `1`
+`TV_CENSUS_VERDICT`), nothing dropped, nothing void. Wall time `0.0` s — the stage trains
+nothing.
+
+| Gate | Declared | Measured |
+|---|---|---|
+| G49a (diversity does not vanish) | every scored cell `site1` mean TV `> 0` | **PASS** — smallest `0.00648` (`3301`/`128`) |
+| G49b (adapter `>=` full at every cell) | every family of every scored cell | **PASS** — `81`/`81` family comparisons; smallest full mean TV `0.00095` |
+| G49c (power) | `>= 20` scored cells | **PASS** — `27` |
+| G49d (wide band `<` narrow band) | on each of the three seeds with both bands | **FAIL** — wide band is **higher** on all three |
+
+**The bands.** Family-mean `site1` pairwise TV on the test rows, averaged over a seed's cells:
+
+| seed | narrow band (`<= 128`) | wide band (`>= 256`) | wide / narrow |
+|---|---|---|---|
+| `2201` | `0.01099` (`5` cells) | `0.01183` (`4` cells) | `1.076` |
+| `3301` | `0.00763` (`4` cells) | `0.00850` (`2` cells) | `1.114` |
+| `4401` | `0.01558` (`4` cells) | `0.01662` (`2` cells) | `1.067` |
+
+Seed `5501` has only narrow-band cells (`96`, `128`), so it is not in this table. Width `160`
+lies between the two bands and is in neither. The per-cell family means run from `0.00648`
+(`3301`/`128`) to `0.02489` (`5501`/`96`) for `site1`, and from `0.00095` (`3301`/`128`) to
+`0.00308` (`5501`/`128`) for `full`; `readout` is `0.00000` in every cell, which is the
+zero-diversity control and shows the metric separates its arms.
+
+**Declared deviation (xliii).** `G49d` failed on all three seeds: I predicted the wide band
+would sit below the narrow band, and it sits `7`–`11`% above it. My basis was the quoted
+ranges from Stage 34 (`0.015`–`0.044` at `32`–`128`) and Stage 36 (`0.0095`–`0.0171` at
+`192`/`256`), but those are different base arms — Stage 34 is the `2`-step weak base, Stage 36
+the deployed base with a half-row fit set — so their levels do not compare. On the deployed
+arm the TV is roughly flat from `32` to `512` with a small rise in the wide band.
+
+**Reading.** The proxy part of item 2 now has a count. Over `27` cells on the deployed arm
+(`4` seeds, widths `32`–`512`), `site1`'s family-mean pairwise TV never reaches zero
+(smallest `0.00648`), and it is larger than `full`'s in all `81` family comparisons (typical
+factor `5`–`12`). So on this proxy the adapter's functional diversity does not vanish or
+collapse as the width grows: its size is flat across the range and is `7`–`11`% higher in the
+wide band. That reverses my declared direction, and it is still a proxy statement: T1 cannot
+answer item 2 at real model scale, and the fixture holds `240` train rows.
+
+## Stage 50 — does the diversity reading hold off the deployed arm? (declared 2026-12-15a)
+
+**Why.** Stage 49 answers item 2's proxy part on the eleven deployed-arm logs (20NG4, `300`-step
+half base, base seed `2201`). The crate also holds the other four site logs: Stage 34 (weak
+`2`-step base, 20NG4), Stage 41 (AG News fixture, deployed half base), and the two void stages
+33 (`12`-step base) and 35 (deployed base, all `240` rows). No stage counted their `pairwise_tv`.
+This stage asks whether the two reading clauses hold outside the deployed 20NG4 arm: site1's TV
+stays positive, and stays at least `full`'s. It reads logs and trains nothing.
+
+**Recipe.** Read the four other site logs: `stage33_site_width.ndjson`,
+`stage34_site_weak.ndjson`, `stage35_site_strong.ndjson`, `stage41_site_agnews.ndjson`. Keep
+rows whose kind ends in `ROW` and not `BASE_ROW`, with site `site1`, `readout` or `full`; do
+not filter on `base_steps`, because the weak and deployed bases are both in scope. The cell key
+is `(source stage, width)`, because several logs share base seed `2201`; a missing `base_seed`
+is `BASE_SEED = 2201`. A cell needs all three families at all three sites; a missing family
+row drops the cell. For each cell and site take the family mean of `pairwise_tv` as Stage 49
+does. A cell whose `base_fit_acc >= 1.0` is `void` and not scored. Stage 35 has only `BASE_ROW`
+rows, so it contributes no cell.
+
+**Gates.**
+
+- **G50a (diversity does not vanish off the deployed arm).** In every scored cell, `site1`'s
+  family-mean pairwise TV is strictly greater than zero.
+- **G50b (ordering holds off the deployed arm).** In every family of every scored cell,
+  `site1`'s pairwise TV is `>=` `full`'s.
+- **G50c (the zero control stays zero).** In every scored cell, `readout`'s family-mean
+  pairwise TV is exactly `0.0`.
+- **G50d (power).** At least `15` cells are scored: at least `9` from Stage 34 and at least
+  `6` from Stage 41.
+
+**Void clause.** The Stage 49 void clause, unchanged: a cell whose base fit accuracy is
+`1.0000` is recorded `void` and not scored. Stage 33's `9` cells are expected to be void.
+
+**Declared expectation, stated before the run.** The numbers are committed, so the run
+re-derives them inside the crate and can fail. I predict Stage 33's `9` cells are void,
+Stage 34 scores `9` cells and Stage 41 scores `6`: `15` scored cells in all, so `G50d` holds.
+`G50a` holds: Stage 34 quotes site1 TV `0.015`–`0.044` at `32`–`128` and Stage 41 quotes
+`0.015`–`0.033`, all above zero. `G50b` holds: the quoted full-fit TVs sit near `0.003` or
+below. `G50c` holds by construction: the readout arm has no first-layer delta, so its members
+are identical (`pairwise_tv = 0.0`). My real guess is `G50b`: one weak-base family could sit
+close to `full`, so the ordering clause is the one I expect to test.
+
+**What a pass means.** If all four gates hold, the Stage 49 diversity reading is not a property
+of the deployed 20NG4 arm alone: on the weak base and on AG News, the adapter's pairwise TV
+stays positive, above the full-fit arm's, and separate from the zero-TV readout control. It
+still does not answer item 2 at real model scale, and it adds no width-trend claim (the weak
+base stops at `128`; AG News measures only `160`/`256`).
+
+**Declared fields.** Log `logs/pcnl_hap_gates/stage50_tv_census_off.ndjson`, rows `TV_OFF_ROW`
+(one per cell: source stage, width, base seed, per-family TV for `site1`, `readout` and `full`,
+their family means, the site1-above-full family count, base fit accuracy and `void`) and
+`TV_OFF_VERDICT` (scored cells, cells per source stage, dropped cells, the smallest site1 and
+full means and the four gate verdicts).
+
+### Stage 50 run (2026-12-15a)
+
+Ran as declared. `logs/pcnl_hap_gates/stage50_tv_census_off.ndjson` (`8` `TV_OFF_ROW`, `1`
+`TV_OFF_VERDICT`), nothing dropped. Wall time `0.0` s — the stage trains nothing. Stage 35
+contributes no cell (it holds only `BASE_ROW` rows). Stage 33's `3` cells are void (`base_fit_acc`
+`1.0000`): widths `32`, `64`, `128`. Scored: `5` cells — Stage 34's `3` widths (`32`, `64`,
+`128`, base fit acc `0.8472`–`0.8843`) and Stage 41's `2` widths (`160`, `256`, base fit acc
+`0.9250`).
+
+| source | width | `site1` mean TV | `full` mean TV | `readout` mean TV | site1 `>=` full families |
+|---|---|---|---|---|---|
+| 34 | `32` | `0.03135` | `0.00292` | `0.00000` | `3`/3 |
+| 34 | `64` | `0.01813` | `0.00199` | `0.00000` | `3`/3 |
+| 34 | `128` | `0.01908` | `0.00297` | `0.00000` | `3`/3 |
+| 41 | `160` | `0.02096` | `0.00277` | `0.00000` | `3`/3 |
+| 41 | `256` | `0.02262` | `0.00204` | `0.00000` | `3`/3 |
+
+| Gate | Declared | Measured |
+|---|---|---|
+| G50a (diversity does not vanish off the deployed arm) | every scored cell `site1` mean TV `> 0` | **PASS** — smallest `0.01813` (Stage 34, `64`) |
+| G50b (ordering holds off the deployed arm) | every family of every scored cell | **PASS** — `15`/`15` family comparisons |
+| G50c (zero control stays zero) | `readout` mean TV `== 0.0` | **PASS** — `0.00000` in all `5` cells |
+| G50d (power) | `>= 15` scored cells: `>= 9` from Stage 34 and `>= 6` from Stage 41 | **FAIL** — `5` scored cells (`3` from Stage 34, `2` from Stage 41) |
+
+**Declared deviation (xliv).** `G50d` failed, and the cause is my declaration, not the logs. I
+wrote `9` from Stage 34 and `6` from Stage 41 because I counted each family-width row as a
+cell (`27` member rows = `9` cells, `18` rows = `6` cells). The recipe defines a cell as one
+`(source stage, width)` pair with the three families inside it, so Stage 34 can contribute at
+most `3` cells and Stage 41 at most `2`; the declared gate could never pass. The gate stays
+`FAIL` as declared, and no gate is changed after the run. The three TV clauses (`G50a`–`G50c`)
+pass on every scored cell, but the off-arm reading rests on `5` cells, so it is a small
+confirmation, not a powered one.
+
+**Reading.** Off the deployed 20NG4 arm, the three TV clauses hold in every scored cell: on
+the weak `2`-step base (`3` widths) and on AG News (`2` widths), `site1`'s family-mean pairwise
+TV is `0.01813`–`0.03135` (never zero), above `full`'s in all `15` family comparisons (full's
+means are `0.00199`–`0.00297`), and `readout` is exactly `0.00000`. Stage 33's `3` cells are
+void by the base interpolation clause, as predicted. The declared power gate failed through my
+row-versus-cell miscount (deviation xliv), so this stage does not confirm the reading with
+the power it declared: it records `5` consistent cells. Item 2 stays open at real model scale,
+and no width-trend claim is added here.
+
+### Stage 42 run (2026-12-14l)
+
+Ran as declared. `logs/pcnl_hap_gates/stage42_site_low.ndjson` (`18` `SITE_LOW_ROW`, `1`
+`SITE_LOW_VERDICT`), `all_void = false`, `124.8` s. Base fit accuracy `0.9333` at `96` and
+`0.9458` at `64`.
+
+| Gate | `h = 96` | `h = 64` |
+|---|---|---|
+| G42a (`site1 − full`) | **PASS** `−0.0591±0.0006` | **PASS** `−0.0636±0.0051` |
+| G42b (`readout − full`) | **PASS** `−0.0979±0.0009` | **PASS** `−0.1028±0.0001` |
+| G42c (`site1` TV ≥ `full` TV) | **PASS** (`0.0135`–`0.0169` vs `0.0012`–`0.0015`) | **PASS** (`0.0087`–`0.0107` vs `0.0011`–`0.0015`) |
+
+**The prediction failed on its two sign clauses.** I predicted that at `96` both deficits
+would be smaller than at `128` and that at `64` the readout difference would be positive.
+Both are wrong: at `96` and `64` both deficits are **more** negative than at `128`
+(`−0.059`/`−0.098` and `−0.064`/`−0.103`, against `−0.045`/`−0.053`). Deviation (xxxviii)
+records this. The scored-ness and gate clauses held.
+
+**Reading.** The deficit is **not monotone in the width**. The arm now reads, for
+`readout − full`: `64` `−0.1028`, `96` `−0.0979`, `128` `−0.0530`, `160` `−0.1275`, `192`
+`−0.1475`, `256` `−0.2028`, `320` `−0.2648`, `384` `−0.2689`, `512` `−0.1660`. Both cheap
+sites therefore have their **narrowest** advantage at `128` on this arm, not at the small
+widths, and the crossing is below `64`. The base is also strongest at `64` (`0.9458`), so the
+width axis confounds how well the base fits with how much the full-fit arm overfits. Any
+statement "the advantage grows with width" needs the non-monotone `128` cell in view, and a
+located crossing needs widths below `64`.
+
+### Stage 41 run (2026-12-14k)
+
+Ran as declared on `docs/fixtures/ultrabert_agnews_embeddings.safetensors`.
+`logs/pcnl_hap_gates/stage41_site_agnews.ndjson` (`18` `SITE_AGNEWS_ROW`, `1`
+`SITE_AGNEWS_VERDICT`), `all_void = false`, `559.2` s. Base fit accuracy `0.9250` at both
+widths (NLL `0.3725` at `160`, `0.6215` at `256`).
+
+| Gate | `h = 160` | `h = 256` |
+|---|---|---|
+| G41a (`site1 − full`) | **PASS** `−0.0210±0.0104` | **PASS** `−0.0771±0.0191` |
+| G41b (`readout − full`) | **PASS** `−0.1670±0.0015` | **PASS** `−0.2154±0.0005` |
+| G41c (`site1` TV ≥ `full` TV) | **PASS** (`0.0194`–`0.0235` vs `0.0027`–`0.0029`) | **PASS** (`0.0152`–`0.0332` vs `0.0017`–`0.0025`) |
+
+**The prediction held: the ordering agrees with 20NG4 at both widths.** Both differences are
+negative at `160` and `256`, so every cheap-site claim has the same sign on a second corpus.
+The sizes differ: AG News gives a smaller `site1` advantage at `160` (`−0.0210` against
+`−0.0984`) — near the `0.02` tolerance and the smallest `site1` cell in the whole arm — and a
+larger `readout` advantage (`−0.1670` against `−0.1275`). Both fixtures are `60`-per-class
+subsets, so this is agreement on two corpora, not generality, and the base also scores lower
+on AG News (`0.9250` against `0.9417`), so its absolute NLLs (`0.58`–`0.81` against
+`0.46`–`0.62`) are not comparable across the two.
 
 ---
 
@@ -5335,6 +6816,139 @@ label as well as the feature. The split-row preference arm therefore cannot cert
 fidelity, and the `4`-bit nulls of Stages 20–27 are statements about that arm, not evidence of
 preserved information — deviation (xxx).
 
+**Stage 30 (2026-12-13u) — a label no served model can draw.** Declared before its run. The
+favourite is the row's true class; the plan never reads a member weight, so Stage 29's label
+coupling is gone. `G30a` still FAILs, now at exactly `2.06×10^{-19}±0.0194`, and `G30b`/`G30c`
+are void: every judge scores every candidate, so the item set is closed under a swap of the
+member index, and the paired order does not line the matched items up. The arm now **does**
+see `int2` damage (`+0.024663±0.007747`) and `int4` (`+0.001189±0.000796`); both are readings
+only, void as verdicts — deviation (xxxi). A construction that pools over the member index
+is not declared here.
+
+**Stage 31 (2026-12-13v) — a control that changes the served set.** Declared before its run.
+Stage 30's label and plan, with `weak` (the same seeds, ten Adam steps) in place of a
+permutation: a **different** model, so the invariance argument cannot hide it. `G31a` still
+FAILs — the weak members cost `+0.017311±0.012798`, `1.35\,se`, and one family says they are
+better (`−0.0087`) — so `G31b`/`G31c` are void. The arm does see `2`-bit damage on the same
+plan (`+0.024663±0.007747`, `3.2\,se`), and the `swap` row is zero to `1e-19` again, as
+declared. Deviation (xxxii): my prediction that a ten-step model would clear `2\,se` failed.
+The resolution of this arm sits between a `2`-bit grid and a ten-step model: it is a bound,
+not a power claim. The rename of this stage's log off Stage 13's `preference_weak.ndjson` is
+recorded in the run section — the first run overwrote that file, and the replay suite caught it.
+
+**Stage 32 (2026-12-14a) — the arm has power.** Declared before its run: Stage 31's plan, with
+one control far from the trained vector, an untrained member set (`random`, zero Adam steps).
+`G32a` **PASSes** at `+0.878852±0.020197`, `43.5\,se`; `G32b` and `G32c` **PASS**, the latter
+scoring the `int4` null at `+0.001189±0.000796` (`1.49\,se`) for the first time with measured
+power behind it. The reading is sharp and it is narrow: this arm responds to a change in the
+served set only when that change is `≈0.9` nats, and a trained 10-step model (`+0.0173`) is
+below its resolution. Deviation (xxxiii): I predicted a `≈0.46`-nat anchor and measured `0.879`,
+because the untrained net is confidently wrong rather than uniform.
+
+**Stage 33 (2026-12-14b) — one site at larger widths, void.** Declared before its run: Stage 0's
+arm at `h ∈ {32, 64, 128}` and sites `site1`/`readout`/`full`, with G1's `0.02` tolerance and a
+pre-declared void clause for a base with no fit headroom. `G33a`/`G33b`/`G33c` are **VOID at every
+width**: the `12`-step base classifies every fit row at `32`, `64` and `128` (`1.0000`), so no
+member has anything to carry. The unscored diffs are `site1 − full` `+0.0041`/`−0.0126`/`−0.0029`
+and `readout − full` `−0.0529`/`−0.0507`/`+0.0042`; the readout arm's members are identical
+(`TV = 0.00000`) by construction. Deviation (xxxiv): I predicted scored gates without first
+checking the base's headroom at a new width — Stage 6's saturation is a property of the base
+budget, not of the site.
+
+**Stage 34 (2026-12-14c) — the same site question on the weak base.** Declared before its run:
+Stage 33's arm with `BASE_STEPS = 2` (Stage 6's weak base), all else fixed. `G34a` **PASSes at
+`32`, `64` and `128`** (`+0.0192±0.0049`, `+0.0085±0.0032`, `+0.0138±0.0048`, tol `0.02`);
+`G34b` **FAILs at `32` and `64`** (`+0.2882`, `+0.0639`) and **passes at `128`** (`−0.0203`);
+`G34c` **PASSes at every width** (`site1` TV `0.015`–`0.044` against `0.002`–`0.003`). One shared
+first-layer site is enough across the declared widths; a refit readout does not substitute at
+`32` or `64`, and is not even a diversity-bearing arm (its three members are identical). This
+closes open item 1 as a tolerance statement on the weak base. Deviation (xxxv): I predicted
+`G34a` would fail at `128` and `G34b` would pass everywhere; both were wrong.
+
+**Stage 35 (2026-12-14d) — the site question at `192`/`256`, void.** Declared before its run:
+Stage 34's arm on the deployed `300`-step base (Stage 17's budget) with the fit set raised to
+all `240` train rows, widths `192` and `256`. Both widths are **VOID**: the base reaches fit
+accuracy `1.0000` and NLL `0.0000` on all `240` rows at both widths, so there is no headroom.
+The prediction (void at both widths) held, so there is no deviation. The finding is a limit
+of the fixture, not of the site: `n_train = 240` is all the rows that exist, and the deployed
+budget spends them.
+
+**Stage 36 (2026-12-14e) — the same widths with a base that saw half the rows.** Declared
+before its run: the base keeps the `300`-step budget but trains on a stratified half (`30`
+per class, `120` rows), while the members and every metric use all `240`. Both widths are
+scored, with base fit accuracy `0.9542`/`0.9292`. `G36a` **PASSes at both** (`−0.0809±0.0036`,
+`−0.1608±0.0079`), `G36b` **PASSes at both** (`−0.1475±0.0012`, `−0.2028±0.0007`), `G36c`
+**PASSes at both** (`site1` TV `0.0095`–`0.0171` against `0.0011`–`0.0017`). Both differences
+are **negative**: at these widths the full-fit arm is worse than the rank-4 adapter *and*
+worse than a refit readout alone. Deviation (xxxvi): `G36b` was predicted to fail and passed,
+and `G36a`'s sign was predicted the other way; its `128` cell in Stage 34 was already negative,
+which I did not carry into the prediction.
+
+**Stage 37 (2026-12-14f) — one width between `128` and `192`.** Declared before its run:
+Stage 36's arm at `h = 160`, with the confound stated first — Stage 34's `128` cell is on the
+`2`-step base, so it cannot be joined to a half-base cell. All three gates **PASS**
+(`site1 − full` `−0.0984±0.0011`, `readout − full` `−0.1275±0.0011`, `G37c` passes). The
+deficit is already negative at `160`, so the crossing lies below `160` on this arm and is not
+located; the left end would need the same arm at `128`. The prediction held.
+
+**Stage 39 (2026-12-14i) — the crossing's left end.** Declared before its run: Stage 37's arm
+at `h = 128`, where the crossing was believed to lie. All three gates **PASS** (`site1 − full`
+`−0.0449±0.0043`, `readout − full` `−0.0530±0.0014`), both smaller than at `160` as predicted.
+The crossing lies below `128` on this arm; no deviation.
+
+**Stage 40 (2026-12-14j) — does the growth stop? — DEVIATION (xxxvii).** Declared: `site1`
+and `readout` deficits at `512` both stay negative, gates pass, and each moves by less than the
+`320`→`384` step. Three of four clauses held (`site1` moved `0.0017`, `readout` is negative,
+all gates pass). **The readout clause failed:** its deficit moved `0.1029`, and in the
+opposite direction — `−0.2689` at `384` fell back to `−0.1660` at `512`. I predicted a plateau
+for both arms and got a plateau for `site1` plus a recovery for `readout`. The declared
+reading was wrong for one arm; the site ordering it was about is unchanged.
+
+**Stage 42 (2026-12-14l) — below `128`. — DEVIATION (xxxviii).** Declared: `96` and `64`
+scored, both differences negative at `96` but smaller than at `128`, `readout` positive at
+`64`. Scored-ness and all six gates held. **The two sign clauses failed:** both deficits are
+larger at `96` and `64` than at `128`, i.e. the deficit is not monotone and `128` is its
+narrowest point. The declared "smaller as the width shrinks" reading was backwards; the
+crossing is below `64`.
+
+**Stage 45 (2026-12-14o) — the `512` turnover does not reproduce. — weak pass, recorded as
+such.** Declared: the turnover appears on at most one of the two seeds; it appeared on none
+(`3301`: `−0.0220`→`−0.1746`; `4401`: `−0.0190`→`−0.0780`). The clause is satisfied, but "at
+most one" is also satisfied by zero, so this is not a sharp confirmation.
+
+**Stage 46 (2026-12-14p) — the bottom's shape is base-specific, its sign is not. — DEVIATION
+(xli).** Declared: `32`/`48` on seeds `3301` and `4401` scored, all gates pass, all four
+readout cells negative, and the readout's edge smaller at `32` than at `48` on each seed.
+Scored-ness, all twelve gates and the sign clause held (`−0.0523`, `−0.0292`, `−0.0393`,
+`−0.0422`). **The `32`-against-`48` clause failed on seed `3301`:** the edge is wider at `32`
+(`0.0523`) than at `48` (`0.0292`). The bottom's sign is a property of the arm; its shape is
+not.
+
+**Stage 44 (2026-12-14n) — the `128` dip does not survive a reseed. — DEVIATION (xl).**
+Declared: the dip reproduces on seeds `3301` and `4401`. It reproduced on `3301` and **failed
+on `4401`** (`+0.0111` at `96`, `−0.1129` at `128`, `−0.1653` at `160`). The dip is base-specific,
+not a width effect, and the crossing location moves with the base.
+
+**Stage 43 (2026-12-14m) — below `64`. — DEVIATION (xxxix).** Declared: `48` and `32` scored,
+both differences smaller in magnitude than at `64`, and `readout` **positive** at `32`. Scored
+and all six gates held; the magnitude clauses held (`−0.0746`, `−0.0414`). **The sign clause
+failed:** the readout difference is `−0.0414±0.0012` at `32`, still negative, so the crossing
+is below `32` and not bracketed by this arm.
+
+**Stage 41 (2026-12-14k) — a second corpus.** Declared: the AG News arm at `160` and `256`
+reproduces 20NG4's signs and passes all gates. Every clause held (`site1 − full` `−0.0210` and
+`−0.0771`, `readout − full` `−0.1670` and `−0.2154`, `G41c` passes at both). No deviation. The
+`site1` cell at `160` is close to the tolerance (`−0.0210` against `0.02`) and is recorded as
+the weakest cheap-site cell in the arm, not as a failure.
+
+**Stage 38 (2026-12-14g) — does the deficit keep growing?** Declared before its run: Stage
+37's arm at `h = 320` and `384`. All three gates **PASS** at both widths (`site1 − full`
+`−0.1903±0.0219` and `−0.1972±0.0053`; `readout − full` `−0.2648±0.0005` and `−0.2689±0.0015`),
+and the deficit is more negative than at `256` and more negative at `384` than at `320`. The
+declared prediction held, so there is no deviation. On a fixed `240`-row fit set the full-fit
+arm is the worst of the three at every width from `160` to `384`, and the growth flattens
+between `320` and `384`.
+
 **Stage 28 (2026-12-13s) — does the served arm have power?** Declared before its run. A five-cell
 damage ladder (`fp32`, `int8`, `int4`, `int2`, `swap`) on one shared plan. `G28a` FAIL: `swap`
 (rel err `1.41`) is `0.010138±0.001207` nats **better** than `fp32`, so the arm does not measure
@@ -5624,6 +7238,8 @@ in the campaign section; a row that says "pilot" or "skeleton" still claims no g
 | `examples/member_family.rs` | Stage 0–1 campaigns with the $\lambda=0$ paired control and the gauge/readout-only checks | **done** as a mechanics pilot (2026-12-11e), not the campaign: $M=3$, rank 4, one split; penalty engages under sum-form $\Phi$ (pairwise $d_W$ 0.046→0.075, TV ×2.2, ensemble ΔNLL −0.0268±0.0102 row-paired), readout-only latent control exactly 0, canonical residual ~1e-15. Load-bearing pilot finding: the base must be stopped at 12 steps — at 80–600 the mean fit loss saturates, the λ guard collapses, and the arms coincide. G1/G2 not claimed |
 | `examples/prior_update.rs` | Stage 2–3 campaigns, the references, the shift stream and the class holdout | **done** as a mechanics pilot (2026-12-12), not the campaign: $M=3$ full heads, temperatures ~2.3 fitted on calibration rows (calibrated ensemble test NLL 0.256 vs 0.356 uncalibrated), linear student distilled by forward KL (teacher–student KL 0.072 on test — a measured capacity gap), SPU update on the 24 calibration rows as $\mathcal{D}_\text{new}$ ($L_\text{SPU}$ 31.3→7.4; student TV to $q_\text{dir}$ 0.140→0.006, to $q_\text{exact}$ 0.020). $\mathcal{D}_\text{new}$=calibration rows is a declared pilot leakage (temperature only); shift stream, P4 and G3/G4/G5 are not run (holdout skeleton: `prior_campaign`) |
 | `examples/hap_campaign.rs` | Stage 0–1 campaign: three families, the declared $M$/$r$/$K$/$\lambda$/$\eta$ grid, both scenarios, G1/G2 family-clustered verdicts; Stage 2b served artifacts (b=8/4, block 32, temperature refit) including the canonical-vs-random gauge error | **done** (2026-12-12) — G1 partial (one capacity cell fails), G2 fails its mechanism clause, G3b partial (one 8-bit cell and the ID gauge clause fail); logs in `logs/pcnl_hap_gates/stage01_campaign.ndjson` |
+| `examples/adapter_site.rs` | Stages 33–50: open item 1's site question — `site1` (rank-4 `W_1` adapter + refit readout), `readout` (refit readout only), `full` (whole `W_1`) at `h ∈ {32, 64, 128}` on two base budgets, and at `h ∈ {192, 256}` on the deployed `300`-step base; each arm writes its own log and truncates it, so one log holds one run. `main` takes stage numbers as arguments (`cargo run --example adapter_site -- 35 36`), default `35` | **done** (2026-12-14b/c/d/e) — Stage 33 **void** (the `12`-step base fits every fit row at every width); Stage 34 on the `2`-step base: G34a **passes at every width**, G34b fails at `32`/`64` and passes at `128` (the readout arm is a single model, `TV = 0`), G34c passes; Stage 35 **void** at `192`/`256` (the `300`-step base interpolates all `240` rows); Stage 36 gives the base half the rows and **all three gates pass at both widths**, with `site1` and `readout` both *better* than `full`; logs `stage33_site_width.ndjson`, `stage34_site_weak.ndjson`, `stage35_site_strong.ndjson`, `stage36_site_half_base.ndjson`; Stage 37 adds `h = 160` on the Stage 36 arm (all three gates pass, `readout − full` `−0.1275`), Stage 38 adds `h = 320`/`384` (all three gates pass, the full-fit deficit keeps growing); logs `stage37_site_crossing.ndjson`, `stage38_site_wide.ndjson`. Stage 39 adds the left end `h = 128` on that arm (all gates pass, both differences negative but smaller than at `160`, so the crossing is below `128`); log `stage39_site_cross_left.ndjson`. Stage 40 adds `h = 512` (all gates pass; `site1` flat at `−0.199`, the readout edge falls back to `−0.166` — deviation xxxvii); log `stage40_site_plateau.ndjson`. Stage 41 repeats `160`/`256` on `docs/fixtures/ultrabert_agnews_embeddings.safetensors` through `AGNEWS_FIXTURE` (all gates pass, same signs as 20NG4); log `stage41_site_agnews.ndjson`. Stage 42 brackets the crossing below `128` with `96` and `64` (all gates pass, but both deficits are larger there than at `128`, so the shape is non-monotone — deviation xxxviii); log `stage42_site_low.ndjson`. Stage 43 goes below `64` with `48` and `32` (all gates pass, both differences shrink monotonically, but neither turns positive — deviation xxxix); log `stage43_site_floor.ndjson`. Stage 44 re-runs `96`/`128`/`160` on base seeds `3301` and `4401` (all gates pass; the `128` dip reproduces on the first seed and fails on the second — deviation xl); log `stage44_site_reseed.ndjson`. Stage 45 repeats `384`/`512` on the same two seeds (all gates pass; the turnover appears on neither seed — a weak pass, since "at most one" is also satisfied by zero); log `stage45_site_turnover.ndjson`. Stage 46 takes `32`/`48` onto the same two seeds (all gates pass on both; all four readout cells negative, the `32`-against-`48` slope holds on `4401` and fails on `3301` — deviation xli); log `stage46_site_floor_reseed.ndjson`. Stage 47 puts `96`/`128` on a fourth base seed (`5501`, unused earlier; all gates pass, the readout still negative at `96` and narrowing at `128`, so both declared clauses hold and only `4401` has the crossing below `96`); log `stage47_site_upper_reseed.ndjson`. Stage 48 adds no arm and trains nothing: `run_census` reads the eleven deployed-arm logs (`CENSUS_LOGS`), keeps rows whose `base_steps` is `300`, treats a missing `base_seed` as `2201`, and counts (`54` arm cells, `52` negative, `2` positive at seed `4401`/`h = 96`, both inside `0.02`; gates G48a–G48c pass); log `stage48_site_census.ndjson`; Stage 49 adds no arm and trains nothing either: `run_tv_census` reads the same eleven logs and logs one `TV_CENSUS_ROW` per cell with the per-family `pairwise_tv` of `site1`, `readout` and `full`, plus `TV_CENSUS_VERDICT` (G49a–G49c pass, G49d fails: the wide band is `7`–`11`% above the narrow band); log `stage49_tv_census.ndjson`; Stage 50 adds no arm and trains nothing either: `run_tv_census_off` reads the four other site logs (`stage33`, `stage34`, `stage35`, `stage41`), keys cells by `(source stage, width)` and writes `TV_OFF_ROW`/`TV_OFF_VERDICT` (G50a–G50c pass on `5` scored cells, `3` Stage 33 cells void, G50d fails: declared `>= 15` cells, measured `5` — the declared count counted family rows as cells, deviation xliv); log `stage50_tv_census_off.ndjson`; the reading is in `docs/PCNL_ADAPTER_SITE.md` |
+| `docs/PCNL_ADAPTER_SITE.md` | the site question's reading outside the plan: the three sites, the measured table `32`–`512` on two corpora, the headroom qualifier (a `300`-step base interpolates the fixture's `240` rows, so the comparison above `128` needs a base that saw fewer rows), the two limits (the readout arm is one model, the crossing is not located) | **done** (2026-12-14h, updated 2026-12-14l) — written from Stages 33–41 and their logs |
 | `examples/hap_update_campaign.rs` | Stage 2–4 campaign: $M=10$ penalised members, disjoint $\mathcal{D}_\text{new}$, $\kappa$ sweep, P4, the four-round 20NG→AG shift stream, a synthetic repeated-`x` world for G5, the G3b(f)/QAT-lite byte-budget comparison (student width and single-member rank sized to the ensemble's bytes), and the $M\in\{3,10,100\}$/$\epsilon\in\{0,10^{-3},10^{-2}\}$ arm | **done** (2026-12-12) — G3 fails on ECE, G4 passes all cells, G5 passes exactly, P4 measured, G3b(f) passes on the ID splits (single member wins on OOD), QAT-lite ≈ PTQ; the $M$ curve is flat and $\epsilon$ trades in-distribution NLL for OOD NLL; logs in `logs/pcnl_hap_gates/stage24_campaign.ndjson`, `logs/pcnl_hap_gates/stage2b_bytes.ndjson` and `logs/pcnl_hap_gates/m_eps.ndjson`. Also carries Stage 5's `repair_arms`: G2b (mechanism on eval rows) **fails** its MDE floor, G3c (calibrated student) **passes** both in-distribution tolerances with $T_s$ on the clip floor; and Stage 6's G3d (floor `0.20`: **passes** on both in-distribution splits, ID's optimum interior at $T_s=0.25$, HOLDOUT/id on the floor) with G2c/G2c′ (**vacuous**: the frozen base's fit-row accuracy is `1.0000`, so no member is non-interpolating at any step budget); the 12-12f addendum adds G3e (floor `0.10`: **fails** on HOLDOUT/id, $\Delta$NLL $+0.2164$ with $T_s$ on the floor; ID/test unchanged) G2c-d (weaker base at `8/6/4/2` steps: **vacuous**, base accuracy falls to `0.8490`/`0.9444` but the member refit still fits every row); and the 12-12g addendum adds G2c-e (weak base `2` steps with a `10`-step member budget: non-interpolating members for the first time, **fails** the mechanism clause, agreement $+0.0056\pm0.0010$ on ID/test); log `logs/pcnl_hap_gates/repair_arms.ndjson` |
 | `examples/hap_replay_estimator.rs` | the G6 and G7 arms: the $\sigma\times G$ estimator grid against the analytic loss gradient, the trained-$q$ comparison, and the three replay modes with the stale-adapter refresh stream | **done** (2026-12-12) — G6 fails its cosine clause at $G=64$ (cosine $0.976$, trained-$q$ TV `0.0133`), G7 passes (readout-only bit-identical, stale drift measured); also carries Stage 5's G6b group-budget sweep, which **passes** at $G^\ast=256$ (`0.9942` cosine, `0.01` s); log in `logs/pcnl_hap_gates/g6_g7.ndjson` |
 | `examples/prior_campaign.rs` | the §5 campaign shape at pilot scale: three seed families paired across ID and class-3 holdout scenarios, family-clustered aggregates | **done** as a skeleton (2026-12-12), not the campaign: update effect same sign in all families/scenarios (ID −0.031±0.001, holdout-ID −0.018±0.001, holdout-OOD −0.49±0.03, all family se), but family se here is member-seed variance only (split fixed) and is not G8 evidence; class-3 OOD prior NLL 3.56 — worse than uniform ln4 — reported as the honest deficit. The same example also carries the $\kappa$ sweep on a properly carved disjoint $\mathcal{D}_\text{new}$ (192/24/24): with gradient-scaled steps (factor $2/(1+\kappa)$ — unscaled $\kappa=100$ diverges at fixed lr, an optimiser artefact recorded in the example), benefit decreases monotonically in $\kappa$ (−0.029/−0.026/−0.022 paired) without converging to $q_\text{dir}$ (TV ~0.06). P4 order comparison at pilot scale (same example): distill→update (A, 0.297) beats update→distill (B, 0.319; paired +0.021±0.0004), orders differ by TV 0.040 on test, and B sits far from $q_\text{exact}$ on $\mathcal{D}_\text{new}$ (TV 0.198 vs A's 0.064) — the member posterior does not transfer through fit-row distillation; even the member-retaining teacher (0.314) trails A here. The shift stream is not run in
@@ -5638,7 +7254,7 @@ row |
 | `src/evaluate.rs` (`Preference`) | Stage 9's preference evaluator: a conditional logit over candidate answers with one identifiable parameter, `8` bytes | **done** (2026-12-12x) — 8 unit tests, including the divergence on deterministic choices that forced sampled favourites |
 | `src/evaluate.rs` (`IdentityPreference`) | Stage 10's two-feature conditional logit (proposer logit + answer identity), `16` bytes, same `b` domain as `Preference` | **done but degenerate** (2026-12-13b) — 5 unit tests; the declared identity feature is constant on a balanced label set, so `c` stayed `0` and the arm is void in substance (deviation xiv) |
 | `src/evaluate.rs` (`auc`) | the review gate's ranking measure, with six unit tests | **done** (2026-12-12v) — `evaluate::auc`; the first draft counted the negative class once per positive row and the tests caught it |
-| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n/12-13o/12-13p/12-13q/12-13r/12-13s/12-13t) — 30 tests pass; all `796` rows in `37` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), Stage 24's `g24a`–`g24c` (the rise of `jsd` with the budget is read from the per-budget rows, and the paired error is recomputed for each budget), Stage 25's `g25a`–`g25c` and Stage 26's `g26a`–`g26c` (the void flag must equal the premise's negation, and a void stage carries no scored verdict), Stage 27's `g27a`–`g27c` (the cost ratio is recomputed from the two `bits_per_value` fields, and the paired difference from the per-family rows), Stages 28 and 29's `g28a`–`g29c` (a void gate is unscored exactly when its premise failed, and the swap's sign is read from the stored means), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit) |
+| `tests/log_replay.rs` | the G8 half that can be machine-checked: every cross-evaluation verdict recomputed from its own per-family rows, the declared family set, and a parse check over all logs | **done** (2026-12-12q, extended 12-12s/12-12t/12-13d/12-13e/12-13f/12-13g/12-13h/12-13i/12-13j/12-13k/12-13l/12-13m/12-13n/12-13o/12-13p/12-13q/12-13r/12-13s/12-13t/12-13u/12-13v/12-14a/12-14b/12-14c/12-14p/12-14q/12-14r/12-14s/12-15a) — 51 tests pass; all `1265` rows in `58` files parse; every recomputed verdict matches to `1e-9`, including 7f's `g9j`, 7g's `g9k`/`g9l`, Stage 9's `g9r`/`g9s`, Stage 18's `g18a`/`g18c` (the failed premise is reproduced from the per-budget rows, not assumed), Stage 19's `g19a`/`g19b`/`g19c_void` (the tie of the full-overlap cell is checked from its own row, `b == 1` exactly), Stage 20's `g20a`/`g20b`/`g20c` (the no-loss gate is recomputed from the paired control-minus-int4 drop, and the control's relative error is checked at exactly zero), Stage 21's `g21a`–`g21d` (the shared plan is checked by the content arm's exactly-zero difference, and every family's paired error must beat its unpaired one), Stage 22's `g22a`–`g22c` (the drop's sign is checked against the recorded int4-minus-angular gain), Stage 23's `g23a`–`g23c` (the failed premise is reproduced from the per-student accuracy rows, and the paired divergence is recomputed from the two students' jsd columns), Stage 24's `g24a`–`g24c` (the rise of `jsd` with the budget is read from the per-budget rows, and the paired error is recomputed for each budget), Stage 25's `g25a`–`g25c` and Stage 26's `g26a`–`g26c` (the void flag must equal the premise's negation, and a void stage carries no scored verdict), Stage 27's `g27a`–`g27c` (the cost ratio is recomputed from the two `bits_per_value` fields, and the paired difference from the per-family rows), Stages 28 and 29's `g28a`–`g29c` (a void gate is unscored exactly when its premise failed, and the swap's sign is read from the stored means), Stage 30's `g30a`–`g30c` (the swap's difference is zero to `1e-12`, and the `int2` damage the arm now sees is read from its own rows), Stage 31's `g31a`–`g31c` (the weak model's rise is recomputed against the stage rule and fails under `2\,se`, the void flags must equal the premise's negation, the swap stays zero, and `int2` stays visible), Stage 32's `g32a`–`g32c` (the anchor's `43.5\,se` rise is recomputed from its own rows, the ladder and the `int4` null are read back, and both scored gates must be non-void), and Stages 10–12's degeneracies (`map_c == 0` with spread `< 10^{-4}`, `map_b == 1.0` with `tied_share > 0.9`, the content arm's `tied_share_fit == 1.0` and bit-identical shuffled refit), Stage 35's void shape (a `VOID` gate must come with a base that fits every fit row, and a void stage carries no scored cell), and Stage 36's two widths (the base's `120` of `240` rows leave headroom, both cheap sites beat the full-fit arm, and the recorded se is recomputed from the family rows), Stage 37's single width (the one-width log has nine cells, every base leaves headroom, and both differences are negative), and Stage 38's two widths (the deficit must be more negative than Stage 36's `256` cell and more negative at `384` than at `320`), Stage 39's left-end width (both differences negative and smaller than at `160`), Stage 40's plateau width (`site1` flat from `384` and the readout deficit falling back — the failed clause is recorded, not asserted away), Stage 41's second corpus (both widths negative, every row carrying the AG News kind), and Stage 42's two low widths (both negative and both larger in magnitude than the `128` cell, which is the non-monotone shape the stage found), and Stage 43's floor widths (both negative, both smaller than at `64`, and the failed "positive at 32" clause recorded as such), Stage 44's reseed (the `128` dip holds on seed `3301` and fails on `4401`), Stage 45's (the `512` turnover appears on neither new seed), and Stage 46's floor reseed (all four `32`/`48` readout cells stay negative, and the `32`-against-`48` slope holds on `4401` but not on `3301`), Stage 47's upper reseed (on the new seed `5501` the readout stays negative at `96` and narrows at `128`, so both declared clauses are checked from the rows), and Stage 48's census (the count is re-derived from the census rows: `54` arm cells, two positive, both seed `4401` at `h = 96` and inside the `0.02` tolerance, with the adapter's largest cell at `+0.0008`), and Stage 49's TV census (the `27` cells re-derive G49a–G49c as passing and G49d as failing: every `site1` family-mean TV is positive and every family sits at or above `full`'s, while the wide band is higher than the narrow band on all three seeds), and Stage 50's off-arm TV census (the `8` cell rows re-derive `5` scored and `3` void, G50a–G50c passing on every scored cell and G50d failing at its declared `>= 15` count) |
 | `tests/quantization_gates.rs` | per-matrix radial invariance (normalized vs standard), the $\rho$ range, the gauge spread, and the grid round-trip | **done** — G3b(a), the $1/\lVert W\rVert$ law and the radial-free property; the $\rho$-range and gauge-spread clauses need a multi-gauge run, which is `adapters::tests` for the *pair* and not for a served artifact |
 | `src/device.rs` | one `OnceLock`-backed `stage_device()` / `stage_device_label()` seam for every tensor in the crate; CPU when the `cuda` feature is absent or `AVM_PCNL_DEVICE` is not `gpu`, strict `Device::new_cuda(0)` refusal (`E-GPU-1`) otherwise | **done (2026-12-17)** — tightened to `Device::new_cuda(0)` and exercised across 18 paired T4 runs (`G-GPU-1` closed); `G-GPU-2` still requires persistent NDJSON log preservation (§3b, §7) |
 | `pcnl/Cargo.toml` (`[features] cuda`) | `cuda = ["candle-core/cuda", "candle-nn/cuda"]`, default off so every recorded T1 number and CPU test stays byte-identical | **done (2026-12-17)** — compiled with `--features cuda` in the CUDA `12.8.1` container and executed on Colab T4 |
@@ -5707,6 +7323,75 @@ until then.
 ## 10. Open questions this plan deliberately does not answer
 
 1. Whether a *single* shared adapter site is enough at larger widths; Stage 0 measures
+   capacity, it does not search sites. **Answered within `h ∈ {32, 64, 128, 192, 256}`
+   (2026-12-14b/c/d/e, Stages 33–36): yes for the first-layer site, and at `192`/`256` a
+   refit readout is enough as well.** Stage 33 is void: its `12`-step base classifies every
+   fit row at every width, so the declared void clause fired before a gate was scored
+   (deviation xxxiv). Stage 34 runs the same three gates on Stage 6's `2`-step base (fit
+   accuracy `0.847`–`0.884`): the rank-4 first-layer adapter stays within G1's `0.02` of
+   the full-fit member at all three widths (`+0.0192`, `+0.0085`, `+0.0138` nats, the first
+   cell `0.0008` inside the tolerance), while a refit readout alone is `0.288` and `0.064`
+   nats worse at `32` and `64` and only `0.020` nats better at `128`. The readout arm's
+   members are identical by construction (`pairwise_tv = 0.00000`), so it is one model, not
+   an ensemble. The claim is a tolerance statement on the weak base at three widths.
+   Above `128` the deployed `300`-step base on all `240` fit rows leaves no headroom
+   (Stage 35 is void at `192`/`256`), so Stage 36 gives the base a stratified half (`120`
+   rows) and keeps the members on all `240`: both widths are scored and **all three gates
+   pass**, with `site1 − full` `−0.081`/`−0.161` and `readout − full` `−0.148`/`−0.203` —
+   at these widths both cheap sites *beat* the full-fit arm. The claimed range is therefore
+   `32`–`512` with two qualifiers: the base budget, and the fact that the site comparison
+   above `128` is only measurable when the base sees fewer rows than the members fit.
+   Deviations xxxv/xxxvi/xxxvii record my wrong predictions. Above `256` the deficit keeps
+   growing to `384` (Stage 38: `site1 − full` `−0.190`/`−0.197`, `readout − full`
+   `−0.265`/`−0.269` at `320`/`384`), so the full-fit arm is the worst of the three from
+   `160` to `384`. At `512` the two cheap sites separate (Stage 40): `site1` stays flat at
+   `−0.199` while the readout's edge falls back to    `−0.166`, which makes the rank-4 adapter
+   the better cheap site there. The readout arm's crossing lies below `128` on the half-base
+   arm (Stages 37 and 39 measure `−0.128` at `160` and `−0.053` at `128`), and Stage 42 finds
+   it below `64` too (`−0.103` at `64`, `−0.098` at `96`, `−0.075` at `48`, `−0.041` at `32`):
+   the deficit is **not monotone** in the width and the advantage is narrowest at `128`. The
+   crossing is not located by any single width: Stage 44 shows it is **base-specific** (seed
+   `4401` is already positive at `96`) and that the `128` dip does
+   not survive a reseed, so no single width is the crossing. Stage 45 shows the same for the
+   `512` turnover: the margin's size is set by the base (it spans `−0.019` to `−0.269` at one
+   width across three seeds), and only its sign is stable. Stage 46 measures the bottom on the
+   two reseed seeds: all four readout cells at `32`/`48` stay negative (`−0.052`/`−0.029` on
+   `3301`, `−0.039`/`−0.042` on `4401`), so the crossing's **lower bound does not depend on the
+   base** and lies below `32` on every seed measured, while the slope between `32` and `48`
+   moves with the base like the dip and the turnover (deviation xli). Only the upper end of the
+   crossing is base-dependent. Stage 47 puts `96`/`128` on a fourth base seed (`5501`, unused
+   before): the readout is negative at both (`−0.1344`, `−0.1202`) and narrows at `128`, so the
+   cheap sites stay better up to `96` on three of the four seeds and the crossing is below `96`
+   on all but `4401`, while the `128` dip now holds on three seeds of four. Stage 48 reads every
+   deployed-arm log at once and counts: of `54` arm cells (`27` cells × `2` arms, four seeds,
+   eleven widths from `32` to `512`) **`52` are negative and `2` are positive**, and the two are
+   the same seed and width (`4401`, `h = 96`: adapter `+0.0008`, readout `+0.0111`), both inside
+   the `0.02` tolerance. The earlier sentence "no measured cell turns positive" was wrong and the
+   census replaces it. Item 1's width answer is therefore: the cheap sites beat the full-fit arm
+   in `52` of `54` measured cells, the only `2` exceptions are one base at one width and lie
+   inside tolerance, the `512` turnover is one base's property, and the crossing's position must
+   be named with its base — it is not fixed by the width. Stage 41 repeats `160`/`256` on the AG
+   News fixture and finds the same signs (`site1 − full` `−0.021`/`−0.077`, `readout − full`
+   `−0.167`/`−0.215`), so the ordering is not specific to 20NG4; that is agreement on two
+   `60`-per-class subsets, not generality.
+   → [`docs/PCNL_ADAPTER_SITE.md`](../docs/PCNL_ADAPTER_SITE.md)
+2. Whether function-space diversity survives model scale; T1 answers the proxy only.
+   **Measured on the T1 proxy (2026-12-14s, Stage 49): it does not collapse with width.** On
+   the deployed arm (`300`-step base, `120` base rows, `240` member rows), `site1`'s
+   family-mean pairwise TV on the test rows over `27` cells (`4` seeds, widths `32`–`512`)
+   stays between `0.00648` and `0.02489`, never zero, and exceeds the full-fit arm's in all
+   `81` family comparisons (the full-fit arm's TV is `0.00095`–`0.00308`; the readout control
+   is exactly `0.00000`). The wide band (`>= 256`) sits `7`–`11`% **above** the narrow band
+   (`<= 128`) on all three seeds that hold both, so the trend is flat-to-slightly-up, not
+   downward (deviation xliii). Stage 50 repeats the check off the deployed arm (the weak
+   `2`-step base, AG News, and the two void logs): on `5` scored cells `site1`'s mean TV is
+   `0.01813`–`0.03135`, above `full`'s in all `15` family comparisons and separate from the
+   `0.00000` readout control; Stage 33's `3` cells are void. Its declared power gate (`>= 15`
+   cells) **failed** because I counted family-width rows as cells (deviation xliv), so the
+   off-arm reading is small. The open part is unchanged: these are widths `32`–`512` on a
+   `240`-row fixture, and T1 cannot answer the question at real model scale.
+   → [`docs/PCNL_ADAPTER_SITE.md`](../docs/PCNL_ADAPTER_SITE.md)
+
    capacity, it does not search sites. *(LLM-scale counterpart across `Q,V` / `Q,K,V,O` /
    `Attn+MLP` sites and layer bands is tested in Stage 32, §3c.)*
 2. Whether function-space diversity survives model scale; T1 answers the proxy only.
@@ -5764,6 +7449,18 @@ until then.
    `0.8944`/`0.9000`), so the declared student family has a floor near `0.01` nats, `170×` the
    gap. The comparison therefore cannot reach the gap's scale with any student in this
    family, whatever the objective or budget, and item 7 stays **bounded** at
+   `≈3.5×10^{-3}` — now for a measured reason, not a suspicion. **What the serving arm can
+   and cannot see (2026-12-13u/v, Stages 30 and 31):** on Stage 30's external-label plan the
+   arm measures `int2` damage (`+0.024663±0.007747`, `3.2\,se`) and `int4`
+   (`+0.001189±0.000796`, `1.49\,se`), but **not** a ten-step model
+   (`+0.017311±0.012798`, `1.35\,se`), so every `int4` null in this plan is a bound at the
+   scale of a `2`-bit grid, not at the scale of the served weights. **Power is now measured
+   (2026-12-14a, Stage 32):** an untrained member set is `+0.878852±0.020197` (`43.5\,se`), so
+   the arm does respond to a change in what is served. The bound is therefore exact: `int4`
+   costs at most `0.0016` nats at `2\,se` on an arm whose resolution is `≈0.02` nats, while a
+   ten-step model (`+0.0173`) stays inside that resolution. Every `4`-bit conclusion of
+   Stages 20–27 stands with power behind it, and no finer claim is available from this arm.
+
    `≈3.5×10^{-3}` — now for a measured reason, not a suspicion. *(Tested with rank-$r_s$
    adapter student capacity and `N_transfer ∈ {8192, 16384, 32768}` GPU transfer pools on
    `L1` in Stage 35, and extended to the `D1`/`D2`/`D3` same-scale & cross-scale

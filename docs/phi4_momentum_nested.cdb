@@ -649,14 +649,14 @@ conv_fixture = {
     "plancherel_convention": "hat f(xi) = int exp(-2*pi*i*x*xi) f(x) dx",
     "pairs": [],
 }
-for alpha, beta in conv_pairs:
-    closed = psi_3d(alpha, beta)
-    direct = psi_norm(alpha, beta)
-    plancherel_norm = psi_plancherel(alpha, beta)
-    check("continuous-convolution-direct-%d%d%d-%d%d%d" % (alpha+beta),
+for alpha_pair, beta_pair in conv_pairs:
+    closed = psi_3d(alpha_pair, beta_pair)
+    direct = psi_norm(alpha_pair, beta_pair)
+    plancherel_norm = psi_plancherel(alpha_pair, beta_pair)
+    check("continuous-convolution-direct-%d%d%d-%d%d%d" % (alpha_pair+beta_pair),
           direct-plancherel_norm)
     entry = {
-        "alpha": list(alpha), "beta": list(beta),
+        "alpha": list(alpha_pair), "beta": list(beta_pair),
         "closed_form": sstr(closed),
         "plancherel": sstr(direct),
         "plancherel_float": float(direct),

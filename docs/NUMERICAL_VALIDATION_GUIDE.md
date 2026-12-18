@@ -1375,6 +1375,27 @@ second quantization is exactly `qed_free_photon`.
   monotone decrease in $m$; $E(m{=}14) < \delta E^{(2)} - 0.1$ and
   $> -2.01$.
 
+### 5.9a QED live exact certificate — `qed_live_certificate.rs`
+
+Deterministic exact export for the QED Lean live certificate
+(`BookProof/Qed/ChapterQedLiveCert.lean`), using dyadic rationals and exact
+decimal output, with no trusted `f64`:
+
+- **`qed_free_photon_energy_interval_is_exact_and_deterministic`** — exports the
+  free-photon energy interval for `p_k = (k+1)/2`: `ω₀ = 1/2`, `ω₁ = 1`,
+  `ω₂ = 3/2`, interval `[1/2, 3/2]`. Writes
+  `docs/fixtures/qed_photon_energy_v1.json` (SHA-256
+  `68bede68a4488379b5cdcf565503d090270a72f4fb63d7073a1bd0dfc046873f`).
+  *Asserts*: exact dyadic mantissas/exponents, ordering, deterministic
+  one-line output. This is a finite energy interval, not a physical photon gap.
+- **`qed_live_cell_is_abelian_and_closes_the_exact_seam`** — the abelian
+  `g = 0` two-mode Weyl-gauge cell `H = ½p₀² + ½p₁² + ½(A₀ − A₁)²` on
+  `n₀ + n₁ ≤ 2`, `m = 3`, is Hermitian and its exact seam bounds close
+  `0 ≤ eps < mu ≤ dmin − rmax`.
+- **`qed_live_cell_export_is_deterministic_and_printed`** — deterministic export
+  to `docs/fixtures/qed_live_cert_g0n2.json` (SHA-256
+  `7209c3c3e72fff77a4970076cba91900f1aaac4b548aa9396aaba8ed901f25cc`).
+
 ### 5.10 Special relativity & nuclear — `sr_nuclear_validation.rs`
 
 - **`sr_mass_energy_anchors`** — computes: PDG rest energies $m_e c^2 =

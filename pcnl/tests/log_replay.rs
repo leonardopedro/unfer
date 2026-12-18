@@ -2029,3 +2029,1411 @@ fn stage_29_frozen_map_verdicts_replay() {
         close(name, "frozen loss", loss[i], loss_mean);
     }
 }
+
+#[test]
+fn stage_30_external_label_verdicts_replay() {
+    // Stage 30 fixes the label by the row's true class, so no served cell draws its own
+    // label. G30a is the power gate, G30b the ladder, G30c the int4 question; the void
+    // clause voids the last two when the power gate fails. The recorded reading is that
+    // G30a FAILS at exactly zero: every judge scores every candidate, so the item set is
+    // closed under a swap of the member index and the paired order does not line the
+    // matched items up. `int2` damage IS visible on this arm.
+    let name = "preference_external.ndjson";
+    let all = rows(name);
+    let cells: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_EXTERNAL_ROW")
+        .cloned()
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_EXTERNAL_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    assert_eq!(cells.len(), 15, "{name}: three families and five cells");
+    let read = |key: &str| -> Vec<f64> {
+        v.get(key)
+            .and_then(Value::as_array)
+            .expect("array")
+            .iter()
+            .map(|x| x.as_f64().expect("number"))
+            .collect()
+    };
+    let loss = read("mean_external_loss");
+    let diff = read("paired_loss_diff");
+    let se = read("paired_loss_se");
+    assert_eq!(loss.len(), 5, "{name}: five cells");
+    assert_eq!(diff[0], 0.0, "{name}: the reference difference is zero");
+    // The swap cannot be detected: the difference is zero to round-off.
+    assert!(diff[4].abs() < 1e-12, "{name}: swap diff {}", diff[4]);
+    assert_eq!(
+        boolean(&v, "g30a"),
+        diff[4] > 0.0 && diff[4] > 2.0 * se[4],
+        "{name}: g30a is the stage rule"
+    );
+    assert!(!boolean(&v, "g30a"), "{name}: the recorded power gate fails");
+    assert!(boolean(&v, "g30b_void"), "{name}: g30b is void");
+    assert!(boolean(&v, "g30c_void"), "{name}: g30c is void");
+    assert!(!boolean(&v, "g30b"), "{name}: a void gate is unscored");
+    assert!(!boolean(&v, "g30c"), "{name}: a void gate is unscored");
+    // The quantization damage IS seen on this arm, unlike the split-row plan.
+    assert!(diff[3] > 2.0 * se[3], "{name}: int2 is visible at 2 se");
+    assert!(diff[2].abs() < 2.0 * se[2], "{name}: int4 stays inside 2 se");
+    // Every row is aligned, and the per-family rows agree with the verdict.
+    for r in &cells {
+        assert!(boolean(r, "aligned"), "{name}: aligned item sets");
+        assert_eq!(num(r, "scored_items"), 360.0, "{name}: 360 items per family");
+    }
+    for (i, label) in ["fp32", "int8", "int4", "int2", "swap"].iter().enumerate() {
+        let sub: Vec<&Value> = cells
+            .iter()
+            .filter(|r| r.get("cell").and_then(Value::as_str) == Some(*label))
+            .collect();
+        assert_eq!(sub.len(), 3, "{name}: three families for {label}");
+        let loss_mean = sub.iter().map(|r| num(r, "mean_external_loss")).sum::<f64>() / 3.0;
+        close(name, "external loss", loss[i], loss_mean);
+    }
+}
+
+#[test]
+fn stage_31_served_set_verdicts_replay() {
+    // Stage 31 keeps Stage 30's external label and adds a power control that changes the
+    // served SET (`weak`: the same seeds, ten Adam steps) instead of permuting it. The
+    // recorded reading is that G31a FAILS at 1.35 se: a ten-step model is not detectable on
+    // this arm, while 2-bit quantization is. `swap` is exactly zero and carries no gate.
+    let name = "preference_served_set.ndjson";
+    let all = rows(name);
+    let cells: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_SERVED_SET_ROW")
+        .cloned()
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_SERVED_SET_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    assert_eq!(cells.len(), 18, "{name}: three families and six cells");
+    let read = |key: &str| -> Vec<f64> {
+        v.get(key)
+            .and_then(Value::as_array)
+            .expect("array")
+            .iter()
+            .map(|x| x.as_f64().expect("number"))
+            .collect()
+    };
+    let loss = read("mean_weak_loss");
+    let diff = read("paired_loss_diff");
+    let se = read("paired_loss_se");
+    assert_eq!(loss.len(), 6, "{name}: six cells");
+    assert_eq!(diff[0], 0.0, "{name}: the reference difference is zero");
+    assert_eq!(num(&v, "swapped_items"), 1080.0, "{name}: 1080 paired items");
+    // The swap is zero by construction and is not a gate.
+    assert!(diff[5].abs() < 1e-12, "{name}: swap diff {}", diff[5]);
+    // G31a is the stage rule on the weak cell, and it fails below 2 se.
+    assert_eq!(
+        boolean(&v, "g31a"),
+        diff[4] > 0.0 && diff[4] > 2.0 * se[4],
+        "{name}: g31a is the stage rule"
+    );
+    assert!(!boolean(&v, "g31a"), "{name}: the recorded power gate fails");
+    assert!(
+        diff[4] > 0.0 && diff[4] < 2.0 * se[4],
+        "{name}: weak is positive but under 2 se"
+    );
+    assert!(boolean(&v, "g31b_void"), "{name}: g31b is void");
+    assert!(boolean(&v, "g31c_void"), "{name}: g31c is void");
+    assert!(!boolean(&v, "g31b"), "{name}: a void gate is unscored");
+    assert!(!boolean(&v, "g31c"), "{name}: a void gate is unscored");
+    // The arm does see 2-bit damage on this plan; that reading stands.
+    assert!(diff[3] > 2.0 * se[3], "{name}: int2 is visible at 2 se");
+    for r in &cells {
+        assert!(boolean(r, "aligned"), "{name}: aligned item sets");
+        assert_eq!(num(r, "scored_items"), 360.0, "{name}: 360 items per family");
+        let is_weak = boolean(r, "weak");
+        assert_eq!(
+            num(r, "weak_steps") == 10.0,
+            is_weak,
+            "{name}: only the weak cell carries the budget"
+        );
+    }
+    for (i, label) in ["fp32", "int8", "int4", "int2", "weak", "swap"]
+        .iter()
+        .enumerate()
+    {
+        let sub: Vec<&Value> = cells
+            .iter()
+            .filter(|r| r.get("cell").and_then(Value::as_str) == Some(*label))
+            .collect();
+        assert_eq!(sub.len(), 3, "{name}: three families for {label}");
+        let loss_mean = sub.iter().map(|r| num(r, "mean_weak_loss")).sum::<f64>() / 3.0;
+        close(name, "weak loss", loss[i], loss_mean);
+    }
+}
+
+#[test]
+fn stage_32_anchor_verdicts_replay() {
+    // Stage 32 measured the arm's power with one control far from the trained vector: an
+    // untrained member set. The recorded verdict is that the arm responds (43.5 se) and that
+    // int4 stays under the rule, so every earlier int4 null is bounded, not untested.
+    let name = "preference_anchor.ndjson";
+    let all = rows(name);
+    let cells: Vec<Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_ANCHOR_ROW")
+        .cloned()
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "PREF_ANCHOR_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    assert_eq!(cells.len(), 6, "{name}: three families, two cells");
+    let read = |key: &str| -> Vec<f64> {
+        v.get(key)
+            .and_then(Value::as_array)
+            .expect("array")
+            .iter()
+            .map(|x| x.as_f64().expect("number"))
+            .collect()
+    };
+    let loss = read("mean_anchor_loss");
+    let diff = read("paired_loss_diff");
+    let se = read("paired_loss_se");
+    assert_eq!(loss.len(), 7, "{name}: seven cells recorded");
+    assert_eq!(num(&v, "scored_items"), 1080.0, "{name}: 1080 paired items");
+    assert!(!boolean(&v, "void"), "{name}: the premise held");
+    // G32a is the stage rule on the anchor cell, and it passes.
+    assert_eq!(
+        boolean(&v, "g32a"),
+        diff[6] > 0.0 && diff[6] > 2.0 * se[6],
+        "{name}: g32a is the stage rule"
+    );
+    assert!(boolean(&v, "g32a"), "{name}: the power gate passes");
+    assert!(diff[6] > 40.0 * se[6], "{name}: the anchor is far outside noise");
+    // The ladder and the serving null are scored, because the premise held.
+    assert!(boolean(&v, "g32b"), "{name}: the ladder holds");
+    assert!(boolean(&v, "g32c"), "{name}: int4 stays under the rule");
+    assert!(!boolean(&v, "g32b_void"), "{name}: g32b is scored");
+    assert!(!boolean(&v, "g32c_void"), "{name}: g32c is scored");
+    assert!(diff[1] <= diff[2] && diff[2] <= diff[3], "{name}: int8 <= int4 <= int2");
+    assert!(diff[4] <= diff[6], "{name}: weak <= random");
+    assert!(diff[2] < 2.0 * se[2], "{name}: int4 is inside 2 se");
+    for r in &cells {
+        assert!(boolean(r, "aligned"), "{name}: aligned item sets");
+        assert_eq!(num(r, "scored_items"), 360.0, "{name}: 360 items per family");
+        let anchor = boolean(r, "anchor");
+        assert_eq!(
+            num(r, "anchor_steps") == 0.0,
+            anchor,
+            "{name}: only the anchor carries zero steps"
+        );
+    }
+    // Each family sees the anchor rise, and the means agree with the verdict row.
+    for (i, label) in ["fp32", "random"].iter().enumerate() {
+        let sub: Vec<&Value> = cells
+            .iter()
+            .filter(|r| r.get("cell").and_then(Value::as_str) == Some(*label))
+            .collect();
+        assert_eq!(sub.len(), 3, "{name}: three families for {label}");
+        let m = sub.iter().map(|r| num(r, "mean_anchor_loss")).sum::<f64>() / 3.0;
+        close(name, "anchor loss", loss[if i == 0 { 0 } else { 6 }], m);
+    }
+    for f in [101.0, 202.0, 303.0] {
+        let get = |cell: &str| -> f64 {
+            cells
+                .iter()
+                .find(|r| {
+                    num(r, "family") == f
+                        && r.get("cell").and_then(Value::as_str) == Some(cell)
+                })
+                .map(|r| num(r, "mean_anchor_loss"))
+                .expect("cell row")
+        };
+        assert!(
+            get("random") > get("fp32"),
+            "{name}: family {f} does not see the anchor"
+        );
+    }
+}
+
+#[test]
+fn stage_33_site_width_is_void() {
+    // Stage 33 declared a void clause for a base with no fit headroom. The 12-step base
+    // classifies every fit row at all three widths, so the stage is void and unscored.
+    let name = "stage33_site_width.ndjson";
+    let all = rows(name);
+    let cells: Vec<&Value> = all.iter().filter(|r| kind(r) == "SITE_ROW").collect();
+    let verdicts: Vec<&Value> = all.iter().filter(|r| kind(r) == "SITE_VERDICT").collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    assert_eq!(cells.len(), 27, "{name}: three widths x three sites x three families");
+    let v = verdicts[0].clone();
+    assert_eq!(num(&v, "stage"), 33.0, "{name}: stage 33");
+    assert_eq!(num(&v, "base_steps"), 12.0, "{name}: the Stage 0 base");
+    assert!(boolean(&v, "all_void"), "{name}: the void clause fired at every width");
+    for w in [32.0, 64.0, 128.0] {
+        let sub: Vec<&&Value> = cells.iter().filter(|r| num(r, "width") == w).collect();
+        assert_eq!(sub.len(), 9, "{name}: nine cells at h={w}");
+        for r in &sub {
+            assert_eq!(
+                num(r, "base_fit_acc"),
+                1.0,
+                "{name}: h={w} base has no headroom"
+            );
+        }
+        // The readout arm's three members depend on the base, not on the seed.
+        for r in cells.iter().filter(|r| {
+            num(r, "width") == w && r.get("site").and_then(Value::as_str) == Some("readout")
+        }) {
+            assert_eq!(
+                num(r, "pairwise_tv"),
+                0.0,
+                "{name}: h={w} readout members are identical"
+            );
+        }
+        // The verdict row marks this width void and void at every gate.
+        let void_at = v
+            .get("void")
+            .and_then(Value::as_array)
+            .expect("void array")
+            .iter()
+            .find(|e| num(e, "width") == w)
+            .expect("width entry");
+        assert!(boolean(void_at, "void"), "{name}: h={w} is void");
+        for key in ["a", "b", "c"] {
+            let gate = v
+                .get(key)
+                .and_then(Value::as_array)
+                .expect("gate array")
+                .iter()
+                .find(|e| num(e, "width") == w)
+                .expect("gate entry");
+            assert_eq!(
+                gate.get("verdict").and_then(Value::as_str),
+                Some("VOID"),
+                "{name}: h={w} {key} is void"
+            );
+        }
+    }
+}
+
+#[test]
+fn stage_34_site_weak_verdicts_replay() {
+    // Stage 34 ran Stage 33's three gates on the 2-step base, where the base does leave
+    // headroom. The first-layer site passes at every width; the readout site does not
+    // substitute at 32 or 64; the site1 arm keeps its diversity everywhere.
+    let name = "stage34_site_weak.ndjson";
+    let all = rows(name);
+    let cells: Vec<&Value> = all.iter().filter(|r| kind(r) == "SITE_WEAK_ROW").collect();
+    let verdicts: Vec<&Value> = all.iter().filter(|r| kind(r) == "SITE_WEAK_VERDICT").collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    assert_eq!(cells.len(), 27, "{name}: three widths x three sites x three families");
+    let v = verdicts[0].clone();
+    assert_eq!(num(&v, "stage"), 34.0, "{name}: stage 34");
+    assert_eq!(num(&v, "base_steps"), 2.0, "{name}: the weak base");
+    assert!(!boolean(&v, "all_void"), "{name}: at least one width is scored");
+    let tol = num(&v, "tol");
+    let gate = |key: &str, w: f64| -> Value {
+        v.get(key)
+            .and_then(Value::as_array)
+            .expect("gate array")
+            .iter()
+            .find(|e| num(e, "width") == w)
+            .expect("gate entry")
+            .clone()
+    };
+    let nll_at = |w: f64, site: &str, f: f64| -> f64 {
+        cells
+            .iter()
+            .find(|r| {
+                num(r, "width") == w
+                    && r.get("site").and_then(Value::as_str) == Some(site)
+                    && num(r, "family") == f
+            })
+            .map(|r| num(r, "ens_nll"))
+            .expect("cell row")
+    };
+    for w in [32.0, 64.0, 128.0] {
+        let sub: Vec<&&Value> = cells.iter().filter(|r| num(r, "width") == w).collect();
+        assert_eq!(sub.len(), 9, "{name}: nine cells at h={w}");
+        for r in &sub {
+            assert!(
+                num(r, "base_fit_acc") < 1.0,
+                "{name}: h={w} base must leave headroom to be scored"
+            );
+        }
+        let da: Vec<f64> = [101.0, 202.0, 303.0]
+            .iter()
+            .map(|&f| nll_at(w, "site1", f) - nll_at(w, "full", f))
+            .collect();
+        let db: Vec<f64> = [101.0, 202.0, 303.0]
+            .iter()
+            .map(|&f| nll_at(w, "readout", f) - nll_at(w, "full", f))
+            .collect();
+        let (ma, sa) = mean_se(&da);
+        let (mb, sb) = mean_se(&db);
+        let ga = gate("a", w);
+        let gb = gate("b", w);
+        close(name, &format!("h={w} site1-full"), num(&ga, "diff"), ma);
+        close(name, &format!("h={w} readout-full"), num(&gb, "diff"), mb);
+        assert!(
+            (num(&ga, "se") - sa).abs() <= 1e-9,
+            "{name}: h={w} site1 se"
+        );
+        assert!(
+            (num(&gb, "se") - sb).abs() <= 1e-9,
+            "{name}: h={w} readout se"
+        );
+        // Both capacity gates are the predeclared tolerance, and the verdict follows it.
+        for (g, d) in [(&ga, ma), (&gb, mb)] {
+            let want = if d <= tol { "PASS" } else { "FAIL" };
+            assert_eq!(
+                g.get("verdict").and_then(Value::as_str),
+                Some(want),
+                "{name}: h={w} verdict does not follow the tolerance"
+            );
+        }
+        assert_eq!(
+            ga.get("verdict").and_then(Value::as_str),
+            Some("PASS"),
+            "{name}: the first-layer site is enough at h={w}"
+        );
+        // G34c: the site1 TV must be at least the full-fit TV in every family.
+        let tv = |site: &str, f: f64| -> f64 {
+            cells
+                .iter()
+                .find(|r| {
+                    num(r, "width") == w
+                        && r.get("site").and_then(Value::as_str) == Some(site)
+                        && num(r, "family") == f
+                })
+                .map(|r| num(r, "pairwise_tv"))
+                .expect("cell row")
+        };
+        let pairs = gate("c", w);
+        let recorded = pairs.get("pairs").and_then(Value::as_array).expect("pairs");
+        for (i, &f) in [101.0, 202.0, 303.0].iter().enumerate() {
+            let pair = recorded[i].as_array().expect("pair");
+            close(name, "site1 TV", pair[0].as_f64().expect("f64"), tv("site1", f));
+            close(name, "full TV", pair[1].as_f64().expect("f64"), tv("full", f));
+            assert!(tv("site1", f) >= tv("full", f), "{name}: h={w} family {f} TV");
+        }
+        assert_eq!(
+            pairs.get("verdict").and_then(Value::as_str),
+            Some("PASS"),
+            "{name}: diversity holds at h={w}"
+        );
+    }
+    // The recorded readout results: it substitutes only at 128.
+    let rb: Vec<String> = [32.0, 64.0, 128.0]
+        .iter()
+        .map(|&w| {
+            gate("b", w)
+                .get("verdict")
+                .and_then(Value::as_str)
+                .expect("verdict")
+                .to_string()
+        })
+        .collect();
+    assert_eq!(rb, vec!["FAIL", "FAIL", "PASS"], "{name}: readout-site verdicts");
+}
+
+#[test]
+fn stage_35_site_strong_is_void() {
+    // Stage 35 ran the same three gates at h = 192/256 on the deployed 300-step base over
+    // all 240 fit rows. The declared void clause fired at both widths, so the log must hold
+    // one base-only row per width and no scored cell.
+    let name = "stage35_site_strong.ndjson";
+    let all = rows(name);
+    let base: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_STRONG_BASE_ROW")
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_STRONG_VERDICT")
+        .collect();
+    assert!(all.iter().all(|r| kind(r) != "SITE_STRONG_ROW"), "{name}: no scored cell in a void stage");
+    assert_eq!(base.len(), 2, "{name}: one base row per width");
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    let v = verdicts[0].clone();
+    assert_eq!(num(&v, "stage"), 35.0, "{name}: stage 35");
+    assert_eq!(num(&v, "base_steps"), 300.0, "{name}: the deployed base");
+    assert_eq!(num(&v, "base_rows"), 240.0, "{name}: the base trains on every fit row");
+    assert!(boolean(&v, "all_void"), "{name}: both declared widths are void");
+    for w in [192.0, 256.0] {
+        let row = base
+            .iter()
+            .find(|r| num(r, "width") == w)
+            .unwrap_or_else(|| panic!("{name}: base row at h={w}"));
+        assert_eq!(num(row, "base_steps"), 300.0, "{name}: h={w} base budget");
+        assert!(
+            num(row, "base_fit_acc") >= 1.0,
+            "{name}: h={w} void requires the base to fit every row"
+        );
+        for key in ["a", "b", "c"] {
+            let g = v
+                .get(key)
+                .and_then(Value::as_array)
+                .expect("gate array")
+                .iter()
+                .find(|e| num(e, "width") == w)
+                .expect("gate entry")
+                .clone();
+            assert_eq!(
+                g.get("verdict").and_then(Value::as_str),
+                Some("VOID"),
+                "{name}: h={w} {key} must be void"
+            );
+        }
+    }
+}
+
+#[test]
+fn stage_36_site_half_base_verdicts_replay() {
+    // Stage 36 kept the deployed 300-step budget but gave the base only 120 of the 240 rows,
+    // so the base leaves headroom. Every gate passes at h = 192/256 and both differences are
+    // negative: the first-layer site and a refit readout both beat the full-fit arm.
+    let name = "stage36_site_half_base.ndjson";
+    let all = rows(name);
+    let cells: Vec<&Value> = all.iter().filter(|r| kind(r) == "SITE_HALF_ROW").collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_HALF_VERDICT")
+        .collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    assert_eq!(cells.len(), 18, "{name}: two widths x three sites x three families");
+    let v = verdicts[0].clone();
+    assert_eq!(num(&v, "stage"), 36.0, "{name}: stage 36");
+    assert_eq!(num(&v, "base_steps"), 300.0, "{name}: the deployed base budget");
+    assert_eq!(num(&v, "base_rows"), 120.0, "{name}: the base sees a stratified half");
+    assert_eq!(num(&v, "fit_rows"), 240.0, "{name}: the members fit every train row");
+    assert!(!boolean(&v, "all_void"), "{name}: both widths are scored");
+    let tol = num(&v, "tol");
+    let gate = |key: &str, w: f64| -> Value {
+        v.get(key)
+            .and_then(Value::as_array)
+            .expect("gate array")
+            .iter()
+            .find(|e| num(e, "width") == w)
+            .expect("gate entry")
+            .clone()
+    };
+    let cell = |w: f64, site: &str, f: f64| -> &Value {
+        cells
+            .iter()
+            .find(|r| {
+                num(r, "width") == w
+                    && r.get("site").and_then(Value::as_str) == Some(site)
+                    && num(r, "family") == f
+            })
+            .copied()
+            .unwrap_or_else(|| panic!("{name}: cell h={w} {site} f={f}"))
+    };
+    for w in [192.0, 256.0] {
+        let sub: Vec<&&Value> = cells.iter().filter(|r| num(r, "width") == w).collect();
+        assert_eq!(sub.len(), 9, "{name}: nine cells at h={w}");
+        for r in &sub {
+            assert!(
+                num(r, "base_fit_acc") < 1.0,
+                "{name}: h={w} the base must leave headroom"
+            );
+            assert_eq!(num(r, "base_rows"), 120.0, "{name}: h={w} base rows");
+            assert_eq!(num(r, "fit_rows"), 240.0, "{name}: h={w} fit rows");
+        }
+        let (ma, sa) = mean_se(
+            &[101.0, 202.0, 303.0]
+                .iter()
+                .map(|&f| num(cell(w, "site1", f), "ens_nll") - num(cell(w, "full", f), "ens_nll"))
+                .collect::<Vec<f64>>(),
+        );
+        let (mb, sb) = mean_se(
+            &[101.0, 202.0, 303.0]
+                .iter()
+                .map(|&f| num(cell(w, "readout", f), "ens_nll") - num(cell(w, "full", f), "ens_nll"))
+                .collect::<Vec<f64>>(),
+        );
+        let ga = gate("a", w);
+        let gb = gate("b", w);
+        close(name, &format!("h={w} site1-full"), num(&ga, "diff"), ma);
+        close(name, &format!("h={w} readout-full"), num(&gb, "diff"), mb);
+        assert!((num(&ga, "se") - sa).abs() <= 1e-9, "{name}: h={w} site1 se");
+        assert!((num(&gb, "se") - sb).abs() <= 1e-9, "{name}: h={w} readout se");
+        for (g, d) in [(&ga, ma), (&gb, mb)] {
+            let want = if d <= tol { "PASS" } else { "FAIL" };
+            assert_eq!(
+                g.get("verdict").and_then(Value::as_str),
+                Some(want),
+                "{name}: h={w} verdict does not follow the tolerance"
+            );
+            // The measured direction: both cheap sites beat the full-fit arm here.
+            assert!(d < 0.0, "{name}: h={w} the cheap site must beat full-fit");
+        }
+        let pairs = gate("c", w);
+        let recorded = pairs.get("pairs").and_then(Value::as_array).expect("pairs");
+        for (i, &f) in [101.0, 202.0, 303.0].iter().enumerate() {
+            let pair = recorded[i].as_array().expect("pair");
+            close(
+                name,
+                "site1 TV",
+                pair[0].as_f64().expect("f64"),
+                num(cell(w, "site1", f), "pairwise_tv"),
+            );
+            close(
+                name,
+                "full TV",
+                pair[1].as_f64().expect("f64"),
+                num(cell(w, "full", f), "pairwise_tv"),
+            );
+            assert!(
+                num(cell(w, "site1", f), "pairwise_tv") >= num(cell(w, "full", f), "pairwise_tv"),
+                "{name}: h={w} family {f} TV"
+            );
+        }
+        assert_eq!(
+            pairs.get("verdict").and_then(Value::as_str),
+            Some("PASS"),
+            "{name}: diversity holds at h={w}"
+        );
+    }
+}
+
+/// The shared body of Stages 37 and 38: both run Stage 36's arm, so the checks are the
+/// same — headroom present, both differences recomputed from the family rows, both
+/// negative, and the diversity pairs read back. Returns the recomputed differences per
+/// width, in ascending width order.
+fn check_half_base_arm(name: &str, stage: f64, widths: &[f64]) -> Vec<(f64, f64, f64)> {
+    let (row_kind, base_kind, verdict_kind) = match stage {
+        37.0 => ("SITE_CROSS_ROW", "SITE_CROSS_BASE_ROW", "SITE_CROSS_VERDICT"),
+        38.0 => ("SITE_WIDE_ROW", "SITE_WIDE_BASE_ROW", "SITE_WIDE_VERDICT"),
+        39.0 => ("SITE_LEFT_ROW", "SITE_LEFT_BASE_ROW", "SITE_LEFT_VERDICT"),
+        40.0 => ("SITE_PLATEAU_ROW", "SITE_PLATEAU_BASE_ROW", "SITE_PLATEAU_VERDICT"),
+        41.0 => ("SITE_AGNEWS_ROW", "SITE_AGNEWS_BASE_ROW", "SITE_AGNEWS_VERDICT"),
+        42.0 => ("SITE_LOW_ROW", "SITE_LOW_BASE_ROW", "SITE_LOW_VERDICT"),
+        43.0 => ("SITE_FLOOR_ROW", "SITE_FLOOR_BASE_ROW", "SITE_FLOOR_VERDICT"),
+        other => panic!("{name}: no arm declared for stage {other}"),
+    };
+    let all = rows(name);
+    let cells: Vec<&Value> = all.iter().filter(|r| kind(r) == row_kind).collect();
+    let verdicts: Vec<&Value> = all.iter().filter(|r| kind(r) == verdict_kind).collect();
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
+    assert_eq!(
+        cells.len(),
+        9 * widths.len(),
+        "{name}: nine cells per width"
+    );
+    let v = verdicts[0].clone();
+    assert_eq!(num(&v, "stage"), stage, "{name}: stage number");
+    assert_eq!(num(&v, "base_steps"), 300.0, "{name}: the deployed base budget");
+    assert_eq!(num(&v, "base_rows"), 120.0, "{name}: the base sees a stratified half");
+    assert_eq!(num(&v, "fit_rows"), 240.0, "{name}: the members fit every train row");
+    assert!(!boolean(&v, "all_void"), "{name}: every width is scored");
+    let tol = num(&v, "tol");
+    let cell = |w: f64, site: &str, f: f64| -> &Value {
+        cells
+            .iter()
+            .find(|r| {
+                num(r, "width") == w
+                    && r.get("site").and_then(Value::as_str) == Some(site)
+                    && num(r, "family") == f
+            })
+            .copied()
+            .unwrap_or_else(|| panic!("{name}: cell h={w} {site} f={f}"))
+    };
+    let gate = |key: &str, w: f64| -> Value {
+        v.get(key)
+            .and_then(Value::as_array)
+            .expect("gate array")
+            .iter()
+            .find(|e| num(e, "width") == w)
+            .expect("gate entry")
+            .clone()
+    };
+    let mut out = Vec::new();
+    for &w in widths {
+        let sub: Vec<&&Value> = cells.iter().filter(|r| num(r, "width") == w).collect();
+        assert_eq!(sub.len(), 9, "{name}: nine cells at h={w}");
+        for r in &sub {
+            assert!(
+                num(r, "base_fit_acc") < 1.0,
+                "{name}: h={w} the base must leave headroom to be scored"
+            );
+            assert_eq!(num(r, "base_rows"), 120.0, "{name}: h={w} base rows");
+            assert_eq!(num(r, "fit_rows"), 240.0, "{name}: h={w} fit rows");
+        }
+        let (ma, sa) = mean_se(
+            &[101.0, 202.0, 303.0]
+                .iter()
+                .map(|&f| num(cell(w, "site1", f), "ens_nll") - num(cell(w, "full", f), "ens_nll"))
+                .collect::<Vec<f64>>(),
+        );
+        let (mb, sb) = mean_se(
+            &[101.0, 202.0, 303.0]
+                .iter()
+                .map(|&f| num(cell(w, "readout", f), "ens_nll") - num(cell(w, "full", f), "ens_nll"))
+                .collect::<Vec<f64>>(),
+        );
+        let ga = gate("a", w);
+        let gb = gate("b", w);
+        close(name, &format!("h={w} site1-full"), num(&ga, "diff"), ma);
+        close(name, &format!("h={w} readout-full"), num(&gb, "diff"), mb);
+        assert!((num(&ga, "se") - sa).abs() <= 1e-9, "{name}: h={w} site1 se");
+        assert!((num(&gb, "se") - sb).abs() <= 1e-9, "{name}: h={w} readout se");
+        for (g, d) in [(&ga, ma), (&gb, mb)] {
+            let want = if d <= tol { "PASS" } else { "FAIL" };
+            assert_eq!(
+                g.get("verdict").and_then(Value::as_str),
+                Some(want),
+                "{name}: h={w} verdict does not follow the tolerance"
+            );
+            assert!(d < 0.0, "{name}: h={w} the cheap site must beat full-fit");
+        }
+        let pairs = gate("c", w);
+        let recorded = pairs.get("pairs").and_then(Value::as_array).expect("pairs");
+        for (i, &f) in [101.0, 202.0, 303.0].iter().enumerate() {
+            let pair = recorded[i].as_array().expect("pair");
+            close(
+                name,
+                "site1 TV",
+                pair[0].as_f64().expect("f64"),
+                num(cell(w, "site1", f), "pairwise_tv"),
+            );
+            close(
+                name,
+                "full TV",
+                pair[1].as_f64().expect("f64"),
+                num(cell(w, "full", f), "pairwise_tv"),
+            );
+            assert!(
+                num(cell(w, "site1", f), "pairwise_tv") >= num(cell(w, "full", f), "pairwise_tv"),
+                "{name}: h={w} family {f} TV"
+            );
+        }
+        assert_eq!(
+            pairs.get("verdict").and_then(Value::as_str),
+            Some("PASS"),
+            "{name}: diversity holds at h={w}"
+        );
+        out.push((w, ma, mb));
+    }
+    // The base rows written for a void width must be absent when every width is scored.
+    assert!(
+        all.iter().all(|r| kind(r) != base_kind),
+        "{name}: a scored stage writes no base-only row"
+    );
+    out
+}
+
+#[test]
+fn stage_37_site_crossing_verdicts_replay() {
+    // Stage 37 adds the single width between 128 and 192 on Stage 36's arm. The deficit is
+    // already negative at 160, so the readout crossing lies below it on this arm.
+    let got = check_half_base_arm("stage37_site_crossing.ndjson", 37.0, &[160.0]);
+    let (_, ma, mb) = got[0];
+    assert!(mb < 0.0 && ma < 0.0, "stage 37: both differences negative at 160");
+}
+
+#[test]
+fn stage_39_site_cross_left_verdicts_replay() {
+    // Stage 39 is the crossing's left end. Both differences must be negative and smaller in
+    // magnitude than Stage 37's cell at 160 — that is what puts the crossing below 128.
+    let got = check_half_base_arm("stage39_site_cross_left.ndjson", 39.0, &[128.0]);
+    let (_, ma, mb) = got[0];
+    let other = check_half_base_arm("stage37_site_crossing.ndjson", 37.0, &[160.0]);
+    let (_, ma160, mb160) = other[0];
+    assert!(ma < 0.0 && mb < 0.0, "stage 39: both differences negative at 128");
+    assert!(
+        ma > ma160 && mb > mb160,
+        "stage 39: both deficits must be smaller in magnitude than at 160"
+    );
+}
+
+#[test]
+fn stage_42_site_low_verdicts_replay() {
+    // Stage 42 asked whether the advantage shrinks below 128. It does not: both deficits at
+    // 96 and 64 are larger in magnitude than the 128 cell, which is the non-monotone shape
+    // the stage found (deviation xxxviii).
+    let got = check_half_base_arm("stage42_site_low.ndjson", 42.0, &[64.0, 96.0]);
+    let other = check_half_base_arm("stage39_site_cross_left.ndjson", 39.0, &[128.0]);
+    let (_, ma128, mb128) = other[0];
+    for (w, ma, mb) in &got {
+        assert!(*ma < ma128 && *mb < mb128, "stage 42: h={w} larger than at 128");
+    }
+}
+
+#[test]
+fn stage_46_site_floor_reseed_verdicts_replay() {
+    // Stage 46 took 32/48 onto base seeds 3301 and 4401. Every readout cell is negative, so
+    // the crossing's lower bound is below 32 on every seed; the 32-against-48 slope holds on
+    // 4401 and fails on 3301, so that shape is base-specific like the dip and the turnover.
+    let name = "stage46_site_floor_reseed.ndjson";
+    let all = rows(name);
+    let cells: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_FLOOR_ROW")
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_FLOOR_VERDICT")
+        .collect();
+    assert_eq!(cells.len(), 36, "{name}: nine cells per width per seed");
+    assert_eq!(verdicts.len(), 2, "{name}: one verdict per base seed");
+    let mut seeds = Vec::new();
+    for v in &verdicts {
+        let seed = v["base_seed"].as_u64().expect("verdict seed");
+        seeds.push(seed);
+        assert_eq!(num(v, "stage"), 46.0, "{name}: stage number");
+        assert_eq!(num(v, "base_steps"), 300.0, "{name}: the deployed base budget");
+        assert_eq!(num(v, "base_rows"), 120.0, "{name}: the base sees a stratified half");
+        assert!(!boolean(v, "all_void"), "{name}: seed {seed} is scored");
+        let mean = |w: f64, site: &str| -> f64 {
+            let sub: Vec<&&Value> = cells
+                .iter()
+                .filter(|r| num(r, "width") == w && r["base_seed"].as_u64() == Some(seed))
+                .collect();
+            assert_eq!(sub.len(), 9, "{name}: seed {seed} h={w} nine cells");
+            let d: Vec<f64> = [101.0, 202.0, 303.0]
+                .iter()
+                .map(|&f| {
+                    let get = |s: &str| -> f64 {
+                        let r = sub
+                            .iter()
+                            .find(|r| {
+                                r.get("site").and_then(Value::as_str) == Some(s)
+                                    && num(r, "family") == f
+                            })
+                            .unwrap_or_else(|| panic!("{name}: seed {seed} h={w} {s} f={f}"));
+                        num(r, "ens_nll")
+                    };
+                    get(site) - get("full")
+                })
+                .collect();
+            d.iter().sum::<f64>() / 3.0
+        };
+        let r32 = mean(32.0, "readout");
+        let r48 = mean(48.0, "readout");
+        // The sign is common to the seeds: the readout beats the full-fit arm at both widths.
+        assert!(
+            r32 < 0.0 && r48 < 0.0,
+            "{name}: seed {seed} the cheap site wins at the bottom (32 {r32}, 48 {r48})"
+        );
+        // The slope between 32 and 48 is not: it narrows toward 32 on 4401 only.
+        let narrower_at_32 = r32.abs() < r48.abs();
+        match seed {
+            4401 => assert!(narrower_at_32, "{name}: seed 4401 must narrow at 32"),
+            3301 => assert!(
+                !narrower_at_32,
+                "{name}: seed 3301 widens at 32 (the failed clause, recorded as such)"
+            ),
+            other => panic!("{name}: undeclared seed {other}"),
+        }
+    }
+    seeds.sort_unstable();
+    assert_eq!(seeds, vec![3301, 4401], "{name}: the declared seeds");
+}
+
+#[test]
+fn stage_47_site_upper_reseed_verdicts_replay() {
+    // Stage 47 put 96/128 on a fourth base seed (5501, unused earlier). The readout is still
+    // better at 96 there, so only 4401 has the crossing below 96; the 128 dip holds, so it is
+    // seen on three of the four seeds.
+    let name = "stage47_site_upper_reseed.ndjson";
+    let all = rows(name);
+    let cells: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_UPPER_ROW")
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_UPPER_VERDICT")
+        .collect();
+    assert_eq!(cells.len(), 18, "{name}: nine cells per width");
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict");
+    let v = verdicts[0].clone();
+    assert_eq!(v["base_seed"].as_u64(), Some(5501), "{name}: the declared seed");
+    assert_eq!(num(&v, "stage"), 47.0, "{name}: stage number");
+    assert_eq!(num(&v, "base_steps"), 300.0, "{name}: the deployed base budget");
+    assert_eq!(num(&v, "base_rows"), 120.0, "{name}: the base sees a stratified half");
+    assert_eq!(num(&v, "fit_rows"), 240.0, "{name}: the members fit every train row");
+    assert!(!boolean(&v, "all_void"), "{name}: the seed is scored");
+    let mean = |w: f64, site: &str| -> f64 {
+        let sub: Vec<&&Value> = cells.iter().filter(|r| num(r, "width") == w).collect();
+        assert_eq!(sub.len(), 9, "{name}: h={w} nine cells");
+        let d: Vec<f64> = [101.0, 202.0, 303.0]
+            .iter()
+            .map(|&f| {
+                let get = |s: &str| -> f64 {
+                    let r = sub
+                        .iter()
+                        .find(|r| {
+                            r.get("site").and_then(Value::as_str) == Some(s)
+                                && num(r, "family") == f
+                        })
+                        .unwrap_or_else(|| panic!("{name}: h={w} {s} f={f}"));
+                    num(r, "ens_nll")
+                };
+                get(site) - get("full")
+            })
+            .collect();
+        d.iter().sum::<f64>() / 3.0
+    };
+    let r96 = mean(96.0, "readout");
+    let r128 = mean(128.0, "readout");
+    // Clause 1: the cheap site still wins at 96, so the crossing is below 96 here.
+    assert!(
+        r96 < 0.0,
+        "{name}: the readout beats the full-fit arm at 96 (got {r96})"
+    );
+    // Clause 2: the 128 dip holds, as on seeds 2201 and 3301.
+    assert!(
+        r128 < 0.0 && r128.abs() < r96.abs(),
+        "{name}: the edge narrows at 128 (96 {r96}, 128 {r128})"
+    );
+    for key in ["a", "b", "c"] {
+        let gate = v[key].as_array().expect("gate array");
+        assert_eq!(gate.len(), 2, "{name}: gate {key} at both widths");
+        for e in gate {
+            assert_eq!(
+                e.get("verdict").and_then(Value::as_str),
+                Some("PASS"),
+                "{name}: gate {key} at width {} passes",
+                num(e, "width")
+            );
+        }
+    }
+}
+
+#[test]
+fn stage_48_site_census_verdicts_replay() {
+    // Stage 48 reads the eleven deployed-arm logs and counts. It trains nothing, so this test
+    // re-derives the count from the census rows: 27 cells, 54 arm cells, and the only positive
+    // cells are seed 4401 at h = 96, both inside the 0.02 tolerance.
+    let name = "stage48_site_census.ndjson";
+    let all = rows(name);
+    let cells: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_CENSUS_ROW")
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_CENSUS_VERDICT")
+        .collect();
+    assert_eq!(cells.len(), 54, "{name}: 27 cells times two arms");
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict");
+    let v = verdicts[0].clone();
+    assert_eq!(num(&v, "stage"), 48.0, "{name}: stage number");
+    assert_eq!(num(&v, "logs"), 11.0, "{name}: the declared log list");
+    assert_eq!(num(&v, "cells"), 27.0, "{name}: scored cells");
+    assert_eq!(num(&v, "arm_cells"), 54.0, "{name}: scored arm cells");
+    let tol = num(&v, "tol");
+    assert!((tol - 0.02).abs() < TOL, "{name}: G1's tolerance");
+    assert!(v["dropped"].as_array().unwrap().is_empty(), "{name}: nothing dropped");
+
+    let positive: Vec<&Value> = cells
+        .iter()
+        .copied()
+        .filter(|r| num(r, "diff") > 0.0)
+        .collect();
+    assert_eq!(positive.len(), 2, "{name}: two positive arm cells");
+    let mut where_: Vec<(u64, u64, String)> = positive
+        .iter()
+        .map(|r| {
+            (
+                r["base_seed"].as_u64().expect("seed"),
+                num(r, "width") as u64,
+                r["site"].as_str().expect("site").to_string(),
+            )
+        })
+        .collect();
+    where_.sort();
+    assert_eq!(
+        where_,
+        vec![
+            (4401, 96, "readout".to_string()),
+            (4401, 96, "site1".to_string())
+        ],
+        "{name}: the flips are one seed at one width (G48a)"
+    );
+    for r in &positive {
+        assert!(
+            num(r, "diff") <= tol,
+            "{name}: the flip stays inside tolerance (G48b)"
+        );
+        assert!(!boolean(r, "void"), "{name}: the cell is scored");
+    }
+    let adapter = positive
+        .iter()
+        .find(|r| r["site"].as_str() == Some("site1"))
+        .expect("adapter cell");
+    let readout = positive
+        .iter()
+        .find(|r| r["site"].as_str() == Some("readout"))
+        .expect("readout cell");
+    assert!(
+        (num(adapter, "diff") - 0.0007642703053592123).abs() < 1e-12,
+        "{name}: the adapter's largest cell is +0.0008"
+    );
+    assert!(
+        num(readout, "diff") > num(adapter, "diff"),
+        "{name}: the readout's flip is the larger one"
+    );
+    assert_eq!(v["a"].as_str(), Some("PASS"), "{name}: G48a");
+    assert_eq!(v["b"].as_str(), Some("PASS"), "{name}: G48b");
+    assert_eq!(v["c"].as_str(), Some("PASS"), "{name}: G48c");
+    assert_eq!(
+        v["flipping"].as_array().unwrap().len(),
+        1,
+        "{name}: one flipping cell"
+    );
+    let amax = v["adapter_max"].clone();
+    assert_eq!(amax["base_seed"].as_u64(), Some(4401), "{name}: adapter max seed");
+    assert_eq!(num(&amax, "width"), 96.0, "{name}: adapter max width");
+}
+
+#[test]
+fn stage_49_tv_census_verdicts_replay() {
+    // Stage 49 reads the eleven deployed-arm logs and counts pairwise TV. It trains nothing,
+    // so this test re-derives every gate from the 27 cell rows: diversity stays positive and
+    // above the full-fit arm, and the wide band is HIGHER than the narrow band (G49d fails).
+    let name = "stage49_tv_census.ndjson";
+    let all = rows(name);
+    let cells: Vec<&Value> = all.iter().filter(|r| kind(r) == "TV_CENSUS_ROW").collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "TV_CENSUS_VERDICT")
+        .collect();
+    assert_eq!(cells.len(), 27, "{name}: 27 scored cells");
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict");
+    let v = verdicts[0].clone();
+    assert_eq!(num(&v, "stage"), 49.0, "{name}: stage number");
+    assert_eq!(num(&v, "logs"), 11.0, "{name}: the declared log list");
+    assert_eq!(num(&v, "cells"), 27.0, "{name}: scored cells");
+    assert_eq!(num(&v, "rows"), 27.0, "{name}: one row per cell");
+    assert!(v["dropped"].as_array().unwrap().is_empty(), "{name}: nothing dropped");
+
+    let mut min_site1 = f64::INFINITY;
+    let mut min_full = f64::INFINITY;
+    // seed -> (narrow sum/count, wide sum/count)
+    let mut bands: std::collections::BTreeMap<u64, (f64, usize, f64, usize)> = Default::default();
+    for r in &cells {
+        assert!(!boolean(r, "void"), "{name}: every cell is scored");
+        let site1 = r["site1_tv"].as_array().expect("site1_tv");
+        let full = r["full_tv"].as_array().expect("full_tv");
+        let readout = r["readout_tv"].as_array().expect("readout_tv");
+        assert_eq!((site1.len(), full.len(), readout.len()), (3, 3, 3));
+        for i in 0..3 {
+            let a = site1[i].as_f64().unwrap();
+            let b = full[i].as_f64().unwrap();
+            assert!(a > 0.0, "{name}: site1 TV is strictly positive (G49a)");
+            assert!(a >= b, "{name}: site1 TV >= full TV in every family (G49b)");
+            assert_eq!(
+                readout[i].as_f64().unwrap(),
+                0.0,
+                "{name}: the readout control has zero TV"
+            );
+        }
+        let mean = |arr: &Vec<Value>| -> f64 {
+            arr.iter().map(|x| x.as_f64().unwrap()).sum::<f64>() / 3.0
+        };
+        short_close(name, "site1_mean", num(r, "site1_mean"), mean(site1));
+        short_close(name, "full_mean", num(r, "full_mean"), mean(full));
+        short_close(name, "readout_mean", num(r, "readout_mean"), mean(readout));
+        assert_eq!(
+            num(r, "site1_above_full_families"),
+            3.0,
+            "{name}: site1 is above full in all three families"
+        );
+        let s1 = num(r, "site1_mean");
+        let fm = num(r, "full_mean");
+        min_site1 = min_site1.min(s1);
+        min_full = min_full.min(fm);
+        let seed = r["base_seed"].as_u64().expect("seed");
+        let width = num(r, "width");
+        let e = bands.entry(seed).or_insert((0.0, 0, 0.0, 0));
+        if width <= 128.0 {
+            e.0 += s1;
+            e.1 += 1;
+        } else if width >= 256.0 {
+            e.2 += s1;
+            e.3 += 1;
+        }
+    }
+    short_close(name, "min_site1_mean", num(&v, "min_site1_mean"), min_site1);
+    short_close(name, "min_full_mean", num(&v, "min_full_mean"), min_full);
+    assert_eq!(v["a"].as_str(), Some("PASS"), "{name}: G49a passes");
+    assert_eq!(v["b"].as_str(), Some("PASS"), "{name}: G49b passes");
+    assert_eq!(v["c"].as_str(), Some("PASS"), "{name}: G49c passes");
+    assert_eq!(v["d"].as_str(), Some("FAIL"), "{name}: G49d fails");
+
+    // G49d: the wide band is higher than the narrow band on all three seeds with both bands.
+    let recorded = v["bands"].as_array().expect("bands");
+    assert_eq!(recorded.len(), 3, "{name}: three seeds hold both bands");
+    let mut compare = 0usize;
+    for b in recorded {
+        let seed = b["base_seed"].as_u64().expect("band seed");
+        let (ns, nn, ws, wn) = bands[&seed];
+        assert!(nn > 0 && wn > 0, "{name}: seed {seed} holds both bands");
+        let narrow = ns / nn as f64;
+        let wide = ws / wn as f64;
+        assert_eq!(num(b, "narrow_cells"), nn as f64);
+        assert_eq!(num(b, "wide_cells"), wn as f64);
+        short_close(name, "narrow_mean", num(b, "narrow_mean"), narrow);
+        short_close(name, "wide_mean", num(b, "wide_mean"), wide);
+        assert!(
+            wide > narrow,
+            "{name}: the wide band is higher than the narrow band on seed {seed}"
+        );
+        assert!(
+            wide / narrow > 1.0 && wide / narrow < 1.2,
+            "{name}: the wide band sits 7-11% above on seed {seed}"
+        );
+        compare += 1;
+    }
+    assert_eq!(compare, 3, "{name}: all three band seeds compared");
+}
+
+#[test]
+fn stage_50_tv_census_off_verdicts_replay() {
+    // Stage 50 repeats Stage 49's TV check on the four site logs outside the deployed arm.
+    // It re-derives the gates from the 8 cell rows: 3 void (Stage 33), 5 scored (Stages 34, 41).
+    // G50a-G50c pass; G50d fails because the declared power count counted family rows as cells.
+    let name = "stage50_tv_census_off.ndjson";
+    let all = rows(name);
+    let cells: Vec<&Value> = all.iter().filter(|r| kind(r) == "TV_OFF_ROW").collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "TV_OFF_VERDICT")
+        .collect();
+    assert_eq!(cells.len(), 8, "{name}: eight cell rows");
+    assert_eq!(verdicts.len(), 1, "{name}: one verdict");
+    let v = verdicts[0].clone();
+    assert_eq!(num(&v, "stage"), 50.0, "{name}: stage number");
+    assert_eq!(num(&v, "logs"), 4.0, "{name}: the declared log list");
+    assert_eq!(num(&v, "cells"), 5.0, "{name}: five scored cells");
+    assert_eq!(num(&v, "rows"), 8.0, "{name}: eight rows");
+    assert!(
+        v["dropped"].as_array().unwrap().is_empty(),
+        "{name}: nothing dropped"
+    );
+
+    let mut scored = 0usize;
+    let mut void_cells = 0usize;
+    let mut scored_by_stage: std::collections::BTreeMap<u64, usize> = Default::default();
+    let mut min_site1 = f64::INFINITY;
+    let mut min_full = f64::INFINITY;
+    for r in &cells {
+        let site1 = r["site1_tv"].as_array().expect("site1_tv");
+        let full = r["full_tv"].as_array().expect("full_tv");
+        let readout = r["readout_tv"].as_array().expect("readout_tv");
+        assert_eq!((site1.len(), full.len(), readout.len()), (3, 3, 3));
+        let mean = |arr: &Vec<Value>| -> f64 {
+            arr.iter().map(|x| x.as_f64().unwrap()).sum::<f64>() / 3.0
+        };
+        short_close(name, "site1_mean", num(r, "site1_mean"), mean(site1));
+        short_close(name, "full_mean", num(r, "full_mean"), mean(full));
+        short_close(name, "readout_mean", num(r, "readout_mean"), mean(readout));
+        let mut above = 0u64;
+        for i in 0..3 {
+            let a = site1[i].as_f64().unwrap();
+            let b = full[i].as_f64().unwrap();
+            if a >= b {
+                above += 1;
+            }
+            assert_eq!(
+                readout[i].as_f64().unwrap(),
+                0.0,
+                "{name}: the readout control has zero TV"
+            );
+        }
+        assert_eq!(num(r, "site1_above_full_families"), above as f64);
+        if boolean(r, "void") {
+            void_cells += 1;
+            assert_eq!(num(r, "base_fit_acc"), 1.0, "{name}: void means base acc 1.0");
+            assert_eq!(r["source_stage"].as_u64(), Some(33), "{name}: only Stage 33 is void");
+        } else {
+            scored += 1;
+            *scored_by_stage
+                .entry(r["source_stage"].as_u64().expect("source_stage"))
+                .or_insert(0) += 1;
+            assert!(num(r, "site1_mean") > 0.0, "{name}: site1 TV > 0 (G50a)");
+            assert_eq!(above, 3, "{name}: site1 TV >= full TV in every family (G50b)");
+            assert!(num(r, "base_fit_acc") < 1.0, "{name}: scored means headroom");
+            min_site1 = min_site1.min(num(r, "site1_mean"));
+            min_full = min_full.min(num(r, "full_mean"));
+        }
+    }
+    assert_eq!((scored, void_cells), (5, 3), "{name}: scored and void counts");
+    assert_eq!(scored_by_stage.get(&34).copied(), Some(3));
+    assert_eq!(scored_by_stage.get(&41).copied(), Some(2));
+    short_close(name, "min_site1_mean", num(&v, "min_site1_mean"), min_site1);
+    short_close(name, "min_full_mean", num(&v, "min_full_mean"), min_full);
+    assert_eq!(v["a"].as_str(), Some("PASS"), "{name}: G50a passes");
+    assert_eq!(v["b"].as_str(), Some("PASS"), "{name}: G50b passes");
+    assert_eq!(v["c"].as_str(), Some("PASS"), "{name}: G50c passes");
+    assert_eq!(
+        v["d"].as_str(),
+        Some("FAIL"),
+        "{name}: G50d fails as declared"
+    );
+    let by = v["scored_by_stage"].as_array().expect("scored_by_stage");
+    assert_eq!(by.len(), 2, "{name}: two scored source stages");
+}
+
+/// Local closeness helper for the TV census (the shared one takes a different argument order).
+fn short_close(name: &str, what: &str, logged: f64, recomputed: f64) {
+    assert!(
+        (logged - recomputed).abs() <= 1e-9,
+        "{name}: {what} logged {logged} vs recomputed {recomputed}"
+    );
+}
+
+#[test]
+fn stage_45_site_turnover_verdicts_replay() {
+    // Stage 45 repeated 384/512 on base seeds 3301 and 4401. The turnover from Stage 40 (a
+    // smaller readout edge at 512 than at 384) appears on neither seed, so it is base-specific.
+    let name = "stage45_site_turnover.ndjson";
+    let all = rows(name);
+    let cells: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_TURNOVER_ROW")
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_TURNOVER_VERDICT")
+        .collect();
+    assert_eq!(cells.len(), 36, "{name}: nine cells per width per seed");
+    assert_eq!(verdicts.len(), 2, "{name}: one verdict per base seed");
+    let mut seeds = Vec::new();
+    for v in &verdicts {
+        let seed = v["base_seed"].as_u64().expect("verdict seed");
+        seeds.push(seed);
+        assert_eq!(num(v, "stage"), 45.0, "{name}: stage number");
+        assert_eq!(num(v, "base_steps"), 300.0, "{name}: the deployed base budget");
+        assert_eq!(num(v, "base_rows"), 120.0, "{name}: the base sees a stratified half");
+        assert!(!boolean(v, "all_void"), "{name}: seed {seed} is scored");
+        let mean = |w: f64, site: &str| -> f64 {
+            let sub: Vec<&&Value> = cells
+                .iter()
+                .filter(|r| num(r, "width") == w && r["base_seed"].as_u64() == Some(seed))
+                .collect();
+            assert_eq!(sub.len(), 9, "{name}: seed {seed} h={w} nine cells");
+            let d: Vec<f64> = [101.0, 202.0, 303.0]
+                .iter()
+                .map(|&f| {
+                    let get = |s: &str| -> f64 {
+                        let r = sub
+                            .iter()
+                            .find(|r| {
+                                r.get("site").and_then(Value::as_str) == Some(s)
+                                    && num(r, "family") == f
+                            })
+                            .unwrap_or_else(|| panic!("{name}: seed {seed} h={w} {s} f={f}"));
+                        num(r, "ens_nll")
+                    };
+                    get(site) - get("full")
+                })
+                .collect();
+            d.iter().sum::<f64>() / 3.0
+        };
+        // No turnover on either seed: the readout's edge is larger at 512 than at 384.
+        let r384 = mean(384.0, "readout");
+        let r512 = mean(512.0, "readout");
+        assert!(
+            r512 < r384,
+            "{name}: seed {seed} must not show the turnover (512 {r512} vs 384 {r384})"
+        );
+        // Both stay negative, so the sign is what is stable across seeds.
+        assert!(r384 < 0.0 && r512 < 0.0, "{name}: seed {seed} the cheap site wins");
+    }
+    seeds.sort_unstable();
+    assert_eq!(seeds, vec![3301, 4401], "{name}: the declared seeds");
+}
+
+#[test]
+fn stage_44_site_reseed_verdicts_replay() {
+    // Stage 44 re-ran 96/128/160 on base seeds 3301 and 4401. The 128 dip reproduced on 3301
+    // and failed on 4401, so it is base-specific. Each seed has its own verdict row, so the
+    // checks are recomputed per seed from that seed's rows only.
+    let name = "stage44_site_reseed.ndjson";
+    let all = rows(name);
+    let cells: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_RESEED_ROW")
+        .collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_RESEED_VERDICT")
+        .collect();
+    assert_eq!(cells.len(), 54, "{name}: nine cells per width per seed");
+    assert_eq!(verdicts.len(), 2, "{name}: one verdict per base seed");
+    let mut seen_seeds: Vec<u64> = Vec::new();
+    for v in &verdicts {
+        let seed = v["base_seed"].as_u64().expect("verdict seed");
+        seen_seeds.push(seed);
+        assert_eq!(num(v, "stage"), 44.0, "{name}: stage number");
+        assert_eq!(num(v, "base_steps"), 300.0, "{name}: the deployed base budget");
+        assert_eq!(num(v, "base_rows"), 120.0, "{name}: the base sees a stratified half");
+        assert_eq!(num(v, "fit_rows"), 240.0, "{name}: the members fit every train row");
+        assert!(!boolean(v, "all_void"), "{name}: seed {seed} is scored");
+        let tol = num(v, "tol");
+        let diffs: Vec<(f64, f64, f64)> = [96.0, 128.0, 160.0]
+            .iter()
+            .map(|&w| {
+                let sub: Vec<&&Value> = cells
+                    .iter()
+                    .filter(|r| num(r, "width") == w && r["base_seed"].as_u64() == Some(seed))
+                    .collect();
+                assert_eq!(sub.len(), 9, "{name}: seed {seed} h={w} nine cells");
+                let cell = |site: &str, f: f64| -> &&Value {
+                    sub.iter()
+                        .find(|r| {
+                            r.get("site").and_then(Value::as_str) == Some(site)
+                                && num(r, "family") == f
+                        })
+                        .unwrap_or_else(|| panic!("{name}: seed {seed} h={w} {site} f={f}"))
+                };
+                for r in &sub {
+                    assert!(
+                        num(r, "base_fit_acc") < 1.0,
+                        "{name}: seed {seed} h={w} the base must leave headroom"
+                    );
+                    assert_eq!(r["base_seed"].as_u64(), Some(seed), "{name}: seed tag");
+                }
+                let a = mean_se(&[101.0, 202.0, 303.0].map(|f| {
+                    num(cell("site1", f), "ens_nll") - num(cell("full", f), "ens_nll")
+                }));
+                let b = mean_se(&[101.0, 202.0, 303.0].map(|f| {
+                    num(cell("readout", f), "ens_nll") - num(cell("full", f), "ens_nll")
+                }));
+                let gate_b = v
+                    .get("b")
+                    .and_then(Value::as_array)
+                    .expect("gate b")
+                    .iter()
+                    .find(|e| num(e, "width") == w)
+                    .expect("gate b entry")
+                    .clone();
+                close(name, &format!("seed {seed} h={w} readout-full"), num(&gate_b, "diff"), b.0);
+                let want = if b.0 <= tol { "PASS" } else { "FAIL" };
+                assert_eq!(
+                    gate_b.get("verdict").and_then(Value::as_str),
+                    Some(want),
+                    "{name}: seed {seed} h={w} verdict follows the tolerance"
+                );
+                (w, a.0, b.0)
+            })
+            .collect();
+        // The measured shape, per seed: the dip sits at 128 on 3301 and not on 4401.
+        let at = |w: f64| diffs.iter().find(|d| d.0 == w).unwrap().2;
+        let dip = at(128.0) > at(96.0) && at(128.0) > at(160.0);
+        match seed {
+            3301 => assert!(dip, "{name}: the 128 dip must hold on seed 3301"),
+            4401 => assert!(
+                !dip && at(96.0) > 0.0,
+                "{name}: on seed 4401 the readout turns positive at 96 instead"
+            ),
+            other => panic!("{name}: undeclared seed {other}"),
+        }
+    }
+    seen_seeds.sort_unstable();
+    assert_eq!(seen_seeds, vec![3301, 4401], "{name}: the declared seeds");
+}
+
+#[test]
+fn stage_43_site_floor_verdicts_replay() {
+    // Stage 43 went below 64. Both differences shrink as the width falls and neither turns
+    // positive, so the crossing is below 32; the failed "positive at 32" clause is recorded in
+    // the plan, and this test pins what the log actually says.
+    let got = check_half_base_arm("stage43_site_floor.ndjson", 43.0, &[32.0, 48.0]);
+    let other = check_half_base_arm("stage42_site_low.ndjson", 42.0, &[64.0, 96.0]);
+    let (_, ma64, mb64) = other[0];
+    for (w, ma, mb) in &got {
+        assert!(*ma < 0.0 && *mb < 0.0, "stage 43: h={w} no cell turns positive");
+        assert!(*ma > ma64 && *mb > mb64, "stage 43: h={w} smaller than at 64");
+    }
+    let (_, ma32, mb32) = got[0];
+    let (_, ma48, mb48) = got[1];
+    assert!(
+        ma32 > ma48 && mb32 > mb48,
+        "stage 43: the advantage keeps shrinking toward 32"
+    );
+}
+
+#[test]
+fn stage_40_site_plateau_verdicts_replay() {
+    // Stage 40 asked whether the growth stops at 512. It did for site1 and it did not for the
+    // readout arm: the log must show that, and the deviation is the record of it.
+    let got = check_half_base_arm("stage40_site_plateau.ndjson", 40.0, &[512.0]);
+    let (_, ma, mb) = got[0];
+    let other = check_half_base_arm("stage38_site_wide.ndjson", 38.0, &[320.0, 384.0]);
+    let (_, ma384, mb384) = other[1];
+    assert!(
+        (ma - ma384).abs() < 0.01,
+        "stage 40: site1 is flat from 384 to 512"
+    );
+    assert!(
+        mb > mb384 + 0.05,
+        "stage 40: the readout deficit falls back at 512 (the failed clause)"
+    );
+}
+
+#[test]
+fn stage_41_site_agnews_verdicts_replay() {
+    // Stage 41 repeats 160 and 256 on a second corpus. Both differences must be negative at
+    // both widths, and the fixture must be the AG News one, not 20NG4.
+    let got = check_half_base_arm("stage41_site_agnews.ndjson", 41.0, &[160.0, 256.0]);
+    for (w, ma, mb) in &got {
+        assert!(*ma < 0.0 && *mb < 0.0, "stage 41: h={w} both differences negative");
+    }
+    // The log names its corpus through the row kind: `SITE_AGNEWS_*` is the AG News arm, and
+    // the plan and `AGNEWS_FIXTURE` hold the path. No other stage writes that kind.
+    let all = rows("stage41_site_agnews.ndjson");
+    let agnews = all.iter().filter(|r| kind(r).starts_with("SITE_AGNEWS")).count();
+    assert_eq!(agnews, all.len(), "stage 41: every row carries the AG News kind");
+    for r in &all {
+        assert_eq!(num(r, "stage"), 41.0, "stage 41: one stage per log");
+    }
+}
+
+#[test]
+fn stage_38_site_wide_verdicts_replay() {
+    // Stage 38 asks whether the full-fit deficit keeps growing. The declared prediction was
+    // that both differences are more negative than the 256 cell of Stage 36 and more
+    // negative at 384 than at 320; both are read back from this log's own rows.
+    let got = check_half_base_arm("stage38_site_wide.ndjson", 38.0, &[320.0, 384.0]);
+    let stage36 = rows("stage36_site_half_base.ndjson");
+    let cell36 = |site: &str, f: f64| -> f64 {
+        stage36
+            .iter()
+            .filter(|r| kind(r) == "SITE_HALF_ROW")
+            .find(|r| {
+                num(r, "width") == 256.0
+                    && r.get("site").and_then(Value::as_str) == Some(site)
+                    && num(r, "family") == f
+            })
+            .map(|r| num(r, "ens_nll"))
+            .expect("stage 36 cell at 256")
+    };
+    let at_256 = |site: &str| -> f64 {
+        mean_se(
+            &[101.0, 202.0, 303.0]
+                .iter()
+                .map(|&f| cell36(site, f) - cell36("full", f))
+                .collect::<Vec<f64>>(),
+        )
+        .0
+    };
+    let (_, ma320, mb320) = got[0];
+    let (_, ma384, mb384) = got[1];
+    assert!(
+        ma320 < at_256("site1") && mb320 < at_256("readout"),
+        "stage 38: the deficit at 320 must be more negative than at 256"
+    );
+    assert!(
+        ma384 < ma320 && mb384 < mb320,
+        "stage 38: the deficit must be larger at 384 than at 320"
+    );
+}

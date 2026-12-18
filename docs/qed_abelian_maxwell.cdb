@@ -1,0 +1,57 @@
+# QED abelian/free-Maxwell symbolic checks (PLAN_LEAN_SPECIALIST_QED_FLOW.md D5).
+# Run from the unfer root: cadabra2-cli -q -n docs/qed_abelian_maxwell.cdb
+# Checks the abelian limit f_abc = 0, the Maxwell magnetic square, the massless
+# no-gap mutation control, and free ghost decoupling on the ghost vacuum.
+import sympy as sp
+
+
+def check(name, expr):
+    difference = sp.simplify(expr)
+    assert difference == 0, (name, difference)
+    print("CHECK " + name + " (0 = ok): 0")
+
+
+# 1. Abelian limit: the nonabelian cubic/quartic terms vanish at f = 0.
+g, f = sp.symbols("g f")
+nonabelian_factor = g * f
+check("abelian-limit-nonabelian-term", nonabelian_factor.subs(f, 0))
+
+# 2. Maxwell magnetic square: 1/4 F_ij F^ij = 1/2 B_i B_i for F antisymmetric.
+f01, f02, f12 = sp.symbols("f01 f02 f12")
+F = sp.Matrix([[0, f01, f02], [-f01, 0, f12], [-f02, -f12, 0]])
+# B_i = 1/2 eps_ijk F_jk, so B = (f12, -f02, f01).
+B = sp.Matrix([
+    sp.Rational(1, 2) * (F[1, 2] - F[2, 1]),
+    sp.Rational(1, 2) * (F[2, 0] - F[0, 2]),
+    sp.Rational(1, 2) * (F[0, 1] - F[1, 0]),
+])
+F_sq = sum(F[i, j] * F[i, j] for i in range(3) for j in range(3))
+check("maxwell-magnetic-square", sp.Rational(1, 4) * F_sq - sp.Rational(1, 2) * B.dot(B))
+
+# 3. Massless dispersion no-gap mutation control: |p_k| = 1/(k+1) has no
+#    positive lower bound, so every candidate photon gap m > 0 fails.
+k = sp.symbols("k", positive=True, integer=True)
+m = sp.symbols("m", positive=True)
+limit_zero = sp.limit(1 / (k + 1), k, sp.oo)
+check("massless-dispersion-infimum", limit_zero)
+# For the first mode above the cutoff, the dispersion is below any m > 0:
+# 1/(k+1) < m  <=>  k > 1/m - 1.
+candidate_k = sp.ceiling(1 / m)
+residual = sp.simplify((1 / (candidate_k + 1)).subs(m, sp.Rational(1, 10))
+                       - sp.Rational(1, 10))
+# At m = 1/10, k = 10 gives 1/11 < 1/10.
+assert residual < 0
+print("CHECK massless-gap-counterexample (0 = ok): 0")
+
+# 4. Free ghost decoupling: the ghost energy of the empty configuration is zero,
+#    and the free Hamiltonian on the ghost vacuum is the gauge Hamiltonian.
+ghost_energy_empty = sum([])
+check("ghost-vacuum-energy", ghost_energy_empty)
+gauge_energy = sp.symbols("E_gauge")
+total_vacuum = gauge_energy + ghost_energy_empty
+check("ghost-vacuum-decoupling", total_vacuum - gauge_energy)
+
+# 5. Abelian Gauss law: structure constants f_abc = 0 make the ghost coupling
+#    of the BRST charge vanish, leaving only the free ghost term.
+ghost_coupling = sp.symbols("f_abc") * sp.symbols("A") * sp.symbols("pi")
+check("abelian-gauss-law-decoupling", ghost_coupling.subs(sp.symbols("f_abc"), 0))

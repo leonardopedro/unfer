@@ -153,6 +153,40 @@ suite pins that non-resolution (and the fact that the window also contains the
 lattice value `g²/2`, so it cannot separate the two models); the departure from
 `g²/2` is established by the exact `N ≤ 8` diagonalization, not by the window.
 
+### Live exact matrix-bound cell (2026-12-17)
+
+`fock_sirk/src/qym_certificate.rs` and `fock_sirk/tests/qym_live_certificate.rs`
+(2 tests) export a deterministic exact cell for the Lean
+`ym_fock_gap_of_matrix_certificate` seam: the non-abelian `g = 0.5` Weyl-gauge
+operator `H = ½p₀² + ½p₁² + ½B²`, `B = (A₀ − A₁) + (g/2)A₀A₁`, on the two-mode
+occupation basis `n₀ + n₁ ≤ 2` (`rows = cols = 6`, `m = 3`).  The four seam
+bounds are computed from the actual matrix (`mu = 0.90837478637695312500`,
+`eps = 0.89016628265380859375`, `dmin = 2.02343654632568359375`,
+`rmax = 0.97227287292480468750`) as outward-rounded dyadics and printed as
+exact decimals; the Lean reader checks
+`0 ≤ eps < mu ≤ dmin − rmax` and feeds the checked record to the seam.  The
+pinned line is `docs/fixtures/qym_live_cert_g05n2.json` (SHA-256
+`72966e15460375a8ba68cfa5e5a210b863db6fbf77479a1b13a410a60d0a78f5`).  The
+analytic enclosures linking this finite cell to the infinite `ymHamiltonian`
+remain named hypotheses; no `f64` value is trusted and no physical mass gap is
+claimed.
+
+### QED live exact energy interval (2026-12-17)
+
+`fock_sirk/src/qed_certificate.rs` and `fock_sirk/tests/qed_live_certificate.rs`
+(3 tests) export exact free-QED quadratic data for the Lean certificate
+`BookProof/Qed/ChapterQedLiveCert.lean`.  The free-photon interval record pins
+`p_k = (k+1)/2` with exact dyadic dispersion values `ω₀ = 1/2`, `ω₁ = 1`,
+`ω₂ = 3/2` and endpoints `[1/2, 3/2]` (`docs/fixtures/qed_photon_energy_v1.json`,
+SHA-256 `68bede68a4488379b5cdcf565503d090270a72f4fb63d7073a1bd0dfc046873f`).
+The abelian `g = 0` two-mode cell `H = ½p₀² + ½p₁² + ½(A₀ − A₁)²` on
+`n₀ + n₁ ≤ 2`, `m = 3`, pins the exact seam bounds
+(`docs/fixtures/qed_live_cert_g0n2.json`, SHA-256
+`7209c3c3e72fff77a4970076cba91900f1aaac4b548aa9396aaba8ed901f25cc`).
+The Lean reader consumes exact decimals only.  These are finite quadratic/energy
+records for the abelian QED specialization; they are **not** a physical photon
+mass gap and do not construct interacting charged-matter QED.
+
 ### 6a. Is a larger coupling enough? No — measured (2026-11-10)
 
 The interval is `[gap ± δ]`, so the natural hope is that a stronger coupling

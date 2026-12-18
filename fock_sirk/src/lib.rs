@@ -30,6 +30,8 @@ pub mod mass_gap_spec;
 #[cfg(kani)]
 mod mass_gap_kani;
 pub mod registry;
+pub mod qym_certificate;
+pub mod qed_certificate;
 pub mod sm_bridge;
 pub mod sm_brst_fock;
 pub mod sm_brst_quotient;
