@@ -61,7 +61,7 @@ fn train(head: &MlpHeadPotential, n: usize, seed: u64) -> Vec<f32> {
     let mut theta = init_flat(n, INIT_STD, seed);
     let (mut m, mut v) = (vec![0.0f64; n], vec![0.0f64; n]);
     for t in 1..=STEPS {
-        let t_theta = Tensor::from_vec(theta.clone(), n, &dev()).expect("theta");
+        let t_theta = Tensor::from_vec(theta.clone(), n, dev()).expect("theta");
         let Some(grad) = head.mean_grad_with(&t_theta, NormGrad::Exact) else {
             break;
         };

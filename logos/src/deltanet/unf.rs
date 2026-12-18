@@ -202,7 +202,9 @@ fn agent_tag(kind: &AgentKind) -> u8 {
         AgentKind::Era => tag::ERA,
         AgentKind::Prim(_) => tag::PRIM,
         AgentKind::Lit(_) | AgentKind::Con(..) | AgentKind::Entity(_) => {
-            unreachable!("literal, constructor, match and entity tags are emitted by their own arms")
+            unreachable!(
+                "literal, constructor, match and entity tags are emitted by their own arms"
+            )
         }
     }
 }

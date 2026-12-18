@@ -28,7 +28,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use candle_core::{Tensor};
+use candle_core::Tensor;
 use pcnl::text_head::{EmbeddingTable, Split};
 use pcnl::vector_model::{
     ExactPosterior, ReadoutTarget, SyntheticTeacher, VectorRegression, VectorShapes, adam_fit,
@@ -81,7 +81,12 @@ fn evaluate(
     let mut hits = vec![0usize; CALIBRATION.len()];
     let z90 = CALIBRATION[2].1;
     let cov = post.map(|p| p.dense());
-    let theta_t = Tensor::from_vec(theta.to_vec(), shapes.flat_size(), pcnl::device::stage_device()).ok();
+    let theta_t = Tensor::from_vec(
+        theta.to_vec(),
+        shapes.flat_size(),
+        pcnl::device::stage_device(),
+    )
+    .ok();
     for row in 0..rows {
         let e = &x[row * shapes.input..(row + 1) * shapes.input];
         let p = predict(theta, shapes, e).expect("predict");
@@ -91,7 +96,8 @@ fn evaluate(
             let f = last_hidden(
                 t,
                 shapes,
-                &Tensor::from_vec(e.to_vec(), shapes.input, pcnl::device::stage_device()).expect("row"),
+                &Tensor::from_vec(e.to_vec(), shapes.input, pcnl::device::stage_device())
+                    .expect("row"),
             )
             .expect("features")
             .to_vec1::<f32>()

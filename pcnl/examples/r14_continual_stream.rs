@@ -41,7 +41,7 @@
 
 use std::collections::BTreeMap;
 
-use candle_core::{Tensor};
+use candle_core::Tensor;
 use pcnl::ensemble::{KneeRule, WarmEntryConfig, warm_entry};
 use pcnl::ensemble_diag::in_region_fraction;
 use pcnl::satisficing::{Hinge, Satisficing, SatisficingConfig};

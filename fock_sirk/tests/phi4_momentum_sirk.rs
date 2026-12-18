@@ -2836,9 +2836,7 @@ fn empirical_window_cutoff_tail_decay_matches_sweep_fixture() {
         );
     }
 
-    let p_ref = contrast_cells
-        .last()
-        .unwrap()["return_probability_window_exact"]
+    let p_ref = contrast_cells.last().unwrap()["return_probability_window_exact"]
         .as_f64()
         .unwrap();
     for (idx, cell) in contrast_cells.iter().enumerate() {
@@ -2943,7 +2941,11 @@ fn dyadic_rational_certificate_export_round_trip() {
         } else {
             (m as f64) * 2.0_f64.powi(e)
         };
-        assert_eq!(recon.to_bits(), orig.to_bits(), "{label} bit-exact mismatch");
+        assert_eq!(
+            recon.to_bits(),
+            orig.to_bits(),
+            "{label} bit-exact mismatch"
+        );
     };
     let check_matrix = |arr: &serde_json::Value, mat: &DMatrix<C>, name: &str| {
         let rows = arr.as_array().expect("rows array");
@@ -2959,7 +2961,11 @@ fn dyadic_rational_certificate_export_round_trip() {
     };
     check_matrix(&payload["basis_V"], &v_mat, "basis_V");
     check_matrix(&payload["action_HV"], &hv_mat, "action_HV");
-    check_matrix(&payload["generator_G"], &result.function_generator, "generator_G");
+    check_matrix(
+        &payload["generator_G"],
+        &result.function_generator,
+        "generator_G",
+    );
     let c_arr = payload["seed_c"].as_array().expect("seed_c");
     assert_eq!(c_arr.len(), r);
     for (i, entry) in c_arr.iter().enumerate() {
@@ -2968,8 +2974,16 @@ fn dyadic_rational_certificate_export_round_trip() {
     }
     check_scalar(&payload["amplitude"]["re"], amp.re, "amplitude.re");
     check_scalar(&payload["amplitude"]["im"], amp.im, "amplitude.im");
-    check_scalar(&payload["neumann_shift_margin"], margin, "neumann_shift_margin");
-    check_scalar(&payload["duhamel_bound"], live.amplitude_bound.hi, "duhamel_bound");
+    check_scalar(
+        &payload["neumann_shift_margin"],
+        margin,
+        "neumann_shift_margin",
+    );
+    check_scalar(
+        &payload["duhamel_bound"],
+        live.amplitude_bound.hi,
+        "duhamel_bound",
+    );
 }
 
 /// V3b live-certificate exporter: writes the two canonical `phi4-dyadic-crt-certificate/v1`
@@ -3049,16 +3063,13 @@ fn export_live_certificate_cells() {
             live.amplitude_bound.hi,
         )
         .expect("dyadic certificate export");
-        let path = format!("../target/phi4_live_cert_{name}.json");
+        let out = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target");
+        std::fs::create_dir_all(&out).expect("create target directory");
+        let path = out.join(format!("phi4_live_cert_{name}.json"));
         std::fs::write(&path, serde_json::to_string_pretty(&payload).unwrap()).expect("write");
-        eprintln!("wrote {} (rank {})", path, r);
+        eprintln!("wrote {} (rank {})", path.display(), r);
     };
-    export(
-        "c2m2",
-        0.01,
-        2,
-        vec![C::new(0.0, 10.0), C::new(0.0, 5.0)],
-    );
+    export("c2m2", 0.01, 2, vec![C::new(0.0, 10.0), C::new(0.0, 5.0)]);
     export("c8m4", 0.05, 8, physical_shifts(0.05, 14.0, 3.0, 4));
 }
 

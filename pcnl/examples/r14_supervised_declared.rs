@@ -28,7 +28,7 @@
 
 use std::collections::BTreeMap;
 
-use candle_core::{Tensor};
+use candle_core::Tensor;
 use pcnl::ensemble::{KneeRule, WarmEntryConfig, member_record, warm_entry};
 use pcnl::ensemble_diag::{
     effective_rank, in_region_fraction, normal_coverage, prediction_spread, rmse as rmse_of,

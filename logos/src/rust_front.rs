@@ -24,7 +24,8 @@
 //!   • `+ - *` as `Add64`/`Sub64`/`Mul64` and `< <= > >= ==` as the matching
 //!     `PrimOp`; `!=` is `Not(Eq64(a, b))` in the encoding the Austral parser
 //!     uses for `not` (a second `Bool(false)` operand, which the reducer
-//!     ignores);
+//!     ignores); `&&` and `||` are `And`/`Or`, and `!` is `Not(e, false)` as
+//!     the Austral parser writes `not e`;
 //!   • `if COND { A } else { B }` as `CoreIR::Ite`, where an arm may hold
 //!     `let` lines and a tail expression or `return`;
 //!   • `(a, b)` as `CoreIR::Con(TUPLE_TAG, [a, b])`.
@@ -36,13 +37,26 @@
 //! [`crate::core_ir::insert_linearity`], so a parameter read twice gets a
 //! duplicator and an unused one an eraser, as on the Austral side.
 
-use crate::core_ir::{insert_linearity, CoreIR, Literal, PrimOp, TUPLE_TAG};
+use crate::core_ir::{CoreIR, Literal, PrimOp, TUPLE_TAG, insert_linearity};
 use std::collections::HashMap;
 
 /// A lowered Rust function: its name and its curried `CoreIR` lambda
 /// (parameters outermost, first parameter first), as
 /// [`crate::austral_codegen::parse_austral_function`] returns them.
+/// A lowered Rust function: its name and its curried `CoreIR` lambda
+/// (parameters outermost, first parameter first), as
+/// [`crate::austral_codegen::parse_austral_function`] returns them.
 pub fn lower_rust_function(src: &str) -> Result<(String, CoreIR), String> {
+    let (name, term, _) = lower_rust_function_raw(src)?;
+    Ok((name, insert_linearity(term)))
+}
+
+/// The lowering shared by [`lower_rust_function`] and [`lower_rust_cps_body`]:
+/// the term before linearity, plus the statement-`if` shape when the whole
+/// body was one (`Some((cond, yes, no))`).
+type RawFunction = (String, CoreIR, Option<(CoreIR, CoreIR, CoreIR)>);
+
+fn lower_rust_function_raw(src: &str) -> Result<RawFunction, String> {
     let mut p = Parser::new(src);
     p.skip_ws();
     if p.keyword("pub") {
@@ -152,11 +166,16 @@ pub fn lower_rust_function(src: &str) -> Result<(String, CoreIR), String> {
             p.rest_preview()
         ));
     }
+    let stmt_if = if matches!(body, CoreIR::Ite(..)) {
+        p.stmt_if.take()
+    } else {
+        None
+    };
     let mut term = body;
     for param in params.into_iter().rev() {
         term = CoreIR::Lam(param, Box::new(term));
     }
-    Ok((name, insert_linearity(term)))
+    Ok((name, term, stmt_if))
 }
 
 /// Lower a Rust function of the M2 fragment to the CPS body text the
@@ -175,7 +194,18 @@ pub fn lower_rust_cps_body(src: &str) -> Result<(String, String), String> {
     if has_loop_keyword(src) {
         return lower_rust_loop_cps_body(src);
     }
-    let (name, term) = lower_rust_function(src)?;
+    let (name, term, stmt_if) = lower_rust_function_raw(src)?;
+    if let Some((cond, yes, no)) = stmt_if {
+        let aliases = HashMap::new();
+        let c = cps_expr_text(&cond, &aliases)?;
+        let y = cps_expr_text(&yes, &aliases)?;
+        let n = cps_expr_text(&no, &aliases)?;
+        return Ok((
+            name,
+            format!("let __if = {c}; skip; if __if {{ return {y} }} else {{ return {n} }}"),
+        ));
+    }
+    let term = insert_linearity(term);
     let mut body = &term;
     while let CoreIR::Lam(_, inner) = body {
         body = inner;
@@ -229,7 +259,10 @@ fn has_loop_keyword(src: &str) -> bool {
 /// both lower to the same finite-range fold the compiler emits for Austral's
 /// `for i from A to B`: the two bound temporaries, the loop variable, the
 /// `while (i <= end)` with the increment appended, and one temporary per
-/// assignment. Only `i64` parameters and an `i64` return are in this path.
+/// assignment. An `if COND { ... } [else { ... }]` statement inside a loop
+/// body lowers to the compiler's `let t = COND; skip; if t { ... } else { ... }`
+/// (`else { skip }` when the Rust `if` has no `else`). Only `i64` parameters
+/// and an `i64` return are in this path.
 fn lower_rust_loop_cps_body(src: &str) -> Result<(String, String), String> {
     let mut p = Parser::new(src);
     p.skip_ws();
@@ -282,10 +315,7 @@ fn lower_rust_loop_cps_body(src: &str) -> Result<(String, String), String> {
     p.skip_ws();
     let ret = p.parse_return_type()?;
     if ret != "i64" {
-        return Err(format!(
-            "returns {}; the loop fragment is `i64`",
-            ret
-        ));
+        return Err(format!("returns {}; the loop fragment is `i64`", ret));
     }
     p.skip_ws();
     let mut env: HashMap<String, bool> = HashMap::new();
@@ -321,7 +351,9 @@ fn lower_rust_loop_cps_body(src: &str) -> Result<(String, String), String> {
 /// loop body's assignment check.
 fn header_param_names(src: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let Some(open) = src.find('(') else { return out };
+    let Some(open) = src.find('(') else {
+        return out;
+    };
     let Some(close) = src[open..].find(')').map(|i| open + i) else {
         return out;
     };
@@ -363,13 +395,23 @@ enum LoopStmt {
         end: String,
         body: Vec<LoopStmt>,
     },
+    If {
+        cond: String,
+        then_body: Vec<LoopStmt>,
+        else_body: Option<Vec<LoopStmt>>,
+    },
 }
 
 fn assigns_var(stmts: &[LoopStmt], var: &str) -> bool {
     stmts.iter().any(|s| match s {
         LoopStmt::Assign { name, .. } => name == var,
-        LoopStmt::For { body, .. } | LoopStmt::WhileBounded { body, .. } => {
-            assigns_var(body, var)
+        LoopStmt::For { body, .. } | LoopStmt::WhileBounded { body, .. } => assigns_var(body, var),
+        LoopStmt::If {
+            then_body,
+            else_body,
+            ..
+        } => {
+            assigns_var(then_body, var) || else_body.as_deref().is_some_and(|b| assigns_var(b, var))
         }
         LoopStmt::Let { .. } => false,
     })
@@ -379,7 +421,12 @@ fn rewrite_bounded_whiles(stmts: Vec<LoopStmt>) -> Result<Vec<LoopStmt>, String>
     let mut out: Vec<LoopStmt> = Vec::new();
     for st in stmts {
         match st {
-            LoopStmt::For { var, start, end, body } => {
+            LoopStmt::For {
+                var,
+                start,
+                end,
+                body,
+            } => {
                 out.push(LoopStmt::For {
                     var,
                     start,
@@ -407,7 +454,26 @@ fn rewrite_bounded_whiles(stmts: Vec<LoopStmt>) -> Result<Vec<LoopStmt>, String>
                     ));
                 }
                 out.pop();
-                out.push(LoopStmt::For { var, start: value, end, body });
+                out.push(LoopStmt::For {
+                    var,
+                    start: value,
+                    end,
+                    body,
+                });
+            }
+            LoopStmt::If {
+                cond,
+                then_body,
+                else_body,
+            } => {
+                out.push(LoopStmt::If {
+                    cond,
+                    then_body: rewrite_bounded_whiles(then_body)?,
+                    else_body: match else_body {
+                        Some(b) => Some(rewrite_bounded_whiles(b)?),
+                        None => None,
+                    },
+                });
             }
             LoopStmt::Let { .. } | LoopStmt::Assign { .. } => out.push(st),
         }
@@ -425,15 +491,18 @@ fn emit_loop_stmts(stmts: &[LoopStmt], tmp: &mut usize) -> Result<String, String
 
 fn emit_loop_stmt(stmt: &LoopStmt, tmp: &mut usize) -> Result<String, String> {
     match stmt {
-        LoopStmt::Let { name, value, .. } => {
-            Ok(format!("let {name} = 0; {name} = {value}"))
-        }
+        LoopStmt::Let { name, value, .. } => Ok(format!("let {name} = 0; {name} = {value}")),
         LoopStmt::Assign { name, value } => {
             *tmp += 1;
             let t = format!("__cps_tmp_{tmp}");
             Ok(format!("let {t} = {value}; skip; {name} = {t}"))
         }
-        LoopStmt::For { var, start, end, body } => {
+        LoopStmt::For {
+            var,
+            start,
+            end,
+            body,
+        } => {
             *tmp += 1;
             let s = format!("__cps_start_{tmp}");
             *tmp += 1;
@@ -452,6 +521,30 @@ fn emit_loop_stmt(stmt: &LoopStmt, tmp: &mut usize) -> Result<String, String> {
             "internal: bounded while on `{}` was not folded",
             var
         )),
+        LoopStmt::If {
+            cond,
+            then_body,
+            else_body,
+        } => {
+            *tmp += 1;
+            let t = format!("__cps_tmp_{tmp}");
+            let then_text = emit_loop_stmts(then_body, tmp)?;
+            let then_text = if then_text.is_empty() {
+                "skip".to_string()
+            } else {
+                then_text
+            };
+            let else_text = match else_body {
+                Some(b) => {
+                    let e = emit_loop_stmts(b, tmp)?;
+                    if e.is_empty() { "skip".to_string() } else { e }
+                }
+                None => "skip".to_string(),
+            };
+            Ok(format!(
+                "let {t} = {cond}; skip; if {t} {{ {then_text} }} else {{ {else_text} }}"
+            ))
+        }
     }
 }
 
@@ -548,7 +641,7 @@ impl<'a> Parser<'a> {
                             return Err(format!(
                                 "`for {}` over the exclusive range `A..B` is admitted only with a positive integer literal end (use `..=` for a variable bound) at byte {}",
                                 var, self.pos
-                            ))
+                            ));
                         }
                     }
                 };
@@ -623,10 +716,43 @@ impl<'a> Parser<'a> {
                         var, var
                     ));
                 }
-                stmts.push(LoopStmt::WhileBounded {
-                    var,
-                    end,
-                    body,
+                stmts.push(LoopStmt::WhileBounded { var, end, body });
+                continue;
+            }
+            if self.keyword("if") {
+                self.bump_word("if")?;
+                self.skip_ws();
+                let cond_expr = self.parse_expr()?;
+                let cond = cps_expr_text(&cond_expr, &HashMap::new())?;
+                self.skip_ws();
+                let mut then_env = env.clone();
+                let (then_body, then_tail) = self.parse_loop_block(&mut then_env)?;
+                if then_tail.is_some() {
+                    return Err("the `if` in a loop body must not end with a tail value or `return`; assign inside the branch".to_string());
+                }
+                self.skip_ws();
+                let else_body = if self.keyword("else") {
+                    self.bump_word("else")?;
+                    self.skip_ws();
+                    if self.keyword("if") {
+                        return Err(
+                            "`else if` inside a loop body must be written as a nested `if`"
+                                .to_string(),
+                        );
+                    }
+                    let mut else_env = env.clone();
+                    let (eb, else_tail) = self.parse_loop_block(&mut else_env)?;
+                    if else_tail.is_some() {
+                        return Err("the `else` of an `if` in a loop body must not end with a tail value or `return`; assign inside the branch".to_string());
+                    }
+                    Some(eb)
+                } else {
+                    None
+                };
+                stmts.push(LoopStmt::If {
+                    cond,
+                    then_body,
+                    else_body,
                 });
                 continue;
             }
@@ -644,9 +770,7 @@ impl<'a> Parser<'a> {
             // Either an assignment `NAME = EXPR;` or the block's tail expression.
             let save = self.pos;
             if self.peek() == Some('*') {
-                return Err(
-                    "a write through `*` is outside the loop fragment".to_string(),
-                );
+                return Err("a write through `*` is outside the loop fragment".to_string());
             }
             if matches!(self.peek(), Some(c) if c.is_ascii_alphabetic() || c == '_') {
                 let id = self.parse_ident()?;
@@ -744,10 +868,7 @@ fn cps_expr_text(term: &CoreIR, aliases: &HashMap<String, String>) -> Result<Str
                 PrimOp::And => Ok(format!("({} && {})", text(0)?, text(1)?)),
                 PrimOp::Or => Ok(format!("({} || {})", text(0)?, text(1)?)),
                 PrimOp::Not => Ok(format!("!{}", text(0)?)),
-                other => Err(format!(
-                    "operator {:?} is outside the CPS fragment",
-                    other
-                )),
+                other => Err(format!("operator {:?} is outside the CPS fragment", other)),
             }
         }
         CoreIR::Ite(cond, yes, no) => Ok(format!(
@@ -761,16 +882,12 @@ fn cps_expr_text(term: &CoreIR, aliases: &HashMap<String, String>) -> Result<Str
             cps_expr_text(&args[0], aliases)?,
             cps_expr_text(&args[1], aliases)?
         )),
-        CoreIR::Con(tag, _) => Err(format!(
-            "constructor Tag{tag} is outside the CPS fragment"
-        )),
-        CoreIR::Let(..) | CoreIR::Clone(..) | CoreIR::Drop(..) => {
-            Err("a binding or linearity node inside an expression is outside the CPS fragment"
-                .to_string())
-        }
-        CoreIR::Lam(..) => {
-            Err("a lambda inside the body is outside the CPS fragment".to_string())
-        }
+        CoreIR::Con(tag, _) => Err(format!("constructor Tag{tag} is outside the CPS fragment")),
+        CoreIR::Let(..) | CoreIR::Clone(..) | CoreIR::Drop(..) => Err(
+            "a binding or linearity node inside an expression is outside the CPS fragment"
+                .to_string(),
+        ),
+        CoreIR::Lam(..) => Err("a lambda inside the body is outside the CPS fragment".to_string()),
         CoreIR::App(..) | CoreIR::Match(..) | CoreIR::Fold(..) => {
             Err("a call, match or fold is outside the CPS fragment".to_string())
         }
@@ -785,6 +902,10 @@ struct Parser<'a> {
     mut_param: Option<String>,
     cur_name: String,
     next_id: usize,
+    /// The statement `if` shape: set when an `if`'s two arms are each one
+    /// explicit `return EXPR;` with no bindings, so the compiler's CPS prints
+    /// it as `if` statement rather than `__if_expr`.
+    stmt_if: Option<(CoreIR, CoreIR, CoreIR)>,
 }
 
 impl<'a> Parser<'a> {
@@ -795,6 +916,7 @@ impl<'a> Parser<'a> {
             mut_param: None,
             cur_name: String::new(),
             next_id: 0,
+            stmt_if: None,
         }
     }
 
@@ -965,8 +1087,15 @@ impl<'a> Parser<'a> {
     /// `*x = EXPR;` threads the new value forward there and adds it as the
     /// first half of the returned pair, and it is refused inside an `if` arm.
     fn parse_block(&mut self, wrap_mut: bool) -> Result<CoreIR, String> {
+        Ok(self.parse_block_form(wrap_mut)?.0)
+    }
+
+    /// The block and whether it was a single explicit `return EXPR;` with no
+    /// bindings (a statement-`if` arm).
+    fn parse_block_form(&mut self, wrap_mut: bool) -> Result<(CoreIR, bool), String> {
         self.expect_char('{')?;
         let mut bindings: Vec<(String, CoreIR)> = Vec::new();
+        let mut explicit_return = false;
         let tail;
         loop {
             self.skip_ws();
@@ -988,7 +1117,7 @@ impl<'a> Parser<'a> {
                     }
                     if !wrap_mut {
                         return Err(
-                            "an assignment inside an `if` arm is outside the fragment".to_string(),
+                            "an assignment inside an `if` arm is outside the fragment".to_string()
                         );
                     }
                     self.bump();
@@ -1035,9 +1164,14 @@ impl<'a> Parser<'a> {
             if self.keyword("return") {
                 self.bump_word("return")?;
                 self.skip_ws();
+                // A `return` whose expression is itself an `if` is an
+                // expression, not a statement `if`.
+                let saved = self.stmt_if.take();
                 tail = self.parse_expr()?;
+                self.stmt_if = saved;
                 self.skip_ws();
                 self.expect_char(';')?;
+                explicit_return = true;
                 break;
             }
             tail = self.parse_expr()?;
@@ -1047,15 +1181,13 @@ impl<'a> Parser<'a> {
         self.expect_char('}')?;
         let mut term = tail;
         if wrap_mut && self.mut_param.is_some() {
-            term = CoreIR::Con(
-                TUPLE_TAG,
-                vec![CoreIR::Var(self.cur_name.clone()), term],
-            );
+            term = CoreIR::Con(TUPLE_TAG, vec![CoreIR::Var(self.cur_name.clone()), term]);
         }
+        let returned = explicit_return && bindings.is_empty();
         for (id, value) in bindings.into_iter().rev() {
             term = CoreIR::Let(id, Box::new(value), Box::new(term));
         }
-        Ok(term)
+        Ok((term, returned))
     }
 
     fn parse_expr(&mut self) -> Result<CoreIR, String> {
@@ -1063,15 +1195,48 @@ impl<'a> Parser<'a> {
         if self.keyword("if") {
             return self.parse_if();
         }
-        self.parse_comparison()
+        self.parse_or()
+    }
+
+    fn parse_or(&mut self) -> Result<CoreIR, String> {
+        let mut left = self.parse_and()?;
+        loop {
+            self.skip_ws();
+            if self.starts_with("||") {
+                self.pos += 2;
+                self.skip_ws();
+                let right = self.parse_and()?;
+                left = CoreIR::Prim(PrimOp::Or, vec![left, right]);
+            } else {
+                break;
+            }
+        }
+        Ok(left)
+    }
+
+    fn parse_and(&mut self) -> Result<CoreIR, String> {
+        let mut left = self.parse_comparison()?;
+        loop {
+            self.skip_ws();
+            if self.starts_with("&&") {
+                self.pos += 2;
+                self.skip_ws();
+                let right = self.parse_comparison()?;
+                left = CoreIR::Prim(PrimOp::And, vec![left, right]);
+            } else {
+                break;
+            }
+        }
+        Ok(left)
     }
 
     fn parse_if(&mut self) -> Result<CoreIR, String> {
         self.bump_word("if")?;
         self.skip_ws();
+        let saved = self.stmt_if.take();
         let cond = self.parse_expr()?;
         self.skip_ws();
-        let yes = self.parse_block(false)?;
+        let (yes, yes_return) = self.parse_block_form(false)?;
         self.skip_ws();
         if !self.keyword("else") {
             return Err(format!(
@@ -1088,7 +1253,12 @@ impl<'a> Parser<'a> {
                     .to_string(),
             );
         }
-        let no = self.parse_block(false)?;
+        let (no, no_return) = self.parse_block_form(false)?;
+        if yes_return && no_return {
+            self.stmt_if = Some((cond.clone(), yes.clone(), no.clone()));
+        } else {
+            self.stmt_if = saved;
+        }
         Ok(CoreIR::Ite(Box::new(cond), Box::new(yes), Box::new(no)))
     }
 
@@ -1165,6 +1335,15 @@ impl<'a> Parser<'a> {
 
     fn parse_atom(&mut self) -> Result<CoreIR, String> {
         self.skip_ws();
+        if self.starts_with("!") && !self.starts_with("!=") {
+            self.bump();
+            self.skip_ws();
+            let operand = self.parse_atom()?;
+            return Ok(CoreIR::Prim(
+                PrimOp::Not,
+                vec![operand, CoreIR::Lit(Literal::Bool(false))],
+            ));
+        }
         if self.peek() == Some('*') {
             let start = self.pos;
             self.bump();
@@ -1398,9 +1577,7 @@ mod tests {
 
     #[test]
     fn mut_param_lowers_to_the_returned_pair() {
-        let (_, term) = lower(
-            "pub fn bump(x: &mut i64, y: i64) -> i64 { *x = *x + y; *x }",
-        );
+        let (_, term) = lower("pub fn bump(x: &mut i64, y: i64) -> i64 { *x = *x + y; *x }");
         let expected = insert_linearity(CoreIR::Lam(
             "x".into(),
             Box::new(CoreIR::Lam(
@@ -1413,10 +1590,7 @@ mod tests {
                     )),
                     Box::new(CoreIR::Con(
                         TUPLE_TAG,
-                        vec![
-                            CoreIR::Var("__x__1".into()),
-                            CoreIR::Var("__x__1".into()),
-                        ],
+                        vec![CoreIR::Var("__x__1".into()), CoreIR::Var("__x__1".into())],
                     )),
                 )),
             )),
@@ -1430,20 +1604,21 @@ mod tests {
 
     #[test]
     fn mut_param_refusals_name_the_construct() {
-        assert!(refused("fn f(a: &mut i64, b: &mut i64) -> i64 { *a = *b; *a }")
-            .contains("more than one `&mut`"));
-        assert!(refused("fn f(a: &i64) -> i64 { *a }")
-            .contains("shared reference"));
-        assert!(refused("fn f(a: &mut bool) -> bool { *a }")
-            .contains("&mut bool"));
-        assert!(refused("fn f(a: &mut i64) -> (i64, i64) { (*a, *a) }")
-            .contains("(i64, i64)"));
-        assert!(refused("fn f(x: i64) -> i64 { *x = 1; x }")
-            .contains("only the `&mut i64` parameter"));
-        assert!(refused("fn f(x: i64) -> i64 { *x }")
-            .contains("only the `&mut i64` parameter"));
-        assert!(refused("fn f(x: &mut i64) -> i64 { if x < 2 { *x = 1; } else { *x = 2; } *x }")
-            .contains("`if` arm"));
+        assert!(
+            refused("fn f(a: &mut i64, b: &mut i64) -> i64 { *a = *b; *a }")
+                .contains("more than one `&mut`")
+        );
+        assert!(refused("fn f(a: &i64) -> i64 { *a }").contains("shared reference"));
+        assert!(refused("fn f(a: &mut bool) -> bool { *a }").contains("&mut bool"));
+        assert!(refused("fn f(a: &mut i64) -> (i64, i64) { (*a, *a) }").contains("(i64, i64)"));
+        assert!(
+            refused("fn f(x: i64) -> i64 { *x = 1; x }").contains("only the `&mut i64` parameter")
+        );
+        assert!(refused("fn f(x: i64) -> i64 { *x }").contains("only the `&mut i64` parameter"));
+        assert!(
+            refused("fn f(x: &mut i64) -> i64 { if x < 2 { *x = 1; } else { *x = 2; } *x }")
+                .contains("`if` arm")
+        );
     }
 
     #[test]
@@ -1564,18 +1739,92 @@ mod tests {
             body("pub fn bump(x: &mut i64, y: i64) -> i64 { *x = *x + y; *x }"),
             "let __x__1 = 0; __x__1 = (x + y); return __union_new(24, 0, __x__1, __x__1)"
         );
+        // A statement `if` whose arms return is the compiler's `if` statement;
+        // a `return (if ...)` stays an expression `__if_expr`.
+        assert_eq!(
+            body(
+                "pub fn pick(flag: bool, x: i64, y: i64) -> bool { if flag { return x > 0; } else { return y < 0; } }"
+            ),
+            "let __if = flag; skip; if __if { return (x > 0) } else { return (y < 0) }"
+        );
+        assert_eq!(
+            body(
+                "pub fn pick2(flag: bool, x: i64, y: i64) -> bool { return if flag { x > 0 } else { y < 0 }; }"
+            ),
+            "return __if_expr(flag, (x > 0), (y < 0))"
+        );
+    }
+
+    #[test]
+    fn bool_operators_match_the_austral_terms() {
+        let (_, term) = lower("pub fn both(a: bool, b: bool) -> bool { a && b }");
+        let (_, austral) = parse_austral_function(
+            "function both(a: Bool, b: Bool): Bool is return (a and b); end;",
+        )
+        .expect("Austral `and` parses");
+        assert_eq!(term, austral);
+        let (_, term) = lower("pub fn either(a: bool, b: bool) -> bool { a || b }");
+        let (_, austral) = parse_austral_function(
+            "function either(a: Bool, b: Bool): Bool is return (a or b); end;",
+        )
+        .expect("Austral `or` parses");
+        assert_eq!(term, austral);
+        let (_, term) = lower("pub fn flip(a: bool) -> bool { !a }");
+        let (_, austral) =
+            parse_austral_function("function flip(a: Bool): Bool is return not a; end;")
+                .expect("Austral `not` parses");
+        assert_eq!(term, austral);
+        let body = |src: &str| lower_rust_cps_body(src).expect("lowers to CPS").1;
+        assert_eq!(
+            body("pub fn both(a: bool, b: bool) -> bool { a && b }"),
+            "return (a && b)"
+        );
+        assert_eq!(
+            body("pub fn either(a: bool, b: bool) -> bool { a || b }"),
+            "return (a || b)"
+        );
+        assert_eq!(body("pub fn flip(a: bool) -> bool { !a }"), "return !a");
+        assert_eq!(
+            body("pub fn mixed(a: bool, b: bool, c: bool) -> bool { (!a || b) && !c }"),
+            "return ((!a || b) && !c)"
+        );
     }
 
     #[test]
     fn cps_body_refusals_name_the_construct() {
-        let err = lower_rust_cps_body("pub fn two(x: i64, y: i64) -> i64 { x + y }")
-            .expect("add lowers");
+        let err =
+            lower_rust_cps_body("pub fn two(x: i64, y: i64) -> i64 { x + y }").expect("add lowers");
         assert_eq!(err.0, "two");
         let e = lower_rust_cps_body("pub fn twice(x: i64) -> i64 { x * x }")
             .expect("twice lowers through the clone");
         assert_eq!(e.1, "return (x * x)");
-        assert!(lower_rust_cps_body("pub fn looped(x: i64) -> i64 { loop { } }")
-            .expect_err("a loop is refused")
-            .contains("loop"));
+        assert!(
+            lower_rust_cps_body("pub fn looped(x: i64) -> i64 { loop { } }")
+                .expect_err("a loop is refused")
+                .contains("loop")
+        );
+    }
+
+    #[test]
+    fn loop_body_if_matches_the_compilers_shape() {
+        let body = |src: &str| lower_rust_cps_body(src).expect("lowers to CPS").1;
+        assert_eq!(
+            body(
+                "pub fn sum_to(n: i64) -> i64 { let mut total: i64 = 0; for i in 0..=9 { if i > 5 { total = total + n; } } total }"
+            ),
+            "let total = 0; total = 0; let __cps_start_1 = 0; skip; let __cps_end_2 = 9; skip; let i = __cps_start_1; skip; while (i <= __cps_end_2) { let __cps_tmp_3 = (i > 5); skip; if __cps_tmp_3 { let __cps_tmp_4 = (total + n); skip; total = __cps_tmp_4 } else { skip }; i = (i + 1) }; return total"
+        );
+        assert_eq!(
+            body(
+                "pub fn sum_to(n: i64) -> i64 { let mut total: i64 = 0; for i in 0..=9 { if i > 5 { total = total + n; } else { total = total + 1; } } total }"
+            ),
+            "let total = 0; total = 0; let __cps_start_1 = 0; skip; let __cps_end_2 = 9; skip; let i = __cps_start_1; skip; while (i <= __cps_end_2) { let __cps_tmp_3 = (i > 5); skip; if __cps_tmp_3 { let __cps_tmp_4 = (total + n); skip; total = __cps_tmp_4 } else { let __cps_tmp_5 = (total + 1); skip; total = __cps_tmp_5 }; i = (i + 1) }; return total"
+        );
+        let err = lower_rust_cps_body("pub fn f(n: i64) -> i64 { let mut t: i64 = 0; for i in 0..=9 { if i > 5 { t = t + n; } else if i < 2 { t = t + 1; } } t }")
+            .expect_err("`else if` in a loop body is refused");
+        assert!(err.contains("else if"), "{err}");
+        let err = lower_rust_cps_body("pub fn f(n: i64) -> i64 { let mut t: i64 = 0; let mut i: i64 = 0; while i <= 9 { if i > 5 { i = i + 1; } t = t + n; i = i + 1; } t }")
+            .expect_err("assigning the bounded-while counter inside an `if` is refused");
+        assert!(err.contains("must not assign"), "{err}");
     }
 }

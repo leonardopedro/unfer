@@ -200,7 +200,8 @@ impl BatchLoader {
         let pick = rand::seq::index::sample(&mut self.rng, self.n, self.batch);
         let ids: Vec<u32> = pick.iter().map(|i| i as u32).collect();
         let n = ids.len();
-        let idx = Tensor::from_vec(ids, vec![n], crate::device::stage_device()).expect("index tensor");
+        let idx =
+            Tensor::from_vec(ids, vec![n], crate::device::stage_device()).expect("index tensor");
         let x = data.train_x.index_select(&idx, 0).expect("batch x");
         let y = data.train_y.index_select(&idx, 0).expect("batch y");
         (x, y)
@@ -1045,7 +1046,7 @@ mod tests {
     fn exact_q_ratio_matches_a_dense_gaussian_ratio() {
         let dev = crate::device::stage_device();
         let p = 3usize;
-        let t = |v: Vec<f32>| Tensor::from_vec(v, vec![p], &dev).unwrap();
+        let t = |v: Vec<f32>| Tensor::from_vec(v, vec![p], dev).unwrap();
         let theta = t(vec![0.4, -1.1, 2.0]);
         let proposal = t(vec![0.9, -0.7, 1.4]);
         let m_now = t(vec![0.35, -1.0, 1.9]);

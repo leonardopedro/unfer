@@ -51,6 +51,8 @@
 //! cargo run --offline -p pcnl --example adapter_site -- 50     # the off-arm TV census (no training)
 //! ```
 
+#![allow(clippy::type_complexity)]
+
 use std::time::Instant;
 
 use candle_core::{D, Device, Tensor, Var};
@@ -299,16 +301,15 @@ fn train_member(
 
         match site {
             Site::First => {
-                let u_var =
-                    Var::from_tensor(&Tensor::from_vec(to_f32(&u), (din, RANK), &dev()).expect("u"))
-                        .expect("u var");
-                let v_var =
-                    Var::from_tensor(&Tensor::from_vec(to_f32(&v), (RANK, hid), &dev()).expect("v"))
-                        .expect("v var");
-                let delta = u_var
-                    .as_tensor()
-                    .matmul(v_var.as_tensor())
-                    .expect("delta");
+                let u_var = Var::from_tensor(
+                    &Tensor::from_vec(to_f32(&u), (din, RANK), &dev()).expect("u"),
+                )
+                .expect("u var");
+                let v_var = Var::from_tensor(
+                    &Tensor::from_vec(to_f32(&v), (RANK, hid), &dev()).expect("v"),
+                )
+                .expect("v var");
+                let delta = u_var.as_tensor().matmul(v_var.as_tensor()).expect("delta");
                 let (logits, vars) = forward(Some(&delta));
                 let loss = candle_nn::loss::cross_entropy(&logits, &y_t).expect("nll");
                 let grads = loss.backward().expect("backward");
@@ -451,10 +452,7 @@ fn mean_pairwise_tv(member_probs: &[Vec<Vec<f64>>]) -> f64 {
     if count == 0 { 0.0 } else { sum / count as f64 }
 }
 
-fn append(
-    log: &str,
-    value: &serde_json::Value,
-) -> Result<(), Box<dyn std::error::Error>> {
+fn append(log: &str, value: &serde_json::Value) -> Result<(), Box<dyn std::error::Error>> {
     use std::io::Write;
     let mut f = std::fs::OpenOptions::new()
         .create(true)
@@ -512,7 +510,11 @@ fn run_arm(
         void.push(is_void);
         println!(
             "\n## h={h}: base fit NLL {base_nll:.4}, acc {base_acc:.4}{}",
-            if is_void { " -> VOID (no headroom)" } else { "" }
+            if is_void {
+                " -> VOID (no headroom)"
+            } else {
+                ""
+            }
         );
 
         let mut arm_rows: Vec<(Site, u64, f64, f64, f64)> = Vec::new();
@@ -535,10 +537,7 @@ fn run_arm(
                 let ens_nll = nll(&ens, &test_y);
                 let ens_acc = accuracy(&ens, &test_y);
                 let tv = mean_pairwise_tv(&test_probs);
-                let member_nll = test_probs
-                    .iter()
-                    .map(|p| nll(p, &test_y))
-                    .sum::<f64>()
+                let member_nll = test_probs.iter().map(|p| nll(p, &test_y)).sum::<f64>()
                     / test_probs.len() as f64;
                 println!(
                     "  [h{h} F{family} {site:?}] ens NLL {ens_nll:.4} acc {ens_acc:.4} member NLL {member_nll:.4} TV {tv:.5}"
@@ -718,7 +717,11 @@ fn run_arm_strong_seeded(
         void.push(is_void);
         println!(
             "\n## h={h}: base fit NLL {base_nll:.4}, acc {base_acc:.4}{}",
-            if is_void { " -> VOID (no headroom)" } else { "" }
+            if is_void {
+                " -> VOID (no headroom)"
+            } else {
+                ""
+            }
         );
         if is_void && skip_void {
             scored.push(false);
@@ -758,10 +761,7 @@ fn run_arm_strong_seeded(
                 let ens_nll = nll(&ens, &test_y);
                 let ens_acc = accuracy(&ens, &test_y);
                 let tv = mean_pairwise_tv(&test_probs);
-                let member_nll = test_probs
-                    .iter()
-                    .map(|p| nll(p, &test_y))
-                    .sum::<f64>()
+                let member_nll = test_probs.iter().map(|p| nll(p, &test_y)).sum::<f64>()
                     / test_probs.len() as f64;
                 println!(
                     "  [h{h} F{family} {site:?}] ens NLL {ens_nll:.4} acc {ens_acc:.4} member NLL {member_nll:.4} TV {tv:.5}"
@@ -920,18 +920,17 @@ fn run_census(stage: u32, log: &str) -> Result<(), Box<dyn std::error::Error>> {
         let (acc_sum, acc_n) = base_acc[&(seed, width)];
         let acc = acc_sum / acc_n as f64;
         for arm in arms {
-            let complete = FAMILIES
-                .iter()
-                .all(|f| by.contains_key(&(arm.to_string(), *f)) && by.contains_key(&("full".to_string(), *f)));
+            let complete = FAMILIES.iter().all(|f| {
+                by.contains_key(&(arm.to_string(), *f))
+                    && by.contains_key(&("full".to_string(), *f))
+            });
             if !complete {
                 dropped.push((seed, width, arm));
                 continue;
             }
             let diff = FAMILIES
                 .iter()
-                .map(|f| {
-                    by[&(arm.to_string(), *f)].0 - by[&("full".to_string(), *f)].0
-                })
+                .map(|f| by[&(arm.to_string(), *f)].0 - by[&("full".to_string(), *f)].0)
                 .sum::<f64>()
                 / FAMILIES.len() as f64;
             let src = by[&(arm.to_string(), FAMILIES[0])].1;
@@ -951,7 +950,10 @@ fn run_census(stage: u32, log: &str) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    println!("\n# Stage {stage} census ({} logs, tol {G1_TOL})", CENSUS_LOGS.len());
+    println!(
+        "\n# Stage {stage} census ({} logs, tol {G1_TOL})",
+        CENSUS_LOGS.len()
+    );
     println!("\n| seed | width | arm | diff | base fit acc | from |");
     println!("|---|---|---|---|---|---|");
     for (seed, width, arm, diff, acc, src) in &rows {
@@ -975,7 +977,10 @@ fn run_census(stage: u32, log: &str) -> Result<(), Box<dyn std::error::Error>> {
          G{stage}b every positive cell <= {G1_TOL}: {:.4} max -> {verdict_b};
          G{stage}c scored cells {} >= 20 -> {verdict_c}",
         flipping,
-        positive.iter().map(|p| p.3).fold(f64::NEG_INFINITY, f64::max),
+        positive
+            .iter()
+            .map(|p| p.3)
+            .fold(f64::NEG_INFINITY, f64::max),
         scored,
     );
     println!(
@@ -1006,10 +1011,7 @@ fn run_census(stage: u32, log: &str) -> Result<(), Box<dyn std::error::Error>> {
             "wall_seconds": started.elapsed().as_secs_f64(),
         }),
     )?;
-    println!(
-        "\nwrote {log} ({:.1}s)",
-        started.elapsed().as_secs_f64()
-    );
+    println!("\nwrote {log} ({:.1}s)", started.elapsed().as_secs_f64());
     Ok(())
 }
 
@@ -1108,7 +1110,7 @@ fn run_tv_census(stage: u32, log: &str) -> Result<(), Box<dyn std::error::Error>
             .count();
         if !void {
             scored += 1;
-            if !(site1_mean > 0.0) {
+            if site1_mean.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
                 all_positive = false;
             }
             if above != FAMILIES.len() {
@@ -1150,7 +1152,7 @@ fn run_tv_census(stage: u32, log: &str) -> Result<(), Box<dyn std::error::Error>
         band_seeds += 1;
         let narrow = ns / nn as f64;
         let wide = ws / wn as f64;
-        if !(wide < narrow) {
+        if wide.partial_cmp(&narrow) != Some(std::cmp::Ordering::Less) {
             d_ok = false;
         }
         band_rows.push(json!({
@@ -1318,7 +1320,7 @@ fn run_tv_census_off(stage: u32, log: &str) -> Result<(), Box<dyn std::error::Er
         if !void {
             scored += 1;
             *scored_by_stage.entry(src).or_insert(0) += 1;
-            if !(site1_mean > 0.0) {
+            if site1_mean.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
                 all_positive = false;
             }
             if above != FAMILIES.len() {
@@ -1358,7 +1360,9 @@ fn run_tv_census_off(stage: u32, log: &str) -> Result<(), Box<dyn std::error::Er
         "\n# Stage {stage} TV census off the deployed arm ({} logs)",
         OFF_CENSUS_LOGS.len()
     );
-    println!("\n| source | seed | width | site1 mean TV | full mean TV | readout mean TV | above | base fit acc | void |");
+    println!(
+        "\n| source | seed | width | site1 mean TV | full mean TV | readout mean TV | above | base fit acc | void |"
+    );
     println!("|---|---|---|---|---|---|---|---|---|");
     for r in &rows {
         println!(
@@ -1575,7 +1579,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if stages.contains(&47) {
         // Stage 47 (declared 2026-12-14q): the crossing's upper end on a third base seed.
-        for seed in [5501u64] {
+        {
+            let seed = 5501u64;
             let base_fit = table.train_subset(30, seed)?;
             run_arm_strong_seeded(
                 47,

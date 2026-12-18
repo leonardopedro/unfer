@@ -146,6 +146,52 @@ $$\varepsilon_{\mathrm{total}} \le \varepsilon_{\mathrm{win}}(C) + \varepsilon_{
 2. **`V4` DONE (2026-12-17):**
    With `CADABRA_CLI="$PWD/.nix-roots/cadabra/bin/cadabra2-cli"`, `bash scripts/verify_cdb_modules.sh --strict` reported `PASS 28  FAIL 0  UNAVAILABLE 0  NOTE 4` (`phi4_momentum_nested`: 89 zero-intent checks all `0`). The strict run exposed and fixed a Python shadowing bug in `docs/phi4_momentum_nested.cdb`: the convolution loop renamed `alpha` to a tuple, breaking §8b's `alpha**2`; the loop now uses `alpha_pair` / `beta_pair`. Targeted `cargo test -p fock_sirk --release --lib sm_defect` (`2 passed`) and `--test phi4_momentum_sirk` (`26 passed`), `python3 scripts/gen-phi4-fixtures --check`, and the doc gates all passed.
 
+## 6. Low-λ Perturbation Theory vs Non-Perturbative Hashimoto–SIRK & Residual Boundaries (`2026-12-18`)
+
+`examples/phi4_perturbation_sirk.rs` (`cargo run --release -p fock_sirk --example phi4_perturbation_sirk`) compares $O(\lambda^0), O(\lambda^1), O(\lambda^2)$ Van Loan Dyson perturbation theory against exact same-window evolution and non-perturbative Hashimoto–SIRK (`m = 6`, $N = 600, h = 50$, $t = 0.05$, certified on the return channel by `sm_defect::amplitude_interval_terms`) for both $v = 1.0$ (double-well) and $v = 0.0$ (pure quartic):
+
+### 6.1 Inner-to-Outer Commutator Reproduction (`[dΓ(A), dΓ(B)] = dΓ([A, B])`)
+
+| Outer Fock state $\Phi$ | $\|[d\Gamma(h_0), d\Gamma(V)]\Phi - d\Gamma([h_0, V])\Phi\|$ | Nested $\|[d\Gamma(h_0),[d\Gamma(h_0),d\Gamma(V)]]\Phi - \dots\|$ | Product diff $\|d\Gamma(h_0)d\Gamma(V)\Phi - d\Gamma(h_0 V)\Phi\|$ |
+|---|---|---|---|
+| 1p $\|0,0,0,0\rangle$, $\|1,0,0,0\rangle$ | `0.000e0` | `0.000e0` | `0.000e0` |
+| 2p $\|0000\rangle^2$ | `7.088e-15` | `8.346e-13` | `1.036e1` |
+| 2p $\mathrm{sym}\|0000;2000\rangle$ | `1.566e-14` | `7.027e-12` | `7.468e1` |
+| 2p $\|1000\rangle^2$ | `4.894e-14` | `3.775e-12` | `7.743e1` |
+| 3p $\|0000\rangle^3$ | `1.447e-14` | `1.085e-12` | `2.079e1` |
+
+On the 120-state 2-particle tensor-product window $\mathrm{Sym}^2(V_4)$ at $s = 0.035$, the interaction-picture lift satisfies $\|e^{is d\Gamma(h_0)} d\Gamma(V) e^{-is d\Gamma(h_0)} - d\Gamma(e^{is h_0} V e^{-is h_0})\|_F = 1.475\times 10^{-13}$.
+
+### 6.2 Measured 1-Particle Transitions ($t = 0.05$, $v = 1.0$, $C = 8$ even / $C = 9$ odd, 70 states)
+
+- **Asymptotic perturbative scaling ($\lambda = 0.01 / 0.001$):** `PT0` drops `9.99–10.03×`, `PT1` drops `99.92–99.96×` ($O(\lambda^2)$), and `PT2` drops `997.62–1000.18×` ($O(\lambda^3)$) across both even (`0->0`, `0->2`, `0->4`, `0->2200`) and odd (`1->1`, `1->3`, `1->5`) sectors (similarly at $v = 0.0$: `10.00×`, `99.94×`, `998.97×`).
+
+| Channel | $\lambda$ | $\|A_{\mathrm{exact}}\|$ | $\|err_{\mathrm{PT1}}\|$ | $\|err_{\mathrm{PT2}}\|$ | $\|err_{\mathrm{SIRK}}\|$ ($m=6$) | Certified `amplitude_bound.hi` |
+|---|---|---|---|---|---|---|
+| `0->0` (even ret) | `0.001` | `9.9065e-1` | `3.881e-9` | `1.464e-12` | `6.742e-8` | `3.245e-5` |
+| `0->0` (even ret) | `0.050` | `9.9037e-1` | `9.672e-6` | `1.824e-7` | `7.844e-8` | `3.608e-5` |
+| `0->0` (even ret) | `1.000` | `9.8323e-1` | `3.362e-3` | `1.287e-3` | `5.120e-7` | `4.487e-4` |
+| `0->4` ($\varphi^4$ vertex) | `0.001` | `1.6351e-2` | `4.289e-8` | `3.427e-11` | `2.671e-4` | `—` |
+| `0->4` ($\varphi^4$ vertex) | `1.000` | `5.2379e-2` | `3.658e-2` | `2.505e-2` | `1.699e-3` | `—` |
+| `1->1` (odd ret) | `0.001` | `9.6412e-1` | `3.680e-8` | `1.970e-11` | `1.349e-6` | `2.545e-4` |
+| `1->1` (odd ret) | `1.000` | `9.2053e-1` | `2.856e-2` | `1.565e-2` | `1.482e-5` | `5.694e-3` |
+| `1->5` (odd $\varphi^4$) | `0.001` | `3.3117e-2` | `1.728e-7` | `2.064e-10` | `5.846e-4` | `—` |
+| `1->5` (odd $\varphi^4$) | `1.000` | `1.1860e-1` | `1.278e-1` | `1.513e-1` | `7.202e-3` | `—` |
+
+Notice the clear weak-to-strong crossover: at $\lambda = 0.001$, `PT2` beats `m = 6` SIRK by $10^4\times$ on return amplitudes; by $\lambda = 0.05$, SIRK already beats `PT2` on `0->0`; and at $\lambda = 1.0$, `PT2` diverges worse than `PT1` on `1->5` (`> 100%` relative error) while SIRK remains accurate and strictly enclosed by `amplitude_interval_terms`.
+
+### 6.3 Outer 2-Particle Transitions ($\mathrm{Sym}^2(V_4)$, 120 states, $t = 0.05$, $v = 1.0$)
+
+Exact factorization $|A_{\mathrm{ex}}(2\mathrm{p})| = |\Gamma(U_1)|$ holds to `< 1e-13` across all $\lambda \in [0.001, 1.0]$. On `|0,0> -> |0,0>`, `|0,0> -> sym|0,4>`, and `|0,0> -> |4,4>` ($\lambda = 1.0$): exact amplitudes are `9.67302e-1`, `1.06626e-1`, `5.87669e-3`; `PT2` errors are `3.463e-3`, `4.119e-2`, `4.499e-3` (exceeding `PT1` `4.353e-3` on `|4,4>`); and SIRK (`m = 6`) errors are `8.028e-7` (`Cert_hi = 5.943e-3`), `2.346e-3`, `3.124e-3`. Even though the bare vertex $\langle 4,4|d\Gamma(V)|0,0\rangle = 0$ vanishes ($\langle 0,4|d\Gamma(V)|0,0\rangle = \sqrt{3}$), finite-time Dyson gives $U_2^{(1)}(|0,0\rangle \to |4,4\rangle) = 2 A_{1,0\to 4}^{(0)} A_{1,0\to 4}^{(1)} \neq 0$ (`8.58e-18` check) from free-$h_0$ squeezing on one particle leg.
+
+### 6.4 Remaining Residual Boundaries & Next Wave (`W1`–`W5`)
+
+All remaining analytic/symbolic/numeric gaps after `V1`–`V4` are tracked in [`PHI4_IMPROVEMENT_PLAN.md`](../../timepiece/PHI4_IMPROVEMENT_PLAN.md) §5:
+- **`W1` (`V1` residual):** extend `phi4_sirk_apriori_complexShift_decay` from bounded-spectrum discs `R < ‖c‖` to an unbounded half-plane rational envelope on `[contGap p, ∞)`.
+- **`W2` (`V2` residual):** derive the uniform-in-`C` Hermite weighted moment bound on `w_C(s)` unconditionally from `x ∈ polyGaussCore`.
+- **`W3` (`V3b` residual):** verify exported dyadic `(V, HV, G, c)` matrices and `hcharge` inside Lean (`ChapterScalarLiveCert.lean`) for `C ≥ 8, m ≥ 4`.
+- **`W4`–`W5` (commutator & perturbation):** formalize `[dΓ(A), dΓ(B)] = dΓ([A, B])` + $O(\lambda^{K+1})$ Dyson remainders in Lean (`W4`), and promote `phi4_perturbation_sirk.rs` checks into Cadabra2 §8c and `tests/phi4_momentum_sirk.rs` (`W5`, updating [`scripts/check-phi4-doc-counts.py`](../scripts/check-phi4-doc-counts.py) claims atomically).
+
 *(Scope note: All work stays strictly inside the continuous-momentum `book.tex` Mehler / nested-Fock
 and `Hashimoto.md` SIRK framework; frozen lattice/static-jet/Higgs benchmarks are comparison controls only.)*
-[`Symbolic plan`](PHI4_ANALYTIC_PLAN.md) · [`Master work order`](../../timepiece/PHI4_IMPROVEMENT_PLAN.md)
+[`Symbolic plan`](PHI4_ANALYTIC_PLAN.md) · [`Perturbation example`](../fock_sirk/examples/phi4_perturbation_sirk.rs) · [`Master work order`](../../timepiece/PHI4_IMPROVEMENT_PLAN.md)

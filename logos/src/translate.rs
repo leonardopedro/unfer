@@ -282,7 +282,10 @@ pub fn compare_ocaml_austral(
         let inputs = austral_signature.inputs();
         let expected: Vec<&str> = signature.inputs.iter().map(|s| s.name()).collect();
         if inputs.len() != expected.len()
-            || inputs.iter().zip(&expected).any(|(declared, got)| declared != got)
+            || inputs
+                .iter()
+                .zip(&expected)
+                .any(|(declared, got)| declared != got)
             || austral_signature.result() != signature.result.name()
         {
             return Err(format!(
@@ -654,10 +657,7 @@ fn beta_apply(func: &CoreIR, arg: &CoreIR) -> CoreIR {
 /// binder. The subset is non-recursive, so substitution terminates. Returns the
 /// linked `main` (or the first function when no `main` is defined).
 pub fn link_functions(funcs: &[(String, CoreIR)]) -> CoreIR {
-    let entry = funcs
-        .iter()
-        .position(|(n, _)| n == "main")
-        .unwrap_or(0);
+    let entry = funcs.iter().position(|(n, _)| n == "main").unwrap_or(0);
     link_at(funcs, entry)
 }
 

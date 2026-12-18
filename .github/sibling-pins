@@ -123,8 +123,16 @@
 # is under `safestos/gpu` -- the one crate this workspace path-deps
 # (`fock_sirk` -> `avm-gpu`) -- so the lock resolves unchanged. 0e8b34521 is a
 # published merge on origin/master (`git ls-remote` agrees), not a branch tip.
+# Bumped australVM to 79fdebd5e on 2026-12-18, because the UF/UL7b gates in
+# this tree now call the sibling's newer pieces: `scripts/check-synthesis-verify
+# --generate` needs the `avm-pkg` and `exec-image` stub tables (pinned 0e8b34521
+# predates `--stubs`), and §7 now runs the UL7 round trip and the A1/extraction
+# checks that landed on australVM between the two pins. The pin moves 519
+# commits (0e8b34521..79fdebd5e); `avm-gpu` and the bridge are built from it in
+# the sibling jobs. 79fdebd5e is a published merge on origin/master whose own CI
+# is green (`git ls-remote` agrees), not a branch tip.
 dynamic-arctic https://github.com/leonardopedro/dynamic-arctic.git main   ced862d689940f7abca9bb2bf38f3f32cb398793
-australVM      https://github.com/leonardopedro/australVM.git      master 0e8b34521df20372910946216c30a9922e1acb0c
+australVM      https://github.com/leonardopedro/australVM.git      master 79fdebd5e06a6cc82ffec5042d2ad8899415ef77
 velysterm      https://github.com/leonardopedro/velysterm.git      main   d21e008a52bb61bc4d471898f7fd198ce89db5ed
 timepiece      https://github.com/leonardopedro/timepiece.git      main   586b659acc54c0af03de5892560ad4d3245e5c67
 emthin         https://github.com/leonardopedro/emthin.git         main   79a517cf7c1ab887e4934c297bcbd229c2106244

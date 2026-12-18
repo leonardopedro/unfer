@@ -172,8 +172,7 @@ pub struct TypeDecl {
 
 impl TypeDecl {
     pub fn is_record(&self) -> bool {
-        self.constructors.len() == 1
-            && self.constructors[0].fields.iter().all(|f| f.name.is_some())
+        self.constructors.len() == 1 && self.constructors[0].fields.iter().all(|f| f.name.is_some())
     }
 }
 
@@ -183,7 +182,6 @@ pub type Types = HashMap<String, TypeDecl>;
 /// Tags are handed out per declaration (0, 1, …). The net compares tags
 /// within one `Match`, whose scrutinee's type the fronts have already agreed
 /// on, so two unrelated types may both use tag 0.
-
 /// A function's declared ports, in order, plus its result. This is what a
 /// conversion subject is allowed to disagree about without being *equivalent*:
 /// two subjects with different ports are not compared at all.
@@ -629,7 +627,10 @@ impl Parser {
                     let field = self.expect_ident()?;
                     self.expect_punct(':')?;
                     let sort = self.parse_type()?;
-                    if fields.iter().any(|f| f.name.as_deref() == Some(field.as_str())) {
+                    if fields
+                        .iter()
+                        .any(|f| f.name.as_deref() == Some(field.as_str()))
+                    {
                         return Err(OcamlError::Syntax(format!(
                             "`{name}` declares the field `{field}` twice"
                         )));
@@ -687,8 +688,9 @@ impl Parser {
                     "`{name_of}` is a constructor of `{name}` twice"
                 )));
             }
-            let tag = TagId::try_from(constructors.len())
-                .map_err(|_| OcamlError::Unsupported(format!("`{name}` has too many constructors")))?;
+            let tag = TagId::try_from(constructors.len()).map_err(|_| {
+                OcamlError::Unsupported(format!("`{name}` has too many constructors"))
+            })?;
             constructors.push(Constructor {
                 name: std::mem::take(&mut name_of),
                 tag,
@@ -847,11 +849,7 @@ impl Parser {
         Ok(sort)
     }
 
-    fn parse_expr(
-        &mut self,
-        env: &Env,
-        defined: &HashSet<String>,
-    ) -> Result<CoreIR, OcamlError> {
+    fn parse_expr(&mut self, env: &Env, defined: &HashSet<String>) -> Result<CoreIR, OcamlError> {
         if self.at_keyword("if") {
             return self.parse_if(env, defined);
         }
@@ -884,11 +882,7 @@ impl Parser {
         Ok(left)
     }
 
-    fn parse_and(
-        &mut self,
-        env: &Env,
-        defined: &HashSet<String>,
-    ) -> Result<CoreIR, OcamlError> {
+    fn parse_and(&mut self, env: &Env, defined: &HashSet<String>) -> Result<CoreIR, OcamlError> {
         let mut left = self.parse_compare(env, defined)?;
         while matches!(self.peek(), Some(Tok::Op("&&"))) {
             self.pos += 1;
@@ -946,11 +940,7 @@ impl Parser {
     /// `h :: t`, right-associative and tighter than comparison, as in OCaml.
     /// Both tags are the `CoreIR` list tags, which is what makes the OCaml
     /// spine and an Austral `Tag` spine one term.
-    fn parse_cons(
-        &mut self,
-        env: &Env,
-        defined: &HashSet<String>,
-    ) -> Result<CoreIR, OcamlError> {
+    fn parse_cons(&mut self, env: &Env, defined: &HashSet<String>) -> Result<CoreIR, OcamlError> {
         let head = self.parse_additive(env, defined)?;
         if matches!(self.peek(), Some(Tok::Op("@"))) {
             return Err(OcamlError::Unsupported(
@@ -1028,11 +1018,7 @@ impl Parser {
         Ok(left)
     }
 
-    fn parse_unary(
-        &mut self,
-        env: &Env,
-        defined: &HashSet<String>,
-    ) -> Result<CoreIR, OcamlError> {
+    fn parse_unary(&mut self, env: &Env, defined: &HashSet<String>) -> Result<CoreIR, OcamlError> {
         if self.eat_keyword("not") {
             let arg = self.parse_unary(env, defined)?;
             require_bool(&arg, env, "`not`")?;
@@ -1090,11 +1076,7 @@ impl Parser {
         }
     }
 
-    fn parse_atom(
-        &mut self,
-        env: &Env,
-        defined: &HashSet<String>,
-    ) -> Result<CoreIR, OcamlError> {
+    fn parse_atom(&mut self, env: &Env, defined: &HashSet<String>) -> Result<CoreIR, OcamlError> {
         match self.bump() {
             Some(Tok::Int(n)) => Ok(CoreIR::Lit(Literal::Int64(n))),
             Some(Tok::Float(x)) => Ok(CoreIR::Lit(Literal::F64(x))),
@@ -1212,7 +1194,11 @@ impl Parser {
                 no_sort.name()
             )));
         }
-        Ok(CoreIR::Ite(Box::new(condition), Box::new(yes), Box::new(no)))
+        Ok(CoreIR::Ite(
+            Box::new(condition),
+            Box::new(yes),
+            Box::new(no),
+        ))
     }
 
     /// `match x with A -> e | B n -> f n` on a declared finite-tag type.
@@ -1223,11 +1209,7 @@ impl Parser {
     /// values as its constructor has fields. Because the type is declared in
     /// this module, the tag set is finite and known — which is what makes
     /// "an arm is missing" a refusal here instead of a stuck net later.
-    fn parse_match(
-        &mut self,
-        env: &Env,
-        defined: &HashSet<String>,
-    ) -> Result<CoreIR, OcamlError> {
+    fn parse_match(&mut self, env: &Env, defined: &HashSet<String>) -> Result<CoreIR, OcamlError> {
         self.pos += 1; // `match`
         let scrutinee = self.parse_expr(env, defined)?;
         let sort = sort_of(&scrutinee, env).ok_or_else(|| {
@@ -1314,11 +1296,7 @@ impl Parser {
                 break;
             }
         }
-        if let Some(missing) = decl
-            .constructors
-            .iter()
-            .find(|c| !seen.contains(&c.name))
-        {
+        if let Some(missing) = decl.constructors.iter().find(|c| !seen.contains(&c.name)) {
             return Err(OcamlError::Unsupported(format!(
                 "the `match` on `{type_name}` has no arm for `{}` — a finite-tag type is matched \
                  exhaustively or not at all (an uncovered tag would leave the net stuck)",
@@ -1404,11 +1382,7 @@ impl Parser {
         ))
     }
 
-    fn parse_let_in(
-        &mut self,
-        env: &Env,
-        defined: &HashSet<String>,
-    ) -> Result<CoreIR, OcamlError> {
+    fn parse_let_in(&mut self, env: &Env, defined: &HashSet<String>) -> Result<CoreIR, OcamlError> {
         self.pos += 1; // `let`
         if self.eat_keyword("rec") {
             return Err(OcamlError::Unsupported(
@@ -1502,9 +1476,7 @@ impl Parser {
         }
         let _ = self.eat_bar();
         if !self.eat_punct('[') {
-            return Err(self.syntax(format!(
-                "expected the `[]` case of the fold of `{name}`"
-            )));
+            return Err(self.syntax(format!("expected the `[]` case of the fold of `{name}`")));
         }
         self.expect_punct(']')?;
         if !matches!(self.peek(), Some(Tok::Op("->"))) {
@@ -1570,10 +1542,7 @@ impl Parser {
         }
         let step_fn = CoreIR::Lam(
             head,
-            Box::new(CoreIR::Lam(
-                FOLD_ACCUMULATOR.to_string(),
-                Box::new(spliced),
-            )),
+            Box::new(CoreIR::Lam(FOLD_ACCUMULATOR.to_string(), Box::new(spliced))),
         );
         Ok(CoreIR::Fold(
             Box::new(step_fn),
@@ -1687,7 +1656,10 @@ fn splice_self_call(
         }
         CoreIR::Clone(orig, a, b, body) => {
             let (body, calls) = splice_self_call(body, name, expected, accumulator)?;
-            Ok((CoreIR::Clone(orig.clone(), a.clone(), b.clone(), Box::new(body)), calls))
+            Ok((
+                CoreIR::Clone(orig.clone(), a.clone(), b.clone(), Box::new(body)),
+                calls,
+            ))
         }
         CoreIR::Drop(id, body) => {
             let (body, calls) = splice_self_call(body, name, expected, accumulator)?;
@@ -1717,10 +1689,7 @@ fn binds_name(term: &CoreIR, name: &str) -> bool {
             binds_name(f, name) || binds_name(init, name) || binds_name(list, name)
         }
         CoreIR::Clone(orig, a, b, body) => {
-            orig == name
-                || a == name
-                || b == name
-                || binds_name(body, name)
+            orig == name || a == name || b == name || binds_name(body, name)
         }
         CoreIR::Drop(id, body) => id == name || binds_name(body, name),
     }
@@ -1787,9 +1756,7 @@ fn sort_of(term: &CoreIR, env: &Env) -> Option<Sort> {
         CoreIR::Con(tag, args) if *tag == CONS_TAG && args.len() == 2 => Some(Sort::IntList),
         CoreIR::Prim(op, _) => match op {
             PrimOp::Add64 | PrimOp::Sub64 | PrimOp::Mul64 => Some(Sort::Int),
-            PrimOp::AddF64 | PrimOp::SubF64 | PrimOp::MulF64 | PrimOp::DivF64 => {
-                Some(Sort::Float)
-            }
+            PrimOp::AddF64 | PrimOp::SubF64 | PrimOp::MulF64 | PrimOp::DivF64 => Some(Sort::Float),
             PrimOp::Eq64
             | PrimOp::Lt64
             | PrimOp::Le64
@@ -1908,24 +1875,20 @@ fn share(term: CoreIR, fresh: &mut usize) -> CoreIR {
             let arms = arms
                 .into_iter()
                 .map(|(Pattern::Tag(tag, binders), body)| {
-                    let body = binders
-                        .iter()
-                        .fold(share(body, fresh), |body, binder| {
-                            share_uses(binder, body, fresh)
-                        });
+                    let body = binders.iter().fold(share(body, fresh), |body, binder| {
+                        share_uses(binder, body, fresh)
+                    });
                     (Pattern::Tag(tag, binders), body)
                 })
                 .collect();
             CoreIR::Match(Box::new(scrutinee), arms)
         }
-        CoreIR::Con(tag, args) => CoreIR::Con(
-            tag,
-            args.into_iter().map(|a| share(a, fresh)).collect(),
-        ),
-        CoreIR::Prim(op, args) => CoreIR::Prim(
-            op,
-            args.into_iter().map(|a| share(a, fresh)).collect(),
-        ),
+        CoreIR::Con(tag, args) => {
+            CoreIR::Con(tag, args.into_iter().map(|a| share(a, fresh)).collect())
+        }
+        CoreIR::Prim(op, args) => {
+            CoreIR::Prim(op, args.into_iter().map(|a| share(a, fresh)).collect())
+        }
         CoreIR::App(f, a) => CoreIR::App(Box::new(share(*f, fresh)), Box::new(share(*a, fresh))),
         CoreIR::Fold(f, i, l) => CoreIR::Fold(
             Box::new(share(*f, fresh)),
@@ -1990,12 +1953,7 @@ fn chain_clones(source: &str, names: &[Id], body: CoreIR, fresh: &mut usize) -> 
             *fresh += 1;
             let mid = format!("{source}#{fresh}");
             let inner = chain_clones(&mid, rest, body, fresh);
-            CoreIR::Clone(
-                source.to_string(),
-                first.clone(),
-                mid,
-                Box::new(inner),
-            )
+            CoreIR::Clone(source.to_string(), first.clone(), mid, Box::new(inner))
         }
         // `share_uses` only calls this with two or more copies.
         [] => body,
@@ -2225,7 +2183,10 @@ mod tests {
     #[test]
     fn a_begin_end_holding_a_sequence_is_refused() {
         let err = parse_function("let f (x: int) : int = begin x; x + 1 end").unwrap_err();
-        assert!(err.to_string().contains("`begin` is only grouping"), "{err}");
+        assert!(
+            err.to_string().contains("`begin` is only grouping"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -2284,7 +2245,10 @@ mod tests {
                 result: Sort::Bool
             }
         );
-        assert_eq!(f.signature.ports(), ["p0:Int64", "p1:[Int64]", "result:Bool"]);
+        assert_eq!(
+            f.signature.ports(),
+            ["p0:Int64", "p1:[Int64]", "result:Bool"]
+        );
         let CoreIR::Lam(x, body) = &f.term else {
             panic!("first parameter is a lambda");
         };
@@ -2312,7 +2276,10 @@ mod tests {
             &CoreIR::Prim(
                 PrimOp::Or,
                 vec![
-                    CoreIR::Prim(PrimOp::Eq64, vec![CoreIR::Var("x".into()), CoreIR::Var("y".into())]),
+                    CoreIR::Prim(
+                        PrimOp::Eq64,
+                        vec![CoreIR::Var("x".into()), CoreIR::Var("y".into())]
+                    ),
                     CoreIR::Var("acc".into())
                 ]
             )
@@ -2362,7 +2329,8 @@ mod tests {
         );
         let empty = parse_function("let none : (int) list = []").unwrap();
         assert_eq!(empty.term, CoreIR::Con(NIL_TAG, Vec::new()));
-        let consed = parse_function("let more (h: int) (t: (int) list) : (int) list = h :: t").unwrap();
+        let consed =
+            parse_function("let more (h: int) (t: (int) list) : (int) list = h :: t").unwrap();
         assert_eq!(
             consed.signature.ports(),
             ["p0:Int64", "p1:[Int64]", "result:[Int64]"]
@@ -2388,7 +2356,10 @@ mod tests {
             yes.as_ref(),
             &CoreIR::Prim(
                 PrimOp::Sub64,
-                vec![CoreIR::Lit(Literal::Int64(0)), CoreIR::Lit(Literal::Int64(1))]
+                vec![
+                    CoreIR::Lit(Literal::Int64(0)),
+                    CoreIR::Lit(Literal::Int64(1))
+                ]
             )
         );
         assert_eq!(no.as_ref(), &CoreIR::Lit(Literal::Int64(1)));
@@ -2396,8 +2367,14 @@ mod tests {
         // A branch on a non-`bool` is a type error, and two arms of different
         // sorts cannot be one value.
         for (src, needle) in [
-            ("let f (x: int) : int = if x then 1 else 0", "bool connective"),
-            ("let f (c: bool) : int = if c then true else 1", "one result sort"),
+            (
+                "let f (x: int) : int = if x then 1 else 0",
+                "bool connective",
+            ),
+            (
+                "let f (c: bool) : int = if c then true else 1",
+                "one result sort",
+            ),
             ("let f (c: bool) : int = if c then 1", "then"),
         ] {
             let err = parse_function(src).unwrap_err();
@@ -2563,8 +2540,16 @@ mod tests {
         for copy in [d_first, d_second, q_first, q_second] {
             assert_eq!(occurrences(body, copy), 1, "`{copy}` is read once");
         }
-        assert_eq!(occurrences(rest, d), 0, "`d` reaches the body only as a copy");
-        assert_eq!(occurrences(body, q), 0, "`q` reaches the body only as a copy");
+        assert_eq!(
+            occurrences(rest, d),
+            0,
+            "`d` reaches the body only as a copy"
+        );
+        assert_eq!(
+            occurrences(body, q),
+            0,
+            "`q` reaches the body only as a copy"
+        );
     }
 
     #[test]
@@ -2604,7 +2589,10 @@ mod tests {
                    let add (x: int) (y: int) : int = x + y";
         let functions = parse_module(src).unwrap();
         assert_eq!(
-            functions.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            functions
+                .iter()
+                .map(|f| f.name.as_str())
+                .collect::<Vec<_>>(),
             ["one", "add"]
         );
         assert_eq!(functions[0].signature.ports(), ["result:Int64"]);
@@ -2655,10 +2643,7 @@ mod tests {
         let CoreIR::Match(_, arms) = body.as_ref() else {
             panic!("a split is a match");
         };
-        let tags: Vec<TagId> = arms
-            .iter()
-            .map(|(Pattern::Tag(tag, _), _)| *tag)
-            .collect();
+        let tags: Vec<TagId> = arms.iter().map(|(Pattern::Tag(tag, _), _)| *tag).collect();
         assert_eq!(tags, [0, 1]);
     }
 

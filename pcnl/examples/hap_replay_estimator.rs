@@ -23,11 +23,13 @@
 //! cargo run --offline --release -p pcnl --example hap_replay_estimator
 //! ```
 
+#![allow(clippy::type_complexity)]
+
 use pcnl::bayes::{
-    es_gradient, loglik_logit_grad, record, replay, softmax, EsConfig, ReplayMode, StagedHead,
+    EsConfig, ReplayMode, StagedHead, es_gradient, loglik_logit_grad, record, replay, softmax,
 };
-use rand::rngs::StdRng;
 use rand::SeedableRng;
+use rand::rngs::StdRng;
 use rand_distr::{Distribution, StandardNormal};
 use serde_json::json;
 
@@ -486,9 +488,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("\n── G6b: the estimator's group budget (Stage 5) ──");
     let (smallest, budget) = g6_budget(path)?;
-    let err_falling = budget
-        .windows(2)
-        .all(|w| w[1].2 <= w[0].2 + 1e-12);
+    let err_falling = budget.windows(2).all(|w| w[1].2 <= w[0].2 + 1e-12);
     let g6b_pass = smallest.is_some() && err_falling;
     println!(
         "G6b verdict: smallest G*={smallest:?}, relerr non-increasing {} → {}",

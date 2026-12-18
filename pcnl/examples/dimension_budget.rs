@@ -53,7 +53,7 @@
 //! the geometry is forward-free and the profile is `rays × radii` pairs of
 //! forward passes.
 
-use candle_core::{Tensor};
+use candle_core::Tensor;
 use pcnl::budget;
 use pcnl::experiment::Config;
 use pcnl::model::{Variant, init_flat};

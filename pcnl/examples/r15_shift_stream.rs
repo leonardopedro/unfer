@@ -45,7 +45,7 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use candle_core::{Tensor};
+use candle_core::Tensor;
 use pcnl::continual::{DiagonalPosterior, LowRankPosterior, gauss_kl_diag};
 use pcnl::ensemble::{KneeRule, WarmEntryConfig, warm_entry};
 use pcnl::ensemble_diag::in_region_fraction;

@@ -462,8 +462,7 @@ fn iso_ocaml_report(
     json: bool,
 ) -> Result<(String, i32), (String, i32)> {
     let fail = |e: String| (format!("error: {e}"), 2);
-    let comparison =
-        crate::translate::compare_ocaml_austral(ml, austral, entry).map_err(fail)?;
+    let comparison = crate::translate::compare_ocaml_austral(ml, austral, entry).map_err(fail)?;
     let equivalent = comparison.witness.is_some();
     let pairs: Vec<(u32, u32)> = comparison
         .witness
@@ -559,14 +558,17 @@ fn iso_ocaml_manifest(path: &str, json: bool) -> Result<(String, i32), (String, 
         .map_err(|e| fail(format!("cannot read manifest `{path}`: {e}")))?;
     let manifest: serde_json::Value = serde_json::from_str(&text)
         .map_err(|e| fail(format!("manifest `{path}` is not JSON: {e}")))?;
-    let base = std::path::Path::new(path).parent().unwrap_or_else(|| ".".as_ref());
+    let base = std::path::Path::new(path)
+        .parent()
+        .unwrap_or_else(|| ".".as_ref());
     let pairs = manifest
         .get("pairs")
         .and_then(|p| p.as_array())
         .ok_or_else(|| fail("manifest has no `pairs` array".to_string()))?;
     let mut rows = Vec::new();
     let mut text_rows: Vec<(String, String, String, bool)> = Vec::new();
-    let (mut equivalent, mut different, mut errors, mut violated) = (0usize, 0usize, 0usize, 0usize);
+    let (mut equivalent, mut different, mut errors, mut violated) =
+        (0usize, 0usize, 0usize, 0usize);
     for pair in pairs {
         let name = pair
             .get("name")
@@ -660,7 +662,16 @@ fn iso_ocaml_manifest(path: &str, json: bool) -> Result<(String, i32), (String, 
         }
         line
     };
-    Ok((line, if errors > 0 { 2 } else if violated > 0 { 1 } else { 0 }))
+    Ok((
+        line,
+        if errors > 0 {
+            2
+        } else if violated > 0 {
+            1
+        } else {
+            0
+        },
+    ))
 }
 
 fn cmd_iso_ocaml(args: &[String]) {
@@ -673,18 +684,10 @@ fn cmd_iso_ocaml(args: &[String]) {
         match a.as_str() {
             "--json" => json = true,
             "--manifest" => {
-                manifest = Some(
-                    iter.next()
-                        .cloned()
-                        .unwrap_or_else(|| usage_iso_ocaml()),
-                );
+                manifest = Some(iter.next().cloned().unwrap_or_else(|| usage_iso_ocaml()));
             }
             "--entry" => {
-                entry = Some(
-                    iter.next()
-                        .cloned()
-                        .unwrap_or_else(|| usage_iso_ocaml()),
-                );
+                entry = Some(iter.next().cloned().unwrap_or_else(|| usage_iso_ocaml()));
             }
             "-h" | "--help" => usage_iso_ocaml(),
             other => positional.push(other.to_string()),
@@ -1075,8 +1078,7 @@ mod iso_ocaml_tests {
     use super::{iso_ocaml_manifest, iso_ocaml_report};
 
     const ADD_ML: &str = "let add (x: int) (y: int) : int = x + y";
-    const ADD_AU: &str =
-        "function add(x: Int64, y: Int64): Int64 is return (x + y); end;";
+    const ADD_AU: &str = "function add(x: Int64, y: Int64): Int64 is return (x + y); end;";
 
     #[test]
     fn an_equivalent_pair_is_zero_with_a_witness_and_ports() {
@@ -1171,19 +1173,34 @@ mod iso_ocaml_tests {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/ocaml_iso");
         let (line, code) = iso_ocaml_manifest(&format!("{dir}/pairs.json"), false).unwrap();
         assert_eq!(code, 0, "{line}");
-        assert!(line.starts_with("24 pair(s): 14 equivalent, 10 different, 0 error(s)"), "{line}");
-        assert!(line.contains("sub-swapped\tdifferent\tdifferent\tok"), "{line}");
-        assert!(line.contains("authorize-gate-anchor\tequivalent\tequivalent\tok"), "{line}");
+        assert!(
+            line.starts_with("24 pair(s): 14 equivalent, 10 different, 0 error(s)"),
+            "{line}"
+        );
+        assert!(
+            line.contains("sub-swapped\tdifferent\tdifferent\tok"),
+            "{line}"
+        );
+        assert!(
+            line.contains("authorize-gate-anchor\tequivalent\tequivalent\tok"),
+            "{line}"
+        );
         assert!(
             line.contains("authorize-gate-verdict\tequivalent\tequivalent\tok"),
             "{line}"
         );
-        assert!(line.contains("authorize-gate-or\tdifferent\tdifferent\tok"), "{line}");
+        assert!(
+            line.contains("authorize-gate-or\tdifferent\tdifferent\tok"),
+            "{line}"
+        );
         assert!(
             line.contains("tag-gate-projection\tequivalent\tequivalent\tok"),
             "{line}"
         );
-        assert!(line.contains("tag-gate-variant\tequivalent\tequivalent\tok"), "{line}");
+        assert!(
+            line.contains("tag-gate-variant\tequivalent\tequivalent\tok"),
+            "{line}"
+        );
         assert!(
             line.contains("npu-dma-ok\tequivalent\tequivalent\tok"),
             "{line}"
@@ -1206,7 +1223,10 @@ mod iso_ocaml_tests {
             line.contains("crt-rounding-ok\tequivalent\tequivalent\tok"),
             "{line}"
         );
-        assert!(line.contains("crt-verdict\tequivalent\tequivalent\tok"), "{line}");
+        assert!(
+            line.contains("crt-verdict\tequivalent\tequivalent\tok"),
+            "{line}"
+        );
         assert!(
             line.contains("crt-rounding-ok-mutant\tdifferent\tdifferent\tok"),
             "{line}"

@@ -72,7 +72,7 @@
 
 use std::collections::BTreeMap;
 
-use candle_core::{D, DType, Device, Tensor, Var};
+use candle_core::{D, DType, Tensor, Var};
 use pcnl::distill::{
     fit_temperature, kish_ess, seed_importance_weights, temperature_nll, temperature_probs,
 };
@@ -230,9 +230,9 @@ fn fit_potential<P: Potential>(
 ) -> Fit {
     let dev = pcnl::device::stage_device();
     assert_eq!(theta0.len(), size, "initial vector does not match the head");
-    let mut theta = Tensor::from_vec(theta0, size, &dev).expect("theta");
-    let mut m = Tensor::zeros(theta.dims(), DType::F32, &dev).expect("m");
-    let mut v = Tensor::zeros(theta.dims(), DType::F32, &dev).expect("v");
+    let mut theta = Tensor::from_vec(theta0, size, dev).expect("theta");
+    let mut m = Tensor::zeros(theta.dims(), DType::F32, dev).expect("m");
+    let mut v = Tensor::zeros(theta.dims(), DType::F32, dev).expect("v");
     let (b1, b2, eps) = (0.9f64, 0.999f64, 1e-8f64);
     let mut trace = Vec::with_capacity(steps);
     let mut snapshots: Vec<Vec<f32>> = Vec::new();
@@ -277,9 +277,9 @@ where
     F: FnMut(&Tensor) -> candle_core::Result<Tensor>,
 {
     let dev = pcnl::device::stage_device();
-    let mut theta = Tensor::from_vec(theta0.clone(), theta0.len(), &dev).expect("theta");
-    let mut m = Tensor::zeros(theta.dims(), DType::F32, &dev).expect("m");
-    let mut v = Tensor::zeros(theta.dims(), DType::F32, &dev).expect("v");
+    let mut theta = Tensor::from_vec(theta0.clone(), theta0.len(), dev).expect("theta");
+    let mut m = Tensor::zeros(theta.dims(), DType::F32, dev).expect("m");
+    let mut v = Tensor::zeros(theta.dims(), DType::F32, dev).expect("v");
     let (b1, b2, eps) = (0.9f64, 0.999f64, 1e-8f64);
     for t in 1..=steps {
         let Ok(var) = Var::from_tensor(&theta) else {
@@ -745,7 +745,7 @@ fn run_calib() {
                 // and the averaged weights, and the gap between the averaged
                 // weights' output and the average of the snapshots' outputs.
                 let barrier_loss = |w: &[f32]| {
-                    let t = Tensor::from_vec(w.to_vec(), size, &dev).expect("barrier theta");
+                    let t = Tensor::from_vec(w.to_vec(), size, dev).expect("barrier theta");
                     nll_pot.mean_loss(&t)
                 };
                 let path = straight_line_barrier(&swa_fit.theta, &swa_theta, 5, barrier_loss)
@@ -1169,7 +1169,8 @@ fn run_cosine() {
                 rows.push((
                     name,
                     *variant,
-                    Tensor::from_vec(theta.clone(), theta.len(), pcnl::device::stage_device()).expect("student"),
+                    Tensor::from_vec(theta.clone(), theta.len(), pcnl::device::stage_device())
+                        .expect("student"),
                 ));
             }
             for (name, variant, theta) in rows {

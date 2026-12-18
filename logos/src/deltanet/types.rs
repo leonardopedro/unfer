@@ -68,10 +68,7 @@ impl fmt::Display for AgentKind {
             AgentKind::Abs => write!(f, "Abs"),
             AgentKind::Con(tag, _) => write!(f, "Con({})", tag),
             AgentKind::Match(arms) => {
-                let arms: Vec<String> = arms
-                    .iter()
-                    .map(|(tag, n)| format!("{tag}/{n}"))
-                    .collect();
+                let arms: Vec<String> = arms.iter().map(|(tag, n)| format!("{tag}/{n}")).collect();
                 write!(f, "Match[{}]", arms.join(","))
             }
             AgentKind::Fold => write!(f, "Fold"),

@@ -36,8 +36,8 @@ fn dev() -> &'static Device {
 }
 
 fn batch() -> (Tensor, Tensor) {
-    let tokens = Tensor::from_vec(vec![0u32, 1, 2, 0, 3, 4], &[2, 3], &dev()).expect("tokens");
-    let targets = Tensor::from_vec(vec![3u32, 5], &[2], &dev()).expect("targets");
+    let tokens = Tensor::from_vec(vec![0u32, 1, 2, 0, 3, 4], &[2, 3], dev()).expect("tokens");
+    let targets = Tensor::from_vec(vec![3u32, 5], &[2], dev()).expect("targets");
     (tokens, targets)
 }
 
@@ -58,7 +58,7 @@ fn rescaled(theta: &[f32], shapes: &Shapes, which: usize, c: f32) -> Vec<f32> {
 }
 
 fn tensor(v: &[f32]) -> Tensor {
-    Tensor::from_vec(v.to_vec(), v.len(), &dev()).expect("cpu tensor")
+    Tensor::from_vec(v.to_vec(), v.len(), dev()).expect("cpu tensor")
 }
 
 /// G3b(a): the normalized forward sees only each matrix's direction, so a

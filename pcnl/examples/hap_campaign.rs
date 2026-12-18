@@ -25,6 +25,8 @@
 //! cargo run --offline --release -p pcnl --example hap_campaign
 //! ```
 
+#![allow(clippy::type_complexity)]
+
 use std::time::Instant;
 
 use candle_core::{D, Device, Tensor, Var};
@@ -118,7 +120,7 @@ fn train_base(head: &MlpHeadPotential, n: usize, seed: u64) -> Vec<f32> {
     let mut theta = init_flat(n, INIT_STD, seed);
     let (mut m, mut v) = (vec![0.0f64; n], vec![0.0f64; n]);
     for t in 1..=BASE_STEPS {
-        let t_theta = Tensor::from_vec(theta.clone(), n, &dev()).expect("theta");
+        let t_theta = Tensor::from_vec(theta.clone(), n, dev()).expect("theta");
         let Some(grad) = head.mean_grad_with(&t_theta, NormGrad::Exact) else {
             break;
         };
@@ -241,10 +243,10 @@ fn train_member(
     let mut adam_w2 = Adam::new(w2.len());
     let mut adam_b2 = Adam::new(b2.len());
 
-    let x_t = Tensor::from_vec(x_fit.to_vec(), (rows, din), &dev()).expect("x");
-    let y_t = Tensor::from_vec(y_fit.to_vec(), rows, &dev()).expect("y");
-    let w1_base = Tensor::from_vec(base.w1.clone(), (din, hid), &dev()).expect("w1");
-    let b1_t = Tensor::from_vec(base.b1.clone(), hid, &dev()).expect("b1");
+    let x_t = Tensor::from_vec(x_fit.to_vec(), (rows, din), dev()).expect("x");
+    let y_t = Tensor::from_vec(y_fit.to_vec(), rows, dev()).expect("y");
+    let w1_base = Tensor::from_vec(base.w1.clone(), (din, hid), dev()).expect("w1");
+    let b1_t = Tensor::from_vec(base.b1.clone(), hid, dev()).expect("b1");
 
     let delta_of = |u: &[f64], v: &[f64], r: usize| -> DMatrix<f64> {
         let um = DMatrix::from_row_slice(din, r, u);
@@ -271,10 +273,10 @@ fn train_member(
     for _ in 0..MEMBER_STEPS {
         if let Some(r) = rank {
             let u_var =
-                Var::from_tensor(&Tensor::from_vec(to_f32(&u), (din, r), &dev()).expect("u"))
+                Var::from_tensor(&Tensor::from_vec(to_f32(&u), (din, r), dev()).expect("u"))
                     .expect("u var");
             let v_var =
-                Var::from_tensor(&Tensor::from_vec(to_f32(&v), (r, hid), &dev()).expect("v"))
+                Var::from_tensor(&Tensor::from_vec(to_f32(&v), (r, hid), dev()).expect("v"))
                     .expect("v var");
             let t = u_var.as_tensor().matmul(v_var.as_tensor()).expect("delta");
             let w1 = w1_base.broadcast_add(&t).expect("w1+delta");
@@ -284,11 +286,11 @@ fn train_member(
                 .and_then(|z| z.tanh())
                 .expect("hidden");
             let w2_var = Var::from_tensor(
-                &Tensor::from_vec(to_f32(&w2), (hid, base.classes), &dev()).expect("w2"),
+                &Tensor::from_vec(to_f32(&w2), (hid, base.classes), dev()).expect("w2"),
             )
             .expect("w2 var");
             let b2_var =
-                Var::from_tensor(&Tensor::from_vec(to_f32(&b2), base.classes, &dev()).expect("b2"))
+                Var::from_tensor(&Tensor::from_vec(to_f32(&b2), base.classes, dev()).expect("b2"))
                     .expect("b2 var");
             let logits = hid_t
                 .matmul(w2_var.as_tensor())
@@ -303,7 +305,7 @@ fn train_member(
                 let g: Vec<f32> = (0..din * hid)
                     .map(|idx| (lam * grad_r[(idx / hid, idx % hid)]) as f32)
                     .collect();
-                let g_t = Tensor::from_vec(g, (din, hid), &dev()).expect("pen grad");
+                let g_t = Tensor::from_vec(g, (din, hid), dev()).expect("pen grad");
                 let pen = t.mul(&g_t).and_then(|x| x.sum_all()).expect("penalty");
                 loss = (&loss + &pen).expect("loss+pen");
             }
@@ -326,7 +328,7 @@ fn train_member(
             adam_b2.step(&mut b2, &gb2, LR_MEMBER);
         } else {
             let d_var =
-                Var::from_tensor(&Tensor::from_vec(to_f32(&dflat), (din, hid), &dev()).expect("d"))
+                Var::from_tensor(&Tensor::from_vec(to_f32(&dflat), (din, hid), dev()).expect("d"))
                     .expect("d var");
             let w1 = w1_base.broadcast_add(d_var.as_tensor()).expect("w1+delta");
             let hid_t = x_t
@@ -335,11 +337,11 @@ fn train_member(
                 .and_then(|z| z.tanh())
                 .expect("hidden");
             let w2_var = Var::from_tensor(
-                &Tensor::from_vec(to_f32(&w2), (hid, base.classes), &dev()).expect("w2"),
+                &Tensor::from_vec(to_f32(&w2), (hid, base.classes), dev()).expect("w2"),
             )
             .expect("w2 var");
             let b2_var =
-                Var::from_tensor(&Tensor::from_vec(to_f32(&b2), base.classes, &dev()).expect("b2"))
+                Var::from_tensor(&Tensor::from_vec(to_f32(&b2), base.classes, dev()).expect("b2"))
                     .expect("b2 var");
             let logits = hid_t
                 .matmul(w2_var.as_tensor())
@@ -354,7 +356,7 @@ fn train_member(
                 let g: Vec<f32> = (0..din * hid)
                     .map(|idx| (lam * grad_r[(idx / hid, idx % hid)]) as f32)
                     .collect();
-                let g_t = Tensor::from_vec(g, (din, hid), &dev()).expect("pen grad");
+                let g_t = Tensor::from_vec(g, (din, hid), dev()).expect("pen grad");
                 let pen = d_var
                     .as_tensor()
                     .mul(&g_t)
@@ -406,9 +408,9 @@ fn probs_and_hidden(
             w1[i * base.hid + j] = (f64::from(w1[i * base.hid + j]) + member.delta[(i, j)]) as f32;
         }
     }
-    let x_t = Tensor::from_vec(x.to_vec(), (rows, base.din), &dev()).expect("x");
-    let w1_t = Tensor::from_vec(w1, (base.din, base.hid), &dev()).expect("w1");
-    let b1_t = Tensor::from_vec(base.b1.clone(), base.hid, &dev()).expect("b1");
+    let x_t = Tensor::from_vec(x.to_vec(), (rows, base.din), dev()).expect("x");
+    let w1_t = Tensor::from_vec(w1, (base.din, base.hid), dev()).expect("w1");
+    let b1_t = Tensor::from_vec(base.b1.clone(), base.hid, dev()).expect("b1");
     let hidden = x_t
         .matmul(&w1_t)
         .and_then(|z| z.broadcast_add(&b1_t))
@@ -421,8 +423,8 @@ fn probs_and_hidden(
             *acc += f64::from(*v) / rows as f64;
         }
     }
-    let w2_t = Tensor::from_vec(member.w2.clone(), (base.hid, base.classes), &dev()).expect("w2");
-    let b2_t = Tensor::from_vec(member.b2.clone(), base.classes, &dev()).expect("b2");
+    let w2_t = Tensor::from_vec(member.w2.clone(), (base.hid, base.classes), dev()).expect("w2");
+    let b2_t = Tensor::from_vec(member.b2.clone(), base.classes, dev()).expect("b2");
     let logits = hidden
         .matmul(&w2_t)
         .and_then(|z| z.broadcast_add(&b2_t))

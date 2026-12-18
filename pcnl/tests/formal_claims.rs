@@ -20,7 +20,7 @@
 //! | `batch_gradient_noise_below_the_pathwise_ceiling` | M5 `sg_pcnl_noise_covariance_bound` |
 //! | `covariance_shrinks_with_batch_size` | §3B.2's variance form (empirical target, not a theorem) |
 
-use candle_core::{Tensor};
+use candle_core::Tensor;
 use pcnl::model::{Shapes, Variant, init_flat, loss_and_grad};
 use pcnl::normalize::normalize_last;
 use pcnl::task::{Dataset, Task};
@@ -69,7 +69,7 @@ fn sphere_projection_derivative_matches_finite_differences() {
         let h = Tensor::from_vec(
             (0..p).map(|_| next_f64() as f32).collect::<Vec<_>>(),
             vec![p],
-            &dev,
+            dev,
         )
         .unwrap();
         let vn = v.to_vec1::<f32>().unwrap();
