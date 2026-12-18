@@ -6,8 +6,8 @@
 //!   cargo run --release -p fock_sirk --example phi4_perturbation_sirk
 
 use fock_sirk::joint_sirk::{
-    JointKrylovMethod, JointSirkResult, hashimoto_unitary_shifts, joint_inner_product,
-    joint_norm, solve_joint_sirk,
+    JointKrylovMethod, JointSirkResult, hashimoto_unitary_shifts, joint_inner_product, joint_norm,
+    solve_joint_sirk,
 };
 use fock_sirk::sm_defect::amplitude_interval_terms;
 use nalgebra::{DMatrix, SymmetricEigen};
@@ -224,7 +224,9 @@ fn sirk_solve_window(
 }
 
 fn run_commutator_section() {
-    println!("=== SECTION A: Inner-to-Outer Commutator Reproduction [dΓ(A), dΓ(B)] = dΓ([A, B]) ===");
+    println!(
+        "=== SECTION A: Inner-to-Outer Commutator Reproduction [dΓ(A), dΓ(B)] = dΓ([A, B]) ==="
+    );
     let limits = ActionLimits::default();
     let v_val = 1.0;
     let h0 = ScalarMomCont::with_parameters(0.0, v_val, 1.0, 1.0).hamiltonian();
@@ -272,7 +274,10 @@ fn run_commutator_section() {
             name, comm1_err, comm2_err, prod_err
         );
         assert!(comm1_err < 1e-12, "{name}: commutator defect {comm1_err}");
-        assert!(comm2_err < 1e-11, "{name}: nested commutator defect {comm2_err}");
+        assert!(
+            comm2_err < 1e-11,
+            "{name}: nested commutator defect {comm2_err}"
+        );
         if name.starts_with("2p") || name.starts_with("3p") {
             assert!(
                 prod_err > 1.0,
@@ -309,11 +314,19 @@ fn run_commutator_section() {
 
     // Lift an arbitrary single-particle matrix M_1 on V_4 (15 states) to Sym^2(V_4) (120 states).
     let lift_to_sym2 = |m1: &DMatrix<C>, win2: &WindowData| -> DMatrix<C> {
-        let single_idx: BTreeMap<JointInnerBasis, usize> =
-            singles.iter().cloned().enumerate().map(|(i, b)| (b, i)).collect();
+        let single_idx: BTreeMap<JointInnerBasis, usize> = singles
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, b)| (b, i))
+            .collect();
         // |a, b>_sym = (|a>|b> + |b>|a>) / norm2(a, b) with norm2(a,a)=2, norm2(a!=b)=sqrt(2).
         let norm2 = |a: usize, b: usize| -> f64 {
-            if a == b { 2.0 } else { std::f64::consts::SQRT_2 }
+            if a == b {
+                2.0
+            } else {
+                std::f64::consts::SQRT_2
+            }
         };
         let n2 = win2.matrix.nrows();
         let mut out = DMatrix::<C>::zeros(n2, n2);
@@ -330,8 +343,9 @@ fn run_commutator_section() {
             let denom = norm2(i, j);
             let mut add_term = |p: usize, q: usize, val: C| {
                 let (lo, hi) = (p.min(q), p.max(q));
-                let basis = JointOuterBasis::bosonic([(singles[lo].clone(), 1), (singles[hi].clone(), 1)])
-                    .expect("bosonic");
+                let basis =
+                    JointOuterBasis::bosonic([(singles[lo].clone(), 1), (singles[hi].clone(), 1)])
+                        .expect("bosonic");
                 let row = win2.index[&basis];
                 out[(row, col)] += val * c_re(norm2(p, q) / denom);
             };
@@ -374,7 +388,9 @@ struct InnerCase {
 }
 
 fn run_inner_perturbation_vs_sirk() {
-    println!("=== SECTION B: 1-Particle Low-λ Dyson Perturbation vs Non-Perturbative Hashimoto–SIRK ===");
+    println!(
+        "=== SECTION B: 1-Particle Low-λ Dyson Perturbation vs Non-Perturbative Hashimoto–SIRK ==="
+    );
     let lambdas = [0.001, 0.01, 0.05, 0.1, 0.5, 1.0];
     let cases = vec![
         InnerCase {
@@ -439,7 +455,10 @@ fn run_inner_perturbation_vs_sirk() {
         let (u0, u1, u2) = van_loan_dyson(&w_h0.matrix, &w_v.matrix, case.t);
         let u1_spec = spectral_first_order_dyson(&w_h0.matrix, &w_v.matrix, case.t);
         let spec_diff = (&u1 - &u1_spec).norm();
-        assert!(spec_diff < 1e-12, "Van Loan vs spectral U^(1) diff {spec_diff}");
+        assert!(
+            spec_diff < 1e-12,
+            "Van Loan vs spectral U^(1) diff {spec_diff}"
+        );
 
         let init_ket = one_particle_ket(case.init_occ);
         let j0 = w_h0.idx(&init_ket);
@@ -452,10 +471,21 @@ fn run_inner_perturbation_vs_sirk() {
             case.exact_v04
         );
 
-        println!("-- {} (VanLoan vs Spectral ||U1||_F={:.2e}, <f4|V|i>={:.8}) --", case.name, spec_diff, v_mat_04.re);
+        println!(
+            "-- {} (VanLoan vs Spectral ||U1||_F={:.2e}, <f4|V|i>={:.8}) --",
+            case.name, spec_diff, v_mat_04.re
+        );
         println!(
             "{:<11} {:<7} {:>11} {:>11} {:>11} {:>11} {:>11} {:>11} {:>10}",
-            "Channel", "lambda", "|A_exact|", "|err_PT0|", "|err_PT1|", "|err_PT2|", "|err_SIRK|", "|P_ex-P_PT1|", "Cert_hi"
+            "Channel",
+            "lambda",
+            "|A_exact|",
+            "|err_PT0|",
+            "|err_PT1|",
+            "|err_PT2|",
+            "|err_SIRK|",
+            "|P_ex-P_PT1|",
+            "Cert_hi"
         );
 
         let mut errs_by_lam: Vec<(f64, Vec<(f64, f64, f64)>)> = Vec::new();
@@ -496,7 +526,15 @@ fn run_inner_perturbation_vs_sirk() {
                 };
                 println!(
                     "{:<11} {:<7.3} {:>11.4e} {:>11.3e} {:>11.3e} {:>11.3e} {:>11.3e} {:>11.3e} {:>10}",
-                    ch_name, lam, a_ex.norm(), e0, e1, e2, e_sirk, dp1, cert_str
+                    ch_name,
+                    lam,
+                    a_ex.norm(),
+                    e0,
+                    e1,
+                    e2,
+                    e_sirk,
+                    dp1,
+                    cert_str
                 );
                 row_errs.push((e0, e1, e2));
             }
@@ -524,7 +562,9 @@ fn run_inner_perturbation_vs_sirk() {
 }
 
 fn run_outer_two_particle_section() {
-    println!("=== SECTION C: Outer 2-Particle Fock Space Perturbation vs Non-Perturbative Hashimoto–SIRK ===");
+    println!(
+        "=== SECTION C: Outer 2-Particle Fock Space Perturbation vs Non-Perturbative Hashimoto–SIRK ==="
+    );
     let v_val = 1.0;
     let t = 0.05;
     let win1 = ScalarMomCont::window_labels(4);
@@ -582,7 +622,14 @@ fn run_outer_two_particle_section() {
 
     println!(
         "{:<18} {:<7} {:>12} {:>12} {:>11} {:>11} {:>11} {:>11}",
-        "2p Channel", "lambda", "|A_ex(2p)|", "|Factorized|", "|err_PT1|", "|err_PT2|", "|err_SIRK|", "Cert_hi"
+        "2p Channel",
+        "lambda",
+        "|A_ex(2p)|",
+        "|Factorized|",
+        "|err_PT1|",
+        "|err_PT2|",
+        "|err_SIRK|",
+        "Cert_hi"
     );
     for &lam in &[0.001, 0.01, 0.05, 0.1, 0.5, 1.0] {
         let h_lam = ScalarMomCont::with_parameters(lam, v_val, 1.0, 1.0).hamiltonian();
