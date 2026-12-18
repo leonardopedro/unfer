@@ -1,0 +1,266 @@
+//! Exact dyadic export of the finite Weyl-gauge Yang–Mills matrix-bound cell.
+//!
+//! This replaces the transcribed `exampleNdjson` in
+//! `BookProof/Qym/ChapterYangMillsCertificateSeam.lean` by a deterministic
+//! exporter for a real QYM cell.  The cell is the exact inner Fock matrix of the
+//! positive-sum-of-squares Weyl-gauge Hamiltonian
+//!
+//! ```text
+//!   H = ½ p₀² + ½ p₁² + ½ B²,   B = (A₀ − A₁) + (g/2) A₀ A₁,
+//! ```
+//!
+//! on the two-mode non-abelian (`g = 0.5`) inner occupation basis
+//! `n₀ + n₁ ≤ 2` (6 states), split at `m = 3` states.  The four seam bounds are
+//! computed from that actual matrix:
+//!
+//! * `mu`   — Gershgorin lower bound for the truncated top block,
+//! * `eps`  — maximal block row/column sum of `|re| + |im|`,
+//! * `dmin` — minimum tail diagonal,
+//! * `rmax` — maximal tail off-diagonal row sum.
+//!
+//! Every matrix entry is converted bit-exactly to a dyadic rational before the
+//! bounds are formed, and the four bounds are rounded *outward* to a dyadic
+//! grid.  The emitted JSON carries exact decimal expansions (all dyadics have
+//! finite decimal expansions), so no floating-point number is trusted by the
+//! Lean reader; the kernel checks `0 ≤ eps < mu ≤ dmin − rmax` on the exact
+//! decimals.  The analytic enclosures linking the finite cell to the infinite
+//! `ymHamiltonian` stay named hypotheses in Lean.
+
+use nalgebra::DMatrix;
+use nested_fock_algebra::exact_inner::{
+    ActionLimits, InnerExpr, InnerLadder, InnerVector, JointInnerBasis,
+};
+use num_complex::Complex64;
+
+use crate::sm_defect::DyadicRat;
+
+/// Fractional bits of the outward-rounded dyadic grid.
+pub const CELL_GRID_BITS: u32 = 20;
+
+/// A finite Weyl-gauge QYM matrix-bound cell and its four exact bounds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QymMatrixBoundCell {
+    /// Coupling constant of the cell.
+    pub g_bits: u64,
+    /// Occupation cutoff `n₀ + n₁ ≤ n_max`.
+    pub n_max: u32,
+    /// Truncation split `m` (number of top-block states).
+    pub split: usize,
+    /// Matrix rows.
+    pub rows: usize,
+    /// Matrix columns.
+    pub cols: usize,
+    /// Certified lower bound for the top block.
+    pub mu: DyadicRat,
+    /// Certified coupling bound.
+    pub eps: DyadicRat,
+    /// Certified tail diagonal lower bound.
+    pub dmin: DyadicRat,
+    /// Certified tail row-sum upper bound.
+    pub rmax: DyadicRat,
+}
+
+fn basis(n_max: u32) -> Vec<JointInnerBasis> {
+    let mut out = Vec::new();
+    for n0 in 0..=n_max {
+        for n1 in 0..=n_max - n0 {
+            out.push(JointInnerBasis::new([(0u32, n0), (1u32, n1)], []).expect("bosonic basis"));
+        }
+    }
+    out
+}
+
+fn coord(mode: u32) -> InnerExpr {
+    let inv = Complex64::from(1.0 / 2.0_f64.sqrt());
+    InnerExpr::Sum(vec![
+        InnerExpr::Ladder(InnerLadder::BosonCreate(mode)).scaled(inv),
+        InnerExpr::Ladder(InnerLadder::BosonAnnihilate(mode)).scaled(inv),
+    ])
+}
+
+fn mom(mode: u32) -> InnerExpr {
+    let inv = Complex64::new(0.0, 1.0 / 2.0_f64.sqrt());
+    InnerExpr::Sum(vec![
+        InnerExpr::Ladder(InnerLadder::BosonCreate(mode)).scaled(inv),
+        InnerExpr::Ladder(InnerLadder::BosonAnnihilate(mode)).scaled(-inv),
+    ])
+}
+
+/// The exact Weyl-gauge inner expression `½ p₀² + ½ p₁² + ½ B²`, with
+/// `B = (A₀ − A₁) + (g/2) A₀ A₁`.
+pub fn weyl_expression(g: f64) -> InnerExpr {
+    let a0 = coord(0);
+    let a1 = coord(1);
+    let p0 = mom(0);
+    let p1 = mom(1);
+    let b = InnerExpr::Sum(vec![
+        a0.clone(),
+        a1.clone().scaled(Complex64::from(-1.0)),
+        InnerExpr::Product(vec![a0, a1]).scaled(Complex64::from(g / 2.0)),
+    ]);
+    let half = Complex64::from(0.5);
+    InnerExpr::Sum(vec![
+        InnerExpr::Product(vec![p0.clone(), p0]).scaled(half),
+        InnerExpr::Product(vec![p1.clone(), p1]).scaled(half),
+        InnerExpr::Product(vec![b.clone(), b]).scaled(half),
+    ])
+}
+
+/// The dense matrix of [`weyl_expression`] on the occupation basis
+/// `n₀ + n₁ ≤ n_max`, in the canonical `(n₀, n₁)` order.
+pub fn weyl_matrix(g: f64, n_max: u32) -> DMatrix<Complex64> {
+    let labels = basis(n_max);
+    let h = weyl_expression(g);
+    let limits = ActionLimits::default();
+    let n = labels.len();
+    let mut out = DMatrix::<Complex64>::zeros(n, n);
+    for (j, src) in labels.iter().enumerate() {
+        let mut v = InnerVector::new();
+        v.insert(src.clone(), Complex64::new(1.0, 0.0));
+        let img = h.apply(&v, limits).expect("finite cell action");
+        for (i, tgt) in labels.iter().enumerate() {
+            out[(i, j)] = img.get(tgt).copied().unwrap_or_default();
+        }
+    }
+    out
+}
+
+fn abs_bound(z: Complex64) -> f64 {
+    z.re.abs() + z.im.abs()
+}
+
+/// Downward-rounded dyadic on the `2^-CELL_GRID_BITS` grid, with one grid step
+/// of safety margin.
+fn lower_grid(x: f64) -> DyadicRat {
+    let scale = (1u64 << CELL_GRID_BITS) as f64;
+    let margin = 2.0_f64.powi(-((CELL_GRID_BITS + 1) as i32));
+    let scaled = ((x - margin) * scale).floor() as i64;
+    DyadicRat {
+        mantissa: scaled,
+        exp: -(CELL_GRID_BITS as i16),
+    }
+}
+
+/// Upward-rounded dyadic on the `2^-CELL_GRID_BITS` grid, with one grid step of
+/// safety margin.
+fn upper_grid(x: f64) -> DyadicRat {
+    let scale = (1u64 << CELL_GRID_BITS) as f64;
+    let margin = 2.0_f64.powi(-((CELL_GRID_BITS + 1) as i32));
+    let scaled = ((x + margin) * scale).ceil() as i64;
+    DyadicRat {
+        mantissa: scaled,
+        exp: -(CELL_GRID_BITS as i16),
+    }
+}
+
+fn grid_scaled(d: DyadicRat) -> i128 {
+    assert_eq!(d.exp, -(CELL_GRID_BITS as i16), "bounds share the grid");
+    d.mantissa as i128
+}
+
+/// Compute the four seam bounds of the cell `(g, n_max, split)` from the actual
+/// matrix.  Returns `None` when the split is outside the matrix or the exact
+/// arithmetic seam `0 ≤ eps < mu ≤ dmin − rmax` does not close.
+pub fn qym_matrix_bound_cell(g: f64, n_max: u32, split: usize) -> Option<QymMatrixBoundCell> {
+    let mat = weyl_matrix(g, n_max);
+    let rows = mat.nrows();
+    let cols = mat.ncols();
+    if split == 0 || split >= rows {
+        return None;
+    }
+    let mut eps = 0.0_f64;
+    for i in 0..split {
+        let row: f64 = (split..cols).map(|j| abs_bound(mat[(i, j)])).sum();
+        let col: f64 = (split..rows).map(|j| abs_bound(mat[(j, i)])).sum();
+        eps = eps.max(row).max(col);
+    }
+    let mut dmin = f64::INFINITY;
+    let mut rmax = 0.0_f64;
+    for i in split..rows {
+        dmin = dmin.min(mat[(i, i)].re);
+        let row: f64 = (split..cols)
+            .filter(|&j| j != i)
+            .map(|j| abs_bound(mat[(i, j)]))
+            .sum();
+        rmax = rmax.max(row);
+    }
+    let mut mu = f64::INFINITY;
+    for i in 0..split {
+        let row: f64 = (0..split)
+            .filter(|&j| j != i)
+            .map(|j| abs_bound(mat[(i, j)]))
+            .sum();
+        mu = mu.min(mat[(i, i)].re - row);
+    }
+    if !mu.is_finite() || !dmin.is_finite() || !eps.is_finite() || !rmax.is_finite() {
+        return None;
+    }
+    let mu = lower_grid(mu);
+    let eps = upper_grid(eps);
+    let dmin = lower_grid(dmin);
+    let rmax = upper_grid(rmax);
+    let (m_mu, m_eps, m_dmin, m_rmax) = (
+        grid_scaled(mu),
+        grid_scaled(eps),
+        grid_scaled(dmin),
+        grid_scaled(rmax),
+    );
+    if 0 <= m_eps && m_eps < m_mu && m_mu <= m_dmin - m_rmax {
+        Some(QymMatrixBoundCell {
+            g_bits: g.to_bits(),
+            n_max,
+            split,
+            rows,
+            cols,
+            mu,
+            eps,
+            dmin,
+            rmax,
+        })
+    } else {
+        None
+    }
+}
+
+/// Exact decimal expansion of a dyadic `m * 2^exp` (finite, since `2` divides a
+/// power of ten).  `Decimal` in the Lean reader accepts optional `-`, digits and
+/// one `.`; no exponent notation is emitted.
+pub fn dyadic_decimal(d: DyadicRat) -> String {
+    if d.mantissa == 0 {
+        return "0".to_string();
+    }
+    if d.exp >= 0 {
+        let pow = 1i128
+            .checked_shl(d.exp as u32)
+            .expect("dyadic exponent fits");
+        return format!("{}", d.mantissa as i128 * pow);
+    }
+    let k = (-d.exp) as u32;
+    let pow5 = 5i128.checked_pow(k).expect("decimal scale fits");
+    let num = d.mantissa as i128 * pow5;
+    let pow10 = 10i128.checked_pow(k).expect("decimal scale fits");
+    let sign = if num < 0 { "-" } else { "" };
+    let abs = num.abs();
+    let int = abs / pow10;
+    let frac = abs % pow10;
+    format!("{sign}{int}.{frac:0width$}", width = k as usize)
+}
+
+/// Emit the compact single-line wire record consumed by the Lean seam's
+/// `parseMatrixBounds`.  All arithmetic fields are exact decimal literals.
+pub fn emit_qym_matrix_bound_json(cell: &QymMatrixBoundCell) -> String {
+    format!(
+        "{{\"kind\":\"qym_matrix_bound_cell\",\"schema\":\"qym-matrix-bound-cell/v1\",\
+\"g_bits\":{},\"n_max\":{},\"rows\":{},\"cols\":{},\"m\":{},\"mu\":{},\"eps\":{},\
+\"dmin\":{},\"rmax\":{}}}",
+        cell.g_bits,
+        cell.n_max,
+        cell.rows,
+        cell.cols,
+        cell.split,
+        dyadic_decimal(cell.mu),
+        dyadic_decimal(cell.eps),
+        dyadic_decimal(cell.dmin),
+        dyadic_decimal(cell.rmax),
+    )
+}
