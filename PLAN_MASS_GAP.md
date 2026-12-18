@@ -1,5 +1,28 @@
 # PLAN M — the mass-gap pipeline (planner side: everything except Lean4 code)
 
+## 2026-12-18 Post-PHI4 Alignment & Companion Plans
+
+Following the `2026-12-17` live-certificate closure (`Y1`/`Y5`: `qym_live_cert_g05n2.json` in
+[`BookProof/Qym/ChapterYangMillsLiveCert.lean`](../timepiece/BookProof/Qym/ChapterYangMillsLiveCert.lean),
+and `D1`–`D5`: `qed_photon_energy_v1.json` / `qed_live_cert_g0n2.json` in
+[`BookProof/Qed/ChapterQedLiveCert.lean`](../timepiece/BookProof/Qed/ChapterQedLiveCert.lean))
+and the PHI4 `V1`–`V4`/`W1`–`W5` synthesis, the dedicated cross-repo QYM and QED research and
+engineering plans now live at:
+
+- **QYM:** [`docs/QYM_ANALYTIC_PLAN.md`](docs/QYM_ANALYTIC_PLAN.md) ·
+  [`docs/QYM_NUMERICAL_PLAN.md`](docs/QYM_NUMERICAL_PLAN.md) ·
+  [`../timepiece/PLAN_LEAN_SPECIALIST_QYM_FLOW.md`](../timepiece/PLAN_LEAN_SPECIALIST_QYM_FLOW.md) (`Y6`–`Y11`)
+- **QED:** [`docs/QED_ANALYTIC_PLAN.md`](docs/QED_ANALYTIC_PLAN.md) ·
+  [`docs/QED_NUMERICAL_PLAN.md`](docs/QED_NUMERICAL_PLAN.md) ·
+  [`../timepiece/PLAN_LEAN_SPECIALIST_QED_FLOW.md`](../timepiece/PLAN_LEAN_SPECIALIST_QED_FLOW.md) (`D6`–`D11`)
+
+Note the explicit `Y1` scope boundary discovered alongside PHI4: `ChapterYangMillsLiveCert.lean`'s
+constant-`rmax` tail hypothesis `hrow` applies strictly to finite truncated cells (`6×6`), because
+on unbounded degree-4 `ymHamiltonian` rows grow as $O(\mathrm{deg}^2)$; infinite-space dynamical
+certification follows PHI4's `V1`–`V3` Shift-Invert boundary-band + signed Duhamel + `crtSystem_47`
+telescope scoped in `Y8` / `YN2`–`YN4` and `D8` / `DN1`–`DN4`. Existing operational invariants (§0–§5
+below) remain unchanged and binding.
+
 ## Local Gauss tests of the widened states · 2026-11-27
 
 The three-profile Gaussian translates by half a standard deviation under a matched

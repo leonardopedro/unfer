@@ -146,9 +146,13 @@ growing a new common denominator per operation.
   module with `why3 extract -D unfer_ocaml.drv` and requires byte-identity with
   the linked `.ml`, exactly as `cps_gate.mlw` ⇄ `lib/Cps_gate.ml` is compared
   (measured 7/7 pins byte-identical, every goal `Valid`).
-- **UL5–UL7** — MM0 preservation proofs for `Tast + TRL-U → CoreIR/CPS`,
-  the `clif`/`isa`/`mlir_pass`/`layout_certificate` transfer certificates,
-  `trusted_edges.json`, and the Why3 self-extension round trip.   One UL5 clause
+- **UL5 and UL7** — MM0 preservation proofs for `Tast + TRL-U → CoreIR/CPS`
+  and the Why3 self-extension round trip. (UL6's
+  `clif`/`isa`/`mlir_pass`/`layout_certificate` transfer certificates and
+  `trusted_edges.json` are landed — including per-buffer `plan_ceiling_<edge> b`,
+  `plan_places_<edge> b`, `plan_live_<edge> m b i`, and the producer's per-buffer
+  `ceilings` from the P3 `off + size <= extent` rows; see
+  `../australVM/docs/proof/TRANSFER.md`.)   One UL5 clause
   is measured already: a declared lane is free at codegen (`Liquid_Profile`
   reaches the hardware gate, which is where it is read, and two builds of one
   program that differ only in the declaration emit identical CPS bytes). The
