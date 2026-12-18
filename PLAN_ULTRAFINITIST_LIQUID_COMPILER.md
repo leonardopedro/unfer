@@ -971,10 +971,10 @@ recognizer have **landed** (`UL4b`).
      binder is materialised as the same `CoreIR::Clone`/`Dup` agent the Austral side spells
      `clone …;` — placed as deep as the uses allow, i.e. inside a following `Lam`/`Let` chain, which
      is where the Austral statement sits, so a duplicated value still compares net-for-net. The
-     anchor is [npu_dma_gate.ml](testdata/ocaml_iso/npu_dma_gate.ml) against
-     [NpuDmaGate.aum](testdata/ocaml_iso/NpuDmaGate.aum) (`dma_ok` projects a record field twice;
+     anchor is [npu_dma_gate.ml](logos/testdata/ocaml_iso/npu_dma_gate.ml) against
+     [NpuDmaGate.aum](logos/testdata/ocaml_iso/NpuDmaGate.aum) (`dma_ok` projects a record field twice;
      `dma_verdict` branches on two reads of a parameter), both equivalent with identical UNF hashes,
-     with [NpuDmaGateMutant.aum](testdata/ocaml_iso/NpuDmaGateMutant.aum) as the declared mismatch
+     with [NpuDmaGateMutant.aum](logos/testdata/ocaml_iso/NpuDmaGateMutant.aum) as the declared mismatch
      (a swapped projected field, a constant off by one) at exit `1`.
   2. **`UL7b.2` (A1 no-wrap `.mlw` contract alignment — landed 2026-12-12):** [a1_no_wrap.mlw](../australVM/lib/why3_plugin/a1_no_wrap.mlw)
      is the template (`a1_bound = 2^62`, `in_band`, and the two lemmas that survive: negation
