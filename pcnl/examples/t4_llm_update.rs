@@ -17,8 +17,8 @@ use pcnl::gpu_distill::{
     distill_single_student, train_mode_b_ensemble,
 };
 use pcnl::llm_cache::{
-    ModeBCache, SPLIT_CAL, SPLIT_D_NEW, SPLIT_FIT, SPLIT_ID_TEST, SPLIT_TRANSFER, load_verified_task,
-    log_dir,
+    ModeBCache, SPLIT_CAL, SPLIT_D_NEW, SPLIT_FIT, SPLIT_ID_TEST, SPLIT_TRANSFER,
+    load_verified_task, log_dir,
 };
 
 fn arg(name: &str, default: &str) -> String {
@@ -220,16 +220,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let n_cnt = counts(&[y_dn[i]], c);
                 let qd = q_dir(&n_cnt, &p_prior, kappa);
                 let q_logits: Vec<f64> = (0..c)
-                    .map(|j| {
-                        dn_logits.iter().map(|mk| mk[i][j]).sum::<f64>() / m as f64
-                    })
+                    .map(|j| dn_logits.iter().map(|mk| mk[i][j]).sum::<f64>() / m as f64)
                     .collect();
                 let q_cur = pcnl::bayes::softmax(&q_logits);
                 let grad_analytic = spu_logit_grad(&n_cnt, &p_prior, &q_cur, kappa);
                 let es = es_gradient(&q_logits, y_dn[i], &es_cfg);
                 let loglik_g = pcnl::bayes::loglik_logit_grad(&q_logits, y_dn[i]);
                 let num: f64 = loglik_g.iter().zip(&es.grad).map(|(a, b)| a * b).sum();
-                let na = loglik_g.iter().map(|a| a * a).sum::<f64>().sqrt().max(1e-12);
+                let na = loglik_g
+                    .iter()
+                    .map(|a| a * a)
+                    .sum::<f64>()
+                    .sqrt()
+                    .max(1e-12);
                 let nb = es.grad.iter().map(|b| b * b).sum::<f64>().sqrt().max(1e-12);
                 cos_sum += num / (na * nb);
                 let _ = grad_analytic;
@@ -247,7 +250,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .map(|(p, &y)| -p[y].max(1e-12).ln())
                 .sum::<f64>()
                 / y_ev.len().max(1) as f64;
-            let mean_cos = cos_sum / n_dn.min(32).max(1) as f64;
+            let mean_cos = cos_sum / n_dn.clamp(1, 32) as f64;
             es_cosines.push(mean_cos);
             let row = json!({
                 "kind": "T4_SPU_ROW",
@@ -255,7 +258,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "device": label,
                 "domain_id": dom,
                 "kappa": kappa,
-                "q_dir_kl_gap": spu_kl_gap / n_dn.min(32).max(1) as f64,
+                "q_dir_kl_gap": spu_kl_gap / n_dn.clamp(1, 32) as f64,
                 "q_exact_eval_nll": exact_nll,
                 "es_cosine_vs_analytic": mean_cos,
                 "synthetic": synthetic,

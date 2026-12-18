@@ -949,7 +949,7 @@ pub fn guided_shell_jump(
 mod tests {
     use super::*;
     use crate::sampler::dot;
-    
+
     use rand::SeedableRng;
 
     const VON_MISES_K2: f64 = 0.697_774_657_964_008_6; // I₁(2)/I₀(2)
@@ -969,9 +969,9 @@ mod tests {
             let cell = theta.flatten_all()?.to_vec1::<f32>()?;
             let u1 = cell[0] as f64 / radius;
             let g = if drift {
-                Tensor::from_vec(vec![(-kappa / radius) as f32, 0.0], vec![2], &dev)?
+                Tensor::from_vec(vec![(-kappa / radius) as f32, 0.0], vec![2], dev)?
             } else {
-                Tensor::zeros(2, candle_core::DType::F32, &dev)?
+                Tensor::zeros(2, candle_core::DType::F32, dev)?
             };
             Ok((-kappa * u1, g))
         }
@@ -979,7 +979,7 @@ mod tests {
 
     fn circle(kappa: f64, beta_0: f64, steps: usize, drift: bool) -> (f64, f64) {
         let dev = crate::device::stage_device();
-        let u0 = Tensor::from_vec(vec![1.0f32, 0.0], vec![2], &dev).unwrap();
+        let u0 = Tensor::from_vec(vec![1.0f32, 0.0], vec![2], dev).unwrap();
         let sched = SgPcnlScheduler {
             beta_0,
             gamma: 0.0,
@@ -988,7 +988,7 @@ mod tests {
         // one datum, so the summed potential is the mean potential
         let mut chain = SpherePcn::new(u0, 1.0, 1.0, sched, 1, 1.0);
         let mut rng = rand::rngs::StdRng::seed_from_u64(7);
-        let e1 = Tensor::from_vec(vec![1.0f32, 0.0], vec![2], &dev).unwrap();
+        let e1 = Tensor::from_vec(vec![1.0f32, 0.0], vec![2], dev).unwrap();
         let (mut sum, mut n) = (0.0, 0usize);
         for t in 0..steps {
             chain.step(von_mises(kappa, 1.0, drift), &mut rng).unwrap();
@@ -1045,7 +1045,7 @@ mod tests {
         };
         let mk = || {
             SpherePcn::new(
-                Tensor::from_vec(vec![0.6f32, 0.8], vec![2], &dev).unwrap(),
+                Tensor::from_vec(vec![0.6f32, 0.8], vec![2], dev).unwrap(),
                 1.0,
                 1.0,
                 sched,
@@ -1081,7 +1081,7 @@ mod tests {
     #[test]
     fn anisotropic_metric_still_matches_the_von_mises_moment() {
         let dev = crate::device::stage_device();
-        let u0 = Tensor::from_vec(vec![1.0f32, 0.0], vec![2], &dev).unwrap();
+        let u0 = Tensor::from_vec(vec![1.0f32, 0.0], vec![2], dev).unwrap();
         let sched = SgPcnlScheduler {
             beta_0: 0.25,
             gamma: 0.0,
@@ -1091,7 +1091,7 @@ mod tests {
         chain.set_metric(vec![1.0, 4.0]);
         chain.metric_warmup = 0;
         let mut rng = rand::rngs::StdRng::seed_from_u64(7);
-        let e1 = Tensor::from_vec(vec![1.0f32, 0.0], vec![2], &dev).unwrap();
+        let e1 = Tensor::from_vec(vec![1.0f32, 0.0], vec![2], dev).unwrap();
         let steps = 200_000usize;
         let mut draws = Vec::new();
         for t in 0..steps {
@@ -1142,7 +1142,7 @@ mod tests {
         let dev = crate::device::stage_device();
         // First: outside the ball, nothing is proposed and nothing learned.
         let stiff = SpherePcn::new(
-            Tensor::from_vec(vec![0.8f32, 0.6], vec![2], &dev).unwrap(),
+            Tensor::from_vec(vec![0.8f32, 0.6], vec![2], dev).unwrap(),
             1.0,
             1.0,
             SgPcnlScheduler {
@@ -1196,7 +1196,7 @@ mod tests {
             kappa: 0.5,
         };
         let mut chain = SpherePcn::new(
-            Tensor::from_vec(vec![0.8f32, 0.6], vec![2], &dev).unwrap(),
+            Tensor::from_vec(vec![0.8f32, 0.6], vec![2], dev).unwrap(),
             1.0,
             1.0,
             sched,
@@ -1234,7 +1234,7 @@ mod tests {
         };
         let make = || {
             SpherePcn::new(
-                Tensor::from_vec(vec![0.8f32, 0.6], vec![2], &dev).unwrap(),
+                Tensor::from_vec(vec![0.8f32, 0.6], vec![2], dev).unwrap(),
                 1.0,
                 1.0,
                 sched,
@@ -1416,7 +1416,7 @@ mod tests {
     fn anisotropic_metric_is_exact_on_s2() {
         let dev = crate::device::stage_device();
         let kappa = 2.0f64;
-        let u0 = Tensor::from_vec(vec![0.6f32, 0.8, 0.0], vec![3], &dev).unwrap();
+        let u0 = Tensor::from_vec(vec![0.6f32, 0.8, 0.0], vec![3], dev).unwrap();
         let sched = SgPcnlScheduler {
             beta_0: 0.3,
             gamma: 0.0,
@@ -1424,14 +1424,18 @@ mod tests {
         };
         let target = move |theta: &Tensor| {
             let cell = theta.flatten_all()?.to_vec1::<f32>()?;
-            let g = Tensor::from_vec(vec![-kappa as f32, 0.0, 0.0], vec![3], crate::device::stage_device())?;
+            let g = Tensor::from_vec(
+                vec![-kappa as f32, 0.0, 0.0],
+                vec![3],
+                crate::device::stage_device(),
+            )?;
             Ok((-kappa * cell[0] as f64, g))
         };
         let mut chain = SpherePcn::new(u0, 1.0, 1.0, sched, 1, 1.0).with_preconditioner();
         chain.set_metric(vec![1.0, 4.0, 0.25]);
         chain.metric_warmup = 0;
         let mut rng = rand::rngs::StdRng::seed_from_u64(9);
-        let e1 = Tensor::from_vec(vec![1.0f32, 0.0, 0.0], vec![3], &dev).unwrap();
+        let e1 = Tensor::from_vec(vec![1.0f32, 0.0, 0.0], vec![3], dev).unwrap();
         let steps = 400_000usize;
         let mut draws = Vec::new();
         for t in 0..steps {
@@ -1763,7 +1767,7 @@ mod tests {
             kappa: 0.5,
         };
         let mut chain = SpherePcn::new(
-            Tensor::from_vec(vec![1.0f32, 0.0], vec![2], &dev).unwrap(),
+            Tensor::from_vec(vec![1.0f32, 0.0], vec![2], dev).unwrap(),
             1.0,
             10.0, // σ/radius = 10 → τ ≈ 10 ≫ π on the first step
             sched,
@@ -1779,7 +1783,7 @@ mod tests {
 
         // Reported regime: the same call yields a finite ratio.
         let mut ok = SpherePcn::new(
-            Tensor::from_vec(vec![1.0f32, 0.0], vec![2], &dev).unwrap(),
+            Tensor::from_vec(vec![1.0f32, 0.0], vec![2], dev).unwrap(),
             1.0,
             1.0,
             SgPcnlScheduler {

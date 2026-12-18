@@ -20,10 +20,8 @@
 //! engine is a skip here, never a pass.
 
 use pcnl::ensemble_diag::tv_distance;
-use prob_kernel::usmk::{
-    decide_gram, gram_matrix, ln_enclosure, Enclosure, ProbVec, Rat, DEFAULT_LN_TERMS,
-};
-use prob_kernel::whyml::{trl_u_emit, TrlUDeclaration, TRL_U_THEORY_GOALS};
+use prob_kernel::usmk::{DEFAULT_LN_TERMS, ProbVec, Rat, decide_gram, gram_matrix, ln_enclosure};
+use prob_kernel::whyml::{TRL_U_THEORY_GOALS, TrlUDeclaration, trl_u_emit};
 use unfer_protocol::WhymlOp;
 
 /// The R15 `S2` pair: `p` puts half its mass on the first point, `q` on the
@@ -55,11 +53,8 @@ fn declarations() -> Vec<TrlUDeclaration> {
     let simplex = ProbVec::new(vec![half, quarter, quarter])
         .expect("1/2 + 1/4 + 1/4 = 1, so the vector is on the simplex");
     let ln2 = ln_enclosure(Rat::TWO, DEFAULT_LN_TERMS).expect("ln 2 is bracketable");
-    let identity = gram_matrix(&[
-        vec![Rat::ONE, Rat::ZERO],
-        vec![Rat::ZERO, Rat::ONE],
-    ])
-    .expect("a 2x2 basis is square");
+    let identity = gram_matrix(&[vec![Rat::ONE, Rat::ZERO], vec![Rat::ZERO, Rat::ONE]])
+        .expect("a 2x2 basis is square");
     let gram = decide_gram(&identity, 2).expect("the identity Gram matrix is PSD, rank 2");
     vec![
         TrlUDeclaration::rat("r15_s2_tv", tv_rat),

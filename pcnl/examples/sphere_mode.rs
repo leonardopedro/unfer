@@ -151,7 +151,7 @@ fn main() {
     let u_adam = as_vec(&unit(&theta_adam));
 
     let score = |u: &[f64]| -> (f64, f64, f64) {
-        let th = to_tensor(u, &dev).affine(radius, 0.0).expect("theta");
+        let th = to_tensor(u, dev).affine(radius, 0.0).expect("theta");
         (
             data_b
                 .accuracy(&th, &cfg.shapes, Variant::Cosine)
@@ -169,7 +169,7 @@ fn main() {
     );
 
     // 1/2. From Adam's direction.
-    let (u_m, l_m, l_s, steps, gn) = descend(&u_adam, radius, &data_b, &cfg, &dev);
+    let (u_m, l_m, l_s, steps, gn) = descend(&u_adam, radius, &data_b, &cfg, dev);
     let (am, nm, _) = score(&u_m);
     let ang = {
         let d: f64 = u_m.iter().zip(&u_adam).map(|(a, b)| a * b).sum();
@@ -194,7 +194,7 @@ fn main() {
         }
         let u0 = as_vec(&unit(&haar));
         let (a_i, n_i, _) = score(&u0);
-        let (u_h, l_h, _, steps_h, _) = descend(&u0, radius, &data_b, &cfg, &dev);
+        let (u_h, l_h, _, steps_h, _) = descend(&u0, radius, &data_b, &cfg, dev);
         let (a_h, n_h, _) = score(&u_h);
         println!(
             "  start acc {a_i:>5.2}% NLL {n_i:>6.4}  →  {steps_h:>3} steps, \

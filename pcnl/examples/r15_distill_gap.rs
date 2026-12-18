@@ -87,7 +87,7 @@
 
 use std::collections::BTreeMap;
 
-use candle_core::{DType, Device, Tensor, Var};
+use candle_core::{DType, Tensor, Var};
 use pcnl::distill::{
     JointScaleShapeHead, PerRowScaleHead, SharedStateHead, SpreadHead, TransferPool, claim_vote,
     claim_vote_with_between_variance, gauss_kl_per_transfer, gaussian_kl_dense, gaussian_kl_rows,

@@ -2836,9 +2836,7 @@ fn empirical_window_cutoff_tail_decay_matches_sweep_fixture() {
         );
     }
 
-    let p_ref = contrast_cells
-        .last()
-        .unwrap()["return_probability_window_exact"]
+    let p_ref = contrast_cells.last().unwrap()["return_probability_window_exact"]
         .as_f64()
         .unwrap();
     for (idx, cell) in contrast_cells.iter().enumerate() {
@@ -2943,7 +2941,11 @@ fn dyadic_rational_certificate_export_round_trip() {
         } else {
             (m as f64) * 2.0_f64.powi(e)
         };
-        assert_eq!(recon.to_bits(), orig.to_bits(), "{label} bit-exact mismatch");
+        assert_eq!(
+            recon.to_bits(),
+            orig.to_bits(),
+            "{label} bit-exact mismatch"
+        );
     };
     let check_matrix = |arr: &serde_json::Value, mat: &DMatrix<C>, name: &str| {
         let rows = arr.as_array().expect("rows array");
@@ -2959,7 +2961,11 @@ fn dyadic_rational_certificate_export_round_trip() {
     };
     check_matrix(&payload["basis_V"], &v_mat, "basis_V");
     check_matrix(&payload["action_HV"], &hv_mat, "action_HV");
-    check_matrix(&payload["generator_G"], &result.function_generator, "generator_G");
+    check_matrix(
+        &payload["generator_G"],
+        &result.function_generator,
+        "generator_G",
+    );
     let c_arr = payload["seed_c"].as_array().expect("seed_c");
     assert_eq!(c_arr.len(), r);
     for (i, entry) in c_arr.iter().enumerate() {
@@ -2968,8 +2974,16 @@ fn dyadic_rational_certificate_export_round_trip() {
     }
     check_scalar(&payload["amplitude"]["re"], amp.re, "amplitude.re");
     check_scalar(&payload["amplitude"]["im"], amp.im, "amplitude.im");
-    check_scalar(&payload["neumann_shift_margin"], margin, "neumann_shift_margin");
-    check_scalar(&payload["duhamel_bound"], live.amplitude_bound.hi, "duhamel_bound");
+    check_scalar(
+        &payload["neumann_shift_margin"],
+        margin,
+        "neumann_shift_margin",
+    );
+    check_scalar(
+        &payload["duhamel_bound"],
+        live.amplitude_bound.hi,
+        "duhamel_bound",
+    );
 }
 
 /// V3b live-certificate exporter: writes the two canonical `phi4-dyadic-crt-certificate/v1`
@@ -3049,15 +3063,307 @@ fn export_live_certificate_cells() {
             live.amplitude_bound.hi,
         )
         .expect("dyadic certificate export");
-        let path = format!("../target/phi4_live_cert_{name}.json");
+        let out = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target");
+        std::fs::create_dir_all(&out).expect("create target directory");
+        let path = out.join(format!("phi4_live_cert_{name}.json"));
         std::fs::write(&path, serde_json::to_string_pretty(&payload).unwrap()).expect("write");
-        eprintln!("wrote {} (rank {})", path, r);
+        eprintln!("wrote {} (rank {})", path.display(), r);
     };
-    export(
-        "c2m2",
-        0.01,
-        2,
-        vec![C::new(0.0, 10.0), C::new(0.0, 5.0)],
-    );
+    export("c2m2", 0.01, 2, vec![C::new(0.0, 10.0), C::new(0.0, 5.0)]);
     export("c8m4", 0.05, 8, physical_shifts(0.05, 14.0, 3.0, 4));
+}
+
+/// `W5b`: low-λ Dyson perturbation against non-perturbative SIRK, plus the
+/// inner/outer commutator isomorphism.
+///
+/// The continuous split is `h_cont(λ) = h0 + λ V` with
+/// `h0 = ½ p_φ² + ½ |k|² φ²` and `V = (φ² − v²)² / 4` (`v = 1`). The checks are:
+///   * `[dΓ(h0), dΓ(V)] = dΓ([h0, V])` to solver precision, while
+///     `dΓ(h0)dΓ(V) ≠ dΓ(h0 V)` (the one-body lift is not an algebra homomorphism);
+///   * `PT0`, `PT1`, `PT2` amplitudes shrink by `10×`, `100×`, `1000×` between
+///     `λ = 0.01` and `λ = 0.001` (Van Loan block-exponential Dyson terms);
+///   * `⟨4,4| dΓ(V) |0,0⟩ = 0` but the finite-time first-order two-particle
+///     amplitude is `U₂^(1)(|0,0⟩→|4,4⟩) = 2 A₁^(0) A₁^(1) ≠ 0`;
+///   * at `λ = 1.0` SIRK beats PT2 and its live `amplitude_interval_terms`
+///     enclosure dominates the measured window amplitude gap.
+#[test]
+fn perturbation_commutator_dyson_and_sirk_cross_check() {
+    let model = ScalarMomCont::unit();
+    let h0 = ScalarMomCont::with_parameters(0.0, 1.0, 1.0, 1.0).hamiltonian();
+    let h_full = model.hamiltonian();
+    let v = InnerExpr::Sum(vec![h_full.clone(), h0.clone().scaled(C::new(-1.0, 0.0))]);
+    let hv = InnerExpr::Product(vec![h0.clone(), v.clone()]);
+    let vh = InnerExpr::Product(vec![v.clone(), h0.clone()]);
+    let hv_comm = InnerExpr::Sum(vec![hv.clone(), vh.scaled(C::new(-1.0, 0.0))]);
+
+    // ---- Commutator isomorphism and bare vertices, exact via `dΓ`. ----
+    let inner_vac = model.inner_basis([0, 0, 0, 0]).expect("vacuum basis");
+    let inner_e4 = model.inner_basis([4, 0, 0, 0]).expect("|4,0,0,0> basis");
+    let label_vac2 = JointOuterBasis::bosonic([(inner_vac.clone(), 2)]).unwrap();
+    let label_44 = JointOuterBasis::bosonic([(inner_e4.clone(), 2)]).unwrap();
+    let label_04 = JointOuterBasis::bosonic([(inner_vac.clone(), 1), (inner_e4.clone(), 1)])
+        .unwrap();
+
+    let action = |expr: &InnerExpr, state: &NestedVector| {
+        expr.d_gamma(state, ActionLimits::default())
+            .expect("finite action")
+    };
+    let unit_state = |label: &JointOuterBasis| {
+        let mut state = NestedVector::new();
+        state.insert(label.clone(), C::new(1.0, 0.0));
+        state
+    };
+    let pair = unit_state(&label_vac2);
+    let dv_pair = action(&v, &pair);
+    assert_close(
+        joint_inner_product(&unit_state(&label_04), &dv_pair).re,
+        3.0_f64.sqrt(),
+        1e-12,
+        "⟨0,4|dΓ(V)|0,0⟩ = √3",
+    );
+    assert_close(
+        joint_inner_product(&unit_state(&label_44), &dv_pair).norm(),
+        0.0,
+        1e-13,
+        "⟨4,4|dΓ(V)|0,0⟩ = 0",
+    );
+
+    let subtract = |a: &NestedVector, b: &NestedVector| -> NestedVector {
+        let mut out = a.clone();
+        for (label, amplitude) in b {
+            *out.entry(label.clone()).or_default() -= *amplitude;
+        }
+        out.retain(|_, amplitude| amplitude.norm() > 0.0);
+        out
+    };
+    let comm_lhs = subtract(&action(&h0, &action(&v, &pair)),
+        &action(&v, &action(&h0, &pair)));
+    let comm_rhs = action(&hv_comm, &pair);
+    let comm_gap = vector_gap(&comm_lhs, &comm_rhs);
+    assert!(
+        comm_gap < 1e-12,
+        "two-particle [dΓ(h0), dΓ(V)] must equal dΓ([h0, V]): gap {comm_gap:e}"
+    );
+    let product_lhs = action(&h0, &action(&v, &pair));
+    let product_rhs = action(&hv, &pair);
+    let product_gap = vector_gap(&product_lhs, &product_rhs);
+    assert!(
+        product_gap > 1e-6,
+        "two-particle dΓ(h0)dΓ(V) must differ from dΓ(h0 V): gap {product_gap:e}"
+    );
+
+    // One-particle version on the vacuum excitation.
+    let single = seed(&model, &vacuum_support());
+    let one_lhs = subtract(&action(&h0, &action(&v, &single)),
+        &action(&v, &action(&h0, &single)));
+    let one_rhs = action(&hv_comm, &single);
+    let one_gap = vector_gap(&one_lhs, &one_rhs);
+    assert!(
+        one_gap < 1e-12,
+        "one-particle [dΓ(h0), dΓ(V)] must equal dΓ([h0, V]): gap {one_gap:e}"
+    );
+
+    // ---- Van Loan Dyson terms on the one-particle window C = 8. ----
+    let window = ScalarMomCont::window_labels(8);
+    let op0 = WindowOperator::build(&h0, &window);
+    let opv = WindowOperator::build(&v, &window);
+    let t = 0.05;
+    let n = op0.matrix.nrows();
+    let a = &op0.matrix * C::new(0.0, -1.0);
+    let b = &opv.matrix * C::new(0.0, -1.0);
+    let u0 = (a.clone() * C::new(t, 0.0)).exp();
+
+    let mut block1 = DMatrix::<C>::zeros(2 * n, 2 * n);
+    for i in 0..n {
+        for j in 0..n {
+            block1[(i, j)] = a[(i, j)];
+            block1[(i, n + j)] = b[(i, j)];
+            block1[(n + i, n + j)] = a[(i, j)];
+        }
+    }
+    let u1 = (block1 * C::new(t, 0.0))
+        .exp()
+        .view((0, n), (n, n))
+        .into_owned();
+
+    let mut block2 = DMatrix::<C>::zeros(3 * n, 3 * n);
+    for i in 0..n {
+        for j in 0..n {
+            block2[(i, j)] = a[(i, j)];
+            block2[(i, n + j)] = b[(i, j)];
+            block2[(n + i, n + j)] = a[(i, j)];
+            block2[(n + i, 2 * n + j)] = b[(i, j)];
+            block2[(2 * n + i, 2 * n + j)] = a[(i, j)];
+        }
+    }
+    let u2 = (block2 * C::new(t, 0.0))
+        .exp()
+        .view((0, 2 * n), (n, n))
+        .into_owned();
+
+    let j = op0.seed_index(&single);
+    let amplitude = |matrix: &DMatrix<C>| matrix[(j, j)];
+    let exact_at = |lam: f64| -> DMatrix<C> {
+        let h = &op0.matrix + &opv.matrix * C::new(lam, 0.0);
+        (h * C::new(0.0, -t)).exp()
+    };
+    let pt_errors = |lam: f64| -> [f64; 3] {
+        let exact = exact_at(lam);
+        let pt0 = u0.clone();
+        let pt1 = &u0 + &u1 * C::new(lam, 0.0);
+        let pt2 = &pt1 + &u2 * C::new(lam * lam, 0.0);
+        [
+            (amplitude(&exact) - amplitude(&pt0)).norm(),
+            (amplitude(&exact) - amplitude(&pt1)).norm(),
+            (amplitude(&exact) - amplitude(&pt2)).norm(),
+        ]
+    };
+    let coarse = pt_errors(0.01);
+    let fine = pt_errors(0.001);
+    let ratios = [
+        coarse[0] / fine[0],
+        coarse[1] / fine[1],
+        coarse[2] / fine[2],
+    ];
+    eprintln!(
+        "NOTE PT scaling (0.01 vs 0.001): PT0={:.2}× PT1={:.2}× PT2={:.2}×",
+        ratios[0], ratios[1], ratios[2]
+    );
+    assert!(
+        (8.0..12.0).contains(&ratios[0]),
+        "PT0 must scale as λ (10×): {:.3}×",
+        ratios[0]
+    );
+    assert!(
+        (80.0..120.0).contains(&ratios[1]),
+        "PT1 must scale as λ² (100×): {:.3}×",
+        ratios[1]
+    );
+    assert!(
+        (800.0..1200.0).contains(&ratios[2]),
+        "PT2 must scale as λ³ (1000×): {:.3}×",
+        ratios[2]
+    );
+
+    // ---- Two-particle U₂^(1)(|0,0⟩→|4,4⟩) = 2 A₁^(0) A₁^(1). ----
+    // Both sides use the same V₄ one-particle truncation (15 states), so the
+    // symmetric square is the genuine 120-state `Sym²(V₄)`.
+    let small = ScalarMomCont::window_labels(4);
+    let op0_small = WindowOperator::build(&h0, &small);
+    let opv_small = WindowOperator::build(&v, &small);
+    let ns = op0_small.matrix.nrows();
+    assert_eq!(ns, 15, "V₄ even window has 15 states");
+    let a_small = &op0_small.matrix * C::new(0.0, -1.0);
+    let b_small = &opv_small.matrix * C::new(0.0, -1.0);
+    let u0_small = (a_small.clone() * C::new(t, 0.0)).exp();
+    let mut block_small = DMatrix::<C>::zeros(2 * ns, 2 * ns);
+    for i in 0..ns {
+        for k in 0..ns {
+            block_small[(i, k)] = a_small[(i, k)];
+            block_small[(i, ns + k)] = b_small[(i, k)];
+            block_small[(ns + i, ns + k)] = a_small[(i, k)];
+        }
+    }
+    let u1_small = (block_small * C::new(t, 0.0))
+        .exp()
+        .view((0, ns), (ns, ns))
+        .into_owned();
+    let js = op0_small.seed_index(&single);
+    let i4_small = op0_small.index[&JointOuterBasis::bosonic([(inner_e4.clone(), 1)]).unwrap()];
+    let a1_0 = u0_small[(i4_small, js)];
+    let a1_1 = u1_small[(i4_small, js)];
+    let predicted = C::new(2.0, 0.0) * a1_0 * a1_1;
+    assert!(
+        predicted.norm() > 1e-6,
+        "the finite-time U₂^(1) amplitude must be nonzero: {predicted}"
+    );
+
+    let bases = even_inner_labels(4);
+    let mut pair_window = BTreeSet::new();
+    for (index, left) in bases.iter().enumerate() {
+        for right in &bases[index..] {
+            pair_window.insert(
+                JointOuterBasis::bosonic([(left.clone(), 1), (right.clone(), 1)])
+                    .expect("bosonic label"),
+            );
+        }
+    }
+    assert_eq!(pair_window.len(), 120, "Sym²(V₄) has 120 states");
+    let two0 = WindowOperator::build(&h0, &pair_window);
+    let twov = WindowOperator::build(&v, &pair_window);
+    let i00 = two0.index[&label_vac2];
+    let i44 = two0.index[&label_44];
+    assert_close(
+        twov.matrix[(i44, i00)].norm(),
+        0.0,
+        1e-13,
+        "window ⟨4,4|dΓ(V)|0,0⟩ = 0",
+    );
+    let n2 = two0.matrix.nrows();
+    let a2 = &two0.matrix * C::new(0.0, -1.0);
+    let b2 = &twov.matrix * C::new(0.0, -1.0);
+    let mut block2p = DMatrix::<C>::zeros(2 * n2, 2 * n2);
+    for i in 0..n2 {
+        for k in 0..n2 {
+            block2p[(i, k)] = a2[(i, k)];
+            block2p[(i, n2 + k)] = b2[(i, k)];
+            block2p[(n2 + i, n2 + k)] = a2[(i, k)];
+        }
+    }
+    let u2_first = (block2p * C::new(t, 0.0))
+        .exp()
+        .view((0, n2), (n2, n2))
+        .into_owned();
+    let measured = u2_first[(i44, i00)];
+    let tensor_gap = (measured - predicted).norm();
+    eprintln!(
+        "NOTE two-particle U₂^(1): measured={measured} predicted={predicted} gap={tensor_gap:.3e}"
+    );
+    assert!(
+        tensor_gap < 1e-12,
+        "U₂^(1)(|0,0⟩→|4,4⟩) must equal 2 A₁^(0) A₁^(1): {measured} vs {predicted}"
+    );
+
+    // ---- SIRK dominance and live interval certification at λ = 1.0. ----
+    // The SIRK run uses the converged C = 12 window (the C = 8 window only
+    // converges the Dyson series); the PT2 gap is the C = 8 projected error.
+    let window12 = ScalarMomCont::window_labels(12);
+    let reference_op = WindowOperator::build(&h_full, &window12);
+    let shifts = physical_shifts(t, 600.0, 50.0, 6);
+    let result = solve(&h_full, &single, &shifts, window12.clone(), shift_invert());
+    let reference = reference_op.reference_return(&single, t);
+    let sirk_return = return_probability(&result, &single, t);
+    let exact_amp = amplitude(&exact_at(1.0));
+    let pt2_amp = amplitude(&(&u0 + &u1 + &u2));
+    let sirk_gap = reference_op.amplitude_gap(&result, &single, t);
+    let pt2_gap = (exact_amp - pt2_amp).norm();
+    assert!(
+        pt2_gap > 10.0 * sirk_gap,
+        "SIRK must dominate PT2 at λ=1: PT2 gap {pt2_gap:e} vs SIRK gap {sirk_gap:e}"
+    );
+    let live = amplitude_interval_terms(
+        &result.orthonormal_basis,
+        &result.orthonormal_images,
+        &result.function_generator,
+        &single,
+        t,
+        &result.shift_solve_error_bounds,
+        result.neumann_shift_margin,
+    );
+    assert!(
+        live.amplitude_bound.hi >= sirk_gap,
+        "live enclosure {} must dominate the window amplitude gap {sirk_gap:e}",
+        live.amplitude_bound.hi
+    );
+    assert!(
+        live.amplitude_bound.hi > 0.0 && live.truncation_remainder.hi < 1e-9,
+        "live enclosure must be informative: {} / {}",
+        live.amplitude_bound.hi,
+        live.truncation_remainder.hi
+    );
+    eprintln!(
+        "NOTE λ=1 SIRK: return sirk={sirk_return:.9} ref={reference:.9} \
+         sirk_gap={sirk_gap:.3e} pt2_gap={pt2_gap:.3e} live_hi={:.3e}",
+        live.amplitude_bound.hi
+    );
 }

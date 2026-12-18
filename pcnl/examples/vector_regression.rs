@@ -33,7 +33,7 @@
 //! trajectory length, and `--init mode` starts at a mode of the sampled
 //! potential (which includes the prior that `adam_fit` omits).
 
-use candle_core::{Tensor};
+use candle_core::Tensor;
 use pcnl::diag::{ess_bulk, ess_tail, split_rhat_rank};
 use pcnl::text_head::{EmbeddingTable, Split};
 use pcnl::vector_model::{
@@ -366,8 +366,12 @@ fn main() {
         serde_json::from_slice(&std::fs::read(&checkpoint_path).expect("read checkpoint"))
             .expect("parse checkpoint");
     let first = test.predict_row(&point, 0).unwrap();
-    let reopened_theta =
-        Tensor::from_vec(reopened.theta.clone(), shapes.flat_size(), pcnl::device::stage_device()).unwrap();
+    let reopened_theta = Tensor::from_vec(
+        reopened.theta.clone(),
+        shapes.flat_size(),
+        pcnl::device::stage_device(),
+    )
+    .unwrap();
     let first_reopened = test.predict_row(&reopened_theta, 0).unwrap();
     println!(
         "checkpoint path={} schema={:?} roundtrip_exact={} prediction={:?}",
@@ -893,7 +897,12 @@ fn main() {
         chain.draws = chain.draws.iter().map(|d| sampled.expand(d)).collect();
         let mut draw_mean = vec![0.0f64; q];
         for draw in &chain.draws {
-            let t = Tensor::from_vec(draw.clone(), shapes.flat_size(), pcnl::device::stage_device()).unwrap();
+            let t = Tensor::from_vec(
+                draw.clone(),
+                shapes.flat_size(),
+                pcnl::device::stage_device(),
+            )
+            .unwrap();
             for (j, v) in test.predict_row(&t, 0).unwrap().into_iter().enumerate() {
                 draw_mean[j] += f64::from(v);
             }
@@ -919,7 +928,9 @@ fn main() {
     let mut draws: Vec<Tensor> = Vec::with_capacity(chain_draws.iter().sum());
     for chain in chains.iter_mut() {
         for draw in chain.draws.drain(..) {
-            draws.push(Tensor::from_vec(draw, shapes.flat_size(), pcnl::device::stage_device()).unwrap());
+            draws.push(
+                Tensor::from_vec(draw, shapes.flat_size(), pcnl::device::stage_device()).unwrap(),
+            );
         }
     }
     let draw_refs: Vec<&Tensor> = draws.iter().collect();

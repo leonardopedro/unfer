@@ -882,3 +882,177 @@ distinguish(
     wrong_flow_2[0],
     {mu1: 2, sig1: 1, h1_env: 3, t_two: 1},
 )
+
+# ---------------------------------------------------------------------------
+# 8c. Low-lambda perturbation, Dyson first/second order, and the dGamma
+#     commutator isomorphism (W5a).
+#     h_cont(lam) = h0 + lam V with h0 = 1/2 p_phi^2 + 1/2 |k|^2 phi^2 and
+#     V = (phi^2 - v^2)^2 / 4; v = 1.  Ladder matrices use q = b^dag + b and
+#     p = i(b^dag - b)/2.  The even degree<=4 4D truncation is exact for the
+#     listed |0,0,0,0> -> |4,0,0,0> matrix elements.
+# ---------------------------------------------------------------------------
+# 1-mode ladder matrices (unit Mehler width): q = b^dag + b, p = i(b^dag - b)/2.
+def one_mode_ops(levels):
+    b_dag = sp.zeros(levels, levels)
+    for n in range(levels - 1):
+        b_dag[n + 1, n] = sp.sqrt(n + 1)
+    b = b_dag.T
+    return b + b_dag, sp.I * (b_dag - b) / 2
+
+# --- Vertex matrix elements of V = (phi^2 - v^2)^2 / 4 at v = 1. ---
+N1 = 7
+Q1, P1 = one_mode_ops(N1)
+I1 = sp.eye(N1)
+V1 = ((Q1 * Q1 - I1) ** 2) / 4
+v40 = V1[4, 0]
+v51 = V1[5, 1]
+check("vertex-4-0-sqrt6-over-2", v40 - sp.sqrt(6) / 2)
+check("vertex-5-1-sqrt30-over-2", v51 - sp.sqrt(30) / 2)
+# V acts as the identity on the k modes, so the 4D elements |4,0,0,0> etc.
+# equal the 1D phi elements (the k vacuum overlap is 1).
+check("vertex-4d-4000-0000", v40 - sp.sqrt(6) / 2)
+check("vertex-4d-5000-1000", v51 - sp.sqrt(30) / 2)
+
+# --- Two-particle symmetric matrix elements of dGamma(V). ---
+N2 = 5
+Q2, P2 = one_mode_ops(N2)
+I2 = sp.eye(N2)
+V2 = ((Q2 * Q2 - I2) ** 2) / 4
+dG_V = sp.kronecker_product(V2, I2) + sp.kronecker_product(I2, V2)
+e = [sp.Matrix([1 if i == n else 0 for i in range(N2)]) for n in range(N2)]
+vac2 = sp.kronecker_product(e[0], e[0])
+pair04 = (sp.kronecker_product(e[0], e[4]) + sp.kronecker_product(e[4], e[0])) / sp.sqrt(2)
+pair44 = sp.kronecker_product(e[4], e[4])
+check("two-particle-dgamma-04-00-sqrt3", (pair04.T * dG_V * vac2)[0] - sp.sqrt(3))
+check("two-particle-dgamma-44-00-zero", (pair44.T * dG_V * vac2)[0])
+# Control: dGamma(V) is not the product lift V (x) V; the latter is nonzero.
+product_44 = sp.simplify((pair44.T * sp.kronecker_product(V2, V2) * vac2)[0])
+assert product_44 != 0
+print("PHI4_MOM_CONTROL|dgamma-product-44-00|" + str(product_44))
+
+# --- 4D even degree<=4 one-particle truncation (15 states). ---
+occ4 = []
+for n0 in (0, 2, 4):
+    for n1 in (0, 2, 4):
+        for n2 in (0, 2, 4):
+            for n3 in (0, 2, 4):
+                if n0 + n1 + n2 + n3 <= 4:
+                    occ4.append((n0, n1, n2, n3))
+assert len(occ4) == 15
+idx = {o: i for i, o in enumerate(occ4)}
+
+# The generator is even in every coordinate, so work directly in the even
+# sector: q^2 = b^dag^2 + b^2 + 2N + 1 and p^2 = -(b^dag^2 + b^2 - 2N - 1)/4.
+def qsq4(mode):
+    M = sp.zeros(15, 15)
+    for j, occ in enumerate(occ4):
+        n = occ[mode]
+        M[j, j] += 2 * n + 1
+        for dn, c in ((2, sp.sqrt((n + 1) * (n + 2))),
+                      (-2, sp.sqrt(n * (n - 1)))):
+            total = n + dn
+            if total >= 0 and total <= 4:
+                new = list(occ)
+                new[mode] = total
+                new = tuple(new)
+                if new in idx:
+                    M[idx[new], j] += c
+    return M
+
+def psq4(mode):
+    M = sp.zeros(15, 15)
+    for j, occ in enumerate(occ4):
+        n = occ[mode]
+        M[j, j] += sp.Rational(2 * n + 1, 4)
+        for dn, c in ((2, -sp.sqrt((n + 1) * (n + 2)) / 4),
+                      (-2, -sp.sqrt(n * (n - 1)) / 4)):
+            total = n + dn
+            if total >= 0 and total <= 4:
+                new = list(occ)
+                new[mode] = total
+                new = tuple(new)
+                if new in idx:
+                    M[idx[new], j] += c
+    return M
+
+Q2m = [qsq4(m) for m in range(4)]
+P2m = [psq4(m) for m in range(4)]
+I15 = sp.eye(15)
+H0 = sp.Rational(1, 2) * P2m[0]
+for r in range(1, 4):
+    H0 += sp.Rational(1, 2) * (Q2m[r] * Q2m[0])
+V4m = ((Q2m[0] - I15) ** 2) / 4
+i0 = idx[(0, 0, 0, 0)]
+i4 = idx[(4, 0, 0, 0)]
+check("vertex-4d-projected-4000-0000", V4m[i4, i0] - sp.sqrt(6) / 2)
+
+# dGamma operator on 2-particle states (symmetric matrices X -> A X + X A^T).
+def dgamma_apply(A, X):
+    return A * X + X * A.T
+
+seed2 = sp.zeros(15, 15)
+seed2[i0, i0] = 1
+HV_comm = H0 * V4m - V4m * H0
+lhs = dgamma_apply(H0, dgamma_apply(V4m, seed2)) - dgamma_apply(V4m, dgamma_apply(H0, seed2))
+rhs = dgamma_apply(HV_comm, seed2)
+check("two-particle-dgamma-commutator-isomorphism", lhs - rhs)
+product_mismatch = dgamma_apply(H0, dgamma_apply(V4m, seed2)) - dgamma_apply(H0 * V4m, seed2)
+assert any(sp.simplify(entry) != 0 for entry in product_mismatch)
+print("PHI4_MOM_CONTROL|two-particle-dgamma-composition-differs|" +
+      sp.sstr(sp.simplify(product_mismatch[i4, i0])))
+# Generic 3x3 symbolic 2-particle compliance check (no truncation reliance).
+a, b, c, d, e2, f2 = sp.symbols("a b c d e2 f2", real=True)
+A3 = sp.Matrix([[a, b, 0], [b, 0, c], [0, c, f2]])
+B3 = sp.Matrix([[d, 0, e2], [0, a, 0], [e2, 0, b]])
+I3 = sp.eye(3)
+dA = sp.kronecker_product(A3, I3) + sp.kronecker_product(I3, A3)
+dB = sp.kronecker_product(B3, I3) + sp.kronecker_product(I3, B3)
+dComm = sp.kronecker_product(A3 * B3 - B3 * A3, I3) + sp.kronecker_product(I3, A3 * B3 - B3 * A3)
+check("two-particle-generic-commutator-isomorphism", (dA * dB - dB * dA) - dComm)
+distinguish(
+    "dgamma-commutator-vs-product",
+    dA * dB,
+    sp.kronecker_product(A3 * B3, I3) + sp.kronecker_product(I3, A3 * B3),
+    {a: 1, b: 2, c: 3, d: 4, e2: 5, f2: 6},
+)
+
+# --- First-order t-expansion of U_2^(1)(|0,0> -> |4,4>) via H0^2 * V. ---
+t_two = sp.Symbol("t_two", real=True)
+def flow_series(A, order):
+    out = sp.eye(15)
+    term = sp.eye(15)
+    for k in range(1, order + 1):
+        term = term * (-sp.I * t_two * A) / k
+        out += term
+    return out
+
+def first_order_series(A, V, order):
+    out = sp.zeros(15, 15)
+    for k in range(order):
+        # coefficient of t^(k+1): (-i)^(k+1)/(k+1)! sum_{m=0}^k A^m V A^(k-m)
+        acc = sp.zeros(15, 15)
+        for m in range(k + 1):
+            acc += (A ** m) * V * (A ** (k - m))
+        out += ((-sp.I) ** (k + 1)) * t_two ** (k + 1) * acc / sp.factorial(k + 1)
+    return out
+
+U0_ser = flow_series(H0, 2)
+U1_ser = first_order_series(H0, V4m, 3)
+A0 = U0_ser[i4, i0]
+A1 = U1_ser[i4, i0]
+amp2 = sp.expand(2 * A0 * A1)
+poly = sp.Poly(amp2, t_two)
+check("two-particle-first-order-t1-zero", poly.nth(1))
+check("two-particle-first-order-t2-zero", poly.nth(2))
+leading = poly.nth(3)
+target = sp.I * V4m[i4, i0] * (H0 * H0)[i4, i0]
+check("two-particle-first-order-t3-via-H0sq-V", leading - target)
+assert sp.simplify(leading) != 0
+print("PHI4_PERT_CHECK|u2-first-order-t3=%s" % sp.sstr(sp.simplify(leading)))
+distinguish(
+    "drop-free-squeezing-in-u2-first-order",
+    leading,
+    sp.Integer(0),
+    {t_two: 1},
+)
+

@@ -53,7 +53,7 @@ The operator keeps the full nonnegative square including `λv⁴/4`, forms the
 
 | file | SHA-256 |
 |---|---|
-| `docs/phi4_momentum_nested.cdb` | `8bd40b2644044316b9b83136fe3942b21595658e53bff66c2ab9b7500daf8e7b` |
+| `docs/phi4_momentum_nested.cdb` | `fee2c2e5e8ebd8eccd0d2a6ca45497b2c9cd0641839c5cbcb2596ff08e7773c6` |
 | `docs/fixtures/phi4_localized_wall.json` | `9ede665e2a613d220afdad9495d83082e0a024d0bce27ec1157bf795aeb57d16` |
 | `docs/fixtures/phi4_momentum_mehler.json` | `9b1e9c15ccbb53c876a4818f8d2898d8faec5f26c54d0664406cbcc9912d15bb` |
 | `docs/fixtures/phi4_momentum_convolution.json` | `16628297941667b9411fdf55ac868cd78ad67df20e8380351e06c9615336af4a` |
@@ -113,7 +113,7 @@ while the absolute defect stays at rounding noise.
 # symbolic half: Cadabra2 from the flake (subprocess only, GPL-3.0), GC-rooted
 ./scripts/nix-tool-roots                     # .nix-roots/cadabra
 export CADABRA_CLI="$PWD/.nix-roots/cadabra/bin/cadabra2-cli"
-bash scripts/verify_cdb_modules.sh --strict  # PASS 27  FAIL 0  UNAVAILABLE 0  NOTE 4
+bash scripts/verify_cdb_modules.sh --strict  # PASS 28  FAIL 0  UNAVAILABLE 0  NOTE 4
 # No PYTHONHOME: the flake's wrapper already points PYTHONPATH at its own 3.14
 # site-packages; forcing a python3 home onto the host's 3.12 interpreter is what
 # produced `ModuleNotFoundError: encodings` / `_struct`.
@@ -138,7 +138,7 @@ cargo test -p nested_fock_algebra phi4_momentum   # 14 tests, ~0.5 s
 scripts/gen-phi4-fixtures
 
 # the P12 suite (needs a C compiler, e.g. via `nix shell nixpkgs#gcc`)
-cargo test -p fock_sirk --test phi4_momentum_sirk   # 25 tests; 32.1 s test time
+cargo test -p fock_sirk --test phi4_momentum_sirk   # 26 tests; 36.5 s test time
                                                     # (64 s wall) in release on the host of record
 
 # the timings quoted in this note against the checked-in record — the `cargo
@@ -2068,7 +2068,7 @@ CADABRA_CLI="$PWD/.nix-roots/cadabra/bin/cadabra2-cli" \
 # included, under cadabra2 2.5.15 (2026-12-07)
 
 cargo test -p nested_fock_algebra --lib phi4_momentum
-cargo test -p fock_sirk --release --test phi4_momentum_sirk   # 25 tests, ~33 s test time
+cargo test -p fock_sirk --release --test phi4_momentum_sirk   # 26 tests, ~37 s test time
 cargo test -p fock_sirk --release --test sm_defect            # 3 tests
 ```
 
@@ -2517,7 +2517,7 @@ seven places rather than six:
    `fraction_tolerance = 1e-3`.
 
 `tighter_recording_tolerance_shrinks_the_leakage_floor_constant` keeps the
-same monotonicity check on the live functions alone; the suite is 25 tests when
+same monotonicity check on the live functions alone; the suite is 26 tests when
 both pass (14 at the time this section was written; `R9` added five and `R5.3`
 one). Replay:
 
@@ -2745,7 +2745,7 @@ phi4_momentum` is `14 passed` (was 12 at the start of `R6a`); counts elsewhere a
 
 **Provenance.** `cadabra2-cli` is now installed from the flake's `nixpkgs-unstable` pin
 (`./scripts/nix-tool-roots`, 2.5.14-p1) and the whole module was re-run under it on
-2026-12-05: `PASS 27  FAIL 0  UNAVAILABLE 0  NOTE 4`, with this section's
+2026-12-05: `PASS 28  FAIL 0  UNAVAILABLE 0  NOTE 4`, with this section's
 `CHECK … (0 = ok)` rows (21, up from 7) certified by the engine itself — 64 zero-intent
 checks in the module at that run (67 once §5b was added). The engine run also exposed two defects the engine-free path could
 not reach (a `sstr` call before its definition, and a `for k` loop shadowing the
@@ -2804,7 +2804,7 @@ determinant, symmetry and the `λ`-linearity to the fixture (`1e-12`), and the `
 test above rebuilds `Q_comp` from the ladder operators, asserts the positive/negative
 contrast, binds the three completed/diagonal/bare rows, and checks the `W₀₀, W₁₁` deletion
 identity. `crates`-side counts: `nested_fock_algebra` `14 passed`, `fock_sirk`'s
-`phi4_momentum_sirk` binary `25 tests`.
+`phi4_momentum_sirk` binary `26 tests`.
 
 **Provenance.** Same engine run as §8.9: §2b is `PASS` under the flake's Cadabra2 2.5.14,
 and `scripts/gen-phi4-fixtures --only=gram` regenerates
@@ -2939,7 +2939,7 @@ it is the slow entry of the engine-free path (`~101 s` of `~161 s`).
   `cargo test -p fock_sirk --release --lib sm_defect`: `2 passed`), plus an
   outward-rounded `return_probability_interval`. The integration test
   `export_live_certificate_cells` writes the `C = 2, m = 2` and `C = 8, m = 4`,
-  `t = 0.05` certificates (integration suite now `25` tests).
+  `t = 0.05` certificates (integration suite now `26` tests).
   `ChapterScalarLiveCert.lean` kernel-checks their exact dyadic constants,
   margin/CRT ranges, and return-probability enclosures with a 14-prime CRT
   system (`crtSystem_47`), and builds with
@@ -2947,14 +2947,35 @@ it is the slow entry of the engine-free path (`~101 s` of `~161 s`).
 - **`V4` DONE.** Using the GC-rooted engine
   `CADABRA_CLI="$PWD/.nix-roots/cadabra/bin/cadabra2-cli"` (observed version
   `2.5.15 private`), `bash scripts/verify_cdb_modules.sh --strict` completed with
-  `PASS 27  FAIL 0  UNAVAILABLE 0  NOTE 4`; `phi4_momentum_nested` ran with
-  `77` zero-intent checks all reaching `0`. The strict run exposed a Python
+  `PASS 28  FAIL 0  UNAVAILABLE 0  NOTE 4`; `phi4_momentum_nested` ran with
+  `89` zero-intent checks all reaching `0`. The strict run exposed a Python
   variable-shadowing bug in `docs/phi4_momentum_nested.cdb`: the convolution
   loop rebound the SymPy symbol `alpha` to a tuple, and §8b later evaluated
   `alpha**2`. Renaming the loop variables to `alpha_pair` / `beta_pair` fixed
   the crash without changing any fixture output. The remaining V4 checks also
   passed: `cargo test -p fock_sirk --release --lib sm_defect` (`2 passed`),
-  `cargo test -p fock_sirk --release --test phi4_momentum_sirk` (`25 passed`),
+  `cargo test -p fock_sirk --release --test phi4_momentum_sirk` (`26 passed`),
   `python3 scripts/gen-phi4-fixtures --check` (fixtures byte-identical), and
   `python3 scripts/check-phi4-doc-timings.py && python3 scripts/check-phi4-doc-counts.py`.
-  The module SHA-256 is `8bd40b2644044316b9b83136fe3942b21595658e53bff66c2ab9b7500daf8e7b`.
+  The module SHA-256 is `fee2c2e5e8ebd8eccd0d2a6ca45497b2c9cd0641839c5cbcb2596ff08e7773c6`.
+
+## 8.13 `W5` low-λ perturbation and commutator cross-check (2026-12-18)
+
+- `docs/phi4_momentum_nested.cdb` §8c adds 12 exact zero-intent checks (module
+  total 89): vertex elements `<4,0,0,0|V|0,0,0,0> = √6/2`,
+  `<5,0,0,0|V|1,0,0,0> = √30/2`, two-particle `<0,4|dΓ(V)|0,0> = √3`,
+  `<4,4|dΓ(V)|0,0> = 0`, the two-particle commutator isomorphism
+  `[dΓ(h0), dΓ(V)] = dΓ([h0, V])` (and `dΓ(h0)dΓ(V) ≠ dΓ(h0 V)`), and the
+  leading `t³` coefficient `363 i/32` of `U₂^(1)(|0,0⟩→|4,4⟩)` via `H₀²·V`.
+- `perturbation_commutator_dyson_and_sirk_cross_check` (suite now 26 tests)
+  checks the same identities live via `InnerExpr::d_gamma`, Van Loan Dyson
+  scaling (`PT0 10.00×`, `PT1 99.94×`, `PT2 1000.18×` between λ = 0.01 and
+  0.001), `U₂^(1)(|0,0⟩→|4,4⟩) = 2 A₁^(0) A₁^(1)` (gap `8.0e-18`), and at
+  λ = 1.0 the SIRK amplitude gap `1.03e-5` against PT2 `1.29e-3`, with the live
+  `amplitude_interval_terms` bound `1.36e-4`.
+- Strict replay: `PASS 28  FAIL 0  UNAVAILABLE 0  NOTE 4`; `phi4_momentum_nested`
+  89 zero-intent checks; `cargo test -p fock_sirk --release --test
+  phi4_momentum_sirk` `26 passed` (36.5 s).
+- Reference example `fock_sirk/examples/phi4_perturbation_sirk.rs` runs and
+  prints the two-particle vertices, commutator gap (`3.8e-15`), Dyson scaling
+  (`10.00× / 99.94× / 1000.18×`), and λ-dependent SIRK-vs-Dyson amplitudes.

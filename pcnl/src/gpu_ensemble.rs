@@ -13,13 +13,23 @@ pub struct StackedAdapters {
 }
 
 impl StackedAdapters {
-    pub fn new(m: usize, din: usize, dout: usize, rank: usize,
-               std: f64, dev: &Device) -> Result<Self> {
+    pub fn new(
+        m: usize,
+        din: usize,
+        dout: usize,
+        rank: usize,
+        std: f64,
+        dev: &Device,
+    ) -> Result<Self> {
         let a = Tensor::randn(0f32, std as f32, (m, din, rank), dev)?;
         let b = Tensor::randn(0f32, std as f32, (m, rank, dout), dev)?;
         Ok(Self {
-            a: Var::from_tensor(&a)?, b: Var::from_tensor(&b)?,
-            m, din, rank, dout,
+            a: Var::from_tensor(&a)?,
+            b: Var::from_tensor(&b)?,
+            m,
+            din,
+            rank,
+            dout,
         })
     }
 
@@ -27,14 +37,16 @@ impl StackedAdapters {
     pub fn forward(&self, x: &Tensor) -> Result<Tensor> {
         let (b, _) = x.dims2()?;
         let xs = x.unsqueeze(0)?.broadcast_as((self.m, b, self.din))?;
-        xs.broadcast_matmul(self.a.as_tensor())?.broadcast_matmul(self.b.as_tensor())
+        xs.broadcast_matmul(self.a.as_tensor())?
+            .broadcast_matmul(self.b.as_tensor())
     }
 
     /// Mixed-precision forward: casts F32-master weights to `dtype` for the
     /// matmuls while the optimizer keeps F32 master state (plan G31c).
     pub fn forward_as(&self, x: &Tensor, dtype: DType) -> Result<Tensor> {
         let (b, _) = x.dims2()?;
-        let xs = x.to_dtype(dtype)?
+        let xs = x
+            .to_dtype(dtype)?
             .unsqueeze(0)?
             .broadcast_as((self.m, b, self.din))?;
         let aa = self.a.as_tensor().to_dtype(dtype)?;

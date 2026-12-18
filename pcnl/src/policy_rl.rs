@@ -53,10 +53,10 @@ pub fn state_batch(states: &[[f32; 2]], acts: &[u32]) -> DtBatch {
     let n = states.len();
     let flat: Vec<f32> = states.iter().flat_map(|s| [s[0], s[1]]).collect();
     DtBatch::new(
-        Tensor::from_vec(vec![0u32; n], (n, 1), &dev()).expect("rtg"),
-        Tensor::from_vec(flat, (n, 1, 2), &dev()).expect("state"),
-        Tensor::from_vec(acts.to_vec(), (n, 1), &dev()).expect("act"),
-        Tensor::from_vec(vec![1.0f32; n], (n, 1), &dev()).expect("mask"),
+        Tensor::from_vec(vec![0u32; n], (n, 1), dev()).expect("rtg"),
+        Tensor::from_vec(flat, (n, 1, 2), dev()).expect("state"),
+        Tensor::from_vec(acts.to_vec(), (n, 1), dev()).expect("act"),
+        Tensor::from_vec(vec![1.0f32; n], (n, 1), dev()).expect("mask"),
     )
     .expect("state batch")
 }
@@ -74,7 +74,7 @@ pub fn probs_of(theta: &Tensor, shapes: &DtShapes, batch: &DtBatch) -> candle_co
 /// One state's policy, for the return readout and visitation counts.
 pub fn policy_at(theta: &[f32], shapes: &DtShapes, x: [f32; 2]) -> Vec<f64> {
     let batch = state_batch(std::slice::from_ref(&x), &[0]);
-    let t = Tensor::from_vec(theta.to_vec(), theta.len(), &dev()).expect("theta");
+    let t = Tensor::from_vec(theta.to_vec(), theta.len(), dev()).expect("theta");
     let probs = probs_of(&t, shapes, &batch).expect("probs");
     probs
         .get(0)
@@ -184,15 +184,15 @@ impl TransformerReturnTarget {
         let a = self.actions;
         let p0 = probs_of(t, &self.shapes, &self.b0)?; // [n, A]
         let logp0 = p0.log()?;
-        let y = Tensor::from_vec(self.acts0.clone(), n, &dev())?;
+        let y = Tensor::from_vec(self.acts0.clone(), n, dev())?;
         let picked = logp0.gather(&y.unsqueeze(1)?, 1)?;
         let nll = picked.mean_all()?.neg()?;
 
-        let r0 = Tensor::from_vec(self.r0.clone(), (n, a), &dev())?;
+        let r0 = Tensor::from_vec(self.r0.clone(), (n, a), dev())?;
         let mut rhat = p0.mul(&r0)?.sum_all()?.affine(1.0 / n as f64, 0.0)?;
         if self.horizon >= 2 {
             let p1 = probs_of(t, &self.shapes, &self.b1)?.reshape((n, a, a))?;
-            let r1 = Tensor::from_vec(self.r1.clone(), (n, a, a), &dev())?;
+            let r1 = Tensor::from_vec(self.r1.clone(), (n, a, a), dev())?;
             let inner = p1.mul(&r1)?.sum(D::Minus1)?; // [n, A]
             let outer = p0.mul(&inner)?.sum_all()?;
             rhat = rhat.add(&outer.affine(self.gamma / n as f64, 0.0)?)?;
@@ -214,7 +214,7 @@ impl TransformerReturnTarget {
             return None;
         }
         let var =
-            Var::from_tensor(&Tensor::from_vec(theta.to_vec(), theta.len(), &dev()).ok()?).ok()?;
+            Var::from_tensor(&Tensor::from_vec(theta.to_vec(), theta.len(), dev()).ok()?).ok()?;
         let (nll, _, _) = self.graph(var.as_tensor()).ok()?;
         let value = nll.to_scalar::<f32>().ok()? as f64;
         let grads = nll.backward().ok()?;
@@ -236,7 +236,7 @@ impl TransformerReturnTarget {
             return None;
         }
         let var =
-            Var::from_tensor(&Tensor::from_vec(theta.to_vec(), theta.len(), &dev()).ok()?).ok()?;
+            Var::from_tensor(&Tensor::from_vec(theta.to_vec(), theta.len(), dev()).ok()?).ok()?;
         let (_, rhat, _) = self.graph(var.as_tensor()).ok()?;
         let value = rhat.to_scalar::<f32>().ok()? as f64;
         let grads = rhat.backward().ok()?;
@@ -255,7 +255,7 @@ impl TransformerReturnTarget {
     /// `(NLL, R̂)` without a gradient.
     pub fn scalars(&self, theta: &[f32]) -> Option<(f64, f64)> {
         let var =
-            Var::from_tensor(&Tensor::from_vec(theta.to_vec(), theta.len(), &dev()).ok()?).ok()?;
+            Var::from_tensor(&Tensor::from_vec(theta.to_vec(), theta.len(), dev()).ok()?).ok()?;
         let (nll, rhat, _) = self.graph(var.as_tensor()).ok()?;
         Some((
             nll.to_scalar::<f32>().ok()? as f64,
@@ -274,7 +274,7 @@ impl EnergyTarget for TransformerReturnTarget {
             return None;
         }
         let var =
-            Var::from_tensor(&Tensor::from_vec(theta.to_vec(), theta.len(), &dev()).ok()?).ok()?;
+            Var::from_tensor(&Tensor::from_vec(theta.to_vec(), theta.len(), dev()).ok()?).ok()?;
         let (_, _, phi) = self.graph(var.as_tensor()).ok()?;
         let value = phi.to_scalar::<f32>().ok()? as f64;
         let grads = phi.backward().ok()?;

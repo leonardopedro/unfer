@@ -27,7 +27,7 @@
 //! cargo run --release -p pcnl --example subspace_bound
 //! ```
 
-use candle_core::{Tensor};
+use candle_core::Tensor;
 use pcnl::experiment::Config;
 use pcnl::model::{Variant, init_flat};
 use pcnl::sampler::norm;
@@ -89,7 +89,7 @@ fn main() {
         let th = Tensor::from_vec(
             u.iter().map(|x| (*x * radius) as f32).collect(),
             vec![u.len()],
-            &dev,
+            dev,
         )
         .expect("theta");
         let (_, g) = data_b

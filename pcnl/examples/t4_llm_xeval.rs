@@ -2,6 +2,8 @@
 //! `PairMask` / `UK-XEVAL-SELF` enforcement, and Fréchet-bounded joint escalation $J_k$.
 //! Refuses cleanly (`E-ASSET-CUNREFUSED`, exit 2) without `AVM_LLM_BASE` and `AVM_TASK_B`.
 
+#![allow(clippy::type_complexity)]
+
 use std::io::Write;
 
 use rand::rngs::StdRng;
@@ -13,9 +15,7 @@ use pcnl::evaluate::{
     PairMask, Preference, PreferenceItem, SelfEvaluation, auc, check_pair, coherent, cross_pairs,
     fit_dependence, frechet_bounds, independence_joint, joint_at_least_two, measured_pair_moment,
 };
-use pcnl::gpu_distill::{
-    ConfigAxisSpec, active_compute_dtype, train_mode_b_ensemble,
-};
+use pcnl::gpu_distill::{ConfigAxisSpec, active_compute_dtype, train_mode_b_ensemble};
 use pcnl::llm_cache::{
     SPLIT_CAL, SPLIT_FIT, SPLIT_ID_TEST, SPLIT_OOD_HOLDOUT, load_verified_task, log_dir,
 };
@@ -95,7 +95,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cal_idx = cache.split_indices(SPLIT_CAL);
     let id_idx = cache.split_indices(SPLIT_ID_TEST);
     let ood_raw = cache.split_indices(SPLIT_OOD_HOLDOUT);
-    let ood_idx = if ood_raw.is_empty() { &id_idx } else { &ood_raw };
+    let ood_idx = if ood_raw.is_empty() {
+        &id_idx
+    } else {
+        &ood_raw
+    };
 
     let (x_fit, bl_fit, y_fit) = cache.gather_tensors(&fit_idx, dev, compute_dtype)?;
     let (x_cal, bl_cal, y_cal) = cache.gather_tensors(&cal_idx, dev, compute_dtype)?;
@@ -117,7 +121,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut ens = train_mode_b_ensemble(&x_fit, &bl_fit, &y_fit, m, &spec, dev, prefer_f16)?;
     ens.calibrate_members(&x_cal, &bl_cal, &y_cal, compute_dtype)?;
 
-    let build_slates = |probs: &[Vec<Vec<f64>>], labels: &[usize]| -> (Vec<PreferenceItem>, f64, Vec<Vec<f64>>, Vec<Vec<bool>>) {
+    let build_slates = |probs: &[Vec<Vec<f64>>],
+                        labels: &[usize]|
+     -> (Vec<PreferenceItem>, f64, Vec<Vec<f64>>, Vec<Vec<bool>>) {
         let mut items = Vec::new();
         let mut ties = 0usize;
         let mut total = 0usize;

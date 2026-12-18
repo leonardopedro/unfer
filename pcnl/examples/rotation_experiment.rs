@@ -28,7 +28,7 @@
 //! independent Gaussian draw of scale `s` in normalized head coordinates;
 //! the default `0` starts every chain at the same anchor.
 
-use candle_core::{Tensor};
+use candle_core::Tensor;
 use pcnl::diag;
 use pcnl::rotation_head::{
     BasisId, BornPotential, CounterRng, Event, PureState, RotationHead, RotationSession, Sampler,
@@ -310,7 +310,8 @@ fn adam_pretrain_early_stop<P: Potential, V: Potential>(
             theta[i] -= (lr * (m[i] / c1) / ((v[i] / c2).sqrt() + 1e-8)) as f32;
         }
         if step % eval_every == 0 || step == steps {
-            let t = Tensor::from_vec(theta.clone(), theta.len(), pcnl::device::stage_device()).unwrap();
+            let t =
+                Tensor::from_vec(theta.clone(), theta.len(), pcnl::device::stage_device()).unwrap();
             let loss = val.mean_loss(&t);
             if loss.is_finite() {
                 if best.as_ref().is_none_or(|b| loss < b.0 - 1e-9) {

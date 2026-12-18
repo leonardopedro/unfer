@@ -24,8 +24,8 @@ fn log_dir() -> PathBuf {
 
 fn rows(name: &str) -> Vec<Value> {
     let path = log_dir().join(name);
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    let text =
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     text.lines()
         .filter(|l| !l.trim().is_empty())
         .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{name}: bad line: {e}")))
@@ -77,17 +77,21 @@ fn split(name: &str, all: &[Value], row_kind: &str, verdict_kind: &str) -> (Vec<
     got.sort_unstable();
     assert_eq!(got, FAMILIES.to_vec(), "{name}: undeclared family set");
     assert_eq!(
-        verdicts[0].get("splits").and_then(Value::as_array).map(Vec::len),
+        verdicts[0]
+            .get("splits")
+            .and_then(Value::as_array)
+            .map(Vec::len),
         Some(1),
         "{name}: one split per verdict"
     );
     for v in &fams {
-        assert_eq!(v.get("members").and_then(Value::as_u64), Some(3), "{name}: M=3");
+        assert_eq!(
+            v.get("members").and_then(Value::as_u64),
+            Some(3),
+            "{name}: M=3"
+        );
     }
-    (
-        fams.into_iter().cloned().collect(),
-        verdicts[0].clone(),
-    )
+    (fams.into_iter().cloned().collect(), verdicts[0].clone())
 }
 
 fn close(name: &str, what: &str, logged: f64, recomputed: f64) {
@@ -108,8 +112,8 @@ fn every_gate_log_line_parses() {
         }
         let text = std::fs::read_to_string(&path).expect("read log");
         for line in text.lines().filter(|l| !l.trim().is_empty()) {
-            let v: Value = serde_json::from_str(line)
-                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let v: Value =
+                serde_json::from_str(line).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
             assert!(v.is_object(), "{}: row is not an object", path.display());
             seen += 1;
         }
@@ -147,7 +151,10 @@ fn stage_7_verdicts_replay_from_their_rows() {
     };
     let (vi, vi_se) = paired(&indep, &model);
     let (vb, vb_se) = paired(&base, &model);
-    let violations: u64 = fam.iter().map(|r| num(r, "coherence_violations") as u64).sum();
+    let violations: u64 = fam
+        .iter()
+        .map(|r| num(r, "coherence_violations") as u64)
+        .sum();
     let g9c = violations == 0 && vi >= 2.0 * vi_se && vb >= 2.0 * vb_se;
     assert_eq!(boolean(&v, "g9c"), g9c, "{name}: g9c");
 
@@ -156,14 +163,12 @@ fn stage_7_verdicts_replay_from_their_rows() {
     assert_eq!(boolean(&v, "g9d"), g9d, "{name}: g9d");
 
     let off = mean_se(
-        &fam
-            .iter()
+        &fam.iter()
             .map(|r| num(r, "nll_cross") - num(r, "nll_cross_rl"))
             .collect::<Vec<_>>(),
     );
     let selfg = mean_se(
-        &fam
-            .iter()
+        &fam.iter()
             .map(|r| num(r, "self_nll_sup") - num(r, "self_nll_rl"))
             .collect::<Vec<_>>(),
     );
@@ -190,7 +195,10 @@ fn stage_7b_void_verdicts_replay() {
     assert_eq!(boolean(&v, "g9f"), g9f, "{name}: g9f");
     assert_eq!(boolean(&v, "g9g"), g9g, "{name}: g9g");
     // The void arm must stay above its base rate: that is why it closes nothing.
-    assert!(mean_se(&column(&fam, "bel_nll")).0 > 0.693, "{name}: not the void run");
+    assert!(
+        mean_se(&column(&fam, "bel_nll")).0 > 0.693,
+        "{name}: not the void run"
+    );
 }
 
 #[test]
@@ -272,7 +280,10 @@ fn stage_7g_verdicts_replay() {
     // The recorded reading: on healthy rows the joint beats a constant and the
     // measured dependence is positive, because a set shares one prompt.
     assert!(model.0 < base.0, "{name}: J must beat the base rate");
-    assert!(w.0 > 0.5, "{name}: the shared prompt must show as dependence");
+    assert!(
+        w.0 > 0.5,
+        "{name}: the shared prompt must show as dependence"
+    );
 }
 
 #[test]
@@ -301,8 +312,14 @@ fn stage_9_preference_verdicts_replay() {
     assert_eq!(boolean(&v, "g9s"), g9s, "{name}: g9s");
     // The recorded reading: trusting the proposer's number is far worse than uniform,
     // and the fit answers by shrinking toward uniform. The gain is real but tiny.
-    assert!(untrained.0 > uniform.0 + 0.05, "{name}: untrained must lose badly");
-    assert!(b.0 < 0.1, "{name}: the fit must switch the proposer's number off");
+    assert!(
+        untrained.0 > uniform.0 + 0.05,
+        "{name}: untrained must lose badly"
+    );
+    assert!(
+        b.0 < 0.1,
+        "{name}: the fit must switch the proposer's number off"
+    );
     assert!(uniform.0 - hold.0 < 0.01, "{name}: the gain must be small");
 }
 
@@ -367,10 +384,7 @@ fn stage_11_peer_support_cannot_train() {
             num(r, "shuffled_nll"),
             "{name}: the comparator is the same untrained map"
         );
-        assert!(
-            num(r, "tied_share") > 0.9,
-            "{name}: most hand-out rows tie"
-        );
+        assert!(num(r, "tied_share") > 0.9, "{name}: most hand-out rows tie");
     }
     let paired = |a: &[f64], c: &[f64]| -> f64 {
         let diff: Vec<f64> = a.iter().zip(c).map(|(x, y)| x - y).collect();
@@ -384,7 +398,7 @@ fn stage_11_peer_support_cannot_train() {
     assert_eq!(boolean(&v, "g11a"), g11a, "{name}: g11a");
     assert_eq!(boolean(&v, "g11b"), g11b, "{name}: g11b");
     assert_eq!(boolean(&v, "g11c"), g11c, "{name}: g11c");
-    assert!(g11a == false && g11b == false, "{name}: both NLL gates fail");
+    assert!(!g11a && !g11b, "{name}: both NLL gates fail");
     assert!(g11c, "{name}: g11c is the declared vacuous `0 >= 0` pass");
 }
 
@@ -405,11 +419,7 @@ fn stage_12_content_feature_cannot_separate_equal_answers() {
     close(name, "shuffled_nll", num(&v, "shuffled_nll"), shuf.0);
     for r in &fam {
         assert_eq!(num(r, "map_b"), 1.0, "{name}: the fit never moved");
-        assert_eq!(
-            num(r, "tied_share_fit"),
-            1.0,
-            "{name}: every fit item ties"
-        );
+        assert_eq!(num(r, "tied_share_fit"), 1.0, "{name}: every fit item ties");
         assert!(
             num(r, "tied_share_test") > 0.9,
             "{name}: most hand-out rows tie"
@@ -666,8 +676,12 @@ fn stage_16_family_transfer_verdicts_replay() {
         .iter()
         .map(|r| {
             (
-                r.get("train_family").and_then(Value::as_u64).expect("train_family"),
-                r.get("test_family").and_then(Value::as_u64).expect("test_family"),
+                r.get("train_family")
+                    .and_then(Value::as_u64)
+                    .expect("train_family"),
+                r.get("test_family")
+                    .and_then(Value::as_u64)
+                    .expect("test_family"),
             )
         })
         .collect();
@@ -709,15 +723,36 @@ fn stage_16_family_transfer_verdicts_replay() {
     let d16c = mean_se(&funi).0 - mean_se(&fnl).0;
     let d16d = mean_se(&fag).0 - mean_se(&fch).0;
     // Deviation (xv): `diff > 2 se` and `diff > 0`.
-    assert_eq!(boolean(v, "g16a"), d16a > 0.0 && d16a > 2.0 * paired(&fun, &fnl), "{name}: g16a");
-    assert_eq!(boolean(v, "g16b"), d16b > 0.0 && d16b > 2.0 * paired(&fsh, &fnl), "{name}: g16b");
-    assert_eq!(boolean(v, "g16c"), d16c > 0.0 && d16c > 2.0 * paired(&funi, &fnl), "{name}: g16c");
-    assert_eq!(boolean(v, "g16d"), d16d > 0.0 && d16d > 2.0 * paired(&fag, &fch), "{name}: g16d");
+    assert_eq!(
+        boolean(v, "g16a"),
+        d16a > 0.0 && d16a > 2.0 * paired(&fun, &fnl),
+        "{name}: g16a"
+    );
+    assert_eq!(
+        boolean(v, "g16b"),
+        d16b > 0.0 && d16b > 2.0 * paired(&fsh, &fnl),
+        "{name}: g16b"
+    );
+    assert_eq!(
+        boolean(v, "g16c"),
+        d16c > 0.0 && d16c > 2.0 * paired(&funi, &fnl),
+        "{name}: g16c"
+    );
+    assert_eq!(
+        boolean(v, "g16d"),
+        d16d > 0.0 && d16d > 2.0 * paired(&fag, &fch),
+        "{name}: g16d"
+    );
     assert!(
         boolean(v, "g16a") && boolean(v, "g16b") && boolean(v, "g16c") && boolean(v, "g16d"),
         "{name}: the cross-family arm passes every gate"
     );
-    close(name, "map_b", num(v, "map_b"), mean_se(&column(&fam, "map_b")).0);
+    close(
+        name,
+        "map_b",
+        num(v, "map_b"),
+        mean_se(&column(&fam, "map_b")).0,
+    );
     close(name, "holdout_nll", num(v, "holdout_nll"), mean_se(&fnl).0);
 }
 
@@ -731,7 +766,11 @@ fn stage_17_split_member_verdicts_replay() {
     let (fam, v) = split(name, &all, "PREF_STRONG_ROW", "PREF_STRONG_VERDICT");
     assert!(!boolean(&v, "void"), "{name}: the declared void clause");
     let own_min = num(&v, "own_third_min");
-    assert_eq!(boolean(&v, "g17a"), own_min >= 0.90, "{name}: g17a is the premise");
+    assert_eq!(
+        boolean(&v, "g17a"),
+        own_min >= 0.90,
+        "{name}: g17a is the premise"
+    );
     assert!(own_min >= 0.90, "{name}: every member fits its own third");
     let mut worst = f64::INFINITY;
     for r in &fam {
@@ -767,10 +806,26 @@ fn stage_17_split_member_verdicts_replay() {
     let d17c = mean_se(&csh).0 - mean_se(&ctl).0;
     let d17d = mean_se(&cunif).0 - mean_se(&ctl).0;
     let d17e = mean_se(&cag).0 - mean_se(&cch).0;
-    assert_eq!(boolean(&v, "g17b"), d17b > 0.0 && d17b > 2.0 * paired(&cun, &ctl), "{name}: g17b");
-    assert_eq!(boolean(&v, "g17c"), d17c > 0.0 && d17c > 2.0 * paired(&csh, &ctl), "{name}: g17c");
-    assert_eq!(boolean(&v, "g17d"), d17d > 0.0 && d17d > 2.0 * paired(&cunif, &ctl), "{name}: g17d");
-    assert_eq!(boolean(&v, "g17e"), d17e > 0.0 && d17e > 2.0 * paired(&cag, &cch), "{name}: g17e");
+    assert_eq!(
+        boolean(&v, "g17b"),
+        d17b > 0.0 && d17b > 2.0 * paired(&cun, &ctl),
+        "{name}: g17b"
+    );
+    assert_eq!(
+        boolean(&v, "g17c"),
+        d17c > 0.0 && d17c > 2.0 * paired(&csh, &ctl),
+        "{name}: g17c"
+    );
+    assert_eq!(
+        boolean(&v, "g17d"),
+        d17d > 0.0 && d17d > 2.0 * paired(&cunif, &ctl),
+        "{name}: g17d"
+    );
+    assert_eq!(
+        boolean(&v, "g17e"),
+        d17e > 0.0 && d17e > 2.0 * paired(&cag, &cch),
+        "{name}: g17e"
+    );
     assert!(
         boolean(&v, "g17b") && boolean(&v, "g17c") && boolean(&v, "g17d") && boolean(&v, "g17e"),
         "{name}: the split arm passes every gain gate"
@@ -814,7 +869,10 @@ fn stage_7i_verdicts_replay() {
     // The recorded reading: J ranks the event well above chance, but no better than the
     // independence score, so the gate does not need the dependence weight.
     assert!(aj.0 > 0.9, "{name}: J must rank well above chance");
-    assert!(aj.0 - ai.0 < 2.0 * mean_se(&diff).1, "{name}: the tie with independence");
+    assert!(
+        aj.0 - ai.0 < 2.0 * mean_se(&diff).1,
+        "{name}: the tie with independence"
+    );
 }
 
 #[test]
@@ -838,7 +896,10 @@ fn stage_7f_verdicts_replay() {
     assert_eq!(boolean(&v, "g9j"), g9j, "{name}: g9j");
     // The recorded reading: never worse than arm B, and better than the proposer.
     assert!(db.0 <= 1e-9, "{name}: the calibrator is worse than arm B");
-    assert!(down.0 < -0.05, "{name}: too small a gain to be the 7d arm B");
+    assert!(
+        down.0 < -0.05,
+        "{name}: too small a gain to be the 7d arm B"
+    );
 }
 
 #[test]
@@ -897,7 +958,11 @@ fn stage_18_strength_sweep_verdicts_replay() {
         .map(|x| x.as_f64().expect("budget"))
         .collect();
     assert_eq!(budgets.len(), 4, "{name}: four declared budgets");
-    assert_eq!(fam.len(), 3 * budgets.len(), "{name}: one row per family and budget");
+    assert_eq!(
+        fam.len(),
+        3 * budgets.len(),
+        "{name}: one row per family and budget"
+    );
     let families: Vec<f64> = fam.iter().map(|r| num(r, "family")).collect();
     let mut gain: Vec<Vec<f64>> = Vec::new();
     let mut shuf_gain: Vec<Vec<f64>> = Vec::new();
@@ -931,26 +996,49 @@ fn stage_18_strength_sweep_verdicts_replay() {
     // G18a: the premise is a STRICT rise on every family, and the run falsifies it.
     let strict = families.iter().all(|f| {
         budgets.windows(2).all(|w| {
-                let at = |s: f64| {
-                    num(
-                        fam.iter()
-                            .find(|r| num(r, "family") == *f && num(r, "base_steps") == s)
-                            .expect("cell"),
-                        "member_accuracy",
-                    )
-                };
-                at(w[1]) > at(w[0])
-            })
+            let at = |s: f64| {
+                num(
+                    fam.iter()
+                        .find(|r| num(r, "family") == *f && num(r, "base_steps") == s)
+                        .expect("cell"),
+                    "member_accuracy",
+                )
+            };
+            at(w[1]) > at(w[0])
+        })
     });
-    assert_eq!(boolean(&v, "g18a"), strict, "{name}: g18a is the strict-rise premise");
-    assert!(!strict, "{name}: the recorded premise fails at the flat end");
-    assert!(acc_mean.windows(2).all(|w| w[1] >= w[0]), "{name}: accuracy never falls");
-    assert_eq!(acc_mean[2], acc_mean[3], "{name}: the two strong budgets tie");
-    assert!(tied_mean.windows(2).all(|w| w[1] > w[0]), "{name}: the tie share rises");
+    assert_eq!(
+        boolean(&v, "g18a"),
+        strict,
+        "{name}: g18a is the strict-rise premise"
+    );
+    assert!(
+        !strict,
+        "{name}: the recorded premise fails at the flat end"
+    );
+    assert!(
+        acc_mean.windows(2).all(|w| w[1] >= w[0]),
+        "{name}: accuracy never falls"
+    );
+    assert_eq!(
+        acc_mean[2], acc_mean[3],
+        "{name}: the two strong budgets tie"
+    );
+    assert!(
+        tied_mean.windows(2).all(|w| w[1] > w[0]),
+        "{name}: the tie share rises"
+    );
     // G18b: the anchor at the weakest budget.
     let d18b = mean_se(&gain[0]);
-    assert_eq!(boolean(&v, "g18b"), d18b.0 > 0.0 && d18b.0 > 2.0 * d18b.1, "{name}: g18b");
-    assert!(boolean(&v, "g18b"), "{name}: the weak-base cell still beats untrained");
+    assert_eq!(
+        boolean(&v, "g18b"),
+        d18b.0 > 0.0 && d18b.0 > 2.0 * d18b.1,
+        "{name}: g18b"
+    );
+    assert!(
+        boolean(&v, "g18b"),
+        "{name}: the weak-base cell still beats untrained"
+    );
     assert!(
         mean_se(&shuf_gain[0]).0 > 2.0 * mean_se(&shuf_gain[0]).1,
         "{name}: and the shuffled refit"
@@ -961,10 +1049,21 @@ fn stage_18_strength_sweep_verdicts_replay() {
     );
     // G18c: the drop between the two ends.
     let last = budgets.len() - 1;
-    let drop: Vec<f64> = gain[0].iter().zip(&gain[last]).map(|(a, b)| a - b).collect();
+    let drop: Vec<f64> = gain[0]
+        .iter()
+        .zip(&gain[last])
+        .map(|(a, b)| a - b)
+        .collect();
     let d18c = mean_se(&drop);
-    assert_eq!(boolean(&v, "g18c"), d18c.0 > 0.0 && d18c.0 > 2.0 * d18c.1, "{name}: g18c");
-    assert!(boolean(&v, "g18c"), "{name}: the gain falls at the strong end");
+    assert_eq!(
+        boolean(&v, "g18c"),
+        d18c.0 > 0.0 && d18c.0 > 2.0 * d18c.1,
+        "{name}: g18c"
+    );
+    assert!(
+        boolean(&v, "g18c"),
+        "{name}: the gain falls at the strong end"
+    );
     close(name, "drop", num(&v, "drop"), d18c.0);
     close(name, "drop_se", num(&v, "drop_se"), d18c.1);
     // The recorded reading: the fitted map degrades monotonically towards uniform.
@@ -985,7 +1084,10 @@ fn stage_18_strength_sweep_verdicts_replay() {
         .map(|x| x.as_f64().expect("slope"))
         .collect();
     assert_eq!(slopes.len(), budgets.len(), "{name}: one slope per budget");
-    assert!(slopes.iter().all(|b| *b > 0.0), "{name}: every budget fits a slope");
+    assert!(
+        slopes.iter().all(|b| *b > 0.0),
+        "{name}: every budget fits a slope"
+    );
     assert!(
         slopes[1] > 2.0 * slopes[0] && slopes[last] > 2.0 * slopes[0],
         "{name}: the slope grows as the tie share grows, then plateaus"
@@ -1026,7 +1128,11 @@ fn stage_19_overlap_sweep_verdicts_replay() {
         .map(|x| x.as_f64().expect("parts cell"))
         .collect();
     assert_eq!(parts, vec![3.0, 2.0, 1.0], "{name}: three declared cells");
-    assert_eq!(fam.len(), 3 * parts.len(), "{name}: one row per family and cell");
+    assert_eq!(
+        fam.len(),
+        3 * parts.len(),
+        "{name}: one row per family and cell"
+    );
     let families: Vec<f64> = fam.iter().map(|r| num(r, "family")).collect();
     let cell = |f: f64, p: f64| -> Value {
         fam.iter()
@@ -1038,7 +1144,11 @@ fn stage_19_overlap_sweep_verdicts_replay() {
     let mut tie_mean: Vec<f64> = Vec::new();
     let mut hold_mean: Vec<f64> = Vec::new();
     for &p in &parts {
-        let sub: Vec<Value> = fam.iter().filter(|r| num(r, "parts") == p).cloned().collect();
+        let sub: Vec<Value> = fam
+            .iter()
+            .filter(|r| num(r, "parts") == p)
+            .cloned()
+            .collect();
         assert_eq!(sub.len(), 3, "{name}: three families at parts={p}");
         let hold = column(&sub, "cont_holdout_nll");
         let unt = column(&sub, "cont_untrained_nll");
@@ -1048,24 +1158,38 @@ fn stage_19_overlap_sweep_verdicts_replay() {
     }
     // G19a: the tie share rises strictly with the shared share, on every family.
     let strict = families.iter().all(|f| {
-        parts
-            .windows(2)
-            .all(|w| num(&cell(*f, w[1]), "cont_tied_share") > num(&cell(*f, w[0]), "cont_tied_share"))
+        parts.windows(2).all(|w| {
+            num(&cell(*f, w[1]), "cont_tied_share") > num(&cell(*f, w[0]), "cont_tied_share")
+        })
     });
-    assert_eq!(boolean(&v, "g19a"), strict, "{name}: g19a is the strict-rise premise");
+    assert_eq!(
+        boolean(&v, "g19a"),
+        strict,
+        "{name}: g19a is the strict-rise premise"
+    );
     assert!(boolean(&v, "g19a"), "{name}: the recorded premise passes");
-    assert!(tie_mean.windows(2).all(|w| w[1] > w[0]), "{name}: the tie share rises");
+    assert!(
+        tie_mean.windows(2).all(|w| w[1] > w[0]),
+        "{name}: the tie share rises"
+    );
     // The void cell: every family ties every fit item, so its map cannot train.
     let void: Vec<bool> = fam
         .iter()
         .filter(|r| num(r, "parts") == 1.0)
         .map(|r| boolean(r, "void"))
         .collect();
-    assert!(void.iter().all(|x| *x), "{name}: the full-overlap cell is void");
+    assert!(
+        void.iter().all(|x| *x),
+        "{name}: the full-overlap cell is void"
+    );
     for &f in &families {
         let r = cell(f, 1.0);
         assert_eq!(num(&r, "cont_b"), 1.0, "{name}: the tied cell fits b=1");
-        assert_eq!(num(&r, "cont_tied_share"), 1.0, "{name}: every fit item ties");
+        assert_eq!(
+            num(&r, "cont_tied_share"),
+            1.0,
+            "{name}: every fit item ties"
+        );
         assert_eq!(
             num(&r, "cont_holdout_nll"),
             num(&r, "cont_untrained_nll"),
@@ -1074,10 +1198,21 @@ fn stage_19_overlap_sweep_verdicts_replay() {
     }
     // G19b: the drop between the two ends, scored as declared even though the far end is void.
     let last = parts.len() - 1;
-    let drop: Vec<f64> = gain[0].iter().zip(&gain[last]).map(|(a, b)| a - b).collect();
+    let drop: Vec<f64> = gain[0]
+        .iter()
+        .zip(&gain[last])
+        .map(|(a, b)| a - b)
+        .collect();
     let d19b = mean_se(&drop);
-    assert_eq!(boolean(&v, "g19b"), d19b.0 > 0.0 && d19b.0 > 2.0 * d19b.1, "{name}: g19b");
-    assert!(boolean(&v, "g19b"), "{name}: the gain falls at full overlap");
+    assert_eq!(
+        boolean(&v, "g19b"),
+        d19b.0 > 0.0 && d19b.0 > 2.0 * d19b.1,
+        "{name}: g19b"
+    );
+    assert!(
+        boolean(&v, "g19b"),
+        "{name}: the gain falls at full overlap"
+    );
     close(name, "drop", num(&v, "drop"), d19b.0);
     close(name, "drop_se", num(&v, "drop_se"), d19b.1);
     // G19c: void because one end is tied, not scored.
@@ -1090,9 +1225,15 @@ fn stage_19_overlap_sweep_verdicts_replay() {
         hold_mean.windows(2).all(|w| w[1] > w[0]),
         "{name}: the fitted map gets worse as more rows are shared"
     );
-    assert!(hold_mean[last] < uni, "{name}: even the tied cell is not worse than uniform");
+    assert!(
+        hold_mean[last] < uni,
+        "{name}: even the tied cell is not worse than uniform"
+    );
     let mid = mean_se(&gain[1]);
-    assert!(mid.0 > 0.0 && mid.0 > 2.0 * mid.1, "{name}: the half-overlap cell still trains");
+    assert!(
+        mid.0 > 0.0 && mid.0 > 2.0 * mid.1,
+        "{name}: the half-overlap cell still trains"
+    );
     let slopes: Vec<f64> = v
         .get("cont_b")
         .and_then(Value::as_array)
@@ -1137,8 +1278,16 @@ fn stage_20_serving_bit_width_verdicts_replay() {
         .iter()
         .map(|x| x.as_str().expect("cell label").to_string())
         .collect();
-    assert_eq!(cells, vec!["fp32", "int4", "int4+radius"], "{name}: three declared cells");
-    assert_eq!(fam.len(), 3 * cells.len(), "{name}: one row per family and cell");
+    assert_eq!(
+        cells,
+        vec!["fp32", "int4", "int4+radius"],
+        "{name}: three declared cells"
+    );
+    assert_eq!(
+        fam.len(),
+        3 * cells.len(),
+        "{name}: one row per family and cell"
+    );
     assert_eq!(num(&v, "block"), 32.0, "{name}: block 32 as declared");
     let mut gain: Vec<Vec<f64>> = Vec::new();
     let mut shuf_gain: Vec<Vec<f64>> = Vec::new();
@@ -1175,14 +1324,20 @@ fn stage_20_serving_bit_width_verdicts_replay() {
         rel_mean[1] > 0.05 && rel_mean[1] < 0.2,
         "{name}: the 4-bit tensor carries a real but small error"
     );
-    assert_eq!(rel_mean[1], rel_mean[2], "{name}: radius restore changes no value's error");
+    assert_eq!(
+        rel_mean[1], rel_mean[2],
+        "{name}: radius restore changes no value's error"
+    );
     // G20a: the premise, on every family and on both quantized cells.
     let premise = fam
         .iter()
         .filter(|r| r.get("cell").and_then(Value::as_str) != Some("fp32"))
         .all(|r| num(r, "member_accuracy") >= 0.95);
     assert_eq!(boolean(&v, "g20a"), premise, "{name}: g20a is the premise");
-    assert!(boolean(&v, "g20a"), "{name}: the quantized members keep their rows");
+    assert!(
+        boolean(&v, "g20a"),
+        "{name}: the quantized members keep their rows"
+    );
     assert!(
         acc_mean.iter().all(|a| *a >= 0.95),
         "{name}: and the mean accuracy stays above the premise"
@@ -1193,22 +1348,38 @@ fn stage_20_serving_bit_width_verdicts_replay() {
     let ga = mean_se(&agree_gain[1]);
     let g20b = g.0 > 0.0 && g.0 > 2.0 * g.1 && gs.0 > 2.0 * gs.1 && ga.0 > 2.0 * ga.1;
     assert_eq!(boolean(&v, "g20b"), g20b, "{name}: g20b");
-    assert!(boolean(&v, "g20b"), "{name}: the 4-bit cell still trains a map");
-    assert!(!boolean(&v, "g20b_void"), "{name}: no void on the gated cell");
+    assert!(
+        boolean(&v, "g20b"),
+        "{name}: the 4-bit cell still trains a map"
+    );
+    assert!(
+        !boolean(&v, "g20b_void"),
+        "{name}: no void on the gated cell"
+    );
     // G20c: the no-loss gate on the control-to-int4 drop.
     let drop: Vec<f64> = gain[0].iter().zip(&gain[1]).map(|(a, b)| a - b).collect();
     let d = mean_se(&drop);
     close(name, "drop", num(&v, "drop"), d.0);
     close(name, "drop_se", num(&v, "drop_se"), d.1);
     let g20c = !(d.0 > 0.0 && d.0 > 2.0 * d.1);
-    assert_eq!(boolean(&v, "g20c"), g20c, "{name}: g20c is the no-loss gate");
-    assert!(boolean(&v, "g20c"), "{name}: 4-bit serving does not lower the gain");
+    assert_eq!(
+        boolean(&v, "g20c"),
+        g20c,
+        "{name}: g20c is the no-loss gate"
+    );
+    assert!(
+        boolean(&v, "g20c"),
+        "{name}: 4-bit serving does not lower the gain"
+    );
     assert!(!boolean(&v, "g20c_void"), "{name}: no void on the drop");
     // The recorded reading: the radius cell sits on the int4 cell, and the fitted map is
     // within a thousandth of a nat of the control's at both bit-widths.
     let radius: Vec<f64> = gain[1].iter().zip(&gain[2]).map(|(a, b)| a - b).collect();
     let dr = mean_se(&radius);
-    assert!(dr.0.abs() <= 2.0 * dr.1, "{name}: radius restore does not move the gain");
+    assert!(
+        dr.0.abs() <= 2.0 * dr.1,
+        "{name}: radius restore does not move the gain"
+    );
     assert!(
         (hold_mean[1] - hold_mean[0]).abs() < 1e-3,
         "{name}: the 4-bit map matches the control's to a thousandth of a nat"
@@ -1248,7 +1419,11 @@ fn stage_21_shared_item_set_verdicts_replay() {
         .map(|x| x.as_str().expect("cell label").to_string())
         .collect();
     assert_eq!(cells, vec!["fp32", "int4"], "{name}: two declared cells");
-    assert_eq!(fam.len(), 3 * cells.len(), "{name}: one row per family and cell");
+    assert_eq!(
+        fam.len(),
+        3 * cells.len(),
+        "{name}: one row per family and cell"
+    );
     assert_eq!(diffs.len(), 3, "{name}: one paired difference per family");
     assert_eq!(num(&v, "block"), 32.0, "{name}: block 32 as declared");
     assert!(
@@ -1263,7 +1438,10 @@ fn stage_21_shared_item_set_verdicts_replay() {
     // The plan is shared: paired rows of the two cells carry the same item count, and the
     // content map's per-item difference is exactly zero (G21d).
     for r in &fam {
-        assert!(num(r, "scored_items") > 0.0, "{name}: the plan scores items");
+        assert!(
+            num(r, "scored_items") > 0.0,
+            "{name}: the plan scores items"
+        );
     }
     assert_eq!(
         num(&v, "paired_content_max_abs"),
@@ -1276,7 +1454,10 @@ fn stage_21_shared_item_set_verdicts_replay() {
     let ds = num(&v, "paired_loss_diff_se");
     let g21b = !(d > 0.0 && d > 2.0 * ds);
     assert_eq!(boolean(&v, "g21b"), g21b, "{name}: g21b is the stage rule");
-    assert!(boolean(&v, "g21b"), "{name}: the 4-bit cell loses nothing per item");
+    assert!(
+        boolean(&v, "g21b"),
+        "{name}: the 4-bit cell loses nothing per item"
+    );
     // G21c: the pairing pays, and every family row shows it.
     let unpaired = num(&v, "unpaired_loss_diff_se");
     assert!(
@@ -1323,8 +1504,16 @@ fn stage_22_angular_grid_verdicts_replay() {
         .iter()
         .map(|x| x.as_str().expect("cell label").to_string())
         .collect();
-    assert_eq!(cells, vec!["int4", "angular4"], "{name}: two declared cells");
-    assert_eq!(fam.len(), 3 * cells.len(), "{name}: one row per family and cell");
+    assert_eq!(
+        cells,
+        vec!["int4", "angular4"],
+        "{name}: two declared cells"
+    );
+    assert_eq!(
+        fam.len(),
+        3 * cells.len(),
+        "{name}: one row per family and cell"
+    );
     assert!(
         fam.iter().all(|r| !boolean(r, "void")),
         "{name}: no cell is void"
@@ -1352,7 +1541,10 @@ fn stage_22_angular_grid_verdicts_replay() {
     // G22a: the premise, on every family.
     let premise = ang.iter().all(|r| num(r, "member_accuracy") >= 0.95);
     assert_eq!(boolean(&v, "g22a"), premise, "{name}: g22a is the premise");
-    assert!(boolean(&v, "g22a"), "{name}: the angular members keep their rows");
+    assert!(
+        boolean(&v, "g22a"),
+        "{name}: the angular members keep their rows"
+    );
     // G22b: the stage rule on the angular gain, its shuffled refit and chance.
     let hold = column(&ang, "cont_holdout_nll");
     let unt = column(&ang, "cont_untrained_nll");
@@ -1378,11 +1570,18 @@ fn stage_22_angular_grid_verdicts_replay() {
     close(name, "drop", num(&v, "drop"), d.0);
     close(name, "drop_se", num(&v, "drop_se"), d.1);
     let g22c = !(d.0 > 0.0 && d.0 > 2.0 * d.1);
-    assert_eq!(boolean(&v, "g22c"), g22c, "{name}: g22c is the no-loss gate");
+    assert_eq!(
+        boolean(&v, "g22c"),
+        g22c,
+        "{name}: g22c is the no-loss gate"
+    );
     assert!(boolean(&v, "g22c"), "{name}: the angular grid is not worse");
     // The recorded reading: the drop is negative and outside `2 se`, i.e. angular is ahead.
     assert!(d.0 < 0.0 && d.0.abs() > 2.0 * d.1, "{name}: angular leads");
-    assert!(!boolean(&v, "g22c_void"), "{name}: no void on the comparison");
+    assert!(
+        !boolean(&v, "g22c_void"),
+        "{name}: no void on the comparison"
+    );
 }
 
 #[test]
@@ -1427,7 +1626,10 @@ fn stage_23_distilled_student_verdicts_replay() {
     assert_eq!(fp32.len(), 3, "{name}: three families from fp32 teachers");
     assert_eq!(int4.len(), 3, "{name}: three families from int4 teachers");
     // G23a: the declared premise, including the family that misses the floor.
-    let acc_ok = fp32.iter().chain(&int4).all(|r| num(r, "test_accuracy") >= 0.90);
+    let acc_ok = fp32
+        .iter()
+        .chain(&int4)
+        .all(|r| num(r, "test_accuracy") >= 0.90);
     assert_eq!(boolean(&v, "g23a"), acc_ok, "{name}: g23a is the premise");
     assert!(!boolean(&v, "g23a"), "{name}: the recorded premise fails");
     assert!(
@@ -1443,8 +1645,14 @@ fn stage_23_distilled_student_verdicts_replay() {
     let ds = num(&v, "paired_jsd_diff_se");
     let g23b = !(d > 0.0 && d > 2.0 * ds);
     assert_eq!(boolean(&v, "g23b"), g23b, "{name}: g23b is the stage rule");
-    assert!(boolean(&v, "g23b"), "{name}: the int4 student is not measurably worse");
-    assert!(d.abs() < 2.0 * ds, "{name}: the paired difference is inside 2 se");
+    assert!(
+        boolean(&v, "g23b"),
+        "{name}: the int4 student is not measurably worse"
+    );
+    assert!(
+        d.abs() < 2.0 * ds,
+        "{name}: the paired difference is inside 2 se"
+    );
     // Every family's paired difference agrees with the two students' own columns.
     for (r, (a, b)) in diffs.iter().zip(fp32.iter().zip(&int4)) {
         let row_diff = num(b, "jsd_teacher") - num(a, "jsd_teacher");
@@ -1509,8 +1717,16 @@ fn stage_24_student_budget_sweep_replay() {
         .map(|x| x.as_f64().expect("budget"))
         .collect();
     assert_eq!(budgets, vec![300.0, 1200.0], "{name}: the declared budgets");
-    assert_eq!(fam.len(), 12, "{name}: one row per family, budget and student");
-    assert_eq!(diffs.len(), 6, "{name}: one paired difference per family and budget");
+    assert_eq!(
+        fam.len(),
+        12,
+        "{name}: one row per family, budget and student"
+    );
+    assert_eq!(
+        diffs.len(),
+        6,
+        "{name}: one paired difference per family and budget"
+    );
     let jsd_rows = |steps: f64| -> Vec<Value> {
         fam.iter()
             .filter(|r| num(r, "student_steps") == steps)
@@ -1519,8 +1735,16 @@ fn stage_24_student_budget_sweep_replay() {
     };
     let lo = jsd_rows(300.0);
     let hi = jsd_rows(1200.0);
-    assert_eq!(lo.len(), 6, "{name}: three families and two students at 300");
-    assert_eq!(hi.len(), 6, "{name}: three families and two students at 1200");
+    assert_eq!(
+        lo.len(),
+        6,
+        "{name}: three families and two students at 300"
+    );
+    assert_eq!(
+        hi.len(),
+        6,
+        "{name}: three families and two students at 1200"
+    );
     let jsd_of = |rows: &[Value], student: &str| -> f64 {
         mean_se(
             &rows
@@ -1539,7 +1763,9 @@ fn stage_24_student_budget_sweep_replay() {
         );
     }
     let acc_floor = hi.iter().all(|r| num(r, "test_accuracy") >= 0.95);
-    let falls = ["fp32", "int4"].iter().all(|p| jsd_of(&hi, p) < jsd_of(&lo, p));
+    let falls = ["fp32", "int4"]
+        .iter()
+        .all(|p| jsd_of(&hi, p) < jsd_of(&lo, p));
     assert_eq!(boolean(&v, "g24a"), acc_floor && falls, "{name}: g24a");
     assert!(!boolean(&v, "g24a"), "{name}: the recorded premise fails");
     assert!(!acc_floor, "{name}: the high budget misses the 0.95 floor");
@@ -1562,12 +1788,21 @@ fn stage_24_student_budget_sweep_replay() {
     assert_eq!(ses.len(), 2, "{name}: two budgets");
     let g24b = !(means[1] > 0.0 && means[1] > 2.0 * ses[1]);
     assert_eq!(boolean(&v, "g24b"), g24b, "{name}: g24b is the stage rule");
-    assert!(boolean(&v, "g24b"), "{name}: the int4 student is not measurably worse");
+    assert!(
+        boolean(&v, "g24b"),
+        "{name}: the int4 student is not measurably worse"
+    );
     // G24c: the paired error must fall, and it does not.
     let g24c = ses[1] < ses[0] && means[1].abs() < 2.0 * ses[1] && means[0].abs() < 2.0 * ses[0];
     assert_eq!(boolean(&v, "g24c"), g24c, "{name}: g24c");
-    assert!(!boolean(&v, "g24c"), "{name}: the recorded sharpening gate fails");
-    assert!(ses[1] > ses[0], "{name}: the paired error rises with the budget");
+    assert!(
+        !boolean(&v, "g24c"),
+        "{name}: the recorded sharpening gate fails"
+    );
+    assert!(
+        ses[1] > ses[0],
+        "{name}: the paired error rises with the budget"
+    );
     // The paired error is far larger than the served-teacher gap, so the arm has no power
     // at that scale; the verdict and the rows agree on the teacher gap.
     let t = num(&v, "teacher_jsd");
@@ -1578,7 +1813,7 @@ fn stage_24_student_budget_sweep_replay() {
     );
     // Every per-family difference row agrees with the verdict's budget index, and the
     // pooled mean is the mean of the three family means (equal row counts).
-    for b in 0..budgets.len() {
+    for (b, &mean_b) in means.iter().enumerate().take(budgets.len()) {
         let sub: Vec<&Value> = diffs
             .iter()
             .filter(|r| num(r, "budget") as usize == b)
@@ -1589,7 +1824,7 @@ fn stage_24_student_budget_sweep_replay() {
             "{name}: every paired error is positive"
         );
         let fam_mean = sub.iter().map(|r| num(r, "mean")).sum::<f64>() / sub.len() as f64;
-        close(name, "pooled mean", means[b], fam_mean);
+        close(name, "pooled mean", mean_b, fam_mean);
     }
 }
 
@@ -1639,8 +1874,14 @@ fn stage_25_soft_student_verdicts_replay() {
     assert_eq!(lab.len(), 2, "{name}: two students");
     // The soft objective is closer than the sampled one, but not by the declared 10x.
     for i in 0..2 {
-        assert!(js[i] < lab[i], "{name}: soft student {i} is closer than the labelled one");
-        assert!(js[i] > 0.1 * lab[i], "{name}: soft student {i} misses the 10x premise");
+        assert!(
+            js[i] < lab[i],
+            "{name}: soft student {i} is closer than the labelled one"
+        );
+        assert!(
+            js[i] > 0.1 * lab[i],
+            "{name}: soft student {i} misses the 10x premise"
+        );
     }
     let floor = acc.iter().all(|a| *a >= 0.90);
     let ten_x = (0..2).all(|i| js[i] <= 0.1 * lab[i]) && floor;
@@ -1653,10 +1894,19 @@ fn stage_25_soft_student_verdicts_replay() {
     let se = num(&v, "paired_jsd_diff_se");
     let t = num(&v, "teacher_jsd");
     assert_eq!(boolean(&v, "g25b"), se <= 3.0 * t, "{name}: g25b");
-    assert!(!boolean(&v, "g25b"), "{name}: the error does not reach the gap's scale");
+    assert!(
+        !boolean(&v, "g25b"),
+        "{name}: the error does not reach the gap's scale"
+    );
     assert_eq!(boolean(&v, "g25c"), d.abs() < 2.0 * se, "{name}: g25c");
-    assert!(boolean(&v, "g25c"), "{name}: no paired difference outside 2 se");
-    assert!(!boolean(&v, "g25b_void"), "{name}: the void flag stays false");
+    assert!(
+        boolean(&v, "g25c"),
+        "{name}: no paired difference outside 2 se"
+    );
+    assert!(
+        !boolean(&v, "g25b_void"),
+        "{name}: the void flag stays false"
+    );
     // Per-family rows agree with the verdict's per-student means.
     for (i, label) in ["fp32", "int4"].iter().enumerate() {
         let rows_i: Vec<&Value> = fam
@@ -1669,7 +1919,10 @@ fn stage_25_soft_student_verdicts_replay() {
         let a = rows_i.iter().map(|r| num(r, "test_accuracy")).sum::<f64>() / 3.0;
         close(name, "soft accuracy mean", acc[i], a);
         assert_eq!(
-            rows_i.iter().map(|r| num(r, "fit_draws")).collect::<Vec<f64>>(),
+            rows_i
+                .iter()
+                .map(|r| num(r, "fit_draws"))
+                .collect::<Vec<f64>>(),
             vec![1.0, 1.0, 1.0],
             "{name}: one row per fit item"
         );
@@ -1703,8 +1956,16 @@ fn stage_26_soft_budget_verdicts_replay() {
         .iter()
         .map(|x| x.as_f64().expect("budget"))
         .collect();
-    assert_eq!(budgets, vec![300.0, 1200.0, 4000.0], "{name}: the declared budgets");
-    assert_eq!(fam.len(), 18, "{name}: one row per family, budget and student");
+    assert_eq!(
+        budgets,
+        vec![300.0, 1200.0, 4000.0],
+        "{name}: the declared budgets"
+    );
+    assert_eq!(
+        fam.len(),
+        18,
+        "{name}: one row per family, budget and student"
+    );
     let stored_js: Vec<Vec<f64>> = v
         .get("jsd_teacher")
         .and_then(Value::as_array)
@@ -1742,34 +2003,56 @@ fn stage_26_soft_budget_verdicts_replay() {
             })
             .map(|r| num(r, key))
             .collect();
-        assert_eq!(rs.len(), 3, "{name}: three families at budget {b} for {label}");
+        assert_eq!(
+            rs.len(),
+            3,
+            "{name}: three families at budget {b} for {label}"
+        );
         rs.iter().sum::<f64>() / 3.0
     };
     for (i, label) in ["fp32", "int4"].iter().enumerate() {
         for b in 0..budgets.len() {
-            close(name, "soft jsd", stored_js[b][i], cell(b, label, "jsd_teacher"));
-            close(name, "soft accuracy", stored_acc[b][i], cell(b, label, "test_accuracy"));
+            close(
+                name,
+                "soft jsd",
+                stored_js[b][i],
+                cell(b, label, "jsd_teacher"),
+            );
+            close(
+                name,
+                "soft accuracy",
+                stored_acc[b][i],
+                cell(b, label, "test_accuracy"),
+            );
         }
     }
     // G26a: the floor and the monotone fall both fail.
     let hi = budgets.len() - 1;
-    let floor = (0..2).all(|i| stored_js[hi][i] <= 1e-3)
-        && stored_acc[hi].iter().all(|a| *a >= 0.90);
+    let floor =
+        (0..2).all(|i| stored_js[hi][i] <= 1e-3) && stored_acc[hi].iter().all(|a| *a >= 0.90);
     let falls = (0..2).all(|i| (1..budgets.len()).all(|b| stored_js[b][i] < stored_js[b - 1][i]));
     assert_eq!(boolean(&v, "g26a"), floor && falls, "{name}: g26a");
     assert!(!boolean(&v, "g26a"), "{name}: the recorded premise fails");
     // Neither student's divergence falls, and the gap to 1e-3 is two orders of magnitude.
-    for i in 0..2 {
+    for (i, &js_i) in stored_js[hi].iter().enumerate() {
         assert!(
-            stored_js[hi][i] > 1e-3,
+            js_i > 1e-3,
             "{name}: student {i} never reaches the 1e-3 floor"
         );
     }
     // The void clause: G26b and G26c are void exactly when the premise fails, and they are
     // unscored (their flags stay false).
     assert!(boolean(&v, "void"), "{name}: the stage is void");
-    assert_eq!(boolean(&v, "g26b_void"), boolean(&v, "void"), "{name}: g26b void flag");
-    assert_eq!(boolean(&v, "g26c_void"), boolean(&v, "void"), "{name}: g26c void flag");
+    assert_eq!(
+        boolean(&v, "g26b_void"),
+        boolean(&v, "void"),
+        "{name}: g26b void flag"
+    );
+    assert_eq!(
+        boolean(&v, "g26c_void"),
+        boolean(&v, "void"),
+        "{name}: g26c void flag"
+    );
     assert!(!boolean(&v, "g26b"), "{name}: a void gate is not scored");
     assert!(!boolean(&v, "g26c"), "{name}: a void gate is not scored");
     // The reported error, for the record, is still far above the teacher gap at the top budget.
@@ -1810,7 +2093,11 @@ fn stage_27_learned_codebook_verdicts_replay() {
     let v = verdicts[0].clone();
     assert_eq!(cells.len(), 6, "{name}: three families and two cells");
     assert_eq!(num(&v, "codebook_bits"), 4.0, "{name}: 16 codewords");
-    assert_eq!(num(&v, "codebook_block"), 32.0, "{name}: int4's block, for a like-for-like split");
+    assert_eq!(
+        num(&v, "codebook_block"),
+        32.0,
+        "{name}: int4's block, for a like-for-like split"
+    );
     let bpv: Vec<f64> = v
         .get("bits_per_value")
         .and_then(Value::as_array)
@@ -1831,12 +2118,24 @@ fn stage_27_learned_codebook_verdicts_replay() {
         .map(|x| x.as_f64().expect("rel"))
         .collect();
     assert_eq!(rel.len(), 2, "{name}: int4 then cb4");
-    assert!(rel[1] > 10.0 * rel[0], "{name}: cb4 rel {} vs int4 {}", rel[1], rel[0]);
+    assert!(
+        rel[1] > 10.0 * rel[0],
+        "{name}: cb4 rel {} vs int4 {}",
+        rel[1],
+        rel[0]
+    );
     // G27b: the paired difference does not pass the stage rule.
     let d = num(&v, "paired_nll_diff");
     let se = num(&v, "paired_nll_diff_se");
-    assert_eq!(boolean(&v, "g27b"), !(d > 0.0 && d > 2.0 * se), "{name}: g27b");
-    assert!(boolean(&v, "g27b"), "{name}: the codebook is not measurably worse");
+    assert_eq!(
+        boolean(&v, "g27b"),
+        !(d > 0.0 && d > 2.0 * se),
+        "{name}: g27b"
+    );
+    assert!(
+        boolean(&v, "g27b"),
+        "{name}: the codebook is not measurably worse"
+    );
     // The recorded reason: the arm's own loss is at the uniform floor, so it has no power.
     let hold: Vec<f64> = v
         .get("cont_holdout_nll")
@@ -1861,7 +2160,10 @@ fn stage_27_learned_codebook_verdicts_replay() {
         .map(|x| x.as_f64().expect("acc"))
         .collect();
     assert_eq!(acc, vec![1.0, 1.0], "{name}: both cells at 1.0000");
-    assert!(boolean(&v, "g27c"), "{name}: g27c passes only in that weak sense");
+    assert!(
+        boolean(&v, "g27c"),
+        "{name}: g27c passes only in that weak sense"
+    );
     assert!(!boolean(&v, "void"), "{name}: the stage is not void");
     // Per-family rows agree with the verdict, and the pairing is the Stage 21 plan.
     for (i, label) in ["int4", "cb4"].iter().enumerate() {
@@ -1929,20 +2231,47 @@ fn stage_28_damage_ladder_verdicts_replay() {
     assert_eq!(rel.len(), 5, "{name}: five cells");
     // The served distances really do grow: 0 < int8 < int4 < int2 < swap.
     assert_eq!(rel[0], 0.0, "{name}: the reference is unquantized");
-    assert!(rel[1] < rel[2] && rel[2] < rel[3] && rel[3] < rel[4], "{name}: {:?}", rel);
-    assert!(rel[4] > 1.0, "{name}: the swap is farther than a 2-bit grid: {}", rel[4]);
+    assert!(
+        rel[1] < rel[2] && rel[2] < rel[3] && rel[3] < rel[4],
+        "{name}: {:?}",
+        rel
+    );
+    assert!(
+        rel[4] > 1.0,
+        "{name}: the swap is farther than a 2-bit grid: {}",
+        rel[4]
+    );
     // The arm still does not order the damage: the worst-reconstructed cell scores best.
-    assert!(loss[4] < loss[0], "{name}: swap loss {} vs fp32 {}", loss[4], loss[0]);
-    assert!(diff[4] < 0.0 && diff[4] < -2.0 * se[4], "{name}: the swap improves at >2 se");
+    assert!(
+        loss[4] < loss[0],
+        "{name}: swap loss {} vs fp32 {}",
+        loss[4],
+        loss[0]
+    );
+    assert!(
+        diff[4] < 0.0 && diff[4] < -2.0 * se[4],
+        "{name}: the swap improves at >2 se"
+    );
     // G28a is the stage rule on the swap, so it fails; the later gates are void and unscored.
     assert_eq!(
         boolean(&v, "g28a"),
         diff[4] > 0.0 && diff[4] > 2.0 * se[4],
         "{name}: g28a is the stage rule"
     );
-    assert!(!boolean(&v, "g28a"), "{name}: the recorded power gate fails");
-    assert_eq!(boolean(&v, "g28b_void"), !boolean(&v, "g28a"), "{name}: g28b void flag");
-    assert_eq!(boolean(&v, "g28c_void"), !boolean(&v, "g28a"), "{name}: g28c void flag");
+    assert!(
+        !boolean(&v, "g28a"),
+        "{name}: the recorded power gate fails"
+    );
+    assert_eq!(
+        boolean(&v, "g28b_void"),
+        !boolean(&v, "g28a"),
+        "{name}: g28b void flag"
+    );
+    assert_eq!(
+        boolean(&v, "g28c_void"),
+        !boolean(&v, "g28a"),
+        "{name}: g28c void flag"
+    );
     assert!(!boolean(&v, "g28b"), "{name}: a void gate is unscored");
     assert!(!boolean(&v, "g28c"), "{name}: a void gate is unscored");
     // The 2-bit cell is inside 2 se, which is the resolution limit the stage reports.
@@ -1956,7 +2285,11 @@ fn stage_28_damage_ladder_verdicts_replay() {
         assert_eq!(sub.len(), 3, "{name}: three families for {label}");
         let rel_mean = sub.iter().map(|r| num(r, "quant_rel_err")).sum::<f64>() / 3.0;
         close(name, "rel err", rel[i], rel_mean);
-        let loss_mean = sub.iter().map(|r| num(r, "mean_logit_item_loss")).sum::<f64>() / 3.0;
+        let loss_mean = sub
+            .iter()
+            .map(|r| num(r, "mean_logit_item_loss"))
+            .sum::<f64>()
+            / 3.0;
         close(name, "loss", loss[i], loss_mean);
         assert!(
             sub.iter().all(|r| num(r, "scored_items") == 2880.0),
@@ -2007,17 +2340,27 @@ fn stage_29_frozen_map_verdicts_replay() {
         diff[4] > 0.0 && diff[4] > 2.0 * se[4],
         "{name}: g29a is the stage rule"
     );
-    assert!(!boolean(&v, "g29a"), "{name}: the recorded power gate fails");
+    assert!(
+        !boolean(&v, "g29a"),
+        "{name}: the recorded power gate fails"
+    );
     assert!(boolean(&v, "g29b_void"), "{name}: g29b is void");
     assert!(boolean(&v, "g29c_void"), "{name}: g29c is void");
     assert!(!boolean(&v, "g29b"), "{name}: a void gate is unscored");
     assert!(!boolean(&v, "g29c"), "{name}: a void gate is unscored");
     // int4 is inside 2 se of fp32 on the frozen map, which is the reading the campaign keeps.
-    assert!(diff[2].abs() < 2.0 * se[2], "{name}: int4 stays inside 2 se");
+    assert!(
+        diff[2].abs() < 2.0 * se[2],
+        "{name}: int4 stays inside 2 se"
+    );
     // Every row is aligned, and the per-family rows agree with the verdict.
     for r in &cells {
         assert!(boolean(r, "aligned"), "{name}: aligned item sets");
-        assert_eq!(num(r, "scored_items"), 2880.0, "{name}: 2880 items per family");
+        assert_eq!(
+            num(r, "scored_items"),
+            2880.0,
+            "{name}: 2880 items per family"
+        );
     }
     for (i, label) in ["fp32", "int8", "int4", "int2", "swap"].iter().enumerate() {
         let sub: Vec<&Value> = cells
@@ -2072,18 +2415,28 @@ fn stage_30_external_label_verdicts_replay() {
         diff[4] > 0.0 && diff[4] > 2.0 * se[4],
         "{name}: g30a is the stage rule"
     );
-    assert!(!boolean(&v, "g30a"), "{name}: the recorded power gate fails");
+    assert!(
+        !boolean(&v, "g30a"),
+        "{name}: the recorded power gate fails"
+    );
     assert!(boolean(&v, "g30b_void"), "{name}: g30b is void");
     assert!(boolean(&v, "g30c_void"), "{name}: g30c is void");
     assert!(!boolean(&v, "g30b"), "{name}: a void gate is unscored");
     assert!(!boolean(&v, "g30c"), "{name}: a void gate is unscored");
     // The quantization damage IS seen on this arm, unlike the split-row plan.
     assert!(diff[3] > 2.0 * se[3], "{name}: int2 is visible at 2 se");
-    assert!(diff[2].abs() < 2.0 * se[2], "{name}: int4 stays inside 2 se");
+    assert!(
+        diff[2].abs() < 2.0 * se[2],
+        "{name}: int4 stays inside 2 se"
+    );
     // Every row is aligned, and the per-family rows agree with the verdict.
     for r in &cells {
         assert!(boolean(r, "aligned"), "{name}: aligned item sets");
-        assert_eq!(num(r, "scored_items"), 360.0, "{name}: 360 items per family");
+        assert_eq!(
+            num(r, "scored_items"),
+            360.0,
+            "{name}: 360 items per family"
+        );
     }
     for (i, label) in ["fp32", "int8", "int4", "int2", "swap"].iter().enumerate() {
         let sub: Vec<&Value> = cells
@@ -2091,7 +2444,11 @@ fn stage_30_external_label_verdicts_replay() {
             .filter(|r| r.get("cell").and_then(Value::as_str) == Some(*label))
             .collect();
         assert_eq!(sub.len(), 3, "{name}: three families for {label}");
-        let loss_mean = sub.iter().map(|r| num(r, "mean_external_loss")).sum::<f64>() / 3.0;
+        let loss_mean = sub
+            .iter()
+            .map(|r| num(r, "mean_external_loss"))
+            .sum::<f64>()
+            / 3.0;
         close(name, "external loss", loss[i], loss_mean);
     }
 }
@@ -2129,7 +2486,11 @@ fn stage_31_served_set_verdicts_replay() {
     let se = read("paired_loss_se");
     assert_eq!(loss.len(), 6, "{name}: six cells");
     assert_eq!(diff[0], 0.0, "{name}: the reference difference is zero");
-    assert_eq!(num(&v, "swapped_items"), 1080.0, "{name}: 1080 paired items");
+    assert_eq!(
+        num(&v, "swapped_items"),
+        1080.0,
+        "{name}: 1080 paired items"
+    );
     // The swap is zero by construction and is not a gate.
     assert!(diff[5].abs() < 1e-12, "{name}: swap diff {}", diff[5]);
     // G31a is the stage rule on the weak cell, and it fails below 2 se.
@@ -2138,7 +2499,10 @@ fn stage_31_served_set_verdicts_replay() {
         diff[4] > 0.0 && diff[4] > 2.0 * se[4],
         "{name}: g31a is the stage rule"
     );
-    assert!(!boolean(&v, "g31a"), "{name}: the recorded power gate fails");
+    assert!(
+        !boolean(&v, "g31a"),
+        "{name}: the recorded power gate fails"
+    );
     assert!(
         diff[4] > 0.0 && diff[4] < 2.0 * se[4],
         "{name}: weak is positive but under 2 se"
@@ -2151,7 +2515,11 @@ fn stage_31_served_set_verdicts_replay() {
     assert!(diff[3] > 2.0 * se[3], "{name}: int2 is visible at 2 se");
     for r in &cells {
         assert!(boolean(r, "aligned"), "{name}: aligned item sets");
-        assert_eq!(num(r, "scored_items"), 360.0, "{name}: 360 items per family");
+        assert_eq!(
+            num(r, "scored_items"),
+            360.0,
+            "{name}: 360 items per family"
+        );
         let is_weak = boolean(r, "weak");
         assert_eq!(
             num(r, "weak_steps") == 10.0,
@@ -2213,18 +2581,28 @@ fn stage_32_anchor_verdicts_replay() {
         "{name}: g32a is the stage rule"
     );
     assert!(boolean(&v, "g32a"), "{name}: the power gate passes");
-    assert!(diff[6] > 40.0 * se[6], "{name}: the anchor is far outside noise");
+    assert!(
+        diff[6] > 40.0 * se[6],
+        "{name}: the anchor is far outside noise"
+    );
     // The ladder and the serving null are scored, because the premise held.
     assert!(boolean(&v, "g32b"), "{name}: the ladder holds");
     assert!(boolean(&v, "g32c"), "{name}: int4 stays under the rule");
     assert!(!boolean(&v, "g32b_void"), "{name}: g32b is scored");
     assert!(!boolean(&v, "g32c_void"), "{name}: g32c is scored");
-    assert!(diff[1] <= diff[2] && diff[2] <= diff[3], "{name}: int8 <= int4 <= int2");
+    assert!(
+        diff[1] <= diff[2] && diff[2] <= diff[3],
+        "{name}: int8 <= int4 <= int2"
+    );
     assert!(diff[4] <= diff[6], "{name}: weak <= random");
     assert!(diff[2] < 2.0 * se[2], "{name}: int4 is inside 2 se");
     for r in &cells {
         assert!(boolean(r, "aligned"), "{name}: aligned item sets");
-        assert_eq!(num(r, "scored_items"), 360.0, "{name}: 360 items per family");
+        assert_eq!(
+            num(r, "scored_items"),
+            360.0,
+            "{name}: 360 items per family"
+        );
         let anchor = boolean(r, "anchor");
         assert_eq!(
             num(r, "anchor_steps") == 0.0,
@@ -2247,8 +2625,7 @@ fn stage_32_anchor_verdicts_replay() {
             cells
                 .iter()
                 .find(|r| {
-                    num(r, "family") == f
-                        && r.get("cell").and_then(Value::as_str) == Some(cell)
+                    num(r, "family") == f && r.get("cell").and_then(Value::as_str) == Some(cell)
                 })
                 .map(|r| num(r, "mean_anchor_loss"))
                 .expect("cell row")
@@ -2269,11 +2646,18 @@ fn stage_33_site_width_is_void() {
     let cells: Vec<&Value> = all.iter().filter(|r| kind(r) == "SITE_ROW").collect();
     let verdicts: Vec<&Value> = all.iter().filter(|r| kind(r) == "SITE_VERDICT").collect();
     assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
-    assert_eq!(cells.len(), 27, "{name}: three widths x three sites x three families");
+    assert_eq!(
+        cells.len(),
+        27,
+        "{name}: three widths x three sites x three families"
+    );
     let v = verdicts[0].clone();
     assert_eq!(num(&v, "stage"), 33.0, "{name}: stage 33");
     assert_eq!(num(&v, "base_steps"), 12.0, "{name}: the Stage 0 base");
-    assert!(boolean(&v, "all_void"), "{name}: the void clause fired at every width");
+    assert!(
+        boolean(&v, "all_void"),
+        "{name}: the void clause fired at every width"
+    );
     for w in [32.0, 64.0, 128.0] {
         let sub: Vec<&&Value> = cells.iter().filter(|r| num(r, "width") == w).collect();
         assert_eq!(sub.len(), 9, "{name}: nine cells at h={w}");
@@ -2328,13 +2712,23 @@ fn stage_34_site_weak_verdicts_replay() {
     let name = "stage34_site_weak.ndjson";
     let all = rows(name);
     let cells: Vec<&Value> = all.iter().filter(|r| kind(r) == "SITE_WEAK_ROW").collect();
-    let verdicts: Vec<&Value> = all.iter().filter(|r| kind(r) == "SITE_WEAK_VERDICT").collect();
+    let verdicts: Vec<&Value> = all
+        .iter()
+        .filter(|r| kind(r) == "SITE_WEAK_VERDICT")
+        .collect();
     assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
-    assert_eq!(cells.len(), 27, "{name}: three widths x three sites x three families");
+    assert_eq!(
+        cells.len(),
+        27,
+        "{name}: three widths x three sites x three families"
+    );
     let v = verdicts[0].clone();
     assert_eq!(num(&v, "stage"), 34.0, "{name}: stage 34");
     assert_eq!(num(&v, "base_steps"), 2.0, "{name}: the weak base");
-    assert!(!boolean(&v, "all_void"), "{name}: at least one width is scored");
+    assert!(
+        !boolean(&v, "all_void"),
+        "{name}: at least one width is scored"
+    );
     let tol = num(&v, "tol");
     let gate = |key: &str, w: f64| -> Value {
         v.get(key)
@@ -2417,9 +2811,22 @@ fn stage_34_site_weak_verdicts_replay() {
         let recorded = pairs.get("pairs").and_then(Value::as_array).expect("pairs");
         for (i, &f) in [101.0, 202.0, 303.0].iter().enumerate() {
             let pair = recorded[i].as_array().expect("pair");
-            close(name, "site1 TV", pair[0].as_f64().expect("f64"), tv("site1", f));
-            close(name, "full TV", pair[1].as_f64().expect("f64"), tv("full", f));
-            assert!(tv("site1", f) >= tv("full", f), "{name}: h={w} family {f} TV");
+            close(
+                name,
+                "site1 TV",
+                pair[0].as_f64().expect("f64"),
+                tv("site1", f),
+            );
+            close(
+                name,
+                "full TV",
+                pair[1].as_f64().expect("f64"),
+                tv("full", f),
+            );
+            assert!(
+                tv("site1", f) >= tv("full", f),
+                "{name}: h={w} family {f} TV"
+            );
         }
         assert_eq!(
             pairs.get("verdict").and_then(Value::as_str),
@@ -2438,7 +2845,11 @@ fn stage_34_site_weak_verdicts_replay() {
                 .to_string()
         })
         .collect();
-    assert_eq!(rb, vec!["FAIL", "FAIL", "PASS"], "{name}: readout-site verdicts");
+    assert_eq!(
+        rb,
+        vec!["FAIL", "FAIL", "PASS"],
+        "{name}: readout-site verdicts"
+    );
 }
 
 #[test]
@@ -2456,14 +2867,24 @@ fn stage_35_site_strong_is_void() {
         .iter()
         .filter(|r| kind(r) == "SITE_STRONG_VERDICT")
         .collect();
-    assert!(all.iter().all(|r| kind(r) != "SITE_STRONG_ROW"), "{name}: no scored cell in a void stage");
+    assert!(
+        all.iter().all(|r| kind(r) != "SITE_STRONG_ROW"),
+        "{name}: no scored cell in a void stage"
+    );
     assert_eq!(base.len(), 2, "{name}: one base row per width");
     assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
     let v = verdicts[0].clone();
     assert_eq!(num(&v, "stage"), 35.0, "{name}: stage 35");
     assert_eq!(num(&v, "base_steps"), 300.0, "{name}: the deployed base");
-    assert_eq!(num(&v, "base_rows"), 240.0, "{name}: the base trains on every fit row");
-    assert!(boolean(&v, "all_void"), "{name}: both declared widths are void");
+    assert_eq!(
+        num(&v, "base_rows"),
+        240.0,
+        "{name}: the base trains on every fit row"
+    );
+    assert!(
+        boolean(&v, "all_void"),
+        "{name}: both declared widths are void"
+    );
     for w in [192.0, 256.0] {
         let row = base
             .iter()
@@ -2505,12 +2926,28 @@ fn stage_36_site_half_base_verdicts_replay() {
         .filter(|r| kind(r) == "SITE_HALF_VERDICT")
         .collect();
     assert_eq!(verdicts.len(), 1, "{name}: one verdict row");
-    assert_eq!(cells.len(), 18, "{name}: two widths x three sites x three families");
+    assert_eq!(
+        cells.len(),
+        18,
+        "{name}: two widths x three sites x three families"
+    );
     let v = verdicts[0].clone();
     assert_eq!(num(&v, "stage"), 36.0, "{name}: stage 36");
-    assert_eq!(num(&v, "base_steps"), 300.0, "{name}: the deployed base budget");
-    assert_eq!(num(&v, "base_rows"), 120.0, "{name}: the base sees a stratified half");
-    assert_eq!(num(&v, "fit_rows"), 240.0, "{name}: the members fit every train row");
+    assert_eq!(
+        num(&v, "base_steps"),
+        300.0,
+        "{name}: the deployed base budget"
+    );
+    assert_eq!(
+        num(&v, "base_rows"),
+        120.0,
+        "{name}: the base sees a stratified half"
+    );
+    assert_eq!(
+        num(&v, "fit_rows"),
+        240.0,
+        "{name}: the members fit every train row"
+    );
     assert!(!boolean(&v, "all_void"), "{name}: both widths are scored");
     let tol = num(&v, "tol");
     let gate = |key: &str, w: f64| -> Value {
@@ -2553,15 +2990,23 @@ fn stage_36_site_half_base_verdicts_replay() {
         let (mb, sb) = mean_se(
             &[101.0, 202.0, 303.0]
                 .iter()
-                .map(|&f| num(cell(w, "readout", f), "ens_nll") - num(cell(w, "full", f), "ens_nll"))
+                .map(|&f| {
+                    num(cell(w, "readout", f), "ens_nll") - num(cell(w, "full", f), "ens_nll")
+                })
                 .collect::<Vec<f64>>(),
         );
         let ga = gate("a", w);
         let gb = gate("b", w);
         close(name, &format!("h={w} site1-full"), num(&ga, "diff"), ma);
         close(name, &format!("h={w} readout-full"), num(&gb, "diff"), mb);
-        assert!((num(&ga, "se") - sa).abs() <= 1e-9, "{name}: h={w} site1 se");
-        assert!((num(&gb, "se") - sb).abs() <= 1e-9, "{name}: h={w} readout se");
+        assert!(
+            (num(&ga, "se") - sa).abs() <= 1e-9,
+            "{name}: h={w} site1 se"
+        );
+        assert!(
+            (num(&gb, "se") - sb).abs() <= 1e-9,
+            "{name}: h={w} readout se"
+        );
         for (g, d) in [(&ga, ma), (&gb, mb)] {
             let want = if d <= tol { "PASS" } else { "FAIL" };
             assert_eq!(
@@ -2607,13 +3052,29 @@ fn stage_36_site_half_base_verdicts_replay() {
 /// width, in ascending width order.
 fn check_half_base_arm(name: &str, stage: f64, widths: &[f64]) -> Vec<(f64, f64, f64)> {
     let (row_kind, base_kind, verdict_kind) = match stage {
-        37.0 => ("SITE_CROSS_ROW", "SITE_CROSS_BASE_ROW", "SITE_CROSS_VERDICT"),
+        37.0 => (
+            "SITE_CROSS_ROW",
+            "SITE_CROSS_BASE_ROW",
+            "SITE_CROSS_VERDICT",
+        ),
         38.0 => ("SITE_WIDE_ROW", "SITE_WIDE_BASE_ROW", "SITE_WIDE_VERDICT"),
         39.0 => ("SITE_LEFT_ROW", "SITE_LEFT_BASE_ROW", "SITE_LEFT_VERDICT"),
-        40.0 => ("SITE_PLATEAU_ROW", "SITE_PLATEAU_BASE_ROW", "SITE_PLATEAU_VERDICT"),
-        41.0 => ("SITE_AGNEWS_ROW", "SITE_AGNEWS_BASE_ROW", "SITE_AGNEWS_VERDICT"),
+        40.0 => (
+            "SITE_PLATEAU_ROW",
+            "SITE_PLATEAU_BASE_ROW",
+            "SITE_PLATEAU_VERDICT",
+        ),
+        41.0 => (
+            "SITE_AGNEWS_ROW",
+            "SITE_AGNEWS_BASE_ROW",
+            "SITE_AGNEWS_VERDICT",
+        ),
         42.0 => ("SITE_LOW_ROW", "SITE_LOW_BASE_ROW", "SITE_LOW_VERDICT"),
-        43.0 => ("SITE_FLOOR_ROW", "SITE_FLOOR_BASE_ROW", "SITE_FLOOR_VERDICT"),
+        43.0 => (
+            "SITE_FLOOR_ROW",
+            "SITE_FLOOR_BASE_ROW",
+            "SITE_FLOOR_VERDICT",
+        ),
         other => panic!("{name}: no arm declared for stage {other}"),
     };
     let all = rows(name);
@@ -2627,9 +3088,21 @@ fn check_half_base_arm(name: &str, stage: f64, widths: &[f64]) -> Vec<(f64, f64,
     );
     let v = verdicts[0].clone();
     assert_eq!(num(&v, "stage"), stage, "{name}: stage number");
-    assert_eq!(num(&v, "base_steps"), 300.0, "{name}: the deployed base budget");
-    assert_eq!(num(&v, "base_rows"), 120.0, "{name}: the base sees a stratified half");
-    assert_eq!(num(&v, "fit_rows"), 240.0, "{name}: the members fit every train row");
+    assert_eq!(
+        num(&v, "base_steps"),
+        300.0,
+        "{name}: the deployed base budget"
+    );
+    assert_eq!(
+        num(&v, "base_rows"),
+        120.0,
+        "{name}: the base sees a stratified half"
+    );
+    assert_eq!(
+        num(&v, "fit_rows"),
+        240.0,
+        "{name}: the members fit every train row"
+    );
     assert!(!boolean(&v, "all_void"), "{name}: every width is scored");
     let tol = num(&v, "tol");
     let cell = |w: f64, site: &str, f: f64| -> &Value {
@@ -2673,15 +3146,23 @@ fn check_half_base_arm(name: &str, stage: f64, widths: &[f64]) -> Vec<(f64, f64,
         let (mb, sb) = mean_se(
             &[101.0, 202.0, 303.0]
                 .iter()
-                .map(|&f| num(cell(w, "readout", f), "ens_nll") - num(cell(w, "full", f), "ens_nll"))
+                .map(|&f| {
+                    num(cell(w, "readout", f), "ens_nll") - num(cell(w, "full", f), "ens_nll")
+                })
                 .collect::<Vec<f64>>(),
         );
         let ga = gate("a", w);
         let gb = gate("b", w);
         close(name, &format!("h={w} site1-full"), num(&ga, "diff"), ma);
         close(name, &format!("h={w} readout-full"), num(&gb, "diff"), mb);
-        assert!((num(&ga, "se") - sa).abs() <= 1e-9, "{name}: h={w} site1 se");
-        assert!((num(&gb, "se") - sb).abs() <= 1e-9, "{name}: h={w} readout se");
+        assert!(
+            (num(&ga, "se") - sa).abs() <= 1e-9,
+            "{name}: h={w} site1 se"
+        );
+        assert!(
+            (num(&gb, "se") - sb).abs() <= 1e-9,
+            "{name}: h={w} readout se"
+        );
         for (g, d) in [(&ga, ma), (&gb, mb)] {
             let want = if d <= tol { "PASS" } else { "FAIL" };
             assert_eq!(
@@ -2733,7 +3214,10 @@ fn stage_37_site_crossing_verdicts_replay() {
     // already negative at 160, so the readout crossing lies below it on this arm.
     let got = check_half_base_arm("stage37_site_crossing.ndjson", 37.0, &[160.0]);
     let (_, ma, mb) = got[0];
-    assert!(mb < 0.0 && ma < 0.0, "stage 37: both differences negative at 160");
+    assert!(
+        mb < 0.0 && ma < 0.0,
+        "stage 37: both differences negative at 160"
+    );
 }
 
 #[test]
@@ -2744,7 +3228,10 @@ fn stage_39_site_cross_left_verdicts_replay() {
     let (_, ma, mb) = got[0];
     let other = check_half_base_arm("stage37_site_crossing.ndjson", 37.0, &[160.0]);
     let (_, ma160, mb160) = other[0];
-    assert!(ma < 0.0 && mb < 0.0, "stage 39: both differences negative at 128");
+    assert!(
+        ma < 0.0 && mb < 0.0,
+        "stage 39: both differences negative at 128"
+    );
     assert!(
         ma > ma160 && mb > mb160,
         "stage 39: both deficits must be smaller in magnitude than at 160"
@@ -2760,7 +3247,10 @@ fn stage_42_site_low_verdicts_replay() {
     let other = check_half_base_arm("stage39_site_cross_left.ndjson", 39.0, &[128.0]);
     let (_, ma128, mb128) = other[0];
     for (w, ma, mb) in &got {
-        assert!(*ma < ma128 && *mb < mb128, "stage 42: h={w} larger than at 128");
+        assert!(
+            *ma < ma128 && *mb < mb128,
+            "stage 42: h={w} larger than at 128"
+        );
     }
 }
 
@@ -2771,10 +3261,7 @@ fn stage_46_site_floor_reseed_verdicts_replay() {
     // 4401 and fails on 3301, so that shape is base-specific like the dip and the turnover.
     let name = "stage46_site_floor_reseed.ndjson";
     let all = rows(name);
-    let cells: Vec<&Value> = all
-        .iter()
-        .filter(|r| kind(r) == "SITE_FLOOR_ROW")
-        .collect();
+    let cells: Vec<&Value> = all.iter().filter(|r| kind(r) == "SITE_FLOOR_ROW").collect();
     let verdicts: Vec<&Value> = all
         .iter()
         .filter(|r| kind(r) == "SITE_FLOOR_VERDICT")
@@ -2786,8 +3273,16 @@ fn stage_46_site_floor_reseed_verdicts_replay() {
         let seed = v["base_seed"].as_u64().expect("verdict seed");
         seeds.push(seed);
         assert_eq!(num(v, "stage"), 46.0, "{name}: stage number");
-        assert_eq!(num(v, "base_steps"), 300.0, "{name}: the deployed base budget");
-        assert_eq!(num(v, "base_rows"), 120.0, "{name}: the base sees a stratified half");
+        assert_eq!(
+            num(v, "base_steps"),
+            300.0,
+            "{name}: the deployed base budget"
+        );
+        assert_eq!(
+            num(v, "base_rows"),
+            120.0,
+            "{name}: the base sees a stratified half"
+        );
         assert!(!boolean(v, "all_void"), "{name}: seed {seed} is scored");
         let mean = |w: f64, site: &str| -> f64 {
             let sub: Vec<&&Value> = cells
@@ -2842,10 +3337,7 @@ fn stage_47_site_upper_reseed_verdicts_replay() {
     // seen on three of the four seeds.
     let name = "stage47_site_upper_reseed.ndjson";
     let all = rows(name);
-    let cells: Vec<&Value> = all
-        .iter()
-        .filter(|r| kind(r) == "SITE_UPPER_ROW")
-        .collect();
+    let cells: Vec<&Value> = all.iter().filter(|r| kind(r) == "SITE_UPPER_ROW").collect();
     let verdicts: Vec<&Value> = all
         .iter()
         .filter(|r| kind(r) == "SITE_UPPER_VERDICT")
@@ -2853,11 +3345,27 @@ fn stage_47_site_upper_reseed_verdicts_replay() {
     assert_eq!(cells.len(), 18, "{name}: nine cells per width");
     assert_eq!(verdicts.len(), 1, "{name}: one verdict");
     let v = verdicts[0].clone();
-    assert_eq!(v["base_seed"].as_u64(), Some(5501), "{name}: the declared seed");
+    assert_eq!(
+        v["base_seed"].as_u64(),
+        Some(5501),
+        "{name}: the declared seed"
+    );
     assert_eq!(num(&v, "stage"), 47.0, "{name}: stage number");
-    assert_eq!(num(&v, "base_steps"), 300.0, "{name}: the deployed base budget");
-    assert_eq!(num(&v, "base_rows"), 120.0, "{name}: the base sees a stratified half");
-    assert_eq!(num(&v, "fit_rows"), 240.0, "{name}: the members fit every train row");
+    assert_eq!(
+        num(&v, "base_steps"),
+        300.0,
+        "{name}: the deployed base budget"
+    );
+    assert_eq!(
+        num(&v, "base_rows"),
+        120.0,
+        "{name}: the base sees a stratified half"
+    );
+    assert_eq!(
+        num(&v, "fit_rows"),
+        240.0,
+        "{name}: the members fit every train row"
+    );
     assert!(!boolean(&v, "all_void"), "{name}: the seed is scored");
     let mean = |w: f64, site: &str| -> f64 {
         let sub: Vec<&&Value> = cells.iter().filter(|r| num(r, "width") == w).collect();
@@ -2930,7 +3438,10 @@ fn stage_48_site_census_verdicts_replay() {
     assert_eq!(num(&v, "arm_cells"), 54.0, "{name}: scored arm cells");
     let tol = num(&v, "tol");
     assert!((tol - 0.02).abs() < TOL, "{name}: G1's tolerance");
-    assert!(v["dropped"].as_array().unwrap().is_empty(), "{name}: nothing dropped");
+    assert!(
+        v["dropped"].as_array().unwrap().is_empty(),
+        "{name}: nothing dropped"
+    );
 
     let positive: Vec<&Value> = cells
         .iter()
@@ -2989,7 +3500,11 @@ fn stage_48_site_census_verdicts_replay() {
         "{name}: one flipping cell"
     );
     let amax = v["adapter_max"].clone();
-    assert_eq!(amax["base_seed"].as_u64(), Some(4401), "{name}: adapter max seed");
+    assert_eq!(
+        amax["base_seed"].as_u64(),
+        Some(4401),
+        "{name}: adapter max seed"
+    );
     assert_eq!(num(&amax, "width"), 96.0, "{name}: adapter max width");
 }
 
@@ -3012,7 +3527,10 @@ fn stage_49_tv_census_verdicts_replay() {
     assert_eq!(num(&v, "logs"), 11.0, "{name}: the declared log list");
     assert_eq!(num(&v, "cells"), 27.0, "{name}: scored cells");
     assert_eq!(num(&v, "rows"), 27.0, "{name}: one row per cell");
-    assert!(v["dropped"].as_array().unwrap().is_empty(), "{name}: nothing dropped");
+    assert!(
+        v["dropped"].as_array().unwrap().is_empty(),
+        "{name}: nothing dropped"
+    );
 
     let mut min_site1 = f64::INFINITY;
     let mut min_full = f64::INFINITY;
@@ -3103,10 +3621,7 @@ fn stage_50_tv_census_off_verdicts_replay() {
     let name = "stage50_tv_census_off.ndjson";
     let all = rows(name);
     let cells: Vec<&Value> = all.iter().filter(|r| kind(r) == "TV_OFF_ROW").collect();
-    let verdicts: Vec<&Value> = all
-        .iter()
-        .filter(|r| kind(r) == "TV_OFF_VERDICT")
-        .collect();
+    let verdicts: Vec<&Value> = all.iter().filter(|r| kind(r) == "TV_OFF_VERDICT").collect();
     assert_eq!(cells.len(), 8, "{name}: eight cell rows");
     assert_eq!(verdicts.len(), 1, "{name}: one verdict");
     let v = verdicts[0].clone();
@@ -3151,21 +3666,39 @@ fn stage_50_tv_census_off_verdicts_replay() {
         assert_eq!(num(r, "site1_above_full_families"), above as f64);
         if boolean(r, "void") {
             void_cells += 1;
-            assert_eq!(num(r, "base_fit_acc"), 1.0, "{name}: void means base acc 1.0");
-            assert_eq!(r["source_stage"].as_u64(), Some(33), "{name}: only Stage 33 is void");
+            assert_eq!(
+                num(r, "base_fit_acc"),
+                1.0,
+                "{name}: void means base acc 1.0"
+            );
+            assert_eq!(
+                r["source_stage"].as_u64(),
+                Some(33),
+                "{name}: only Stage 33 is void"
+            );
         } else {
             scored += 1;
             *scored_by_stage
                 .entry(r["source_stage"].as_u64().expect("source_stage"))
                 .or_insert(0) += 1;
             assert!(num(r, "site1_mean") > 0.0, "{name}: site1 TV > 0 (G50a)");
-            assert_eq!(above, 3, "{name}: site1 TV >= full TV in every family (G50b)");
-            assert!(num(r, "base_fit_acc") < 1.0, "{name}: scored means headroom");
+            assert_eq!(
+                above, 3,
+                "{name}: site1 TV >= full TV in every family (G50b)"
+            );
+            assert!(
+                num(r, "base_fit_acc") < 1.0,
+                "{name}: scored means headroom"
+            );
             min_site1 = min_site1.min(num(r, "site1_mean"));
             min_full = min_full.min(num(r, "full_mean"));
         }
     }
-    assert_eq!((scored, void_cells), (5, 3), "{name}: scored and void counts");
+    assert_eq!(
+        (scored, void_cells),
+        (5, 3),
+        "{name}: scored and void counts"
+    );
     assert_eq!(scored_by_stage.get(&34).copied(), Some(3));
     assert_eq!(scored_by_stage.get(&41).copied(), Some(2));
     short_close(name, "min_site1_mean", num(&v, "min_site1_mean"), min_site1);
@@ -3211,8 +3744,16 @@ fn stage_45_site_turnover_verdicts_replay() {
         let seed = v["base_seed"].as_u64().expect("verdict seed");
         seeds.push(seed);
         assert_eq!(num(v, "stage"), 45.0, "{name}: stage number");
-        assert_eq!(num(v, "base_steps"), 300.0, "{name}: the deployed base budget");
-        assert_eq!(num(v, "base_rows"), 120.0, "{name}: the base sees a stratified half");
+        assert_eq!(
+            num(v, "base_steps"),
+            300.0,
+            "{name}: the deployed base budget"
+        );
+        assert_eq!(
+            num(v, "base_rows"),
+            120.0,
+            "{name}: the base sees a stratified half"
+        );
         assert!(!boolean(v, "all_void"), "{name}: seed {seed} is scored");
         let mean = |w: f64, site: &str| -> f64 {
             let sub: Vec<&&Value> = cells
@@ -3246,7 +3787,10 @@ fn stage_45_site_turnover_verdicts_replay() {
             "{name}: seed {seed} must not show the turnover (512 {r512} vs 384 {r384})"
         );
         // Both stay negative, so the sign is what is stable across seeds.
-        assert!(r384 < 0.0 && r512 < 0.0, "{name}: seed {seed} the cheap site wins");
+        assert!(
+            r384 < 0.0 && r512 < 0.0,
+            "{name}: seed {seed} the cheap site wins"
+        );
     }
     seeds.sort_unstable();
     assert_eq!(seeds, vec![3301, 4401], "{name}: the declared seeds");
@@ -3274,58 +3818,76 @@ fn stage_44_site_reseed_verdicts_replay() {
         let seed = v["base_seed"].as_u64().expect("verdict seed");
         seen_seeds.push(seed);
         assert_eq!(num(v, "stage"), 44.0, "{name}: stage number");
-        assert_eq!(num(v, "base_steps"), 300.0, "{name}: the deployed base budget");
-        assert_eq!(num(v, "base_rows"), 120.0, "{name}: the base sees a stratified half");
-        assert_eq!(num(v, "fit_rows"), 240.0, "{name}: the members fit every train row");
+        assert_eq!(
+            num(v, "base_steps"),
+            300.0,
+            "{name}: the deployed base budget"
+        );
+        assert_eq!(
+            num(v, "base_rows"),
+            120.0,
+            "{name}: the base sees a stratified half"
+        );
+        assert_eq!(
+            num(v, "fit_rows"),
+            240.0,
+            "{name}: the members fit every train row"
+        );
         assert!(!boolean(v, "all_void"), "{name}: seed {seed} is scored");
         let tol = num(v, "tol");
-        let diffs: Vec<(f64, f64, f64)> = [96.0, 128.0, 160.0]
-            .iter()
-            .map(|&w| {
-                let sub: Vec<&&Value> = cells
-                    .iter()
-                    .filter(|r| num(r, "width") == w && r["base_seed"].as_u64() == Some(seed))
-                    .collect();
-                assert_eq!(sub.len(), 9, "{name}: seed {seed} h={w} nine cells");
-                let cell = |site: &str, f: f64| -> &&Value {
-                    sub.iter()
-                        .find(|r| {
-                            r.get("site").and_then(Value::as_str) == Some(site)
-                                && num(r, "family") == f
-                        })
-                        .unwrap_or_else(|| panic!("{name}: seed {seed} h={w} {site} f={f}"))
-                };
-                for r in &sub {
-                    assert!(
-                        num(r, "base_fit_acc") < 1.0,
-                        "{name}: seed {seed} h={w} the base must leave headroom"
+        let diffs: Vec<(f64, f64, f64)> =
+            [96.0, 128.0, 160.0]
+                .iter()
+                .map(|&w| {
+                    let sub: Vec<&&Value> = cells
+                        .iter()
+                        .filter(|r| num(r, "width") == w && r["base_seed"].as_u64() == Some(seed))
+                        .collect();
+                    assert_eq!(sub.len(), 9, "{name}: seed {seed} h={w} nine cells");
+                    let cell = |site: &str, f: f64| -> &&Value {
+                        sub.iter()
+                            .find(|r| {
+                                r.get("site").and_then(Value::as_str) == Some(site)
+                                    && num(r, "family") == f
+                            })
+                            .unwrap_or_else(|| panic!("{name}: seed {seed} h={w} {site} f={f}"))
+                    };
+                    for r in &sub {
+                        assert!(
+                            num(r, "base_fit_acc") < 1.0,
+                            "{name}: seed {seed} h={w} the base must leave headroom"
+                        );
+                        assert_eq!(r["base_seed"].as_u64(), Some(seed), "{name}: seed tag");
+                    }
+                    let a = mean_se(&[101.0, 202.0, 303.0].map(|f| {
+                        num(cell("site1", f), "ens_nll") - num(cell("full", f), "ens_nll")
+                    }));
+                    let b = mean_se(&[101.0, 202.0, 303.0].map(|f| {
+                        num(cell("readout", f), "ens_nll") - num(cell("full", f), "ens_nll")
+                    }));
+                    let gate_b = v
+                        .get("b")
+                        .and_then(Value::as_array)
+                        .expect("gate b")
+                        .iter()
+                        .find(|e| num(e, "width") == w)
+                        .expect("gate b entry")
+                        .clone();
+                    close(
+                        name,
+                        &format!("seed {seed} h={w} readout-full"),
+                        num(&gate_b, "diff"),
+                        b.0,
                     );
-                    assert_eq!(r["base_seed"].as_u64(), Some(seed), "{name}: seed tag");
-                }
-                let a = mean_se(&[101.0, 202.0, 303.0].map(|f| {
-                    num(cell("site1", f), "ens_nll") - num(cell("full", f), "ens_nll")
-                }));
-                let b = mean_se(&[101.0, 202.0, 303.0].map(|f| {
-                    num(cell("readout", f), "ens_nll") - num(cell("full", f), "ens_nll")
-                }));
-                let gate_b = v
-                    .get("b")
-                    .and_then(Value::as_array)
-                    .expect("gate b")
-                    .iter()
-                    .find(|e| num(e, "width") == w)
-                    .expect("gate b entry")
-                    .clone();
-                close(name, &format!("seed {seed} h={w} readout-full"), num(&gate_b, "diff"), b.0);
-                let want = if b.0 <= tol { "PASS" } else { "FAIL" };
-                assert_eq!(
-                    gate_b.get("verdict").and_then(Value::as_str),
-                    Some(want),
-                    "{name}: seed {seed} h={w} verdict follows the tolerance"
-                );
-                (w, a.0, b.0)
-            })
-            .collect();
+                    let want = if b.0 <= tol { "PASS" } else { "FAIL" };
+                    assert_eq!(
+                        gate_b.get("verdict").and_then(Value::as_str),
+                        Some(want),
+                        "{name}: seed {seed} h={w} verdict follows the tolerance"
+                    );
+                    (w, a.0, b.0)
+                })
+                .collect();
         // The measured shape, per seed: the dip sits at 128 on 3301 and not on 4401.
         let at = |w: f64| diffs.iter().find(|d| d.0 == w).unwrap().2;
         let dip = at(128.0) > at(96.0) && at(128.0) > at(160.0);
@@ -3351,8 +3913,14 @@ fn stage_43_site_floor_verdicts_replay() {
     let other = check_half_base_arm("stage42_site_low.ndjson", 42.0, &[64.0, 96.0]);
     let (_, ma64, mb64) = other[0];
     for (w, ma, mb) in &got {
-        assert!(*ma < 0.0 && *mb < 0.0, "stage 43: h={w} no cell turns positive");
-        assert!(*ma > ma64 && *mb > mb64, "stage 43: h={w} smaller than at 64");
+        assert!(
+            *ma < 0.0 && *mb < 0.0,
+            "stage 43: h={w} no cell turns positive"
+        );
+        assert!(
+            *ma > ma64 && *mb > mb64,
+            "stage 43: h={w} smaller than at 64"
+        );
     }
     let (_, ma32, mb32) = got[0];
     let (_, ma48, mb48) = got[1];
@@ -3386,13 +3954,23 @@ fn stage_41_site_agnews_verdicts_replay() {
     // both widths, and the fixture must be the AG News one, not 20NG4.
     let got = check_half_base_arm("stage41_site_agnews.ndjson", 41.0, &[160.0, 256.0]);
     for (w, ma, mb) in &got {
-        assert!(*ma < 0.0 && *mb < 0.0, "stage 41: h={w} both differences negative");
+        assert!(
+            *ma < 0.0 && *mb < 0.0,
+            "stage 41: h={w} both differences negative"
+        );
     }
     // The log names its corpus through the row kind: `SITE_AGNEWS_*` is the AG News arm, and
     // the plan and `AGNEWS_FIXTURE` hold the path. No other stage writes that kind.
     let all = rows("stage41_site_agnews.ndjson");
-    let agnews = all.iter().filter(|r| kind(r).starts_with("SITE_AGNEWS")).count();
-    assert_eq!(agnews, all.len(), "stage 41: every row carries the AG News kind");
+    let agnews = all
+        .iter()
+        .filter(|r| kind(r).starts_with("SITE_AGNEWS"))
+        .count();
+    assert_eq!(
+        agnews,
+        all.len(),
+        "stage 41: every row carries the AG News kind"
+    );
     for r in &all {
         assert_eq!(num(r, "stage"), 41.0, "stage 41: one stage per log");
     }

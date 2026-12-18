@@ -16,7 +16,7 @@
 //! cargo run --offline --release -p pcnl --example r14_heterogeneous
 //! ```
 
-use candle_core::{Tensor};
+use candle_core::Tensor;
 use pcnl::ensemble_diag::{effective_rank, prediction_spread, rmse};
 use pcnl::satisficing::{Hinge, Satisficing, SatisficingConfig};
 use pcnl::text_head::{EmbeddingTable, Split};
@@ -124,8 +124,8 @@ fn latency_us(members: &[Trained], x_row: &[f32], n: usize) -> f64 {
         .iter()
         .map(|m| {
             (
-                Tensor::from_vec(m.theta.clone(), m.theta.len(), &device).expect("theta"),
-                Tensor::from_vec(x_row.to_vec(), 768, &device).expect("embedding"),
+                Tensor::from_vec(m.theta.clone(), m.theta.len(), device).expect("theta"),
+                Tensor::from_vec(x_row.to_vec(), 768, device).expect("embedding"),
                 m.shapes,
             )
         })

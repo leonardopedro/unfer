@@ -107,7 +107,7 @@ impl PairMask {
 pub fn pair_features(x: &[f64], answer: usize, classes: usize) -> Vec<f64> {
     let mut z = Vec::with_capacity(x.len() + classes);
     z.extend_from_slice(x);
-    z.extend(std::iter::repeat(0.0).take(classes));
+    z.extend(std::iter::repeat_n(0.0, classes));
     if answer < classes {
         z[x.len() + answer] = 1.0;
     }
@@ -124,12 +124,7 @@ pub fn safe_logit(p: f64) -> f64 {
 /// Stage 7b arm A: `[x, one_hot(answer), logit(p)]`, where `p` is the
 /// proposer's stated probability for the answer it gave. The proposer's identity
 /// and logits stay absent, and the judge's own answer never appears.
-pub fn pair_features_with_belief(
-    x: &[f64],
-    answer: usize,
-    classes: usize,
-    p: f64,
-) -> Vec<f64> {
+pub fn pair_features_with_belief(x: &[f64], answer: usize, classes: usize, p: f64) -> Vec<f64> {
     let mut z = pair_features(x, answer, classes);
     z.push(safe_logit(p));
     z
@@ -157,7 +152,11 @@ pub fn select_by_correlation(x: &[Vec<f64>], labels: &[usize], k: usize) -> Vec<
     let mut score = vec![0.0f64; dim];
     for d in 0..dim {
         // Standard deviation of the coordinate, so the score is a correlation.
-        let var = x.iter().map(|row| (row[d] - mean[d]) * (row[d] - mean[d])).sum::<f64>() / n;
+        let var = x
+            .iter()
+            .map(|row| (row[d] - mean[d]) * (row[d] - mean[d]))
+            .sum::<f64>()
+            / n;
         let sd = var.sqrt();
         if sd < 1e-12 {
             continue;
@@ -314,10 +313,7 @@ impl Evaluator {
         for (proposer, _, _) in items {
             check_pair(judge, *proposer)?;
         }
-        let flat: Vec<(Vec<f64>, bool)> = items
-            .iter()
-            .map(|(_, z, y)| (z.clone(), *y))
-            .collect();
+        let flat: Vec<(Vec<f64>, bool)> = items.iter().map(|(_, z, y)| (z.clone(), *y)).collect();
         Ok(self.fit_log_score(&flat, steps, lr, seed))
     }
 
@@ -332,8 +328,8 @@ impl Evaluator {
         lr: f64,
         seed: u64,
     ) -> f64 {
-        use rand::SeedableRng;
         use rand::Rng;
+        use rand::SeedableRng;
         if items.is_empty() {
             return f64::NAN;
         }
@@ -1166,7 +1162,11 @@ mod tests {
             .collect();
         let mut p = Preference::new();
         p.fit(&items, 400, 0.05);
-        assert!(p.b > 3.0, "a deterministic choice set must drive b up, got {}", p.b);
+        assert!(
+            p.b > 3.0,
+            "a deterministic choice set must drive b up, got {}",
+            p.b
+        );
     }
 
     #[test]
@@ -1206,7 +1206,11 @@ mod tests {
     #[test]
     fn preference_reports_eight_bytes() {
         assert_eq!(Preference::new().bytes(), 8);
-        assert_eq!(Preference::new().b, 1.0, "untrained is the proposer's own number");
+        assert_eq!(
+            Preference::new().b,
+            1.0,
+            "untrained is the proposer's own number"
+        );
     }
 
     /// xorshift, so the identity tests need no crate.rand seed plumbing.
@@ -1304,14 +1308,25 @@ mod tests {
         real.fit(&items, 400, 0.05);
         fake.fit(&shuffled, 400, 0.05);
         let (r, f) = (real.nll(&items), fake.nll(&items));
-        assert!(r + 1e-3 < f, "the shuffled fit must score worse: {r} vs {f}");
+        assert!(
+            r + 1e-3 < f,
+            "the shuffled fit must score worse: {r} vs {f}"
+        );
     }
 
     #[test]
     fn identity_preference_reports_sixteen_bytes() {
         assert_eq!(IdentityPreference::new().bytes(), 16);
-        assert_eq!(IdentityPreference::new().b, 1.0, "untrained is Stage 9's map");
-        assert_eq!(IdentityPreference::new().c, 0.0, "untrained ignores identity");
+        assert_eq!(
+            IdentityPreference::new().b,
+            1.0,
+            "untrained is Stage 9's map"
+        );
+        assert_eq!(
+            IdentityPreference::new().c,
+            0.0,
+            "untrained ignores identity"
+        );
     }
 
     #[test]

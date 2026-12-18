@@ -129,11 +129,7 @@ fn parse_stmt_list(p: &mut Parser<'_>, nested: bool) -> Result<(CoreIR, BodyStop
             p.skip_ws();
             p.expect_char(';')?;
             p.skip_ws();
-            result = Some(CoreIR::Ite(
-                Box::new(cond),
-                Box::new(yes),
-                Box::new(no),
-            ));
+            result = Some(CoreIR::Ite(Box::new(cond), Box::new(yes), Box::new(no)));
             break;
         }
         if p.keyword("let") {
@@ -394,9 +390,7 @@ fn function_end(src: &str, start: usize) -> Option<usize> {
         let c = bytes[i] as char;
         if c.is_alphanumeric() || c == '_' {
             let from = i;
-            while i < bytes.len()
-                && ((bytes[i] as char).is_alphanumeric() || bytes[i] == b'_')
-            {
+            while i < bytes.len() && ((bytes[i] as char).is_alphanumeric() || bytes[i] == b'_') {
                 i += 1;
             }
             match &src[from..i] {
@@ -1234,19 +1228,24 @@ mod tests {
 
         // The same spelling on Int64 parameters is still the Int64 op, and a
         // `let` annotation carries the family too.
-        let (_, term) = parse_austral_function(
-            "function f(x: Int64, y: Int64): Int64 is return (x * y); end;",
-        )
-        .unwrap();
-        let CoreIR::Lam(_, rest) = &term else { panic!("lambda") };
-        let CoreIR::Lam(_, body) = rest.as_ref() else { panic!("lambda") };
+        let (_, term) =
+            parse_austral_function("function f(x: Int64, y: Int64): Int64 is return (x * y); end;")
+                .unwrap();
+        let CoreIR::Lam(_, rest) = &term else {
+            panic!("lambda")
+        };
+        let CoreIR::Lam(_, body) = rest.as_ref() else {
+            panic!("lambda")
+        };
         assert!(matches!(body.as_ref(), CoreIR::Prim(PrimOp::Mul64, _)));
 
         let (_, term) = parse_austral_function(
             "function f(n: Int64): Float64 is let q: Float64 = 1.5; return (q * 2.0); end;",
         )
         .unwrap();
-        let CoreIR::Lam(_, body) = &term else { panic!("lambda") };
+        let CoreIR::Lam(_, body) = &term else {
+            panic!("lambda")
+        };
         let CoreIR::Let(_, _, ret) = body.as_ref() else {
             panic!("a let binding is a Let, got {body}")
         };

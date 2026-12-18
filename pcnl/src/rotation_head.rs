@@ -44,7 +44,7 @@
 
 use crate::normalize::NormGrad;
 use crate::target::Potential;
-use candle_core::{DType, Device, Tensor, Var};
+use candle_core::{DType, Tensor, Var};
 use rand::{Rng, RngCore, SeedableRng};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -422,7 +422,11 @@ impl RotationHead {
 
     fn angles_tensor(&self, theta: &Tensor, embedding: &[f32]) -> candle_core::Result<Tensor> {
         let mut at = 0usize;
-        let mut h = Tensor::from_vec(embedding.to_vec(), (1, self.dim), crate::device::stage_device())?;
+        let mut h = Tensor::from_vec(
+            embedding.to_vec(),
+            (1, self.dim),
+            crate::device::stage_device(),
+        )?;
         let layers = self.layers();
         for (i, &(fin, fout)) in layers.iter().enumerate() {
             let w = theta.narrow(0, at, fin * fout)?.reshape((fin, fout))?;
@@ -1055,10 +1059,11 @@ fn mh_pcn_centered_step_with<P: Potential, F: Fn(usize) -> f64>(
         let log_norm = (2.0 * std::f64::consts::PI * step[i] * step[i]).ln();
         log_q_forward += -0.5 * (z * z + log_norm);
     }
-    let proposal_theta = match Tensor::from_vec(proposal.clone(), dim, crate::device::stage_device()) {
-        Ok(t) => t,
-        Err(_) => return false,
-    };
+    let proposal_theta =
+        match Tensor::from_vec(proposal.clone(), dim, crate::device::stage_device()) {
+            Ok(t) => t,
+            Err(_) => return false,
+        };
     let proposal_loss = potential.mean_loss(&proposal_theta);
     if !proposal_loss.is_finite() {
         return false;
@@ -1166,10 +1171,11 @@ pub fn mh_mala_step<P: Potential>(
         }
         log_q_forward += -0.5 * (z * z + (2.0 * std::f64::consts::PI * tau * tau).ln());
     }
-    let proposal_theta = match Tensor::from_vec(proposal.clone(), dim, crate::device::stage_device()) {
-        Ok(t) => t,
-        Err(_) => return false,
-    };
+    let proposal_theta =
+        match Tensor::from_vec(proposal.clone(), dim, crate::device::stage_device()) {
+            Ok(t) => t,
+            Err(_) => return false,
+        };
     let proposal_loss = potential.mean_loss(&proposal_theta);
     if !proposal_loss.is_finite() {
         return false;
@@ -2524,7 +2530,12 @@ mod tests {
         let mut store = EvidenceStore::new(2, 2).unwrap();
         store.append("e", vec![vec![1.0, 0.0]], 1).unwrap();
         let potential = store.potential(head).unwrap();
-        let t = Tensor::from_vec(theta, potential.head.flat_size(), crate::device::stage_device()).unwrap();
+        let t = Tensor::from_vec(
+            theta,
+            potential.head.flat_size(),
+            crate::device::stage_device(),
+        )
+        .unwrap();
         assert!(potential.mean_loss(&t).is_infinite());
         assert!(potential.mean_grad(&t).is_none());
     }
@@ -2548,7 +2559,8 @@ mod tests {
             )
             .unwrap();
         let potential = store.potential(head).unwrap();
-        let tensor = Tensor::from_vec(theta.clone(), theta.len(), crate::device::stage_device()).unwrap();
+        let tensor =
+            Tensor::from_vec(theta.clone(), theta.len(), crate::device::stage_device()).unwrap();
         let grad = potential
             .mean_grad(&tensor)
             .unwrap()
@@ -2560,10 +2572,12 @@ mod tests {
             let mut minus = theta.clone();
             plus[i] += h;
             minus[i] -= h;
-            let lp =
-                potential.mean_loss(&Tensor::from_vec(plus, theta.len(), crate::device::stage_device()).unwrap());
-            let lm =
-                potential.mean_loss(&Tensor::from_vec(minus, theta.len(), crate::device::stage_device()).unwrap());
+            let lp = potential.mean_loss(
+                &Tensor::from_vec(plus, theta.len(), crate::device::stage_device()).unwrap(),
+            );
+            let lm = potential.mean_loss(
+                &Tensor::from_vec(minus, theta.len(), crate::device::stage_device()).unwrap(),
+            );
             let fd = (lp - lm) / (2.0 * h as f64);
             assert!(
                 (fd - f64::from(grad[i])).abs() < 3e-3,
@@ -2711,7 +2725,9 @@ mod tests {
         let sigma = 1.0f64;
         let theta = &mut [0.0f32, 0.0f32];
         let phi = &mut (0.5
-            * target.mean_loss(&Tensor::from_vec(theta.to_vec(), 2, crate::device::stage_device()).unwrap())
+            * target.mean_loss(
+                &Tensor::from_vec(theta.to_vec(), 2, crate::device::stage_device()).unwrap(),
+            )
             + 0.5 * theta.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>());
         let mut rng = rand::rngs::StdRng::seed_from_u64(41);
         let mut sums = [0.0f64; 2];
@@ -2852,7 +2868,8 @@ mod tests {
         center: &[f32],
         theta: &[f32],
     ) -> f64 {
-        let t = Tensor::from_vec(theta.to_vec(), theta.len(), crate::device::stage_device()).unwrap();
+        let t =
+            Tensor::from_vec(theta.to_vec(), theta.len(), crate::device::stage_device()).unwrap();
         0.5 * target.mean_loss(&t) + prior_penalty(theta, center, sigma, scales)
     }
 
@@ -3040,7 +3057,8 @@ mod tests {
             vec![events[2].clone(), events[0].clone(), events[1].clone()],
         )
         .unwrap();
-        let a = Tensor::from_vec(theta.clone(), theta.len(), crate::device::stage_device()).unwrap();
+        let a =
+            Tensor::from_vec(theta.clone(), theta.len(), crate::device::stage_device()).unwrap();
         assert!((base.mean_loss(&a) - permuted.mean_loss(&a)).abs() < 1e-12);
 
         // Two non-overlapping partitions have the same total, and the new

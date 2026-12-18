@@ -59,7 +59,7 @@ fn nearest(
     let n_q = query_y.len();
     let mut hits = 0usize;
     let mut cos_sum = 0.0f64;
-    for q in 0..n_q {
+    for (q, &qy) in query_y.iter().enumerate() {
         let mut best = f64::NEG_INFINITY;
         let mut best_i = 0usize;
         for r in 0..n_ref {
@@ -72,15 +72,12 @@ fn nearest(
                 best_i = r;
             }
         }
-        if ref_y[best_i] == query_y[q] {
+        if ref_y[best_i] == qy {
             hits += 1;
         }
         cos_sum += best;
     }
-    (
-        hits as f64 / n_q.max(1) as f64,
-        cos_sum / n_q.max(1) as f64,
-    )
+    (hits as f64 / n_q.max(1) as f64, cos_sum / n_q.max(1) as f64)
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -132,7 +129,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // no fitted parameters does much worse on them. It does not, so the gate fails and the
     // anomaly is withdrawn.
     let g9m = test_acc >= 0.85 && cal_acc <= 0.50;
-    println!("  G9m (test >= 0.85, cal <= 0.50): {}", if g9m { "PASS" } else { "FAIL" });
+    println!(
+        "  G9m (test >= 0.85, cal <= 0.50): {}",
+        if g9m { "PASS" } else { "FAIL" }
+    );
 
     std::fs::create_dir_all("logs/pcnl_hap_gates")?;
     let mut f = File::create("logs/pcnl_hap_gates/id_split_diagnostic.ndjson")?;

@@ -62,7 +62,7 @@ use crate::model::{LayerSlices, Variant, layer};
 use crate::normalize::{NormGrad, normalize_last};
 use crate::target::Potential;
 use candle_core::Var;
-use candle_core::{D, Device, Result, Tensor};
+use candle_core::{D, Result, Tensor};
 
 /// Static shapes of the toy decision transformer. `P` is derived, never stored
 /// twice.
@@ -570,7 +570,8 @@ pub fn init_flat(shapes: &DtShapes, init_std: f64, seed: u64) -> Tensor {
             (z as f64 * init_std) as f32
         })
         .collect();
-    Tensor::from_vec(v, vec![shapes.flat_size()], crate::device::stage_device()).expect("cpu tensor")
+    Tensor::from_vec(v, vec![shapes.flat_size()], crate::device::stage_device())
+        .expect("cpu tensor")
 }
 
 /// The DT likelihood as a [`Potential`], so it can sit under
@@ -848,7 +849,8 @@ mod tests {
         let seed_theta = init_flat(&s, 0.2, 29);
         for variant in [Variant::Standard, Variant::Cosine] {
             let base = seed_theta.flatten_all().unwrap().to_vec1::<f32>().unwrap();
-            let theta = Tensor::from_vec(base.clone(), base.len(), crate::device::stage_device()).unwrap();
+            let theta =
+                Tensor::from_vec(base.clone(), base.len(), crate::device::stage_device()).unwrap();
             let (loss, g) = dt_loss_and_grad(&theta, &s, variant, &b, NormGrad::Exact).unwrap();
             assert!(loss.is_finite());
             let gv = g.to_vec1::<f32>().unwrap();
@@ -858,7 +860,9 @@ mod tests {
                 let mut minus = base.clone();
                 plus[i] += h;
                 minus[i] -= h;
-                let td = |v: Vec<f32>| Tensor::from_vec(v, base.len(), crate::device::stage_device()).unwrap();
+                let td = |v: Vec<f32>| {
+                    Tensor::from_vec(v, base.len(), crate::device::stage_device()).unwrap()
+                };
                 let lp = dt_loss(&td(plus), &s, variant, &b).unwrap();
                 let lm = dt_loss(&td(minus), &s, variant, &b).unwrap();
                 let fd = (lp - lm) / (2.0 * f64::from(h));

@@ -23,8 +23,9 @@ pub fn stage_device() -> &'static Device {
             if std::env::var("AVM_PCNL_DEVICE").ok().as_deref() == Some("gpu") {
                 // Strict acquisition (plan §3b, G-GPU-3): a missing device is
                 // a refusal, never a silent CPU fallback.
-                return Device::new_cuda(0)
-                    .expect("E-GPU-1: AVM_PCNL_DEVICE=gpu but CUDA device 0 could not be acquired");
+                return Device::new_cuda(0).expect(
+                    "E-GPU-1: AVM_PCNL_DEVICE=gpu but CUDA device 0 could not be acquired",
+                );
             }
         }
         Device::Cpu

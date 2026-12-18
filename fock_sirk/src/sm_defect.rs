@@ -2132,11 +2132,7 @@ impl DyadicRat {
     /// Nonnegative `K` such that the reduced denominator divides `2^K`
     /// (matches `ChapterScalarCrtCertificate.IsDyadic K q`).
     pub fn den_pow2(self) -> u32 {
-        if self.exp < 0 {
-            (-self.exp) as u32
-        } else {
-            0
-        }
+        if self.exp < 0 { (-self.exp) as u32 } else { 0 }
     }
 
     pub fn to_json(self) -> Value {
@@ -2159,7 +2155,11 @@ impl DyadicRat {
         } else if self.exp > 0 {
             format!("(({} : ℚ) * (2 : ℚ) ^ {})", self.mantissa, self.exp)
         } else {
-            format!("(({} : ℚ) / (2 : ℚ) ^ {})", self.mantissa, -(self.exp as i32))
+            format!(
+                "(({} : ℚ) / (2 : ℚ) ^ {})",
+                self.mantissa,
+                -(self.exp as i32)
+            )
         }
     }
 
@@ -2248,8 +2248,10 @@ pub fn phi4_dyadic_certificate_json(
     if !duhamel_bound.is_finite() || duhamel_bound < 0.0 {
         return Err(DefectError::NegativeOrNonfinite("duhamel_bound"));
     }
-    let a_re = f64_to_dyadic(amplitude_re).ok_or(DefectError::NegativeOrNonfinite("amplitude_re"))?;
-    let a_im = f64_to_dyadic(amplitude_im).ok_or(DefectError::NegativeOrNonfinite("amplitude_im"))?;
+    let a_re =
+        f64_to_dyadic(amplitude_re).ok_or(DefectError::NegativeOrNonfinite("amplitude_re"))?;
+    let a_im =
+        f64_to_dyadic(amplitude_im).ok_or(DefectError::NegativeOrNonfinite("amplitude_im"))?;
     let margin_d = f64_to_dyadic(neumann_shift_margin)
         .ok_or(DefectError::NegativeOrNonfinite("neumann_shift_margin"))?;
     let bound_d =
@@ -2305,7 +2307,7 @@ mod dyadic_tests {
             -0.0,
             1.0,
             -0.5,
-            3.141592653589793,
+            std::f64::consts::PI,
             f64::MIN_POSITIVE,
             f64::MIN_POSITIVE / 16.0,
             1e-320,

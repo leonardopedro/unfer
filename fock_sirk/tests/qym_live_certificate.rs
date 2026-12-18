@@ -6,9 +6,7 @@
 //! compact wire record to `../target/qym_live_cert_g05n2.json` and asserts the
 //! exact arithmetic seam `0 ≤ eps < mu ≤ dmin − rmax`.
 
-use fock_sirk::qym_certificate::{
-    emit_qym_matrix_bound_json, qym_matrix_bound_cell, weyl_matrix,
-};
+use fock_sirk::qym_certificate::{emit_qym_matrix_bound_json, qym_matrix_bound_cell, weyl_matrix};
 
 fn cell() -> fock_sirk::qym_certificate::QymMatrixBoundCell {
     qym_matrix_bound_cell(0.5, 2, 3).expect("real QYM cell closes the seam")
@@ -26,11 +24,11 @@ fn qym_live_cell_is_hermitian_and_closes_the_exact_seam() {
         }
     }
     assert!(asym < 1e-12, "cell matrix must be Hermitian, defect {asym}");
-    let max_im = mat
-        .iter()
-        .map(|z| z.im.abs())
-        .fold(0.0_f64, f64::max);
-    assert!(max_im < 1e-12, "Weyl-gauge cell must be real, max im {max_im}");
+    let max_im = mat.iter().map(|z| z.im.abs()).fold(0.0_f64, f64::max);
+    assert!(
+        max_im < 1e-12,
+        "Weyl-gauge cell must be real, max im {max_im}"
+    );
 
     let c = cell();
     assert_eq!((c.rows, c.cols, c.split), (6, 6, 3));
