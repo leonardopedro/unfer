@@ -433,6 +433,18 @@ if [ -x ../australVM/scripts/check-why3-extraction-pins ]; then
 else
     echo "  note: ../australVM/scripts/check-why3-extraction-pins is absent; the extraction pins are not checked"
 fi
+# UL7's round trip: the four extracted compiler gates in ../australVM are proved
+# by `why3 prove`, re-extracted with `unfer_ocaml.drv` byte for byte, and checked
+# against the UL5 P6 self-bound row re-verified by `mm0-c` (plus the optional
+# nanoda pure-`rfl` leg).
+if [ -x ../australVM/scripts/check-ul7-roundtrip ]; then
+    if ! python3 ../australVM/scripts/check-ul7-roundtrip; then
+        echo "  error: the UL7 round trip rejected its subject." >&2
+        exit 1
+    fi
+else
+    echo "  note: ../australVM/scripts/check-ul7-roundtrip is absent; the UL7 round trip is not checked"
+fi
 # UL7b.2's MM0 half: the two replays that re-check the emitted nets against the
 # U-SMK Peano theory with `mm0-rs` + `mm0-c` instead of trusting a verdict. The
 # first decides one arithmetic conversion (`n <= 1024 && n + (2 + 3) == n + 5`)
