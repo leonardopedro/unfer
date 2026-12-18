@@ -242,6 +242,22 @@ jobs:
             echo "::error::australvm-bridge rc=$rc | $body"
             exit $rc
           fi
+      # check-synthesis-verify runs `avm-pkg build --plan --for` and executes
+      # the packaged cells; `avm-pkg` is a separate crate in the sibling and
+      # `make bridge` does not build it. Its default features include the cell
+      # loader and the stub table the gate checks.
+      - name: build australVM avm-pkg (UL7b.3 admission loop)
+        run: |
+          rc=0
+          cargo build --release --manifest-path ../australVM/safestos/pkg/Cargo.toml \
+            > /tmp/avm-pkg-build.log 2>&1 || rc=$?
+          tail -40 /tmp/avm-pkg-build.log
+          if [ $rc -ne 0 ]; then
+            body=$(tail -25 /tmp/avm-pkg-build.log \
+              | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n')
+            echo "::error::avm-pkg build rc=$rc | $body"
+            exit $rc
+          fi
       - name: run scripts/check-ultrafinitist-usmk
         run: |
           rc=0
