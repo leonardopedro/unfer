@@ -111,6 +111,30 @@ echo "verify_cdb_modules — strict=$STRICT"
 echo "  engine: $CDB"
 echo "  $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
+# ── 0a. QYM analytic SHA-256 digest lock (YA5) ─────────────────────────────
+# These four files are the QYM analytic record (YA1-YA4).  The digests are
+# locked in docs/VERIFY_MASS_GAP_NORM_RESIDUAL.md and here; an intentional
+# change to the .cdb modules or their JSON fixtures updates both places.
+step "0a. QYM analytic SHA-256 lock"
+while read -r dpath dexpected; do
+    [ -n "$dpath" ] || continue
+    if [ ! -f "$dpath" ]; then
+        no "$dpath is missing (locked digest $dexpected)"
+        continue
+    fi
+    dactual="$(sha256sum "$dpath" | cut -d' ' -f1)"
+    if [ "$dactual" = "$dexpected" ]; then
+        ok "$dpath — sha256 $dactual"
+    else
+        no "$dpath — sha256 drift: expected $dexpected, got $dactual"
+    fi
+done <<'EOF'
+docs/yang_mills_hamiltonian.cdb fddbde176d5b0906d0f1572a3b49b3a2bbf22d6f052808f6e8afb402be004fc6
+docs/qym_magnetic_packet.cdb 493998c1275ca238a6ed3d915690cbb54126e88cbef86b3a6ff35b32a5e0ac15
+docs/fixtures/qym_magnetic_packet.json d66d41bf13008fd0a87d10e4dde7eb6fc1ba29c5d8fc34351e71233e8a82fc42
+docs/fixtures/qym_rank2_amplitude_bound.json 6ddbc923042c4038c46defdf491708b7aeab52912ef50b60d80c7ce8d1c027ee
+EOF
+
 # ── 0. Engine present? ─────────────────────────────────────────────────────
 step "0. cadabra2 engine"
 if ! command -v "$CDB" >/dev/null 2>&1 && [ ! -x "$CDB" ]; then

@@ -262,3 +262,106 @@ collect_terms(bexpanded)
 print("CHECK 4 YMH full inner cubic/quartic expansion (expect 0):", bexpanded)
 if str(bexpanded) != "0":
     raise AssertionError("YMH inner cubic/quartic terms were changed")
+
+# ======================================================================
+# QYM analytic plan YA1: exact h_QYM(g) = h0 + g V3 + g^2 V4 and
+# Mehler-Hermite matrix columns of the two-mode Weyl-gauge cell.
+# SymPy checks appended after the Cadabra derivation; no algebra above changed.
+# ======================================================================
+import sympy as sp
+
+
+def qym_check(name, expr):
+    if isinstance(expr, sp.MatrixBase):
+        zero = all(sp.simplify(entry) == 0 for entry in expr)
+    else:
+        zero = sp.simplify(expr) == 0
+    assert zero, (name, expr)
+    print("CHECK " + name + " (0 = ok): 0")
+
+
+def qym_distinguish(name, correct, mutant, at):
+    diff = sp.simplify((correct - mutant).subs(at))
+    if isinstance(diff, sp.MatrixBase):
+        nonzero = any(sp.simplify(entry) != 0 for entry in diff)
+        shown = str(diff)
+    else:
+        nonzero = sp.N(diff) != 0
+        shown = str(diff)
+    assert nonzero, name
+    print("QYM_CONTROL|" + name + "|" + shown)
+
+
+qym_g = sp.symbols("qym_g", real=True)
+qym_A0, qym_A1, qym_P0, qym_P1 = sp.symbols("qym_A0 qym_A1 qym_P0 qym_P1", real=True)
+qym_Bpoly = qym_A0 - qym_A1 + qym_g*qym_A0*qym_A1/2
+qym_Hpoly = qym_P0**2/2 + qym_P1**2/2 + qym_Bpoly**2/2
+qym_h0poly = qym_P0**2/2 + qym_P1**2/2 + (qym_A0 - qym_A1)**2/2
+qym_V3poly = (qym_A0 - qym_A1)*qym_A0*qym_A1/2
+qym_V4poly = qym_A0**2*qym_A1**2/8
+qym_check("qym-weyl-polynomial-decomposition",
+          sp.expand(qym_Hpoly - (qym_h0poly + qym_g*qym_V3poly + qym_g**2*qym_V4poly)))
+qym_at = {qym_A0: 1, qym_A1: 2, qym_P0: 0, qym_P1: 0, qym_g: 1}
+qym_distinguish("qym-weyl-drop-V3", qym_Hpoly, qym_h0poly + qym_g**2*qym_V4poly, qym_at)
+qym_distinguish("qym-weyl-drop-V4", qym_Hpoly, qym_h0poly + qym_g*qym_V3poly, qym_at)
+
+# Exact Mehler-Hermite matrices on n0 + n1 <= 2 (the finite weyl_expression cell).
+# Build on n0 + n1 <= 6 first so the quartic/cubic terms are the full compression,
+# then restrict to the six-state cell (A = (a + a^dag)/sqrt2, p = i(a^dag - a)/sqrt2).
+def qym_basis(nmax):
+    return [(n0, n1) for n0 in range(nmax + 1) for n1 in range(nmax + 1 - n0)]
+
+
+def qym_ladder(labels, index, mode, create):
+    size = len(labels)
+    out = sp.zeros(size, size)
+    for col, (n0, n1) in enumerate(labels):
+        n = (n0, n1)[mode]
+        if create:
+            raised = [n0, n1]
+            raised[mode] += 1
+            target = tuple(raised)
+            if target in index:
+                out[index[target], col] = sp.sqrt(n + 1)
+        elif n > 0:
+            lowered = [n0, n1]
+            lowered[mode] -= 1
+            target = tuple(lowered)
+            out[index[target], col] = sp.sqrt(n)
+    return out
+
+
+qym_labels6 = qym_basis(6)
+qym_index6 = {label: i for i, label in enumerate(qym_labels6)}
+qym_a0 = qym_ladder(qym_labels6, qym_index6, 0, False)
+qym_a1 = qym_ladder(qym_labels6, qym_index6, 1, False)
+qym_c0 = qym_ladder(qym_labels6, qym_index6, 0, True)
+qym_c1 = qym_ladder(qym_labels6, qym_index6, 1, True)
+qym_s2 = sp.sqrt(2)
+qym_A0m = (qym_c0 + qym_a0)/qym_s2
+qym_A1m = (qym_c1 + qym_a1)/qym_s2
+qym_P0m = sp.I*(qym_c0 - qym_a0)/qym_s2
+qym_P1m = sp.I*(qym_c1 - qym_a1)/qym_s2
+qym_Bm = qym_A0m - qym_A1m + qym_g*qym_A0m*qym_A1m/2
+qym_Hfull = sp.expand((qym_P0m*qym_P0m + qym_P1m*qym_P1m + qym_Bm*qym_Bm)/2)
+qym_small = qym_basis(2)
+qym_sel = [qym_index6[label] for label in qym_small]
+qym_Hs = qym_Hfull[qym_sel, qym_sel].applyfunc(lambda e: sp.simplify(e))
+qym_h0 = qym_Hs.subs(qym_g, 0).applyfunc(lambda e: sp.simplify(e))
+qym_V3 = sp.diff(qym_Hs, qym_g).subs(qym_g, 0).applyfunc(lambda e: sp.simplify(e))
+qym_V4 = (sp.diff(qym_Hs, qym_g, 2).subs(qym_g, 0)/2).applyfunc(lambda e: sp.simplify(e))
+qym_check("qym-weyl-matrix-decomposition",
+          (qym_Hs - (qym_h0 + qym_g*qym_V3 + qym_g**2*qym_V4)).applyfunc(lambda e: sp.simplify(e)))
+qym_check("qym-weyl-h0-hermitian",
+          (qym_h0 - qym_h0.H).applyfunc(lambda e: sp.simplify(e)))
+qym_check("qym-weyl-V3-hermitian",
+          (qym_V3 - qym_V3.H).applyfunc(lambda e: sp.simplify(e)))
+qym_check("qym-weyl-V4-hermitian",
+          (qym_V4 - qym_V4.H).applyfunc(lambda e: sp.simplify(e)))
+qym_H05 = qym_Hs.subs(qym_g, sp.Rational(1, 2)).applyfunc(lambda e: sp.simplify(e))
+qym_check("qym-weyl-g-half-hermitian",
+          (qym_H05 - qym_H05.H).applyfunc(lambda e: sp.simplify(e)))
+qym_seed_col = sp.Matrix([sp.Rational(129, 128), sp.sqrt(2)/16, sp.sqrt(2)/128,
+                         -sp.sqrt(2)/16, -sp.Rational(1, 2), sp.sqrt(2)/128])
+qym_check("qym-weyl-seed-column",
+          (qym_H05[:, 0] - qym_seed_col).applyfunc(lambda e: sp.simplify(e)))

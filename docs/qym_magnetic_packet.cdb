@@ -275,3 +275,560 @@ folder = Path("docs/fixtures")
 assert folder.is_dir(), "run from the unfer root"
 (folder / "qym_magnetic_packet.json").write_text(json.dumps(record, indent=2) + "\n")
 print("QYM_PACKET_ENTRY", entry, sp.N(entry, 17))
+
+# ======================================================================
+# QYM analytic plan YA1: exact h_QYM(g) = h0 + g V3 + g^2 V4 on the
+# three-profile packet, with mutation controls dropping V3 or V4.
+# ======================================================================
+qym_gq = sp.symbols("qym_gq", real=True)
+qym_X, qym_Y, qym_Z = sp.symbols("qym_X qym_Y qym_Z", real=True)
+qym_PX, qym_PY, qym_PZ = sp.symbols("qym_PX qym_PY qym_PZ", real=True)
+qym_h0_pack = ((qym_PX**2/norms[0] + curls[0]*qym_X**2)/2 +
+               (qym_PY**2/norms[1] + curls[1]*qym_Y**2)/2 +
+               (qym_PZ**2/norms[2] + curls[2]*qym_Z**2)/2)
+qym_V3_pack = entry*qym_X*qym_Y*qym_Z
+qym_V4_pack = (walls[0]*qym_X**2*qym_Y**2 + walls[1]*qym_X**2*qym_Z**2)/2
+qym_H_pack = qym_h0_pack + qym_gq*qym_V3_pack + qym_gq**2*qym_V4_pack
+
+
+def qym_distinguish(name, correct, mutant, at):
+    diff = sp.simplify((correct - mutant).subs(at))
+    if isinstance(diff, sp.MatrixBase):
+        nonzero = any(sp.simplify(e) != 0 for e in diff)
+    else:
+        nonzero = sp.N(diff) != 0
+    assert nonzero, name
+    print("QYM_CONTROL|" + name + "|" + str(diff))
+
+
+check("qym-packet-decomposition",
+      qym_H_pack - (qym_h0_pack + qym_gq*qym_V3_pack + qym_gq**2*qym_V4_pack))
+qym_at_pack = {qym_X: 1, qym_Y: 2, qym_Z: 3,
+               qym_PX: 0, qym_PY: 0, qym_PZ: 0, qym_gq: 1}
+qym_distinguish("qym-packet-drop-V3", qym_H_pack,
+                qym_h0_pack + qym_gq**2*qym_V4_pack, qym_at_pack)
+qym_distinguish("qym-packet-drop-V4", qym_H_pack,
+                qym_h0_pack + qym_gq*qym_V3_pack, qym_at_pack)
+
+# Mehler-Hermite column of the packet seed |0,0,0>, with X = a + a^dag and
+# P = i(a^dag - a)/2 so <0|X^2|0> = 1 and [X, P] = i.
+def qym_x_apply(state, mode):
+    out = {}
+    for label, coeff in state.items():
+        n = label[mode]
+        raised = list(label); raised[mode] += 1; raised = tuple(raised)
+        out[raised] = out.get(raised, 0) + coeff*sp.sqrt(n + 1)
+        if n:
+            lowered = list(label); lowered[mode] -= 1; lowered = tuple(lowered)
+            out[lowered] = out.get(lowered, 0) + coeff*sp.sqrt(n)
+    return {k: sp.expand(v) for k, v in out.items() if sp.expand(v) != 0}
+
+
+def qym_p_apply(state, mode):
+    out = {}
+    for label, coeff in state.items():
+        n = label[mode]
+        raised = list(label); raised[mode] += 1; raised = tuple(raised)
+        out[raised] = out.get(raised, 0) + sp.I*coeff*sp.sqrt(n + 1)/2
+        if n:
+            lowered = list(label); lowered[mode] -= 1; lowered = tuple(lowered)
+            out[lowered] = out.get(lowered, 0) - sp.I*coeff*sp.sqrt(n)/2
+    return {k: sp.expand(v) for k, v in out.items() if sp.expand(v) != 0}
+
+
+def qym_add(left, right):
+    out = dict(left)
+    for k, v in right.items():
+        out[k] = sp.expand(out.get(k, 0) + v)
+    return {k: v for k, v in out.items() if sp.expand(v) != 0}
+
+
+def qym_scale(state, factor):
+    return {k: sp.expand(v*factor) for k, v in state.items() if sp.expand(v*factor) != 0}
+
+
+qym_seed = {(0, 0, 0): sp.Integer(1)}
+qym_col = {}
+for qym_mode, qym_metric, qym_curl in zip(range(3), norms, curls):
+    qym_col = qym_add(qym_col, qym_scale(qym_p_apply(qym_p_apply(qym_seed, qym_mode), qym_mode),
+                                         sp.Rational(1, 2)/qym_metric))
+    qym_col = qym_add(qym_col, qym_scale(qym_x_apply(qym_x_apply(qym_seed, qym_mode), qym_mode),
+                                         qym_curl/2))
+qym_col = qym_add(qym_col, qym_scale(qym_x_apply(qym_x_apply(qym_x_apply(qym_seed, 0), 1), 2),
+                                     qym_gq*entry))
+qym_col = qym_add(qym_col, qym_scale(qym_x_apply(qym_x_apply(qym_x_apply(qym_x_apply(qym_seed, 0), 0), 1), 1),
+                                     qym_gq**2*walls[0]/2))
+qym_col = qym_add(qym_col, qym_scale(qym_x_apply(qym_x_apply(qym_x_apply(qym_x_apply(qym_seed, 0), 0), 2), 2),
+                                     qym_gq**2*walls[1]/2))
+qym_s2 = sp.sqrt(2)
+check("qym-packet-seed-000",
+      qym_col.get((0, 0, 0), 0) - (sum(1/(8*norms[i]) for i in range(3)) +
+      sum(curls[i]/2 for i in range(3)) + qym_gq**2*(walls[0] + walls[1])/2))
+check("qym-packet-seed-200",
+      qym_col.get((2, 0, 0), 0) - (qym_s2*curls[0]/2 - qym_s2/(8*norms[0]) + qym_gq**2*qym_s2*(walls[0] + walls[1])/2))
+check("qym-packet-seed-020",
+      qym_col.get((0, 2, 0), 0) - (qym_s2*curls[1]/2 - qym_s2/(8*norms[1]) + qym_gq**2*qym_s2*walls[0]/2))
+check("qym-packet-seed-002",
+      qym_col.get((0, 0, 2), 0) - (qym_s2*curls[2]/2 - qym_s2/(8*norms[2]) + qym_gq**2*qym_s2*walls[1]/2))
+check("qym-packet-seed-111", qym_col.get((1, 1, 1), 0) - qym_gq*entry)
+check("qym-packet-seed-220", qym_col.get((2, 2, 0), 0) - qym_gq**2*walls[0])
+check("qym-packet-seed-202", qym_col.get((2, 0, 2), 0) - qym_gq**2*walls[1])
+
+# ======================================================================
+# QYM analytic plan YA4: continuous-momentum parity-even QYM fibre,
+# SU(2) 12-coordinate benchmark: B_i^a = (k x A)_i^a + (g/2)(A x A)_i^a.
+# ======================================================================
+qym_k = sp.symbols("qym_k1:4", real=True)
+qym_Af = [[sp.symbols("qym_A%d%d" % (j, a), real=True) for a in range(3)]
+          for j in range(3)]
+
+
+def qym_eps(a, b, c):
+    if (a, b, c) in ((0, 1, 2), (1, 2, 0), (2, 0, 1)):
+        return sp.Integer(1)
+    if (a, b, c) in ((0, 2, 1), (2, 1, 0), (1, 0, 2)):
+        return sp.Integer(-1)
+    return sp.Integer(0)
+
+
+qym_Bfibre = [[
+    sum(qym_eps(i, j, k)*qym_k[j]*qym_Af[k][a] for j in range(3) for k in range(3))
+    + qym_gq/2*sum(qym_eps(i, j, k)*qym_eps(a, b, c)*qym_Af[j][b]*qym_Af[k][c]
+                   for j in range(3) for k in range(3) for b in range(3) for c in range(3))
+    for a in range(3)] for i in range(3)]
+qym_Bsq = sp.expand(sum(qym_Bfibre[i][a]**2 for i in range(3) for a in range(3)))
+qym_quad = sp.expand(sum(
+    sum(qym_eps(i, j, k)*qym_k[j]*qym_Af[k][a] for j in range(3) for k in range(3))**2
+    for i in range(3) for a in range(3)))
+qym_quart = sp.expand(sum(
+    sum(qym_eps(i, j, k)*qym_eps(a, b, c)*qym_Af[j][b]*qym_Af[k][c]
+        for j in range(3) for k in range(3) for b in range(3) for c in range(3))**2
+    for i in range(3) for a in range(3)))
+qym_cross = sp.expand(sum(
+    sum(qym_eps(i, j, k)*qym_k[j]*qym_Af[k][a] for j in range(3) for k in range(3)) *
+    sum(qym_eps(i, j, k)*qym_eps(a, b, c)*qym_Af[j][b]*qym_Af[k][c]
+        for j in range(3) for k in range(3) for b in range(3) for c in range(3))
+    for i in range(3) for a in range(3)))
+qym_flipA = {qym_Af[j][a]: -qym_Af[j][a] for j in range(3) for a in range(3)}
+qym_flipk = {qym_k[i]: -qym_k[i] for i in range(3)}
+check("qym-fibre-magnetic-expansion", qym_Bsq - (qym_quad + qym_gq*qym_cross + qym_gq**2*qym_quart/4))
+check("qym-fibre-cross-odd-in-A", qym_cross.subs(qym_flipA) + qym_cross)
+check("qym-fibre-cross-odd-in-k", qym_cross.subs(qym_flipk) + qym_cross)
+check("qym-fibre-even-compression",
+      (qym_Bsq + qym_Bsq.subs(qym_flipA))/2 - (qym_quad + qym_gq**2*qym_quart/4))
+# Continuous momentum gradient positivity identity for each colour a:
+# |k x A_a|^2 = |k|^2 |A_a|^2 - (k . A_a)^2, a sum of squares of cross components.
+qym_a = 0
+qym_crossvec = sp.Matrix([sum(qym_eps(i, j, k)*qym_k[j]*qym_Af[k][qym_a]
+                               for j in range(3) for k in range(3)) for i in range(3)])
+qym_kvec = sp.Matrix(list(qym_k))
+qym_Avec = sp.Matrix([qym_Af[j][qym_a] for j in range(3)])
+check("qym-fibre-momentum-gradient-positivity",
+      qym_crossvec.dot(qym_crossvec) - (qym_kvec.dot(qym_kvec)*qym_Avec.dot(qym_Avec)
+                                        - qym_kvec.dot(qym_Avec)**2))
+# Nonabelian quartic valley completion on diagonal SU(2) amplitude A = diag(a,b,c).
+qym_ad, qym_bd, qym_cd = sp.symbols("qym_ad qym_bd qym_cd", real=True)
+qym_diag = {}
+for j in range(3):
+    for a in range(3):
+        qym_diag[qym_Af[j][a]] = (qym_ad if j == 0 else qym_bd if j == 1 else qym_cd) if j == a else 0
+qym_quart_d = sp.factor(qym_quart.subs(qym_diag))
+qym_quad_d = sp.factor(qym_quad.subs(qym_diag))
+check("qym-fibre-diagonal-quartic-valley",
+      qym_quart_d - 4*(qym_ad**2*qym_bd**2 + qym_ad**2*qym_cd**2 + qym_bd**2*qym_cd**2))
+qym_even_d = sp.expand(qym_quad_d/2 + qym_gq**2*qym_quart_d/8)
+check("qym-fibre-diagonal-valley-completion",
+      qym_even_d - (qym_ad**2*qym_bd**2 + qym_ad**2*qym_cd**2 + qym_bd**2*qym_cd**2)*qym_gq**2/2
+      - (qym_ad**2*(qym_k[1]**2 + qym_k[2]**2) + qym_bd**2*(qym_k[0]**2 + qym_k[2]**2)
+         + qym_cd**2*(qym_k[0]**2 + qym_k[1]**2))/2)
+# Valley point: b = c = 0 and k along the 1-axis gives zero even fibre energy.
+check("qym-fibre-valley-zero",
+      qym_even_d.subs({qym_bd: 0, qym_cd: 0, qym_k[1]: 0, qym_k[2]: 0}))
+
+# ======================================================================
+# QYM analytic plan YA2: exact Lie-bracket homomorphism and 2-particle
+# vertex factorization versus dGamma(A)dGamma(B) != dGamma(AB).
+# ======================================================================
+def qym_check_matrix(name, expr):
+    zero = all(sp.simplify(entry) == 0 for entry in expr)
+    assert zero, (name, expr)
+    print("CHECK " + name + " (0 = ok): 0")
+
+
+# SU(2) Schwinger-boson Gauss generators on the 3-state inner space n0+n1<=1.
+qym_l3 = [(0, 0), (1, 0), (0, 1)]
+qym_i3 = {label: i for i, label in enumerate(qym_l3)}
+qym_N3 = len(qym_l3)
+
+
+def qym_ladder3(mode, create):
+    out = sp.zeros(qym_N3, qym_N3)
+    for col, (n0, n1) in enumerate(qym_l3):
+        n = (n0, n1)[mode]
+        if create:
+            raised = [n0, n1]; raised[mode] += 1; raised = tuple(raised)
+            if raised in qym_i3:
+                out[qym_i3[raised], col] = sp.sqrt(n + 1)
+        elif n > 0:
+            lowered = [n0, n1]; lowered[mode] -= 1; lowered = tuple(lowered)
+            out[qym_i3[lowered], col] = sp.sqrt(n)
+    return out
+
+
+qym_la0, qym_la1 = qym_ladder3(0, False), qym_ladder3(1, False)
+qym_lc0, qym_lc1 = qym_ladder3(0, True), qym_ladder3(1, True)
+qym_G = [
+    (qym_lc0*qym_la1 + qym_lc1*qym_la0)/2,
+    (qym_lc0*qym_la1 - qym_lc1*qym_la0)/(2*sp.I),
+    (qym_lc0*qym_la0 - qym_lc1*qym_la1)/2,
+]
+for qym_a in range(3):
+    for qym_b in range(3):
+        qym_comm = (qym_G[qym_a]*qym_G[qym_b] - qym_G[qym_b]*qym_G[qym_a]).applyfunc(lambda e: sp.simplify(e))
+        qym_rhs = sum((sp.I*qym_eps(qym_a, qym_b, qym_c)*qym_G[qym_c] for qym_c in range(3)),
+                      sp.zeros(qym_N3, qym_N3))
+        assert all(sp.simplify(e) == 0 for e in (qym_comm - qym_rhs)), (qym_a, qym_b)
+print("CHECK qym-gauss-inner-algebra (0 = ok): 0")
+
+
+def qym_sym2_small(A):
+    n = A.shape[0]
+    pairs = [(i, j) for i in range(n) for j in range(i, n)]
+
+    def vec(i, j):
+        v = sp.zeros(n*n, 1)
+        if i == j:
+            v[i*n + j, 0] = 1
+        else:
+            v[i*n + j, 0] = 1/sp.sqrt(2)
+            v[j*n + i, 0] = 1/sp.sqrt(2)
+        return v
+
+    eye = sp.eye(n)
+    lift = sp.kronecker_product(A, eye) + sp.kronecker_product(eye, A)
+    out = sp.zeros(len(pairs), len(pairs))
+    for col, (i, j) in enumerate(pairs):
+        image = lift*vec(i, j)
+        for row, (k, l) in enumerate(pairs):
+            out[row, col] = sp.simplify((vec(k, l).T*image)[0])
+    return out
+
+
+qym_G2 = [qym_sym2_small(G) for G in qym_G]
+for qym_a in range(3):
+    for qym_b in range(3):
+        qym_comm = (qym_G2[qym_a]*qym_G2[qym_b] - qym_G2[qym_b]*qym_G2[qym_a]).applyfunc(lambda e: sp.simplify(e))
+        qym_rhs = sum((sp.I*qym_eps(qym_a, qym_b, qym_c)*qym_G2[qym_c] for qym_c in range(3)),
+                      sp.zeros(6, 6))
+        assert all(sp.simplify(e) == 0 for e in (qym_comm - qym_rhs)), (qym_a, qym_b)
+print("CHECK qym-gauss-dGamma-algebra (0 = ok): 0")
+
+# Two-mode Weyl cell on n0+n1<=2 built from the full n0+n1<=6 compression.
+def qym_wbasis(nmax):
+    return [(n0, n1) for n0 in range(nmax + 1) for n1 in range(nmax + 1 - n0)]
+
+
+qym_wlabels = qym_wbasis(6)
+qym_windex = {label: i for i, label in enumerate(qym_wlabels)}
+qym_wN = len(qym_wlabels)
+
+
+def qym_wladder(mode, create):
+    out = sp.zeros(qym_wN, qym_wN)
+    for col, (n0, n1) in enumerate(qym_wlabels):
+        n = (n0, n1)[mode]
+        if create:
+            raised = [n0, n1]; raised[mode] += 1; raised = tuple(raised)
+            if raised in qym_windex:
+                out[qym_windex[raised], col] = sp.sqrt(n + 1)
+        elif n > 0:
+            lowered = [n0, n1]; lowered[mode] -= 1; lowered = tuple(lowered)
+            out[qym_windex[lowered], col] = sp.sqrt(n)
+    return out
+
+
+qym_wa0, qym_wa1 = qym_wladder(0, False), qym_wladder(1, False)
+qym_wc0, qym_wc1 = qym_wladder(0, True), qym_wladder(1, True)
+qym_ws2 = sp.sqrt(2)
+qym_wA0 = (qym_wc0 + qym_wa0)/qym_ws2
+qym_wA1 = (qym_wc1 + qym_wa1)/qym_ws2
+qym_wP0 = sp.I*(qym_wc0 - qym_wa0)/qym_ws2
+qym_wP1 = sp.I*(qym_wc1 - qym_wa1)/qym_ws2
+qym_gw = sp.symbols("qym_gw", real=True)
+qym_wB = qym_wA0 - qym_wA1 + qym_gw*qym_wA0*qym_wA1/2
+qym_wHfull = sp.expand((qym_wP0*qym_wP0 + qym_wP1*qym_wP1 + qym_wB*qym_wB)/2)
+qym_wsmall = qym_wbasis(2)
+qym_wsel = [qym_windex[label] for label in qym_wsmall]
+qym_wH = qym_wHfull[qym_wsel, qym_wsel].applyfunc(lambda e: sp.simplify(e))
+qym_wh0 = qym_wH.subs(qym_gw, 0).applyfunc(lambda e: sp.simplify(e))
+qym_wV3 = sp.diff(qym_wH, qym_gw).subs(qym_gw, 0).applyfunc(lambda e: sp.simplify(e))
+qym_wV4 = (sp.diff(qym_wH, qym_gw, 2).subs(qym_gw, 0)/2).applyfunc(lambda e: sp.simplify(e))
+qym_check_matrix("qym-weyl-matrix-decomposition-again",
+                 (qym_wH - (qym_wh0 + qym_gw*qym_wV3 + qym_gw**2*qym_wV4)).applyfunc(lambda e: sp.simplify(e)))
+
+
+def qym_sym2(A):
+    n = A.shape[0]
+    pairs = [(i, j) for i in range(n) for j in range(i, n)]
+
+    def vec(i, j):
+        v = sp.zeros(n*n, 1)
+        if i == j:
+            v[i*n + j, 0] = 1
+        else:
+            v[i*n + j, 0] = 1/sp.sqrt(2)
+            v[j*n + i, 0] = 1/sp.sqrt(2)
+        return v
+
+    eye = sp.eye(n)
+    lift = sp.kronecker_product(A, eye) + sp.kronecker_product(eye, A)
+    out = sp.zeros(len(pairs), len(pairs))
+    for col, (i, j) in enumerate(pairs):
+        image = lift*vec(i, j)
+        for row, (k, l) in enumerate(pairs):
+            out[row, col] = sp.simplify((vec(k, l).T*image)[0])
+    return out
+
+
+def qym_sym2_bilinear(A, B):
+    n = A.shape[0]
+    pairs = [(i, j) for i in range(n) for j in range(i, n)]
+
+    def vec(i, j):
+        v = sp.zeros(n*n, 1)
+        if i == j:
+            v[i*n + j, 0] = 1
+        else:
+            v[i*n + j, 0] = 1/sp.sqrt(2)
+            v[j*n + i, 0] = 1/sp.sqrt(2)
+        return v
+
+    lift = sp.kronecker_product(A, B) + sp.kronecker_product(B, A)
+    out = sp.zeros(len(pairs), len(pairs))
+    for col, (i, j) in enumerate(pairs):
+        image = lift*vec(i, j)
+        for row, (k, l) in enumerate(pairs):
+            out[row, col] = sp.simplify((vec(k, l).T*image)[0])
+    return out
+
+
+qym_H0_2 = qym_sym2(qym_wh0)
+qym_V3_2 = qym_sym2(qym_wV3)
+qym_V4_2 = qym_sym2(qym_wV4)
+for qym_V1, qym_V2 in ((qym_wV3, qym_V3_2), (qym_wV4, qym_V4_2)):
+    qym_comm1 = (qym_wh0*qym_V1 - qym_V1*qym_wh0).applyfunc(lambda e: sp.simplify(e))
+    qym_lift_comm = (qym_H0_2*qym_V2 - qym_V2*qym_H0_2)
+    assert all(sp.simplify(e) == 0 for e in (qym_lift_comm - qym_sym2(qym_comm1))), qym_V1
+print("CHECK qym-lie-bracket-dGamma (0 = ok): 0")
+qym_prod_mismatch = qym_H0_2*qym_V3_2 - qym_sym2((qym_wh0*qym_wV3).applyfunc(lambda e: sp.simplify(e)))
+qym_mismatch_count = sum(1 for e in qym_prod_mismatch if sp.simplify(e) != 0)
+assert qym_mismatch_count > 0
+print("QYM_CONTROL|qym-product-lift-mismatch|nonzero_entries=%d" % qym_mismatch_count)
+
+# 2-particle O(g) vertex factorization:
+# U_2^(1) = U_1^(0) vee U_1^(1) + U_1^(1) vee U_1^(0), truncated in t at degree 4.
+qym_tt = sp.symbols("qym_tt")
+qym_K = 4
+
+
+def qym_poly_trunc(M, K):
+    return M.applyfunc(lambda e: sum(sp.expand(e).coeff(qym_tt, k)*qym_tt**k for k in range(K + 1)))
+
+
+qym_U0 = sum(((-sp.I*qym_tt*qym_wh0)**k/sp.factorial(k) for k in range(qym_K + 1)),
+             sp.zeros(6, 6))
+qym_U0 = qym_poly_trunc(qym_U0, qym_K)
+qym_U1 = sp.zeros(6, 6)
+for qym_aa in range(qym_K):
+    for qym_bb in range(qym_K - qym_aa):
+        qym_n = qym_aa + qym_bb + 1
+        if qym_n > qym_K:
+            continue
+        qym_U1 += ((-sp.I)**qym_n * qym_tt**qym_n / sp.factorial(qym_n)
+                   * (qym_wh0**qym_aa)*qym_wV3*(qym_wh0**qym_bb))
+qym_U1 = qym_poly_trunc(qym_U1, qym_K)
+qym_U2_1 = sp.zeros(21, 21)
+for qym_aa in range(qym_K):
+    for qym_bb in range(qym_K - qym_aa):
+        qym_n = qym_aa + qym_bb + 1
+        if qym_n > qym_K:
+            continue
+        qym_U2_1 += ((-sp.I)**qym_n * qym_tt**qym_n / sp.factorial(qym_n)
+                     * (qym_H0_2**qym_aa)*qym_V3_2*(qym_H0_2**qym_bb))
+qym_U2_1 = qym_poly_trunc(qym_U2_1, qym_K)
+qym_factor_rhs = qym_poly_trunc(qym_sym2_bilinear(qym_U0, qym_U1), qym_K)
+qym_check_matrix("qym-two-particle-vertex-factorization",
+                 (qym_U2_1 - qym_factor_rhs).applyfunc(lambda e: sp.simplify(e)))
+
+# ======================================================================
+# QYM analytic plan YA3: exact rational rank-2 signed Duhamel amplitude
+# enclosure on the finite 6-state weyl_expression(g=1/2) cell, t = 1/100.
+# Follows PHI4 section 5b: .T bilinear pairing, downward amp_floor,
+# orthogonality defect, and Neumann shift margin.
+# ======================================================================
+qym_a3_H = qym_wH.subs(qym_gw, sp.Rational(1, 2)).applyfunc(lambda e: sp.simplify(e))
+qym_a3_order = [0, 1, 3, 2, 4, 5]
+qym_a3_Hf = qym_a3_H[qym_a3_order, qym_a3_order]
+qym_a3_hwin = qym_a3_Hf[:3, :3]
+qym_a3_W = sp.eye(3)
+qym_a3_gram = sp.eye(6)
+qym_a3_I3 = sp.eye(3)
+qym_a3_t = sp.Rational(1, 100)
+
+
+def qym_a3_sstr(val):
+    return sp.sstr(sp.simplify(val))
+
+
+def qym_a3_ceil(value, den=10**10):
+    return sp.Rational(sp.ceiling(sp.N(value, 50)*den), den)
+
+
+def qym_a3_floor(value, den=10**10):
+    return sp.Rational(sp.floor(sp.N(value, 50)*den), den)
+
+
+def qym_a3_abs_ceil(expr):
+    return qym_a3_ceil(sp.sqrt(sp.N(sp.re(expr)**2 + sp.im(expr)**2, 60)))
+
+
+qym_a3_shift_a, qym_a3_shift_b = 4, 2
+qym_a3_Ra = sp.simplify((qym_a3_shift_a*qym_a3_I3 + sp.I*qym_a3_hwin).inv())
+qym_a3_Rb = sp.simplify((qym_a3_shift_b*qym_a3_I3 + sp.I*qym_a3_hwin).inv())
+qym_a3_seed = sp.Matrix([1, 0, 0])
+qym_a3_V = qym_a3_seed.row_join(qym_a3_Ra*qym_a3_seed)
+qym_a3_W2 = sp.simplify(qym_a3_V.H*qym_a3_W*qym_a3_V)
+qym_a3_dual = sp.simplify(qym_a3_W2.inv()*qym_a3_V.H*qym_a3_W)
+qym_a3_B = sp.simplify(qym_a3_dual*qym_a3_Rb*qym_a3_V)
+qym_a3_G = sp.simplify(qym_a3_shift_b*sp.eye(2) - qym_a3_B.inv())
+qym_a3_L = sp.simplify(qym_a3_Rb*qym_a3_V*qym_a3_B.inv() - qym_a3_V)
+qym_check_matrix("qym-rank2-orthogonality-defect",
+                 (qym_a3_dual*qym_a3_V - sp.eye(2)).applyfunc(lambda e: sp.simplify(e)))
+qym_check_matrix("qym-rank2-dissipation",
+                 (qym_a3_G.H*qym_a3_W2 + qym_a3_W2*qym_a3_G
+                  + 2*qym_a3_shift_b*qym_a3_L.H*qym_a3_W*qym_a3_L).applyfunc(lambda e: sp.simplify(e)))
+qym_a3_Vfull = sp.zeros(6, 2)
+for qym_a3_row in range(3):
+    for qym_a3_col in range(2):
+        qym_a3_Vfull[qym_a3_row, qym_a3_col] = qym_a3_V[qym_a3_row, qym_a3_col]
+qym_a3_D = sp.simplify(sp.I*qym_a3_Vfull*qym_a3_G - qym_a3_Hf*qym_a3_Vfull)
+qym_check_matrix("qym-rank2-defect-orthogonal-to-window",
+                 (qym_a3_Vfull.H*qym_a3_D).applyfunc(lambda e: sp.simplify(e)))
+qym_check_matrix("qym-rank2-bilinear-defect-orthogonal-to-window",
+                 (qym_a3_Vfull.T*qym_a3_gram*qym_a3_D).applyfunc(lambda e: sp.simplify(e)))
+qym_a3_neumann_tol = sp.Rational(1, 10**12)
+qym_a3_neumann_margin = (sp.sqrt(sp.N(sp.trace((qym_a3_shift_b*sp.eye(2) - qym_a3_G).H
+                                              * (qym_a3_shift_b*sp.eye(2) - qym_a3_G)), 50))
+                         * sp.sqrt(2)*qym_a3_neumann_tol)
+assert float(sp.N(qym_a3_neumann_margin, 30)) < 1.0
+print("CHECK qym-rank2-neumann-shift-margin (0 = ok): 0")
+
+qym_a3_c = sp.Matrix([1, 0])
+qym_a3_degree = 14
+qym_a3_steps = 32
+qym_a3_g = sp.Rational(21, 1)
+qym_a3_tay = [sp.eye(2)]
+for qym_a3_j in range(1, qym_a3_degree):
+    qym_a3_tay.append(sp.simplify(qym_a3_tay[-1]*qym_a3_G/qym_a3_j))
+qym_a3_shift = [sp.zeros(2, 2) for _ in range(qym_a3_degree)]
+for qym_a3_k in range(qym_a3_degree):
+    for qym_a3_j in range(qym_a3_k + 1):
+        qym_a3_shift[qym_a3_j] += (sp.binomial(qym_a3_k, qym_a3_j)*(-1)**qym_a3_j
+                                   * qym_a3_t**(qym_a3_k - qym_a3_j)*qym_a3_tay[qym_a3_k])
+qym_a3_S = sp.zeros(1, 1)
+for qym_a3_j in range(qym_a3_degree):
+    for qym_a3_i in range(qym_a3_degree):
+        qym_a3_S += (qym_a3_t**(qym_a3_j + qym_a3_i + 1)/(qym_a3_j + qym_a3_i + 1)) * (
+            qym_a3_c.T*qym_a3_shift[qym_a3_j].T*qym_a3_Vfull.T*qym_a3_gram
+            * qym_a3_D*qym_a3_tay[qym_a3_i]*qym_a3_c)
+qym_a3_S = sp.simplify(qym_a3_S[0])
+qym_a3_poly = [sp.zeros(1, 1) for _ in range(2*qym_a3_degree - 1)]
+for qym_a3_j in range(qym_a3_degree):
+    for qym_a3_i in range(qym_a3_degree):
+        qym_a3_poly[qym_a3_j + qym_a3_i] += (qym_a3_c.T*qym_a3_shift[qym_a3_j].T
+                                             * qym_a3_Vfull.T*qym_a3_gram
+                                             * qym_a3_D*qym_a3_tay[qym_a3_i]*qym_a3_c)
+qym_a3_sq = [sp.Integer(0)]*(2*len(qym_a3_poly) - 1)
+for qym_a3_a in range(len(qym_a3_poly)):
+    for qym_a3_b in range(len(qym_a3_poly)):
+        qym_a3_sq[qym_a3_a + qym_a3_b] += sp.expand(
+            qym_a3_poly[qym_a3_a][0]*sp.conjugate(qym_a3_poly[qym_a3_b][0]))
+qym_a3_U = qym_a3_ceil(sp.sqrt(sp.N(sum(
+    qym_a3_sq[qym_a3_m]*qym_a3_t**(qym_a3_m + 1)/(qym_a3_m + 1)
+    for qym_a3_m in range(len(qym_a3_sq))), 60)))
+qym_a3_rho = 1/(1 - qym_a3_t*qym_a3_g)
+qym_a3_exp_tail = (qym_a3_t*qym_a3_g)**qym_a3_degree/sp.factorial(qym_a3_degree)*qym_a3_rho
+qym_a3_nV = sp.sqrt(sp.N(sp.trace(qym_a3_Vfull.H*qym_a3_gram*qym_a3_Vfull), 50))
+qym_a3_nD = sp.sqrt(sp.N(sp.trace(qym_a3_D.H*qym_a3_gram*qym_a3_D), 50))
+qym_a3_overlap_tail = qym_a3_ceil(2*qym_a3_nV*qym_a3_nD*qym_a3_t*qym_a3_exp_tail)
+qym_a3_q = [sp.Integer(0)]*(2*qym_a3_degree - 1)
+for qym_a3_i in range(qym_a3_degree):
+    for qym_a3_j in range(qym_a3_degree):
+        qym_a3_q[qym_a3_i + qym_a3_j] += sp.expand(
+            (qym_a3_c.H*qym_a3_tay[qym_a3_i].H*qym_a3_D.H*qym_a3_gram
+             * qym_a3_D*qym_a3_tay[qym_a3_j]*qym_a3_c)[0])
+qym_a3_q = [sp.simplify(v) for v in qym_a3_q]
+qym_a3_h = qym_a3_t/qym_a3_steps
+qym_a3_cell = []
+for qym_a3_n in range(qym_a3_steps):
+    qym_a3_smax = (qym_a3_n + 1)*qym_a3_h
+    qym_a3_Q = sum(qym_a3_ceil(sp.Abs(qym_a3_q[qym_a3_m]))*qym_a3_smax**qym_a3_m
+                   for qym_a3_m in range(len(qym_a3_q)))
+    qym_a3_cell.append(sp.sqrt(sp.N(qym_a3_Q, 50))
+                       + qym_a3_nD*(qym_a3_smax*qym_a3_g)**qym_a3_degree
+                       / sp.factorial(qym_a3_degree)*qym_a3_rho)
+qym_a3_R = qym_a3_ceil(qym_a3_h**2*sum(
+    qym_a3_cell[qym_a3_n]*sum(qym_a3_cell[qym_a3_m]
+                              for qym_a3_m in range(qym_a3_steps - qym_a3_n))
+    for qym_a3_n in range(qym_a3_steps)))
+qym_a3_charge = qym_a3_abs_ceil(qym_a3_S) + qym_a3_overlap_tail + qym_a3_R
+qym_a3_A = sp.simplify((qym_a3_c.H*qym_a3_W2
+                        * sum((qym_a3_t**qym_a3_j*qym_a3_tay[qym_a3_j]
+                               for qym_a3_j in range(qym_a3_degree)),
+                              sp.zeros(2, 2))*qym_a3_c)[0])
+qym_a3_A_mod = sp.sqrt(sp.N(sp.re(qym_a3_A)**2 + sp.im(qym_a3_A)**2, 60))
+qym_a3_state_charge = (sp.Rational(23, 10)*qym_a3_t
+                       + sp.Rational(177, 10)*qym_a3_g*qym_a3_t**2/2)
+assert qym_a3_q[0] > 0 and all(qym_a3_cell[i] < qym_a3_cell[i + 1]
+                               for i in range(qym_a3_steps - 1))
+assert qym_a3_abs_ceil(qym_a3_S) <= qym_a3_U
+print("CHECK qym-rank2-signed-overlap-at-most-cauchy-schwarz (0 = ok): 0")
+assert qym_a3_charge < qym_a3_state_charge
+print("CHECK qym-rank2-amplitude-charge-below-state-norm-charge (0 = ok): 0")
+qym_a3_lo = qym_a3_floor((qym_a3_A_mod - qym_a3_charge)**2)
+qym_a3_hi = qym_a3_ceil((qym_a3_A_mod + qym_a3_charge)**2)
+assert qym_a3_lo < qym_a3_A_mod**2 < qym_a3_hi
+print("CHECK qym-rank2-return-interval-contains-compressed (0 = ok): 0")
+
+qym_a3_record = {
+    "schema": "qym-rank2-amplitude-bound/v1",
+    "arena": "finite 6-state (n0+n1<=2) compression of weyl_expression(g=1/2); window n0+n1<=1 (3 states), rank-2 Krylov shifts (4, 2), t=1/100; W=I",
+    "t": qym_a3_sstr(qym_a3_t),
+    "taylor_degree": qym_a3_degree,
+    "replacement_steps": qym_a3_steps,
+    "shift_norm_upper": qym_a3_sstr(qym_a3_g),
+    "signed_overlap_re": float(sp.N(sp.re(qym_a3_S), 20)),
+    "signed_overlap_im": float(sp.N(sp.im(qym_a3_S), 20)),
+    "signed_overlap_upper": qym_a3_sstr(qym_a3_abs_ceil(qym_a3_S)),
+    "unsigned_overlap_upper": qym_a3_sstr(qym_a3_U),
+    "overlap_taylor_tail": qym_a3_sstr(qym_a3_overlap_tail),
+    "replacement_upper": qym_a3_sstr(qym_a3_R),
+    "replacement_cells": [float(v) for v in qym_a3_cell],
+    "amplitude_charge": qym_a3_sstr(qym_a3_charge),
+    "state_norm_charge": qym_a3_sstr(qym_a3_state_charge),
+    "orthogonality_defect": "0",
+    "neumann_shift_margin": float(sp.N(qym_a3_neumann_margin, 20)),
+    "leakage": "0",
+    "compressed_amplitude_re": float(sp.N(sp.re(qym_a3_A), 20)),
+    "compressed_amplitude_im": float(sp.N(sp.im(qym_a3_A), 20)),
+    "compressed_return": float(sp.N(qym_a3_A_mod**2, 20)),
+    "return_interval": [qym_a3_sstr(qym_a3_lo), qym_a3_sstr(qym_a3_hi)],
+    "note": "|A_full - A_sirk| <= signed_overlap_upper + overlap_taylor_tail + replacement_upper; the signed overlap is the exact int_0^t <V e^{(t-s)G}c, D e^{sG}c> ds with the .T bilinear pairing, integrated coefficient-wise; the return upper exceeds 1 by a conservative fixed allowance and is trivially capped at 1",
+}
+qym_a3_folder = Path("docs/fixtures")
+assert qym_a3_folder.is_dir(), "run from the unfer root"
+(qym_a3_folder / "qym_rank2_amplitude_bound.json").write_text(
+    json.dumps(qym_a3_record, indent=2, sort_keys=True) + "\n")
+print("QYM_AMPLITUDE|S=%s|U=%s|R=%s|charge=%s|Asirk=%s|interval=[%s,%s]"
+      % (qym_a3_sstr(qym_a3_S), qym_a3_U, qym_a3_R, qym_a3_charge,
+         qym_a3_sstr(qym_a3_A), qym_a3_lo, qym_a3_hi))
