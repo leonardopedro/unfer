@@ -244,10 +244,18 @@ jobs:
           fi
       - name: run scripts/check-ultrafinitist-usmk
         run: |
+          rc=0
           nix shell --impure \
             "github:NixOS/nixpkgs/34ab99075ac4f7e40cf037eef32cb1c360bb85e9#why3" \
             "github:NixOS/nixpkgs/34ab99075ac4f7e40cf037eef32cb1c360bb85e9#alt-ergo" \
-            -c bash scripts/check-ultrafinitist-usmk
+            -c bash scripts/check-ultrafinitist-usmk \
+            > /tmp/ultrafinitist-usmk.log 2>&1 || rc=$?
+          tail -60 /tmp/ultrafinitist-usmk.log
+          if [ $rc -ne 0 ]; then
+            body=$(tail -25 /tmp/ultrafinitist-usmk.log | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n')
+            echo "::error::check-ultrafinitist-usmk rc=$rc | $body"
+            exit $rc
+          fi
         env:
           NIXPKGS_ALLOW_UNFREE: "1"
 
@@ -1036,13 +1044,22 @@ jobs:
       # 449, 450 on 2026-11-27) skipped both because that suite failed first.
       - name: phi4 second-toolchain cross-check (qemu-x86_64)
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-user
-          PHI4_TARGET=x86_64-unknown-linux-gnu \
-          PHI4_CROSS_CC=gcc \
-          PHI4_CROSS_QEMU=qemu-x86_64 \
-          PHI4_CROSS_SYSROOT=/ \
-            ./scripts/check-phi4-cross-target
+          rc=0
+          {
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq qemu-user
+            PHI4_TARGET=x86_64-unknown-linux-gnu \
+            PHI4_CROSS_CC=gcc \
+            PHI4_CROSS_QEMU=qemu-x86_64 \
+            PHI4_CROSS_SYSROOT=/ \
+              ./scripts/check-phi4-cross-target
+          } > /tmp/phi4-x86_64.log 2>&1 || rc=$?
+          tail -40 /tmp/phi4-x86_64.log
+          if [ $rc -ne 0 ]; then
+            body=$(tail -25 /tmp/phi4-x86_64.log | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n')
+            echo "::error::phi4 x86_64 cross-check rc=$rc | $body"
+            exit $rc
+          fi
       # The aarch64 leg is the one that was missing: this runner is x86_64, so
       # without it the NEON kernel was never executed by CI at all. It needs an
       # aarch64 cross toolchain, the aarch64 rust target and qemu-aarch64;
@@ -1053,14 +1070,23 @@ jobs:
         # execution of the NEON kernel, and the two toolchains are independent.
         if: success() || failure()
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-aarch64-linux-gnu qemu-user
-          rustup target add aarch64-unknown-linux-gnu
-          PHI4_TARGET=aarch64-unknown-linux-gnu \
-          PHI4_CROSS_CC=aarch64-linux-gnu-gcc \
-          PHI4_CROSS_QEMU=qemu-aarch64 \
-          PHI4_CROSS_SYSROOT=/usr/aarch64-linux-gnu \
-            ./scripts/check-phi4-cross-target
+          rc=0
+          {
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq gcc-aarch64-linux-gnu qemu-user
+            rustup target add aarch64-unknown-linux-gnu
+            PHI4_TARGET=aarch64-unknown-linux-gnu \
+            PHI4_CROSS_CC=aarch64-linux-gnu-gcc \
+            PHI4_CROSS_QEMU=qemu-aarch64 \
+            PHI4_CROSS_SYSROOT=/usr/aarch64-linux-gnu \
+              ./scripts/check-phi4-cross-target
+          } > /tmp/phi4-aarch64.log 2>&1 || rc=$?
+          tail -40 /tmp/phi4-aarch64.log
+          if [ $rc -ne 0 ]; then
+            body=$(tail -25 /tmp/phi4-aarch64.log | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n')
+            echo "::error::phi4 aarch64 cross-check rc=$rc | $body"
+            exit $rc
+          fi
       # Heavy tests run in release mode (per policy) with the numerically
       # optimized profile (lto=thin, codegen-units=1). Debug mode is reserved
       # for the fast unit suites; the physics/SIRK suites are release-only.
@@ -1208,7 +1234,16 @@ jobs:
       # reports diffs in its own files (safestos/gpu/src/bin/avm-gpu.rs) -- a
       # sibling's formatting is that repo's CI's business. Plain `cargo fmt` in a
       # virtual-workspace root formats this workspace's members only.
-      - run: cargo fmt --check
+      - name: cargo fmt --check
+        run: |
+          rc=0
+          cargo fmt --check > /tmp/fmt.log 2>&1 || rc=$?
+          tail -40 /tmp/fmt.log
+          if [ $rc -ne 0 ]; then
+            body=$(tail -20 /tmp/fmt.log | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n')
+            echo "::error::cargo fmt --check rc=$rc | $body"
+            exit $rc
+          fi
       - name: cargo clippy (default features)
         run: |
           set +e
