@@ -331,7 +331,9 @@ pub fn qym_dynamic_certificate(
             .map(|basis| joint_inner_product(basis, initial)),
     );
     let coefficients = result.time_evolve(time).map_err(|e| e.to_string())?;
-    let state = result.reconstruct(&coefficients).map_err(|e| e.to_string())?;
+    let state = result
+        .reconstruct(&coefficients)
+        .map_err(|e| e.to_string())?;
     let amplitude = joint_inner_product(initial, &state);
     let live = amplitude_interval_terms(
         &result.orthonormal_basis,

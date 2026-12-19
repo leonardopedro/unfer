@@ -77,7 +77,9 @@ impl Packet {
                 quadratures[other as usize].clone(),
                 quadratures[other as usize].clone(),
             ];
-            terms.push(InnerExpr::Product(words.to_vec()).scaled(C::from(0.5 * g * g * wall * w2 * w2)));
+            terms.push(
+                InnerExpr::Product(words.to_vec()).scaled(C::from(0.5 * g * g * wall * w2 * w2)),
+            );
         }
         InnerExpr::Sum(terms)
     }
@@ -625,13 +627,7 @@ fn change_of_basis_diagonal_phase_is_a_null() {
     // The diagonal phase fixes the vacuum seed (`theta·n = 0`).
     let transported_seed = initial.clone();
     let base = packet_response_cell(&h, &initial, &window, &shifts, t);
-    let transported = packet_response_cell(
-        &transported,
-        &transported_seed,
-        &window,
-        &shifts,
-        t,
-    );
+    let transported = packet_response_cell(&transported, &transported_seed, &window, &shifts, t);
     assert!(
         (base.p_exact - transported.p_exact).abs() < 1e-12,
         "the exact change-of-basis response must vanish: {} vs {}",
@@ -659,12 +655,7 @@ fn real_shift_euclidean_contraction_on_cutoff_one_window() {
         (&reference.matrix - reference.matrix.adjoint()).norm() < 1e-11,
         "cutoff-1 packet matrix must be Hermitian"
     );
-    let min_eig = reference
-        .matrix
-        .clone()
-        .symmetric_eigen()
-        .eigenvalues
-        .min();
+    let min_eig = reference.matrix.clone().symmetric_eigen().eigenvalues.min();
     assert!(
         min_eig > -1e-10,
         "cutoff-1 packet matrix must be positive semidefinite, min eig {min_eig}"
@@ -702,11 +693,7 @@ fn continuous_fibre_parity_window_and_simon_valley() {
     // The quartic difference is a sum of squares of Hermitian operators.
     let quartic = (&strong - &free) * C::from(25.0);
     let quartic_sym = (&quartic + quartic.adjoint()) * C::from(0.5);
-    let quartic_min = quartic_sym
-        .clone()
-        .symmetric_eigen()
-        .eigenvalues
-        .min();
+    let quartic_min = quartic_sym.clone().symmetric_eigen().eigenvalues.min();
     assert!(
         quartic_min > -1e-9,
         "nonabelian quartic wall must be positive semidefinite, min {quartic_min}"
@@ -715,12 +702,7 @@ fn continuous_fibre_parity_window_and_simon_valley() {
 
     // Simon-valley stabilization: the free-Maxwell window ground is lifted by
     // the nonabelian quartic term and rises quadratically in g.
-    let min_eig = |m: &DMatrix<C>| {
-        m.clone()
-            .symmetric_eigen()
-            .eigenvalues
-            .min()
-    };
+    let min_eig = |m: &DMatrix<C>| m.clone().symmetric_eigen().eigenvalues.min();
     let e_free = min_eig(&free);
     let e_weak = min_eig(&weak);
     let e_strong = min_eig(&strong);

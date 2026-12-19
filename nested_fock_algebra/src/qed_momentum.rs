@@ -100,8 +100,7 @@ impl QedMomCont {
 
     /// The exact ordered inner Hamiltonian `½|π_A|² + ½|k×A|²`.
     pub fn hamiltonian(&self) -> InnerExpr {
-        let k_q: [InnerExpr; 3] =
-            std::array::from_fn(|i| InnerExpr::coordinate(k_mode(i as u32)));
+        let k_q: [InnerExpr; 3] = std::array::from_fn(|i| InnerExpr::coordinate(k_mode(i as u32)));
         let a_q: [InnerExpr; 3] =
             std::array::from_fn(|i| InnerExpr::coordinate(field_mode(i as u32)));
         let a_p: [InnerExpr; 3] =
@@ -163,10 +162,7 @@ impl QedMomCont {
                 InnerExpr::momentum(field_mode(i)),
             ]));
         }
-        scaled(
-            sum(terms),
-            self.width_k / self.width_a,
-        )
+        scaled(sum(terms), self.width_k / self.width_a)
     }
 
     /// Displaced static-charge inner Hamiltonian `h_QED^cont + e A · J`.
@@ -267,10 +263,7 @@ impl QedMomCont {
 
     /// Exact per-coordinate parity window: bit `m` of `parity_mask` is the
     /// occupation parity of coordinate `m` (`0..6`: `k₀,k₁,k₂,A₀,A₁,A₂`).
-    pub fn window_labels_of_parity(
-        max_degree: u32,
-        parity_mask: u32,
-    ) -> BTreeSet<JointOuterBasis> {
+    pub fn window_labels_of_parity(max_degree: u32, parity_mask: u32) -> BTreeSet<JointOuterBasis> {
         let parities: Vec<u32> = (0..QED_COORDINATES)
             .map(|mode| (parity_mask >> mode) & 1)
             .collect();
@@ -298,13 +291,7 @@ impl QedMomCont {
             let mut n = parities[cursor];
             while n <= remaining {
                 occupations[cursor] = n;
-                recurse(
-                    cursor + 1,
-                    remaining - n,
-                    parities,
-                    occupations,
-                    labels,
-                );
+                recurse(cursor + 1, remaining - n, parities, occupations, labels);
                 n += 2;
             }
             occupations[cursor] = 0;
@@ -331,8 +318,7 @@ impl QedMomCont {
             labels: &mut BTreeSet<JointOuterBasis>,
         ) {
             if cursor == QED_COORDINATES {
-                let k_parity: u32 =
-                    (0..3).map(|i| occupations[i]).sum::<u32>() & 1;
+                let k_parity: u32 = (0..3).map(|i| occupations[i]).sum::<u32>() & 1;
                 let keeps = k_parity == 0
                     && (0..3).all(|i| {
                         i == axis
@@ -353,13 +339,7 @@ impl QedMomCont {
             }
             for n in 0..=remaining {
                 occupations[cursor] = n;
-                recurse(
-                    cursor + 1,
-                    remaining - n,
-                    axis,
-                    occupations,
-                    labels,
-                );
+                recurse(cursor + 1, remaining - n, axis, occupations, labels);
             }
             occupations[cursor] = 0;
         }
@@ -490,10 +470,7 @@ mod tests {
             let occ = occupation_vector(lbl).unwrap();
             assert!(occ.iter().sum::<u32>() <= 4);
         }
-        assert_eq!(
-            QedMomCont::window_labels_with_axial_source(8, 0).len(),
-            441
-        );
+        assert_eq!(QedMomCont::window_labels_with_axial_source(8, 0).len(), 441);
     }
 
     #[test]
@@ -514,10 +491,10 @@ mod tests {
                 mat[i][j] = image.get(tgt).copied().unwrap_or_default();
             }
         }
-        for i in 0..labels.len() {
-            for j in 0..labels.len() {
-                assert!(mat[i][j].im.abs() < 1e-12);
-                assert!((mat[i][j].re - mat[j][i].re).abs() < 1e-10);
+        for (i, row) in mat.iter().enumerate() {
+            for (j, z) in row.iter().enumerate() {
+                assert!(z.im.abs() < 1e-12);
+                assert!((z.re - mat[j][i].re).abs() < 1e-10);
             }
         }
 
@@ -557,7 +534,9 @@ mod tests {
         // Idempotent, complementary and orthogonal.
         for i in 0..3 {
             for j in 0..3 {
-                assert!((p_perp[i][j] + p_par[i][j] - if i == j { 1.0 } else { 0.0 }).abs() < 1e-14);
+                assert!(
+                    (p_perp[i][j] + p_par[i][j] - if i == j { 1.0 } else { 0.0 }).abs() < 1e-14
+                );
             }
         }
         let mut p2 = [[0.0; 3]; 3];
@@ -576,9 +555,7 @@ mod tests {
                 assert!(cross[i][j].abs() < 1e-14);
             }
         }
-        let a_perp: [f64; 3] = std::array::from_fn(|i| {
-            (0..3).map(|j| p_perp[i][j] * a[j]).sum()
-        });
+        let a_perp: [f64; 3] = std::array::from_fn(|i| (0..3).map(|j| p_perp[i][j] * a[j]).sum());
         let k_sq = k[0] * k[0] + k[1] * k[1] + k[2] * k[2];
         let a_perp_sq: f64 = a_perp.iter().map(|v| v * v).sum();
         assert!(
@@ -586,9 +563,7 @@ mod tests {
             "magnetic potential must depend only on the transverse projection"
         );
         // Longitudinal field has zero magnetic potential.
-        let a_par: [f64; 3] = std::array::from_fn(|i| {
-            (0..3).map(|j| p_par[i][j] * a[j]).sum()
-        });
+        let a_par: [f64; 3] = std::array::from_fn(|i| (0..3).map(|j| p_par[i][j] * a[j]).sum());
         assert!(magnetic_potential(k, a_par).abs() < 1e-14);
         // The empty-vacuum action is nonzero (zero-point kinetic energy).
         let h_img = QedMomCont::unit()

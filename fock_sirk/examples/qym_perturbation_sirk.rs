@@ -38,9 +38,7 @@ fn sum(terms: Vec<InnerExpr>) -> InnerExpr {
 
 fn inner_basis(occ: &[u32]) -> JointInnerBasis {
     JointInnerBasis::new(
-        occ.iter()
-            .enumerate()
-            .map(|(mode, &n)| (mode as u32, n)),
+        occ.iter().enumerate().map(|(mode, &n)| (mode as u32, n)),
         [],
     )
     .expect("valid inner basis")
@@ -52,12 +50,8 @@ fn one_particle_ket(occ: &[u32]) -> NestedVector {
 }
 
 fn multi_particle_ket(terms: &[(&[u32], u32)]) -> NestedVector {
-    let outer = JointOuterBasis::bosonic(
-        terms
-            .iter()
-            .map(|(occ, mult)| (inner_basis(occ), *mult)),
-    )
-    .expect("bosonic multi-particle label");
+    let outer = JointOuterBasis::bosonic(terms.iter().map(|(occ, mult)| (inner_basis(occ), *mult)))
+        .expect("bosonic multi-particle label");
     NestedVector::from([(outer, c_re(1.0))])
 }
 
@@ -126,10 +120,9 @@ struct Packet {
 
 impl Packet {
     fn reference() -> Self {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../docs/fixtures/qym_magnetic_packet.json"
-        ))
-        .expect("packet fixture");
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../docs/fixtures/qym_magnetic_packet.json"))
+                .expect("packet fixture");
         let coeff = &fixture["packet_action"];
         Self {
             entry: fixture["entry_decimal"]
@@ -201,12 +194,7 @@ fn weyl_split() -> (InnerExpr, InnerExpr, InnerExpr) {
     let difference = sum(vec![a0.clone(), scaled(a1.clone(), -1.0)]);
     let v3 = scaled(product(vec![difference, a0.clone(), a1.clone()]), 0.5);
     let v4 = scaled(
-        product(vec![
-            a0.clone(),
-            a0.clone(),
-            a1.clone(),
-            a1.clone(),
-        ]),
+        product(vec![a0.clone(), a0.clone(), a1.clone(), a1.clone()]),
         0.125,
     );
     (h0, v3, v4)
@@ -325,8 +313,7 @@ fn sirk_solve_window(
     spacing: f64,
 ) -> (JointSirkResult, NestedVector, f64) {
     let set: BTreeSet<JointOuterBasis> = window.iter().cloned().collect();
-    let shifts =
-        hashimoto_unitary_shifts(t, budget * t, spacing * t, m).expect("valid shifts");
+    let shifts = hashimoto_unitary_shifts(t, budget * t, spacing * t, m).expect("valid shifts");
     let opts = fock_sirk::joint_sirk::JointSirkOptions {
         basis_window: Some(set),
         gram_relative_tolerance: 1e-15,
@@ -384,9 +371,9 @@ fn run_commutator_section() {
     let w_v3 = WindowData::build(&weyl_v3, &weyl_window);
     let w_v4 = WindowData::build(&weyl_v4, &weyl_window);
     let w_full = WindowData::build(&weyl_full, &weyl_window);
-    let split_err =
-        (&w_full.matrix - (&w_h0.matrix + &w_v3.matrix * c_re(g) + &w_v4.matrix * c_re(g * g)))
-            .norm();
+    let split_err = (&w_full.matrix
+        - (&w_h0.matrix + &w_v3.matrix * c_re(g) + &w_v4.matrix * c_re(g * g)))
+    .norm();
     assert!(
         split_err < 1e-12,
         "weyl split h0 + g V3 + g² V4 error {split_err}"
@@ -396,16 +383,11 @@ fn run_commutator_section() {
     let p_v3 = WindowData::build(&packet_v3, &p_window);
     let p_v4 = WindowData::build(&packet_v4, &p_window);
     let p_full = WindowData::build(&packet.hamiltonian(g), &p_window);
-    let p_split_err =
-        (&p_full.matrix - (&p_h0.matrix + &p_v3.matrix * c_re(g) + &p_v4.matrix * c_re(g * g)))
-            .norm();
-    assert!(
-        p_split_err < 1e-12,
-        "packet split error {p_split_err}"
-    );
-    println!(
-        "split checks: ||weyl(g)-(h0+gV3+g²V4)||={split_err:.2e}, packet={p_split_err:.2e}"
-    );
+    let p_split_err = (&p_full.matrix
+        - (&p_h0.matrix + &p_v3.matrix * c_re(g) + &p_v4.matrix * c_re(g * g)))
+    .norm();
+    assert!(p_split_err < 1e-12, "packet split error {p_split_err}");
+    println!("split checks: ||weyl(g)-(h0+gV3+g²V4)||={split_err:.2e}, packet={p_split_err:.2e}");
 
     let models: [(&str, &InnerExpr, &InnerExpr, &InnerExpr); 2] = [
         ("weyl_expression", &weyl_h0, &weyl_v3, &weyl_v4),
@@ -437,7 +419,10 @@ fn run_commutator_section() {
                 if sname.starts_with("2p") || sname.starts_with("3p") {
                     multi_prod_min = multi_prod_min.min(prod_err);
                 } else {
-                    assert!(prod_err < 1e-12, "{name} {sname} 1p product mismatch {prod_err}");
+                    assert!(
+                        prod_err < 1e-12,
+                        "{name} {sname} 1p product mismatch {prod_err}"
+                    );
                 }
 
                 let comm_lhs = h0.d_gamma(&lhs, limits).expect("finite");
@@ -445,7 +430,9 @@ fn run_commutator_section() {
                 let nested_comm = vector_diff(&comm_lhs, &comm_rhs);
                 let nested_err = joint_norm(&vector_diff(
                     &nested_comm,
-                    &inner_commutator(h0, &comm).d_gamma(psi, limits).expect("finite"),
+                    &inner_commutator(h0, &comm)
+                        .d_gamma(psi, limits)
+                        .expect("finite"),
                 ));
                 max_nested = max_nested.max(nested_err);
             }
@@ -473,12 +460,12 @@ fn run_commutator_section() {
                 let gb_ga = generators[b].d_gamma(&ga, limits).expect("finite");
                 let comm_lhs = vector_diff(&ga_gb, &gb_ga);
                 let mut rhs = NestedVector::new();
-                for c in 0..3 {
+                for (c, g_c) in generators.iter().enumerate() {
                     let eps = eps3(a, b, c);
                     if eps == 0.0 {
                         continue;
                     }
-                    let image = generators[c].d_gamma(psi, limits).expect("finite");
+                    let image = g_c.d_gamma(psi, limits).expect("finite");
                     for (k, v) in image {
                         *rhs.entry(k).or_default() += C::new(0.0, eps) * v;
                     }
@@ -506,6 +493,7 @@ fn run_commutator_section() {
     println!();
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_perturbation_model(
     name: &str,
     h0: &InnerExpr,
@@ -553,7 +541,7 @@ fn run_perturbation_model(
             (&u_exact - &u_pt1).norm(),
             (&u_exact - &u_pt2).norm(),
         ));
-        let (res, sirk_state, cert_hi) =
+        let (_res, sirk_state, cert_hi) =
             sirk_solve_window(&h, initial, window, t, 6, budget, spacing);
         for (ch_idx, (ch_name, occ)) in channels.iter().enumerate() {
             let i_f = channel_idx[ch_idx];
@@ -580,7 +568,14 @@ fn run_perturbation_model(
             };
             println!(
                 "{:<16} {:<7.3} {:>11.4e} {:>11.3e} {:>11.3e} {:>11.3e} {:>11.3e} {:>9}",
-                ch_name, g, a_ex.norm(), e0, e1, e2, es, cert_str
+                ch_name,
+                g,
+                a_ex.norm(),
+                e0,
+                e1,
+                e2,
+                es,
+                cert_str
             );
             let _ = (ch_idx, e0, e1, e2);
         }
@@ -601,7 +596,9 @@ fn run_perturbation_model(
     println!();
 }
 
-fn symmetric_two_particle_labels(one_labels: &[JointOuterBasis]) -> (Vec<JointOuterBasis>, Vec<JointInnerBasis>) {
+fn symmetric_two_particle_labels(
+    one_labels: &[JointOuterBasis],
+) -> (Vec<JointOuterBasis>, Vec<JointInnerBasis>) {
     let mut singles = Vec::new();
     for lbl in one_labels {
         let occ = lbl.inner_occupations();
@@ -614,11 +611,8 @@ fn symmetric_two_particle_labels(one_labels: &[JointOuterBasis]) -> (Vec<JointOu
             let outer = if i == j {
                 JointOuterBasis::bosonic([(singles[i].clone(), 2)]).expect("pair")
             } else {
-                JointOuterBasis::bosonic([
-                    (singles[i].clone(), 1),
-                    (singles[j].clone(), 1),
-                ])
-                .expect("pair")
+                JointOuterBasis::bosonic([(singles[i].clone(), 1), (singles[j].clone(), 1)])
+                    .expect("pair")
             };
             labels.push(outer);
         }
@@ -723,7 +717,7 @@ fn main() {
         &weyl_h0,
         &weyl_v3,
         &weyl_v4,
-        |g| weyl_expression(g),
+        weyl_expression,
         &weyl_initial,
         &weyl_window(6),
         &weyl_channels,

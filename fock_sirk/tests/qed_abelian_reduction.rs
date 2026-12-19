@@ -47,9 +47,7 @@ use fock_sirk::joint_sirk::{
 use fock_sirk::sm_defect::amplitude_interval_terms;
 use fock_sirk::{SirkOpts, solve_forward_sirk_with_opts};
 use nalgebra::DMatrix;
-use nested_fock_algebra::exact_inner::{
-    ActionLimits, InnerExpr, JointOuterBasis, NestedVector,
-};
+use nested_fock_algebra::exact_inner::{ActionLimits, InnerExpr, JointOuterBasis, NestedVector};
 use nested_fock_algebra::qed_momentum::{
     QedMomCont, longitudinal_projector, magnetic_potential, transverse_projector,
 };
@@ -840,7 +838,10 @@ impl QedWindow {
 
     fn initial_vacuum(&self, model: &QedMomCont) -> NestedVector {
         let label = model.one_particle_basis(&[0, 0, 0, 0, 0, 0]);
-        assert!(self.index.contains_key(&label), "vacuum must be in the window");
+        assert!(
+            self.index.contains_key(&label),
+            "vacuum must be in the window"
+        );
         NestedVector::from([(label, C::new(1.0, 0.0))])
     }
 }
@@ -984,7 +985,9 @@ fn qed_sirk_cutoff_rank_and_response_sweeps() {
     for (cutoff, labels, cell) in &cutoff_cells {
         eprintln!(
             "qed_sweep C={cutoff} labels={labels} rank={} p_exact={:.9} charge={:.3e}",
-            cell.result.rank(), cell.p_exact, cell.charge
+            cell.result.rank(),
+            cell.p_exact,
+            cell.charge
         );
     }
 
@@ -1025,10 +1028,7 @@ fn qed_sirk_cutoff_rank_and_response_sweeps() {
         (width_measured - width_exact).abs() <= width_charge,
         "width response exact {width_exact} vs measured {width_measured}, charge {width_charge}"
     );
-    let width_span = (
-        width_measured - width_charge,
-        width_measured + width_charge,
-    );
+    let width_span = (width_measured - width_charge, width_measured + width_charge);
     assert!(
         width_span.0 > 0.0 || width_span.1 < 0.0,
         "width response interval {width_span:?} must exclude zero"
@@ -1042,7 +1042,15 @@ fn qed_sirk_cutoff_rank_and_response_sweeps() {
     let source_initial = source_window.initial_vacuum(&model);
     let uncharged_h = model.static_charge_hamiltonian([1.0, 0.0, 0.0], 0.0);
     let charged_h = model.static_charge_hamiltonian([1.0, 0.0, 0.0], 1.0);
-    let uncharged = qed_cell(&uncharged_h, &source_window, &source_initial, t, 6, 80.0, 5.0);
+    let uncharged = qed_cell(
+        &uncharged_h,
+        &source_window,
+        &source_initial,
+        t,
+        6,
+        80.0,
+        5.0,
+    );
     let charged = qed_cell(&charged_h, &source_window, &source_initial, t, 6, 80.0, 5.0);
     let charge_charge = uncharged.charge + charged.charge;
     let charge_exact = charged.p_exact - uncharged.p_exact;
@@ -1065,12 +1073,12 @@ fn qed_sirk_cutoff_rank_and_response_sweeps() {
     let repeat = qed_cell(&h0, &window, &initial, t, 6, 80.0, 5.0);
     let null_charge = base.charge + repeat.charge;
     let null_measured = repeat.p_sirk - base.p_sirk;
-    let null_span = (
-        null_measured - null_charge,
-        null_measured + null_charge,
-    );
+    let null_span = (null_measured - null_charge, null_measured + null_charge);
     assert!(null_span.0 <= 0.0 && null_span.1 >= 0.0);
-    assert_eq!(base.p_sirk, repeat.p_sirk, "identical cell is deterministic");
+    assert_eq!(
+        base.p_sirk, repeat.p_sirk,
+        "identical cell is deterministic"
+    );
 
     // Diagonal-phase change-of-basis null control: a canonical rotation
     // q ↦ c q + 2 s p, p ↦ c p − (s/2) q on all six coordinates leaves the

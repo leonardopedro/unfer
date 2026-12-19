@@ -142,10 +142,7 @@ impl YangMillsMomCont {
         for j in 0..SPATIAL {
             for a in 0..self.n_color {
                 let p = InnerExpr::momentum(field_mode(j, a, self.n_color));
-                terms.push(scaled(
-                    product(vec![p.clone(), p]),
-                    0.5 / wa2,
-                ));
+                terms.push(scaled(product(vec![p.clone(), p]), 0.5 / wa2));
             }
         }
 
@@ -166,7 +163,10 @@ impl YangMillsMomCont {
                     }
                 }
                 let b_i_a = sum(parts);
-                terms.push(scaled(product(vec![b_i_a.clone(), b_i_a]), dispersion_prefactor));
+                terms.push(scaled(
+                    product(vec![b_i_a.clone(), b_i_a]),
+                    dispersion_prefactor,
+                ));
             }
         }
 
@@ -279,13 +279,7 @@ impl YangMillsMomCont {
             let mut n = parities[cursor];
             while n <= remaining {
                 occupations[cursor] = n;
-                recurse(
-                    cursor + 1,
-                    remaining - n,
-                    parities,
-                    occupations,
-                    labels,
-                );
+                recurse(cursor + 1, remaining - n, parities, occupations, labels);
                 n += 2;
             }
             occupations[cursor] = 0;
@@ -368,9 +362,7 @@ pub fn su2_diagonal_valley_potential(g: f64, k: [f64; 3], diagonal: [f64; 3]) ->
     let [a, b, c] = diagonal;
     let [k0, k1, k2] = k;
     let dispersion = 0.5
-        * (a * a * (k1 * k1 + k2 * k2)
-            + b * b * (k0 * k0 + k2 * k2)
-            + c * c * (k0 * k0 + k1 * k1));
+        * (a * a * (k1 * k1 + k2 * k2) + b * b * (k0 * k0 + k2 * k2) + c * c * (k0 * k0 + k1 * k1));
     let quartic = 0.5 * g * g * (a * a * b * b + a * a * c * c + b * b * c * c);
     dispersion + quartic
 }
@@ -444,9 +436,8 @@ mod tests {
                 matrix[i][j] = image.get(target).copied().unwrap_or_default();
             }
         }
-        for i in 0..labels.len() {
-            for j in 0..labels.len() {
-                let z = matrix[i][j];
+        for (i, row) in matrix.iter().enumerate() {
+            for (j, z) in row.iter().enumerate() {
                 assert!(z.im.abs() < 1e-12, "fibre must be real, got {z}");
                 assert!(
                     (z.re - matrix[j][i].re).abs() < 1e-10,
@@ -456,7 +447,7 @@ mod tests {
         }
         // Vacuum expectation is the kinetic zero-point plus any constant-free
         // quadratic terms; the quartic has no vacuum-to-vacuum diagonal here.
-        let vacuum = model.one_particle_basis(&vec![0; 12]);
+        let vacuum = model.one_particle_basis(&[0; 12]);
         let mut seed = InnerVector::new();
         let _ = &mut seed;
         let image = h
@@ -473,14 +464,18 @@ mod tests {
         let diag = [0.7, 0.3, -0.2];
         let free = su2_diagonal_valley_potential(0.0, k, diag);
         let interacting = su2_diagonal_valley_potential(2.0, k, diag);
-        let wall = 0.5 * 4.0
+        let wall = 0.5
+            * 4.0
             * (diag[0] * diag[0] * diag[1] * diag[1]
                 + diag[0] * diag[0] * diag[2] * diag[2]
                 + diag[1] * diag[1] * diag[2] * diag[2]);
         assert!(wall > 0.0);
         assert!((interacting - free - wall).abs() < 1e-14);
         // The Cartan ray b = c = 0 with k along the 0-axis stays flat.
-        assert_eq!(su2_diagonal_valley_potential(2.0, [1.0, 0.0, 0.0], [1.0, 0.0, 0.0]), 0.0);
+        assert_eq!(
+            su2_diagonal_valley_potential(2.0, [1.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
+            0.0
+        );
     }
 
     #[test]
@@ -490,7 +485,7 @@ mod tests {
         let small = YangMillsMomCont::with_coupling(0.01).hamiltonian();
         let strong = YangMillsMomCont::with_coupling(1.0).hamiltonian();
         let limits = ActionLimits::default();
-        let label = YangMillsMomCont::unit().one_particle_basis(&vec![0; 12]);
+        let label = YangMillsMomCont::unit().one_particle_basis(&[0; 12]);
         let image = |h: &InnerExpr| {
             h.d_gamma(
                 &NestedVector::from([(label.clone(), Complex64::new(1.0, 0.0))]),

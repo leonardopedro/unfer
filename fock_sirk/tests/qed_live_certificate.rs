@@ -129,7 +129,9 @@ fn check_dynamic_payload(
     assert_eq!(payload["basis_V"][0].as_array().unwrap().len(), rank);
     assert_eq!(payload["seed_c"].as_array().unwrap().len(), rank);
     assert_eq!(payload["generator_G"].as_array().unwrap().len(), rank);
-    let margin = payload["neumann_shift_margin"]["mantissa"].as_i64().unwrap();
+    let margin = payload["neumann_shift_margin"]["mantissa"]
+        .as_i64()
+        .unwrap();
     assert!(margin > 0);
     let interval = payload["return_probability_interval"].as_array().unwrap();
     let lo = interval[0].as_f64().unwrap();
@@ -144,7 +146,10 @@ fn check_dynamic_payload(
     ];
     for ((name, literal), (expected_name, field)) in cert.lean_literals.iter().zip(spec.iter()) {
         assert_eq!(name, expected_name);
-        assert!(literal.contains(": \u{211a}"), "Lean literal must be typed as ℚ: {literal}");
+        assert!(
+            literal.contains(": \u{211a}"),
+            "Lean literal must be typed as ℚ: {literal}"
+        );
         let mantissa = field["mantissa"].as_i64().unwrap();
         let exp: i16 = field["exp"].as_i64().unwrap().try_into().unwrap();
         let dyadic = DyadicRat { mantissa, exp };
@@ -182,14 +187,13 @@ fn qed_dynamic_fibre_certificate_is_exact_and_transcribable() {
 fn qed_dynamic_static_charge_certificate_is_exact_and_transcribable() {
     let t = 0.05;
     let model = QedMomCont::unit();
-    let h = model.static_charge_hamiltonian([1.0, 0.0, 0.0], 0.302822_120_88);
+    let h = model.static_charge_hamiltonian([1.0, 0.0, 0.0], 0.302_822_120_88);
     let window = QedMomCont::window_labels_with_axial_source(8, 0);
     assert_eq!(window.len(), 441);
     let vacuum = model.one_particle_basis(&[0, 0, 0, 0, 0, 0]);
     let initial = NestedVector::from([(vacuum, C::new(1.0, 0.0))]);
     let result = solve_dynamic_cell(&h, &initial, &window, t, 4);
-    let cert =
-        qed_dynamic_certificate(&result, &initial, t).expect("static-charge certificate");
+    let cert = qed_dynamic_certificate(&result, &initial, t).expect("static-charge certificate");
     check_dynamic_payload(&cert, &window, result.rank());
     let text = serde_json::to_string_pretty(&cert.payload).unwrap();
     let path = "../target/qed_dynamic_live_cert_static_charge.json";

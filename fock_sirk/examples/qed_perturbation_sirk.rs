@@ -36,9 +36,7 @@ fn sum(terms: Vec<InnerExpr>) -> InnerExpr {
 
 fn inner_basis(occ: &[u32]) -> JointInnerBasis {
     JointInnerBasis::new(
-        occ.iter()
-            .enumerate()
-            .map(|(mode, &n)| (mode as u32, n)),
+        occ.iter().enumerate().map(|(mode, &n)| (mode as u32, n)),
         [],
     )
     .expect("valid bosonic inner basis")
@@ -50,12 +48,8 @@ fn one_particle_ket(occ: &[u32]) -> NestedVector {
 }
 
 fn multi_particle_ket(terms: &[(&[u32], u32)]) -> NestedVector {
-    let outer = JointOuterBasis::bosonic(
-        terms
-            .iter()
-            .map(|(occ, mult)| (inner_basis(occ), *mult)),
-    )
-    .expect("bosonic multi-particle label");
+    let outer = JointOuterBasis::bosonic(terms.iter().map(|(occ, mult)| (inner_basis(occ), *mult)))
+        .expect("bosonic multi-particle label");
     NestedVector::from([(outer, c_re(1.0))])
 }
 
@@ -156,8 +150,7 @@ fn sirk_solve_window(
     spacing: f64,
 ) -> (JointSirkResult, NestedVector, f64) {
     let set: BTreeSet<JointOuterBasis> = window.iter().cloned().collect();
-    let shifts =
-        hashimoto_unitary_shifts(t, budget * t, spacing * t, 6).expect("valid shifts");
+    let shifts = hashimoto_unitary_shifts(t, budget * t, spacing * t, 6).expect("valid shifts");
     let opts = fock_sirk::joint_sirk::JointSirkOptions {
         basis_window: Some(set),
         gram_relative_tolerance: 1e-14,
@@ -188,7 +181,9 @@ fn qed_window(cutoff: u32) -> Vec<JointOuterBasis> {
 }
 
 fn static_charge_window(cutoff: u32) -> Vec<JointOuterBasis> {
-    QedMomCont::window_labels_with_axial_source(cutoff, 0).into_iter().collect()
+    QedMomCont::window_labels_with_axial_source(cutoff, 0)
+        .into_iter()
+        .collect()
 }
 
 struct PairModel {
@@ -241,16 +236,10 @@ impl PairModel {
             terms.push(scaled(product(vec![b, ba]), self.photons[j]));
             let e_c = InnerExpr::Ladder(InnerLadder::FermionCreate(j as u32));
             let e_a = InnerExpr::Ladder(InnerLadder::FermionAnnihilate(j as u32));
-            terms.push(scaled(
-                product(vec![e_c, e_a]),
-                self.electrons[j],
-            ));
+            terms.push(scaled(product(vec![e_c, e_a]), self.electrons[j]));
             let p_c = InnerExpr::Ladder(InnerLadder::FermionCreate((4 + j) as u32));
             let p_a = InnerExpr::Ladder(InnerLadder::FermionAnnihilate((4 + j) as u32));
-            terms.push(scaled(
-                product(vec![p_c, p_a]),
-                self.positrons[j],
-            ));
+            terms.push(scaled(product(vec![p_c, p_a]), self.positrons[j]));
         }
         sum(terms)
     }
@@ -293,7 +282,10 @@ fn run_commutator_and_factorization() {
     let states: Vec<(&str, NestedVector)> = vec![
         ("1p |000000>", one_particle_ket(&[0, 0, 0, 0, 0, 0])),
         ("1p |100000>", one_particle_ket(&[1, 0, 0, 0, 0, 0])),
-        ("2p |000000>^2", multi_particle_ket(&[(&[0, 0, 0, 0, 0, 0], 2)])),
+        (
+            "2p |000000>^2",
+            multi_particle_ket(&[(&[0, 0, 0, 0, 0, 0], 2)]),
+        ),
         (
             "2p |100000,000000>",
             multi_particle_ket(&[(&[1, 0, 0, 0, 0, 0], 1), (&[0, 0, 0, 0, 0, 0], 1)]),
@@ -403,6 +395,7 @@ fn run_commutator_and_factorization() {
     println!();
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_perturbation(
     name: &str,
     h0: &InnerExpr,
@@ -421,10 +414,7 @@ fn run_perturbation(
     let w_h0 = WindowData::build(h0, window);
     let w_v = WindowData::build(v, window);
     let initial_vec = w_h0.eval(initial);
-    let channel_vecs: Vec<_> = channels
-        .iter()
-        .map(|(_, ket)| w_h0.eval(ket))
-        .collect();
+    let channel_vecs: Vec<_> = channels.iter().map(|(_, ket)| w_h0.eval(ket)).collect();
     let (u0, u1, u2) = van_loan_quadratic(&w_h0.matrix, &w_v.matrix, t);
 
     println!(
@@ -441,16 +431,14 @@ fn run_perturbation(
             (&u_exact - (&u0 + &u1 * c_re(e))).norm(),
             (&u_exact - (&u0 + &u1 * c_re(e) + &u2 * c_re(e * e))).norm(),
         ));
-        let (res, sirk_state, cert_hi) =
-            sirk_solve_window(&h, initial, window, t, budget, spacing);
+        let (res, sirk_state, cert_hi) = sirk_solve_window(&h, initial, window, t, budget, spacing);
         let exact_state = u_exact * &initial_vec;
         let sirk_vec = w_h0.eval(&sirk_state);
         for (idx, (ch_name, ket)) in channels.iter().enumerate() {
             let denom = channel_vecs[idx].dotc(&channel_vecs[idx]).re;
             let a_ex = channel_vecs[idx].dotc(&exact_state) / denom;
             let a_pt0 = channel_vecs[idx].dotc(&(&u0 * &initial_vec)) / denom;
-            let a_pt1 = channel_vecs[idx].dotc(&(&(&u0 + &u1 * c_re(e)) * &initial_vec))
-                / denom;
+            let a_pt1 = channel_vecs[idx].dotc(&(&(&u0 + &u1 * c_re(e)) * &initial_vec)) / denom;
             let a_pt2 = channel_vecs[idx]
                 .dotc(&(&(&u0 + &u1 * c_re(e) + &u2 * c_re(e * e)) * &initial_vec))
                 / denom;
@@ -473,7 +461,14 @@ fn run_perturbation(
             };
             println!(
                 "{:<18} {:<9.5} {:>11.4e} {:>11.3e} {:>11.3e} {:>11.3e} {:>11.3e} {:>9}",
-                ch_name, e, a_ex.norm(), e0, e1, e2, es, cert_str
+                ch_name,
+                e,
+                a_ex.norm(),
+                e0,
+                e1,
+                e2,
+                es,
+                cert_str
             );
         }
         let _ = res;
@@ -530,7 +525,11 @@ fn main() {
         |e| sum(vec![pair_h0.clone(), scaled(pair_v.clone(), e)]),
         &initial,
         &pair.labels,
-        &[("initial", initial.clone()), ("e0p0", pair0), ("gamma0", photon0)],
+        &[
+            ("initial", initial.clone()),
+            ("e0p0", pair0),
+            ("gamma0", photon0),
+        ],
         0,
         40.0,
         4.0,

@@ -10,13 +10,11 @@ use fock_sirk::joint_sirk::{
     JointKrylovMethod, JointSirkOptions, hashimoto_unitary_shifts, solve_joint_sirk,
 };
 use fock_sirk::qym_certificate::{
-    emit_qym_matrix_bound_json, qym_dynamic_certificate, qym_matrix_bound_cell,
-    weyl_expression, weyl_matrix, weyl_occupation_window,
+    emit_qym_matrix_bound_json, qym_dynamic_certificate, qym_matrix_bound_cell, weyl_expression,
+    weyl_matrix, weyl_occupation_window,
 };
 use fock_sirk::sm_defect::DyadicRat;
-use nested_fock_algebra::exact_inner::{
-    InnerExpr, JointInnerBasis, JointOuterBasis, NestedVector,
-};
+use nested_fock_algebra::exact_inner::{InnerExpr, JointInnerBasis, JointOuterBasis, NestedVector};
 use num_complex::Complex64 as C;
 use std::collections::BTreeSet;
 
@@ -114,16 +112,14 @@ struct Packet {
 
 impl Packet {
     fn reference() -> Self {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../docs/fixtures/qym_magnetic_packet.json"
-        ))
-        .unwrap();
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../docs/fixtures/qym_magnetic_packet.json"))
+                .unwrap();
         let coeff = &fixture["packet_action"];
         Packet {
             entry: fixture["entry_decimal"].as_str().unwrap().parse().unwrap(),
             profile_metric: serde_json::from_value(coeff["profile_metric"].clone()).unwrap(),
-            curl_norm_squared: serde_json::from_value(coeff["curl_norm_squared"].clone())
-                .unwrap(),
+            curl_norm_squared: serde_json::from_value(coeff["curl_norm_squared"].clone()).unwrap(),
             wall_12_13: serde_json::from_value(coeff["wall_12_13"].clone()).unwrap(),
         }
     }
@@ -145,7 +141,7 @@ impl Packet {
         let triple = vec![q[0].clone(), q[1].clone(), q[2].clone()];
         terms.push(InnerExpr::Product(triple).scaled(C::from(g * self.entry)));
         for (index, wall) in self.wall_12_13.iter().enumerate() {
-            let other = (index + 1) as usize;
+            let other = index + 1;
             let words = [
                 q[0].clone(),
                 q[0].clone(),
@@ -163,21 +159,27 @@ fn qym_dynamic_weyl_certificate_is_exact_and_transcribable() {
     let t = 0.05;
     let h = weyl_expression(0.5);
     let window = weyl_occupation_window(4);
-    let one_particle = JointOuterBasis::bosonic([(
-        JointInnerBasis::new([(0u32, 1u32)], []).unwrap(),
-        1,
-    )])
-    .unwrap();
+    let one_particle =
+        JointOuterBasis::bosonic([(JointInnerBasis::new([(0u32, 1u32)], []).unwrap(), 1)]).unwrap();
     let initial = NestedVector::from([(one_particle, C::from(1.0))]);
     let result = solve_dynamic_cell(&h, &initial, &window, t, 4);
     let cert = qym_dynamic_certificate(&result, &initial, t).expect("Weyl dynamic certificate");
     let payload = &cert.payload;
     assert_eq!(payload["schema"], "phi4-dyadic-crt-certificate/v1");
-    assert_eq!(payload["target_module"], "BookProof.Qym.ChapterYangMillsDynamicLiveCert");
-    assert_eq!(payload["target_lean_file"], "ChapterYangMillsDynamicLiveCert.lean");
+    assert_eq!(
+        payload["target_module"],
+        "BookProof.Qym.ChapterYangMillsDynamicLiveCert"
+    );
+    assert_eq!(
+        payload["target_lean_file"],
+        "ChapterYangMillsDynamicLiveCert.lean"
+    );
     assert_eq!(payload["crt_system"], "crtSystem_47");
     let rows = payload["basis_V"].as_array().unwrap().len();
-    assert!(rows >= window.len(), "basis spans at least the declared window");
+    assert!(
+        rows >= window.len(),
+        "basis spans at least the declared window"
+    );
     assert_eq!(payload["action_HV"].as_array().unwrap().len(), rows);
     assert_eq!(
         payload["basis_V"][0].as_array().unwrap().len(),
@@ -185,12 +187,11 @@ fn qym_dynamic_weyl_certificate_is_exact_and_transcribable() {
     );
     let duh = payload["duhamel_bound"]["mantissa"].as_i64().unwrap();
     assert!(duh >= 0);
-    let margin = payload["neumann_shift_margin"]["mantissa"].as_i64().unwrap();
+    let margin = payload["neumann_shift_margin"]["mantissa"]
+        .as_i64()
+        .unwrap();
     assert!(margin > 0);
-    assert!(payload["return_probability_interval"][0]
-        .as_f64()
-        .unwrap()
-        >= 0.0);
+    assert!(payload["return_probability_interval"][0].as_f64().unwrap() >= 0.0);
 
     // Lean literals must reconstruct the exact dyadic payload values.
     let spec = [
@@ -202,7 +203,10 @@ fn qym_dynamic_weyl_certificate_is_exact_and_transcribable() {
     assert_eq!(cert.lean_literals.len(), spec.len());
     for ((name, literal), (expected_name, field)) in cert.lean_literals.iter().zip(spec.iter()) {
         assert_eq!(name, expected_name);
-        assert!(literal.contains(": \u{211a}"), "Lean literal must be typed as ℚ: {literal}");
+        assert!(
+            literal.contains(": \u{211a}"),
+            "Lean literal must be typed as ℚ: {literal}"
+        );
         let mantissa = field["mantissa"].as_i64().unwrap();
         let exp: i16 = field["exp"].as_i64().unwrap().try_into().unwrap();
         let dyadic = DyadicRat { mantissa, exp };
@@ -233,9 +237,15 @@ fn qym_dynamic_packet_certificate_is_exact_and_transcribable() {
     let cert = qym_dynamic_certificate(&result, &initial, t).expect("packet dynamic certificate");
     let payload = &cert.payload;
     assert_eq!(payload["schema"], "phi4-dyadic-crt-certificate/v1");
-    assert_eq!(payload["target_lean_file"], "ChapterYangMillsDynamicLiveCert.lean");
+    assert_eq!(
+        payload["target_lean_file"],
+        "ChapterYangMillsDynamicLiveCert.lean"
+    );
     let rows = payload["basis_V"].as_array().unwrap().len();
-    assert!(rows >= window.len(), "basis spans at least the declared window");
+    assert!(
+        rows >= window.len(),
+        "basis spans at least the declared window"
+    );
     assert_eq!(payload["action_HV"].as_array().unwrap().len(), rows);
     assert_eq!(
         payload["basis_V"][0].as_array().unwrap().len(),
@@ -246,7 +256,10 @@ fn qym_dynamic_packet_certificate_is_exact_and_transcribable() {
     let hi = interval[1].as_f64().unwrap();
     assert!(lo.is_finite() && hi.is_finite() && lo <= hi);
     for (name, literal) in &cert.lean_literals {
-        assert!(!literal.contains("NaN") && !literal.contains("inf"), "{name}: {literal}");
+        assert!(
+            !literal.contains("NaN") && !literal.contains("inf"),
+            "{name}: {literal}"
+        );
         assert!(literal.contains(": \u{211a}"));
     }
     let text = serde_json::to_string_pretty(payload).unwrap();
