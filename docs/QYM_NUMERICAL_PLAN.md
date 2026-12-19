@@ -1,80 +1,74 @@
 # Quantum Yang–Mills (SU(3) Weyl gauge) — numerical Hashimoto–SIRK plan
 
-This plan is the QYM Rust numerical companion to
-[QYM analytic plan](QYM_ANALYTIC_PLAN.md),
-[MASS_GAP_SPEC.md](MASS_GAP_SPEC.md),
-[PLAN_MASS_GAP.md](../PLAN_MASS_GAP.md), and
-[`PLAN_LEAN_SPECIALIST_QYM_FLOW.md`](../../timepiece/PLAN_LEAN_SPECIALIST_QYM_FLOW.md),
-applying the numerical verification architecture of
-[PHI4_NUMERICAL_PLAN.md](PHI4_NUMERICAL_PLAN.md) (`V1`–`V4` and `W1`–`W5`).
+> **2026-12-19 FRAMEWORK & REMEDIATION NOTICE:** Any agent working on QYM Rust code MUST follow [`QYM_ANALYTIC_PLAN.md`](QYM_ANALYTIC_PLAN.md) §1: keep coordinate space and momentum space continuous (`L²(ℝ³_k × ℝ^{3 N_c}_A)` `YangMillsMomCont` and continuous 3-profile `qym_magnetic_packet`, with **only the SIRK Krylov subspace discrete**), fix `YangMillsMomCont::window_labels` so it retains all `18` odd-pair degree-4 states, replace the fake 2-mode Schwinger-boson toy in `qym_perturbation_sirk.rs` with real continuous `Q_a^color` / `G_a^(0)` generators (`YN6`–`YN10`), and never conflate 2-mode/lattice diagnostic controls with `book.tex` QYM.
+
+Companion cross-repo plans:
+[QYM analytic plan](QYM_ANALYTIC_PLAN.md) ·
+[MASS_GAP_SPEC.md](MASS_GAP_SPEC.md) ·
+[PLAN_MASS_GAP.md](../PLAN_MASS_GAP.md) ·
+[PHI4 numerical plan](PHI4_NUMERICAL_PLAN.md) ·
+[`PLAN_LEAN_SPECIALIST_QYM_FLOW.md`](../../timepiece/PLAN_LEAN_SPECIALIST_QYM_FLOW.md)
 
 ---
 
-## 1. Present Rust Implementation Census
+## 1. Hard Framework Contract & Anti-Mixing Guardrails
+
+| Topic | **DO (Exact `book.tex` SIRK / Mehler / Nested-Fock Numerics)** | **DO NOT (Forbidden Mainstream / Discretized Mixing)** |
+|---|---|---|
+| **Continuous arena vs Krylov truncation** | Run Shift-Invert Hashimoto–SIRK (`solve_joint_sirk`) on continuous `L²(ℝ³_k × ℝ^{3 N_c}_A)` (`YangMillsMomCont`) and continuous 3-profile `qym_magnetic_packet`; only the Krylov rank $m$ and Hermite cutoff $C$ (converging strongly as $C \to \infty$) are solver-internal parameters. | **NEVER** present periodic lattice tests (`qym_lattice_validation.rs`, $g^2/2$) or 2-mode `qcd_ym_hamiltonian` / `weyl_expression` as the continuous 3D QYM theory. |
+| **True conserved parity sector** | For `YangMillsMomCont`, use even total-$k$ and even total-$A$ parity (or exact per-coordinate parity only where conserved): magnetic cross terms $-k_i k_j A_{i a} A_{j a}$ and nonabelian quartic cross terms flip coordinate parities in pairs (`18` odd-pair states carrying norm² $= 9 + 9 g^4$ in $h_{\mathrm{QYM}}^{\mathrm{cont}}|0\rangle$). | **NEVER** restrict `YangMillsMomCont::window_labels` to all-12-coordinates-even (`window_labels_of_parity(_, 0)`): it drops `18/67` of the vacuum action column (`33%` of the degree-4 tail norm²!). |
+| **True physical generators vs toys** | Verify `[dΓ(Q_a^color), dΓ(h_QYM^cont)] = 0` and `[dΓ(Q_a^color), dΓ(Q_b^color)] = i ε_{abc} dΓ(Q_c^color)` using continuous $Q_a^{\mathrm{color}} = -\varepsilon_{abc} \sum_j A_{j b} \pi_{j c}$ and abelian $G_a^{(0)} = \vec{k}\cdot\vec{\pi}_a$. | **NEVER** substitute an uncoupled 2-mode Schwinger-boson spin-½ algebra (`gauss_generators` in `qym_perturbation_sirk.rs`) that does not commute with the Hamiltonian. |
+| **Sound SIRK certificates** | Use [`sm_defect.rs`](../fock_sirk/src/sm_defect.rs) (`amplitude_interval_terms` with `.T` bilinear overlap + `neumann_shift_margin < 1` + `DyadicRat::to_lean_rat`) from actual `solve_joint_sirk` runs, asserting `|p_sirk - p_exact| <= duhamel_bound` against dense reference. | **NEVER** pass dense Frobenius Taylor bounds (`qym_dynamic_certificate_json`) off as Shift-Invert SIRK certificates, and **NEVER** validate a certificate without checking `|p_sirk - p_exact| <= duhamel_bound`. |
+
+---
+
+## 2. Present Rust Implementation Census & Forensic Audit of 2026-12-18 (`YN1`–`YN5`)
 
 | Suite / module | Count | What it presently tests |
 |---|---|---|
 | [`tests/qym_mass_gap.rs`](../fock_sirk/tests/qym_mass_gap.rs) | 10 tests | Gauge-fixed 2-mode `qcd_ym_hamiltonian(g)` nested-Fock structure, $R$-reflection purity, gapless $g=0$ decay (`0.336→0.190→0.122`), stable $g=1$ `N ≤ 8` truncated gap (`0.0912`), `forward_sirk` Ritz bounds, and `certified_mass_gap_parity` seam (`scripts/check-mass-gap-claims` 10↔10 bijection). |
 | [`tests/qcd_mass_gap_certified.rs`](../fock_sirk/tests/qcd_mass_gap_certified.rs) | 5 tests | Forward-SIRK T6 certified enclosures `[lo, hi]` on `qcd_ym_hamiltonian(g)` and NDJSON emission (`certified_positive: false` because `δᵒ + δᵉ = 7.438` at `m = 12` exceeds `0.0912`). |
-| [`tests/qym_magnetic_packet.rs`](../fock_sirk/tests/qym_magnetic_packet.rs) | 9 tests | Continuous 3-profile `qym_magnetic_packet` action (`23.62315084`), `solve_joint_sirk` + `JointKrylovMethod::ShiftInvert` at $C=3$, exact dense reference comparison (`0.996728`), cutoff tail/rank sweep, certified coupling and width responses, change-of-basis null control, real-shift contraction and continuous-fibre valley test. |
-| [`examples/qym_perturbation_sirk.rs`](../fock_sirk/examples/qym_perturbation_sirk.rs) | 1 example | Weak-coupling $h_0 + g V_3 + g^2 V_4$ check for `weyl_expression` and `qym_magnetic_packet`: commutators, Gauss algebra, Van Loan `PT0/PT1/PT2`, SIRK certification and 2-particle outer factorization. |
-| [`tests/qym_live_certificate.rs`](../fock_sirk/tests/qym_live_certificate.rs) + [`src/qym_certificate.rs`](../fock_sirk/src/qym_certificate.rs) | 4 tests | Exports deterministic `g = 0.5, n₀+n₁ ≤ 2` (`6×6`, `m = 3`) Gershgorin dyadics (`qym_live_cert_g05n2.json`) consumed by `ChapterYangMillsLiveCert.lean`; exports dynamical dyadic `phi4_dyadic_certificate_json` payloads and `DyadicRat::to_lean_rat` literals for `weyl_expression(0.5)` and `qym_magnetic_packet` at `t = 0.05`. |
+| [`tests/qym_magnetic_packet.rs`](../fock_sirk/tests/qym_magnetic_packet.rs) | 9 tests | Continuous 3-profile `qym_magnetic_packet` action (`23.62315084`), `solve_joint_sirk` (`ShiftInvert`) at $C=3$, exact dense reference (`0.996728`), cutoff tail/rank sweep, certified `ΔP(g)`/`ΔP(width)`, change-of-basis null, real-shift contraction, and `YangMillsMomCont` quartic valley test. |
+| [`examples/qym_perturbation_sirk.rs`](../fock_sirk/examples/qym_perturbation_sirk.rs) | 1 example | Weak-coupling $h_0 + g V_3 + g^2 V_4$ check for 2-mode `weyl_expression` and 3-profile `qym_magnetic_packet`: Van Loan `PT0/PT1/PT2` vs SIRK and 2-particle factorization. |
+| [`tests/qym_live_certificate.rs`](../fock_sirk/tests/qym_live_certificate.rs) + [`src/qym_certificate.rs`](../fock_sirk/src/qym_certificate.rs) | 4 tests | Exports deterministic `g = 0.5, n₀+n₁ ≤ 2` (`6×6`, `m = 3`) Gershgorin dyadics (`qym_live_cert_g05n2.json`) for [`ChapterYangMillsLiveCert.lean`](../../timepiece/BookProof/Qym/ChapterYangMillsLiveCert.lean); exports dynamical `phi4-dyadic-crt-certificate/v1` payloads for `weyl_expression(0.5)` and `qym_magnetic_packet` at `t = 0.05`. |
 | [`tests/qym_lattice_validation.rs`](../fock_sirk/tests/qym_lattice_validation.rs) | 7 tests | Frozen periodic lattice comparison control (`g²/2` electric-gap law) — kept strictly separate from continuum gauge-fixed QYM. |
 
----
+### Forensic Audit of Overnight `YN1`–`YN4` Slips (Fix in `YN6`–`YN10`)
 
-## 2. Why PHI4 Numerical Lessons Change the QYM Pipeline
-
-1. **Forward SIRK (`MASS_GAP_SPEC.md` §6a) vs Shift-Invert Hashimoto–SIRK (`solve_joint_sirk`):**
-   On the deeply squeezed two-mode `qcd_ym_hamiltonian(g)` with unconstrained forward SIRK,
-   [`MASS_GAP_SPEC.md`](MASS_GAP_SPEC.md) §6a measured that differencing two unconverged sector
-   Ritz values yields `δᵒ + δᵉ = 7.44` (`lo = -8.01 < 0`) regardless of coupling or shift
-   schedule. By contrast, PHI4's pipeline uses **Shift-Invert Hashimoto–SIRK (`solve_joint_sirk`)**
-   with physical shifts $\gamma_j = (N - jd)/t$, window truncation $P_C$, and [`sm_defect.rs`](../fock_sirk/src/sm_defect.rs)'s
-   **4-layer numerical error telescope**:
-   $$\varepsilon_{\mathrm{total}} \le \varepsilon_{\mathrm{win}}(C) + \varepsilon_{\mathrm{Krylov}}(m) + \varepsilon_{\mathrm{solve}}(\mathrm{tol}) + \varepsilon_{\mathrm{prec}}(\mathrm{CRT}),$$
-   enclosing real-time dynamics $|\langle\psi, e^{-itH}\psi\rangle|^2$ and Euclidean contraction
-   $e^{-tH}$ with zero sampled-point fragility (`amplitude_interval_terms` excludes 0 on
-   physical coupling/width responses once Krylov rank `m ≥ 4`).
-2. **Real-time dynamical live certificates beat constant-`rmax` infinite Gershgorin hypotheses:**
-   Constant-`rmax` tail row sums cannot hold on the unbounded quartic `ymHamiltonian`; exporting
-   Shift-Invert `(V, HV, G, c)` as `DyadicRat::to_lean_rat` payloads feeds Lean's
-   `phi4_taylor_duhamel_return_bound` and `crtSystem_47` directly on finite-moment states.
-3. **Weak-coupling Dyson cross-check + non-perturbative crossover:**
-   Splitting $h_{\mathrm{QYM}}(g) = h_0 + g V_3 + g^2 V_4$ (where $h_0$ is free Maxwell QED) gives
-   an exact quadratic-in-$g$ perturbation series up to $O(g^2)$ via a $3n\times 3n$ Van Loan
-   block exponential. Comparing $O(g^0), O(g^1), O(g^2)$ perturbation theory against non-perturbative
-   Shift-Invert SIRK separates perturbative 3-gluon/4-gluon kinematics from the strong-coupling
-   non-perturbative regime (`g ~ 1..2`), while verifying outer commutator reproduction
-   $[d\Gamma(A), d\Gamma(B)] = d\Gamma([A, B])$ vs $d\Gamma(A)d\Gamma(B) \neq d\Gamma(AB)$.
+| Defect ID | Exact Location | What Went Wrong | Required Fix |
+|---|---|---|---|
+| **QYM-N1 (Odd-pair omission in `YangMillsMomCont`)** | [`yang_mills_momentum.rs:231-234`](../nested_fock_algebra/src/yang_mills_momentum.rs#L231-L234) | `YangMillsMomCont::window_labels(max_degree)` delegates to `window_labels_of_parity(max_degree, 0)` (requiring *every* coordinate even). SymPy verification proves `h_QYM^cont |0⟩` populates `18` odd-pair `deg=4` states with norm² $= 9 + 9 g^4$ (`1/3` of the entire degree-4 tail!), which `window_labels` silently drops! | **`YN6`**: Add exact conserved even-total-`k` / even-total-`A` window, pin the untruncated `67`-term vacuum column (`mean = 81/8 + 9 g²`, `var = 3033/32 + 63 g² + 99 g⁴`, `tail_deg4 = 27 + 27 g⁴`), and add continuous `color_charge(a)` / `abelian_gauss(a)`. |
+| **QYM-N2 (Fake 2-mode Schwinger-boson toy)** | [`qym_perturbation_sirk.rs:73-101`](../fock_sirk/examples/qym_perturbation_sirk.rs#L73-L101) | `gauss_generators()` built a generic 2-mode Schwinger-boson $\mathfrak{su}(2)$ spin on modes `0, 1` — it does not commute with `weyl_expression` or `qym_magnetic_packet` and is unrelated to continuous gauge transformations. | **`YN7`**: Replace it on `YangMillsMomCont` with physical continuous $Q_a^{\mathrm{color}} = -\varepsilon_{abc}\sum_j A_{jb}\pi_{jc}$ and $G_a^{(0)} = \vec{k}\cdot\vec{\pi}_a$, proving $[d\Gamma(Q_a), d\Gamma(h_{\mathrm{QYM}}^{\mathrm{cont}})] = 0$ and $[d\Gamma(Q_a), d\Gamma(Q_b)] = i\varepsilon_{abc}d\Gamma(Q_c)$. |
+| **QYM-N3 (12-coord fibre untested in perturbation & certs; non-SIRK Taylor cert)** | [`qym_perturbation_sirk.rs`](../fock_sirk/examples/qym_perturbation_sirk.rs), [`qym_certificate.rs:406`](../fock_sirk/src/qym_certificate.rs#L406), [`qym_live_certificate.rs`](../fock_sirk/tests/qym_live_certificate.rs) | Neither `qym_perturbation_sirk.rs` nor `qym_live_certificate.rs` ran on continuous `12`-coord `YangMillsMomCont`; `qym_dynamic_certificate_json` used dense 6×6 Taylor Frobenius bounds instead of SIRK; `qym_live_certificate.rs` never checked `|p_sirk - p_exact| <= duhamel_bound`. | **`YN7`–`YN8`**: Exercise `YangMillsMomCont` in both `qym_perturbation_sirk.rs` and `qym_live_certificate.rs`, assert `|p_sirk - p_exact| <= duhamel_bound`, and quarantine `weyl_expression` / `qym_dynamic_certificate_json` as 2-mode finite controls. |
 
 ---
 
-## 3. Numerical Work Order (`YN1`–`YN5`)
+## 3. Why PHI4 Numerical Lessons Change the QYM Pipeline
+
+1. **Shift-Invert Hashimoto–SIRK (`solve_joint_sirk`) vs forward SIRK ([`MASS_GAP_SPEC.md`](MASS_GAP_SPEC.md) §6a):**
+   Forward SIRK differencing two unconverged sector Ritz values hit `δᵒ + δᵉ = 7.44` (`lo = -8.01 < 0`). Shift-Invert `solve_joint_sirk` + [`sm_defect.rs`](../fock_sirk/src/sm_defect.rs)'s 4-layer telescope $\varepsilon_{\mathrm{win}}(C) + \varepsilon_{\mathrm{Krylov}}(m) + \varepsilon_{\mathrm{solve}}(\mathrm{tol}) + \varepsilon_{\mathrm{prec}}(\mathrm{CRT})$ encloses real-time and Euclidean evolutions cleanly (`amplitude_interval_terms` excludes 0 on physical `ΔP(g)` and `ΔP(width)` responses).
+2. **Real-time dynamical certificates beat constant-`rmax` infinite Gershgorin hypotheses:**
+   Constant-`rmax` row bounds fail on unbounded quartic `ymHamiltonian`; dynamical `(V, HV, G, c)` dyadic exports feed [`ChapterYangMillsDynamicLiveCert.lean`](../../timepiece/BookProof/Qym/ChapterYangMillsDynamicLiveCert.lean) directly (`crtSystem_47` + `phi4_taylor_duhamel_return_bound`).
+3. **Quadratic-in-$g$ Van Loan Dyson cross-check + commutator homomorphism:**
+   $h_{\mathrm{QYM}}(g) = h_0 + g V_3 + g^2 V_4$ ($h_0$ = free Maxwell) + $3n \times 3n$ Van Loan exponential tests weak-to-strong crossover while verifying $[d\Gamma(A), d\Gamma(B)] = d\Gamma([A, B])$ vs $d\Gamma(A)d\Gamma(B) \neq d\Gamma(AB)$.
+
+---
+
+## 4. Remediation & Next Numerical Work Order (`YN6`–`YN10`, following `YN1`–`YN5` Baseline)
+
+- **Done baseline (`YN1`–`YN5`, `2026-12-18`):** [`qym_perturbation_sirk.rs`](../fock_sirk/examples/qym_perturbation_sirk.rs), 5 new packet SIRK tests in [`qym_magnetic_packet.rs`](../fock_sirk/tests/qym_magnetic_packet.rs), `YangMillsMomCont` in [`yang_mills_momentum.rs`](../nested_fock_algebra/src/yang_mills_momentum.rs), dynamical exports in [`qym_certificate.rs`](../fock_sirk/src/qym_certificate.rs) / [`qym_live_certificate.rs`](../fock_sirk/tests/qym_live_certificate.rs), and green claim/parity/non-claim gates.
 
 | ID | Target files | Implementation & acceptance criterion |
 |---|---|---|
-| **`YN1`** | New [`fock_sirk/examples/qym_perturbation_sirk.rs`](../fock_sirk/tests/qym_magnetic_packet.rs) (follow [`examples/phi4_perturbation_sirk.rs`](../fock_sirk/examples/phi4_perturbation_sirk.rs)) | Implement $h_{\mathrm{QYM}}(g) = h_0 + g V_3 + g^2 V_4$ for `weyl_expression(g)` and `qym_magnetic_packet`: (a) verify $\|[d\Gamma(h_0), d\Gamma(V_{3,4})]\Phi - d\Gamma([h_0, V_{3,4}])\Phi\| < 10^{-12}$ and $\|[d\Gamma(G_a), d\Gamma(G_b)]\Phi - i f_{abc}d\Gamma(G_c)\Phi\| < 10^{-12}$ on 1-, 2-, and 3-particle Fock states vs $O(10)$ product mismatches; (b) compare Van Loan `PT0/PT1/PT2` ($O(g), O(g^2), O(g^3)$ scaling from $g=0.01 \to 0.001$) against `solve_joint_sirk` (`m = 6`, `amplitude_interval_terms`) for $g \in \{0.001, 0.01, 0.05, 0.1, 0.5, 1.0, 2.0\}$; (c) verify 2-particle outer factorization $\|A_2 - \Gamma(U_1)\| < 10^{-12}$. |
-| **`YN2`** | [`fock_sirk/tests/qym_magnetic_packet.rs`](../fock_sirk/tests/qym_magnetic_packet.rs) | Expand `qym_magnetic_packet.rs` with (a) `C`-cutoff tail decay & fixed-rank `m`-sweep (`m = 2..8`) establishing Krylov convergence, (b) `ΔP(g)` and `ΔP(width)` paired interval responses using `sm_defect::amplitude_interval_terms` (excluding 0) plus identical-cell and diagonal-phase `change_of_basis` null controls, and (c) real-shift `C = 1` Euclidean contraction `e^{-tH}` verification. |
-| **`YN3`** | New `YangMillsMomCont` in `nested_fock_algebra` | Build the parity-even continuous-momentum QYM fibre on $L^2(\mathbb{R}^3_k \times \mathbb{R}^{3 N_c}_A)$ (`SU(2)` 12-coordinate benchmark with exact per-coordinate parity windows, mirroring `ScalarMomCont`), confirming nonabelian Simon-valley stabilization vs free-Maxwell limit at $g \to 0$. |
-| **`YN4`** | [`fock_sirk/src/qym_certificate.rs`](../fock_sirk/src/qym_certificate.rs) + [`tests/qym_live_certificate.rs`](../fock_sirk/tests/qym_live_certificate.rs) | Add `DyadicRat::to_lean_rat` dynamical live certificate emission (`phi4_dyadic_certificate_json`) for `weyl_expression(0.5)` and `qym_magnetic_packet` at `t = 0.05`, targeting Lean `ChapterYangMillsDynamicLiveCert.lean` (`crtSystem_47` + `phi4_taylor_duhamel_return_bound`). *(Do **not** modify frozen `qym_live_cert_g05n2.json` or break `scripts/check-mass-gap-claims` §4 bijection on `qym_mass_gap.rs`.)* |
-| **`YN5`** | CI & verification gates | Keep `bash scripts/check-mass-gap-claims`, `bash scripts/check-mass-gap-spec-parity`, `bash scripts/check-non-claims`, targeted release suites (`qym_mass_gap`, `qcd_mass_gap_certified`, `qym_magnetic_packet`, `qym_live_certificate`), and strict `.cdb` replay all green (`exit 0`). |
+| **`YN6`** | [`nested_fock_algebra/src/yang_mills_momentum.rs`](../nested_fock_algebra/src/yang_mills_momentum.rs) | Fix `YangMillsMomCont::window_labels` to build the exact conserved `(n_k total) mod 2 = 0, (n_A total) mod 2 = 0` sector (retaining all `18` odd-pair `deg=4` states!), add unit tests pinning the untruncated `67`-term vacuum column (`mean = 81/8 + 9 g²`, `var = 3033/32 + 63 g² + 99 g⁴`, `tail_deg4 = 27 + 27 g⁴`, `odd_pair_norm2 = 9 + 9 g⁴`), and add `color_charge(a)` + `abelian_gauss(a)` verifying `[Q_a^color, h_QYM^cont] = 0` and `[Q_a^color, Q_b^color] = i ε_{abc} Q_c^color`. |
+| **`YN7`** | [`fock_sirk/examples/qym_perturbation_sirk.rs`](../fock_sirk/examples/qym_perturbation_sirk.rs) | Add continuous 12-coordinate `YangMillsMomCont` (`SU(2)`) Van Loan Dyson (`h_0 + g² V_4`, comparing against `h_0 + g V_3 + g² V_4` on `qym_magnetic_packet`) vs non-perturbative `solve_joint_sirk` (`g ∈ {0.001..2.0}`), replace the fake 2-mode Schwinger-boson toy with `[dΓ(Q_a^color), dΓ(Q_b^color)] = i ε_{abc} dΓ(Q_c^color)` and `[dΓ(Q_a^color), dΓ(h_QYM^cont)] = 0` on 1-/2-particle Fock states, and label `weyl_expression` explicitly as a 2-mode comparison cell. |
+| **`YN8`** | [`fock_sirk/tests/qym_live_certificate.rs`](../fock_sirk/tests/qym_live_certificate.rs) + [`src/qym_certificate.rs`](../fock_sirk/src/qym_certificate.rs) | Add a continuous `YangMillsMomCont` Shift-Invert dynamical live certificate export, assert `|p_sirk - p_exact| <= duhamel_bound` against dense window evolution on every dynamical certificate test (`weyl`, `packet`, and `YangMillsMomCont`), and mark `qym_dynamic_certificate_json` explicitly as a non-SIRK finite-cell comparison helper. |
+| **`YN9`** | [`fock_sirk/tests/qym_magnetic_packet.rs`](../fock_sirk/tests/qym_magnetic_packet.rs) | Once `YA3` regenerates `docs/fixtures/qym_rank2_amplitude_bound.json`, bind every exact rational entry and return interval in Rust to live `qym_magnetic_packet` / `YangMillsMomCont` evaluations (preventing silent `.cdb` drift). |
+| **`YN10`** | CI & verification gates | Keep `bash scripts/check-mass-gap-claims`, `bash scripts/check-mass-gap-spec-parity`, `bash scripts/check-non-claims`, targeted Cargo release suites (`qym_mass_gap`, `qcd_mass_gap_certified`, `qym_magnetic_packet`, `qym_live_certificate`), and strict `.cdb` replay all green (`exit 0`). |
 
 ---
 
-## 4. Execution Status
-
-`YN1`–`YN5` are implemented on the `unfer` side and checked with exit 0:
-
-- `YN1`: new example `fock_sirk/examples/qym_perturbation_sirk.rs`.
-- `YN2`: new tests in `fock_sirk/tests/qym_magnetic_packet.rs`.
-- `YN3`: new `YangMillsMomCont` in `nested_fock_algebra/src/yang_mills_momentum.rs` with unit tests.
-- `YN4`: dynamical certificate export in `fock_sirk/src/qym_certificate.rs`, tested in `fock_sirk/tests/qym_live_certificate.rs`, with output files in `../target/` (`qym_dynamic_live_cert_weyl.json`, `qym_dynamic_live_cert_packet.json`).
-- `YN5`: `scripts/check-mass-gap-claims`, `scripts/check-mass-gap-spec-parity`, `scripts/check-non-claims`, strict `scripts/verify_cdb_modules.sh --strict`, and the targeted release suites all pass.
-
-The frozen fixture `docs/fixtures/qym_live_cert_g05n2.json` is unchanged.
-
 ## 5. Honest Boundaries
 
-- Never upgrade truncated spectral gaps (`0.0912` on `N ≤ 8`), finite Gershgorin cells (`g = 0.5, n ≤ 2`), or packet floors into claims about the continuum Yang–Mills mass gap (`scripts/check-non-claims`).
+- Never upgrade truncated spectral gaps (`0.0912` on `N ≤ 8`), finite Gershgorin cells (`g = 0.5, n ≤ 2`), packet floors, or continuous-fibre parity-even return probabilities into claims about the continuum Yang–Mills mass gap (`scripts/check-non-claims`).
 - All Cargo runs use targeted `-p fock_sirk --release --test ...` or `--example ...` invocations (never bare workspace `cargo test`).
