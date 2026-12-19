@@ -16,8 +16,9 @@ applying the numerical verification architecture of
 |---|---|---|
 | [`tests/qym_mass_gap.rs`](../fock_sirk/tests/qym_mass_gap.rs) | 10 tests | Gauge-fixed 2-mode `qcd_ym_hamiltonian(g)` nested-Fock structure, $R$-reflection purity, gapless $g=0$ decay (`0.336→0.190→0.122`), stable $g=1$ `N ≤ 8` truncated gap (`0.0912`), `forward_sirk` Ritz bounds, and `certified_mass_gap_parity` seam (`scripts/check-mass-gap-claims` 10↔10 bijection). |
 | [`tests/qcd_mass_gap_certified.rs`](../fock_sirk/tests/qcd_mass_gap_certified.rs) | 5 tests | Forward-SIRK T6 certified enclosures `[lo, hi]` on `qcd_ym_hamiltonian(g)` and NDJSON emission (`certified_positive: false` because `δᵒ + δᵉ = 7.438` at `m = 12` exceeds `0.0912`). |
-| [`tests/qym_magnetic_packet.rs`](../fock_sirk/tests/qym_magnetic_packet.rs) | 4 tests | Continuous 3-profile `qym_magnetic_packet` action (`23.62315084`), already using `solve_joint_sirk` + `JointKrylovMethod::ShiftInvert` at $C=3$, exact dense reference comparison (`0.996728`), and `g = 0` vs `g = 2` packet response. |
-| [`tests/qym_live_certificate.rs`](../fock_sirk/tests/qym_live_certificate.rs) + [`src/qym_certificate.rs`](../fock_sirk/src/qym_certificate.rs) | 2 tests | Exports deterministic `g = 0.5, n₀+n₁ ≤ 2` (`6×6`, `m = 3`) Gershgorin dyadics (`qym_live_cert_g05n2.json`) consumed by `ChapterYangMillsLiveCert.lean`. |
+| [`tests/qym_magnetic_packet.rs`](../fock_sirk/tests/qym_magnetic_packet.rs) | 9 tests | Continuous 3-profile `qym_magnetic_packet` action (`23.62315084`), `solve_joint_sirk` + `JointKrylovMethod::ShiftInvert` at $C=3$, exact dense reference comparison (`0.996728`), cutoff tail/rank sweep, certified coupling and width responses, change-of-basis null control, real-shift contraction and continuous-fibre valley test. |
+| [`examples/qym_perturbation_sirk.rs`](../fock_sirk/examples/qym_perturbation_sirk.rs) | 1 example | Weak-coupling $h_0 + g V_3 + g^2 V_4$ check for `weyl_expression` and `qym_magnetic_packet`: commutators, Gauss algebra, Van Loan `PT0/PT1/PT2`, SIRK certification and 2-particle outer factorization. |
+| [`tests/qym_live_certificate.rs`](../fock_sirk/tests/qym_live_certificate.rs) + [`src/qym_certificate.rs`](../fock_sirk/src/qym_certificate.rs) | 4 tests | Exports deterministic `g = 0.5, n₀+n₁ ≤ 2` (`6×6`, `m = 3`) Gershgorin dyadics (`qym_live_cert_g05n2.json`) consumed by `ChapterYangMillsLiveCert.lean`; exports dynamical dyadic `phi4_dyadic_certificate_json` payloads and `DyadicRat::to_lean_rat` literals for `weyl_expression(0.5)` and `qym_magnetic_packet` at `t = 0.05`. |
 | [`tests/qym_lattice_validation.rs`](../fock_sirk/tests/qym_lattice_validation.rs) | 7 tests | Frozen periodic lattice comparison control (`g²/2` electric-gap law) — kept strictly separate from continuum gauge-fixed QYM. |
 
 ---
@@ -61,7 +62,19 @@ applying the numerical verification architecture of
 
 ---
 
-## 4. Honest Boundaries
+## 4. Execution Status
+
+`YN1`–`YN5` are implemented on the `unfer` side and checked with exit 0:
+
+- `YN1`: new example `fock_sirk/examples/qym_perturbation_sirk.rs`.
+- `YN2`: new tests in `fock_sirk/tests/qym_magnetic_packet.rs`.
+- `YN3`: new `YangMillsMomCont` in `nested_fock_algebra/src/yang_mills_momentum.rs` with unit tests.
+- `YN4`: dynamical certificate export in `fock_sirk/src/qym_certificate.rs`, tested in `fock_sirk/tests/qym_live_certificate.rs`, with output files in `../target/` (`qym_dynamic_live_cert_weyl.json`, `qym_dynamic_live_cert_packet.json`).
+- `YN5`: `scripts/check-mass-gap-claims`, `scripts/check-mass-gap-spec-parity`, `scripts/check-non-claims`, strict `scripts/verify_cdb_modules.sh --strict`, and the targeted release suites all pass.
+
+The frozen fixture `docs/fixtures/qym_live_cert_g05n2.json` is unchanged.
+
+## 5. Honest Boundaries
 
 - Never upgrade truncated spectral gaps (`0.0912` on `N ≤ 8`), finite Gershgorin cells (`g = 0.5, n ≤ 2`), or packet floors into claims about the continuum Yang–Mills mass gap (`scripts/check-non-claims`).
 - All Cargo runs use targeted `-p fock_sirk --release --test ...` or `--example ...` invocations (never bare workspace `cargo test`).

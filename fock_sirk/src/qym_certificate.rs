@@ -26,13 +26,18 @@
 //! decimals.  The analytic enclosures linking the finite cell to the infinite
 //! `ymHamiltonian` stay named hypotheses in Lean.
 
-use nalgebra::DMatrix;
+use crate::joint_sirk::{JointSirkResult, joint_inner_product};
+use crate::sm_defect::{
+    DyadicRat, amplitude_interval_terms, f64_to_dyadic, phi4_dyadic_certificate_json,
+};
+use nalgebra::{DMatrix, DVector};
 use nested_fock_algebra::exact_inner::{
-    ActionLimits, InnerExpr, InnerLadder, InnerVector, JointInnerBasis,
+    ActionLimits, InnerExpr, InnerLadder, InnerVector, JointInnerBasis, JointOuterBasis,
+    NestedVector,
 };
 use num_complex::Complex64;
-
-use crate::sm_defect::DyadicRat;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 /// Fractional bits of the outward-rounded dyadic grid.
 pub const CELL_GRID_BITS: u32 = 20;
@@ -244,6 +249,131 @@ pub fn dyadic_decimal(d: DyadicRat) -> String {
     let int = abs / pow10;
     let frac = abs % pow10;
     format!("{sign}{int}.{frac:0width$}", width = k as usize)
+}
+
+/// The occupation window `n₀ + n₁ ≤ n_max` of the two-mode Weyl-gauge cell.
+pub fn weyl_occupation_window(n_max: u32) -> BTreeSet<JointOuterBasis> {
+    let mut labels = BTreeSet::new();
+    for n0 in 0..=n_max {
+        for n1 in 0..=n_max - n0 {
+            let inner = JointInnerBasis::new([(0u32, n0), (1u32, n1)], [])
+                .expect("valid Weyl occupation label");
+            labels.insert(JointOuterBasis::bosonic([(inner, 1)]).expect("bosonic label"));
+        }
+    }
+    labels
+}
+
+/// Dynamical live certificate for a finite KQM/Krylov cell.
+///
+/// The payload has the same `phi4-dyadic-crt-certificate/v1` fields as
+/// [`phi4_dyadic_certificate_json`] (`basis_V`, `action_HV`, `generator_G`,
+/// `seed_c`, `amplitude`, `duhamel_bound`, `return_probability_interval`), and
+/// adds the target module metadata for the QYM dynamic live certificate.
+/// The companion `lean_literals` are deterministic Lean 4 `ℚ` literals built
+/// with [`DyadicRat::to_lean_rat`] for direct transcription into
+/// `ChapterYangMillsDynamicLiveCert.lean`.
+#[derive(Clone, Debug)]
+pub struct QymDynamicCertificate {
+    pub payload: Value,
+    pub lean_literals: Vec<(&'static str, String)>,
+}
+
+/// Build the exact dyadic dynamical live certificate from a solved SIRK cell.
+pub fn qym_dynamic_certificate(
+    result: &JointSirkResult,
+    initial: &NestedVector,
+    time: f64,
+) -> Result<QymDynamicCertificate, String> {
+    if !time.is_finite() || time < 0.0 {
+        return Err("time must be finite and nonnegative".into());
+    }
+    let mut label_set: BTreeSet<JointOuterBasis> = BTreeSet::new();
+    for vector in result
+        .orthonormal_basis
+        .iter()
+        .chain(result.orthonormal_images.iter())
+    {
+        for label in vector.keys() {
+            label_set.insert(label.clone());
+        }
+    }
+    if label_set.is_empty() {
+        return Err("empty Krylov basis".into());
+    }
+    let labels: Vec<JointOuterBasis> = label_set.into_iter().collect();
+    let rank = result.orthonormal_basis.len();
+    if rank == 0 || result.orthonormal_images.len() != rank {
+        return Err("invalid Krylov rank".into());
+    }
+    let mut v_mat = DMatrix::<Complex64>::zeros(labels.len(), rank);
+    let mut hv_mat = DMatrix::<Complex64>::zeros(labels.len(), rank);
+    for (col, (basis, image)) in result
+        .orthonormal_basis
+        .iter()
+        .zip(result.orthonormal_images.iter())
+        .enumerate()
+    {
+        for (row, label) in labels.iter().enumerate() {
+            if let Some(&value) = basis.get(label) {
+                v_mat[(row, col)] = value;
+            }
+            if let Some(&value) = image.get(label) {
+                hv_mat[(row, col)] = value;
+            }
+        }
+    }
+    let c_vec = DVector::<Complex64>::from_iterator(
+        rank,
+        result
+            .orthonormal_basis
+            .iter()
+            .map(|basis| joint_inner_product(basis, initial)),
+    );
+    let coefficients = result.time_evolve(time).map_err(|e| e.to_string())?;
+    let state = result.reconstruct(&coefficients).map_err(|e| e.to_string())?;
+    let amplitude = joint_inner_product(initial, &state);
+    let live = amplitude_interval_terms(
+        &result.orthonormal_basis,
+        &result.orthonormal_images,
+        &result.function_generator,
+        initial,
+        time,
+        &result.shift_solve_error_bounds,
+        result.neumann_shift_margin,
+    );
+    let margin = result.neumann_shift_margin.max(1e-16);
+    let duhamel = live.amplitude_bound.hi;
+    let mut payload = phi4_dyadic_certificate_json(
+        &v_mat,
+        &hv_mat,
+        &result.function_generator,
+        &c_vec,
+        margin,
+        amplitude.re,
+        amplitude.im,
+        duhamel,
+    )
+    .map_err(|e| e.to_string())?;
+    payload["target_module"] = json!("BookProof.Qym.ChapterYangMillsDynamicLiveCert");
+    payload["target_lean_file"] = json!("ChapterYangMillsDynamicLiveCert.lean");
+    payload["crt_system"] = json!("crtSystem_47");
+
+    let lean_rat = |x: f64| -> Result<String, String> {
+        f64_to_dyadic(x)
+            .map(DyadicRat::to_lean_rat)
+            .ok_or_else(|| format!("non-finite certificate scalar {x}"))
+    };
+    let lean_literals = vec![
+        ("amplitude_re", lean_rat(amplitude.re)?),
+        ("amplitude_im", lean_rat(amplitude.im)?),
+        ("duhamel_bound", lean_rat(duhamel)?),
+        ("neumann_shift_margin", lean_rat(margin)?),
+    ];
+    Ok(QymDynamicCertificate {
+        payload,
+        lean_literals,
+    })
 }
 
 /// Emit the compact single-line wire record consumed by the Lean seam's

@@ -41,10 +41,11 @@ Per [`book.tex`](../../timepiece/book.tex) (§"Quantization due to time-evolutio
 
 ---
 
-## 2. Present Cadabra2 & Certificate Baseline (`D1`–`D5` DONE, `2026-12-17`)
+## 2. Present Cadabra2 & Certificate Baseline (`D1`–`D5`, `DA1`–`DA5` DONE, `2026-12-18`)
 
-- [`qed_abelian_maxwell.cdb`](qed_abelian_maxwell.cdb): passes all `7` zero-intent checks under strict `cadabra2-cli 2.5.15 private` (`PASS 28 / FAIL 0` workspace replay), covering `f_abc = 0` suppression of nonabelian terms, $\frac{1}{4}F_{ij}F^{ij} = \frac{1}{2}B_i B_i$, massless IR counterexample `1/(k+1) < m`, free ghost-vacuum decoupling, and abelian Gauss-law decoupling.
-- [`fixtures/qed_photon_energy_v1.json`](fixtures/qed_photon_energy_v1.json) & [`fixtures/qed_live_cert_g0n2.json`](fixtures/qed_live_cert_g0n2.json): static free-photon energies `{1/2, 1, 3/2}` and `g = 0`, `n₀ + n₁ ≤ 2` (`6×6`, `m = 3`) abelian cell consumed by [`ChapterQedLiveCert.lean`](../../timepiece/BookProof/Qed/ChapterQedLiveCert.lean).
+- [`qed_abelian_maxwell.cdb`](qed_abelian_maxwell.cdb): passes all `45` zero-intent checks under strict `cadabra2-cli 2.5.15 private` (`PASS 36 / FAIL 0` workspace replay), covering the original 7 baseline checks plus `DA1`–`DA4`: continuous-momentum 6-coordinate Maxwell fibre/projectors/mutation control, inner-to-outer Lie/Gauss brackets on 1- and 2-photon states and product-lift mismatch control, the exact rational rank-2 signed Duhamel bound for both the fibre and displaced static-charge cells, charged-matter vertex ordering/hermiticity/$U(1)$ charge conservation, $O(e^2)$ one-loop vacuum polarization, displaced ground shift $\delta E=-e^2/\omega$, and the longitudinal zero-mode control.
+- [`fixtures/qed_photon_energy_v1.json`](fixtures/qed_photon_energy_v1.json), [`fixtures/qed_live_cert_g0n2.json`](fixtures/qed_live_cert_g0n2.json) and [`fixtures/qed_rank2_amplitude_bound.json`](fixtures/qed_rank2_amplitude_bound.json): static free-photon energies `{1/2, 1, 3/2}`, the `g = 0`, `n₀ + n₁ ≤ 2` (`6×6`, `m = 3`) abelian cell consumed by [`ChapterQedLiveCert.lean`](../../timepiece/BookProof/Qed/ChapterQedLiveCert.lean), and the `qed-rank2-amplitude-bound/v1` record with fibre return interval `[3906213/3906250, 9999969741/10000000000]` and static-charge interval `[39999/40000, 9999750009/10000000000]` at `t = 1/100`.
+- `DA5` lock: `scripts/verify_cdb_modules.sh` step `0a-QED` pins the SHA-256 digests of the QED `.cdb` and all three QED JSON fixtures; the record is also tabulated in [`VERIFY_NESTED_FOCK_ENCLOSURE.md`](VERIFY_NESTED_FOCK_ENCLOSURE.md).
 
 ---
 

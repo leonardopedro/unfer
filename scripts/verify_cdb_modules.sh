@@ -135,6 +135,30 @@ docs/fixtures/qym_magnetic_packet.json d66d41bf13008fd0a87d10e4dde7eb6fc1ba29c5d
 docs/fixtures/qym_rank2_amplitude_bound.json 6ddbc923042c4038c46defdf491708b7aeab52912ef50b60d80c7ce8d1c027ee
 EOF
 
+# ── 0a-QED. QED analytic SHA-256 digest lock (DA5) ────────────────────────
+# These four files are the QED analytic record (DA1-DA4).  The digests are
+# locked in docs/VERIFY_NESTED_FOCK_ENCLOSURE.md and here; an intentional
+# change to the .cdb module or its JSON fixtures updates both places.
+step "0a-QED. QED analytic SHA-256 lock"
+while read -r dpath dexpected; do
+    [ -n "$dpath" ] || continue
+    if [ ! -f "$dpath" ]; then
+        no "$dpath is missing (locked digest $dexpected)"
+        continue
+    fi
+    dactual="$(sha256sum "$dpath" | cut -d' ' -f1)"
+    if [ "$dactual" = "$dexpected" ]; then
+        ok "$dpath — sha256 $dactual"
+    else
+        no "$dpath — sha256 drift: expected $dexpected, got $dactual"
+    fi
+done <<'EOF'
+docs/qed_abelian_maxwell.cdb 4a29b76f34328ff321e1353e4296b515cf8ed9a0b3bc5894ceecff9964c192f1
+docs/fixtures/qed_photon_energy_v1.json 68bede68a4488379b5cdcf565503d090270a72f4fb63d7073a1bd0dfc046873f
+docs/fixtures/qed_live_cert_g0n2.json 7209c3c3e72fff77a4970076cba91900f1aaac4b548aa9396aaba8ed901f25cc
+docs/fixtures/qed_rank2_amplitude_bound.json fd285f167669453c96f72b89cc9fa88d6ba2965abd4563f8ae659f966a40b796
+EOF
+
 # ── 0. Engine present? ─────────────────────────────────────────────────────
 step "0. cadabra2 engine"
 if ! command -v "$CDB" >/dev/null 2>&1 && [ ! -x "$CDB" ]; then

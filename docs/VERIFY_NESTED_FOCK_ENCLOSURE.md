@@ -81,6 +81,33 @@ ghost-vacuum decoupling checks for strict replay.  The records are finite
 quadratic/energy data, not a physical photon mass gap or an interacting
 charged-matter QED construction.
 
+## QED analytic replay and digest lock (2026-12-18, `DA1`–`DA5`)
+
+The QED analytic plan (`docs/QED_ANALYTIC_PLAN.md`) added exact SymPy/Cadabra2
+checks to `docs/qed_abelian_maxwell.cdb` and exported
+`docs/fixtures/qed_rank2_amplitude_bound.json`.  All checks are about the
+declared finite/packet cells and continuous-momentum fibre; they do not claim
+a continuum QED construction, renormalized theory, or an interacting photon
+mass gap.
+
+- `docs/qed_abelian_maxwell.cdb`: `45` zero-intent checks reach `0` under
+  strict `cadabra2-cli 2.5.15 private` replay.
+- `docs/fixtures/qed_rank2_amplitude_bound.json` (`qed-rank2-amplitude-bound/v1`):
+  fibre return interval `[3906213/3906250, 9999969741/10000000000]` and
+  displaced static-charge interval `[39999/40000, 9999750009/10000000000]` at
+  `t = 1/100`; the static-charge coherent shift is `-e^2/omega`.
+
+| File | SHA-256 |
+|---|---|
+| `docs/qed_abelian_maxwell.cdb` | `4a29b76f34328ff321e1353e4296b515cf8ed9a0b3bc5894ceecff9964c192f1` |
+| `docs/fixtures/qed_photon_energy_v1.json` | `68bede68a4488379b5cdcf565503d090270a72f4fb63d7073a1bd0dfc046873f` |
+| `docs/fixtures/qed_live_cert_g0n2.json` | `7209c3c3e72fff77a4970076cba91900f1aaac4b548aa9396aaba8ed901f25cc` |
+| `docs/fixtures/qed_rank2_amplitude_bound.json` | `fd285f167669453c96f72b89cc9fa88d6ba2965abd4563f8ae659f966a40b796` |
+
+`scripts/verify_cdb_modules.sh` checks these four digests in step `0a-QED`; an
+intentional change to the `.cdb` module or its JSON fixtures updates both
+places.
+
 ## Next engine-equipped checks
 
 From the `unfer` root, run (do not treat a missing engine as a pass):
