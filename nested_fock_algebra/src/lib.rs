@@ -730,6 +730,8 @@ pub use typst_math::compile_typst_math;
 pub mod field_theory;
 pub mod phi4_momentum;
 pub mod phi4_scalar;
+pub mod qed_momentum;
+pub mod yang_mills_momentum;
 pub use field_theory::*;
 
 pub mod models;

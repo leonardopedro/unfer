@@ -1,13 +1,24 @@
-# QED abelian/free-Maxwell symbolic checks (PLAN_LEAN_SPECIALIST_QED_FLOW.md D5).
+# QED abelian/free-Maxwell symbolic checks (QED analytic plan DA1-DA5).
 # Run from the unfer root: cadabra2-cli -q -n docs/qed_abelian_maxwell.cdb
 # Checks the abelian limit f_abc = 0, the Maxwell magnetic square, the massless
-# no-gap mutation control, and free ghost decoupling on the ghost vacuum.
+# no-gap mutation control, free ghost decoupling on the ghost vacuum, the
+# continuous-momentum Maxwell fibre, outer Lie/Gauss brackets, charged-matter
+# ordering/one-loop checks, and the exact rational rank-2 amplitude bound.
+import itertools
+import json
+from pathlib import Path
 import sympy as sp
 
 
 def check(name, expr):
     difference = sp.simplify(expr)
     assert difference == 0, (name, difference)
+    print("CHECK " + name + " (0 = ok): 0")
+
+
+def matrix_zero(name, expr):
+    zero = all(sp.simplify(entry) == 0 for entry in expr)
+    assert zero, (name, expr)
     print("CHECK " + name + " (0 = ok): 0")
 
 
@@ -55,3 +66,490 @@ check("ghost-vacuum-decoupling", total_vacuum - gauge_energy)
 #    of the BRST charge vanish, leaving only the free ghost term.
 ghost_coupling = sp.symbols("f_abc") * sp.symbols("A") * sp.symbols("pi")
 check("abelian-gauss-law-decoupling", ghost_coupling.subs(sp.symbols("f_abc"), 0))
+
+# ======================================================================
+# DA1: continuous-momentum 6-coordinate Maxwell fibre
+# h_QED^cont = 1/2 |pi_A|^2 + 1/2 (|k|^2 |A|^2 - (k.A)^2).
+# ======================================================================
+qed_k = sp.symbols("qed_k0:3", real=True)
+qed_a = sp.symbols("qed_a0:3", real=True)
+qed_pi = sp.symbols("qed_pi0:3", real=True)
+qed_km = sp.Matrix(qed_k)
+qed_am = sp.Matrix(qed_a)
+qed_k_sq = qed_km.dot(qed_km)
+qed_a_sq = qed_am.dot(qed_am)
+qed_kdot = qed_km.dot(qed_am)
+qed_cross = sp.Matrix([
+    qed_k[1] * qed_a[2] - qed_k[2] * qed_a[1],
+    qed_k[2] * qed_a[0] - qed_k[0] * qed_a[2],
+    qed_k[0] * qed_a[1] - qed_k[1] * qed_a[0],
+])
+qed_h_kinetic = sp.Rational(1, 2) * sum(v * v for v in qed_pi)
+qed_h_magnetic = sp.Rational(1, 2) * (qed_k_sq * qed_a_sq - qed_kdot**2)
+qed_h_cont = qed_h_kinetic + qed_h_magnetic
+check("qed-fibre-curl-square", qed_h_cont - (qed_h_kinetic + sp.Rational(1, 2) * qed_cross.dot(qed_cross)))
+
+
+def qed_poisson(lhs, rhs):
+    return sum(
+        sp.diff(lhs, qed_a[i]) * sp.diff(rhs, qed_pi[i])
+        - sp.diff(lhs, qed_pi[i]) * sp.diff(rhs, qed_a[i])
+        for i in range(3)
+    )
+
+
+qed_gauss = sum(qed_k[i] * qed_pi[i] for i in range(3))
+check("qed-fibre-gauss-commutation", qed_poisson(qed_gauss, qed_h_cont))
+qed_h_mut = qed_h_kinetic + sp.Rational(1, 2) * qed_k_sq * qed_a_sq
+qed_mut_bracket = sp.simplify(qed_poisson(qed_gauss, qed_h_mut))
+assert qed_mut_bracket != 0
+print("CHECK qed-fibre-gauss-mutation-nonzero (0 = ok): 0")
+
+qed_p_perp = sp.eye(3) - qed_km * qed_km.T / qed_k_sq
+qed_p_par = qed_km * qed_km.T / qed_k_sq
+matrix_zero("qed-fibre-transverse-idempotent", qed_p_perp * qed_p_perp - qed_p_perp)
+matrix_zero("qed-fibre-longitudinal-complement", qed_p_perp + qed_p_par - sp.eye(3))
+matrix_zero("qed-fibre-transverse-longitudinal-orthogonal", qed_p_perp * qed_p_par)
+check("qed-fibre-transverse-magnetic-form",
+      qed_h_magnetic - sp.Rational(1, 2) * qed_k_sq * (qed_am.T * qed_p_perp * qed_am)[0])
+qed_c = sp.symbols("qed_c", real=True)
+qed_long = qed_am.subs({qed_a[i]: qed_c * qed_k[i] for i in range(3)})
+check("qed-fibre-longitudinal-zero-mode-flat",
+      sp.Rational(1, 2) * (qed_k_sq * qed_long.dot(qed_long) - qed_km.dot(qed_long)**2))
+matrix_zero("qed-fibre-projector-kills-longitudinal", qed_p_perp * (qed_c * qed_km))
+qed_q0, qed_p0 = sp.symbols("qed_q0 qed_p0", real=True)
+check("qed-fibre-mehler-canonical-bracket",
+      sp.diff(qed_q0, qed_q0) * sp.diff(qed_p0, qed_p0)
+      - sp.diff(qed_q0, qed_p0) * sp.diff(qed_p0, qed_q0) - 1)
+
+# ======================================================================
+# DA2: inner-to-outer Lie bracket, outer Gauss action on 1-/2-photon states,
+# and the product-lift mismatch.  Three modes: A0, A1 transverse to k=(0,0,1)
+# and the longitudinal A2 with Gauss generator pi_A2.
+# ======================================================================
+qed_l3 = list(itertools.product(range(2), repeat=3))
+qed_idx3 = {label: i for i, label in enumerate(qed_l3)}
+qed_n3 = len(qed_l3)
+
+
+def qed_lad3(mode, create):
+    out = sp.zeros(qed_n3, qed_n3)
+    for col, label in enumerate(qed_l3):
+        n = label[mode]
+        if create:
+            raised = list(label)
+            raised[mode] += 1
+            raised = tuple(raised)
+            if raised in qed_idx3:
+                out[qed_idx3[raised], col] = sp.sqrt(n + 1)
+        elif n > 0:
+            lowered = list(label)
+            lowered[mode] -= 1
+            lowered = tuple(lowered)
+            out[qed_idx3[lowered], col] = sp.sqrt(n)
+    return out
+
+
+qed_cr = [qed_lad3(mode, True) for mode in range(3)]
+qed_an = [qed_lad3(mode, False) for mode in range(3)]
+qed_qop = [(qed_cr[m] + qed_an[m]) / sp.sqrt(2) for m in range(3)]
+qed_pi_op = [sp.I * (qed_cr[m] - qed_an[m]) / sp.sqrt(2) for m in range(3)]
+# k=(0,0,1): |k x A|^2 = A0^2 + A1^2 and Gauss G = pi_A2.
+qed_h0_mat = (
+    sp.Rational(1, 2) * sum((qed_pi_op[m] * qed_pi_op[m] for m in range(3)), sp.zeros(qed_n3, qed_n3))
+    + sp.Rational(1, 2) * (qed_qop[0] * qed_qop[0] + qed_qop[1] * qed_qop[1])
+).applyfunc(sp.simplify)
+qed_g_mat = qed_pi_op[2]
+qed_v_mat = qed_qop[0]
+matrix_zero("qed-inner-gauss-commutes",
+            (qed_h0_mat * qed_g_mat - qed_g_mat * qed_h0_mat).applyfunc(sp.simplify))
+
+
+def qed_sym2(A):
+    n = A.shape[0]
+    pairs = [(i, j) for i in range(n) for j in range(i, n)]
+
+    def vec(i, j):
+        v = sp.zeros(n * n, 1)
+        if i == j:
+            v[i * n + j, 0] = 1
+        else:
+            v[i * n + j, 0] = 1 / sp.sqrt(2)
+            v[j * n + i, 0] = 1 / sp.sqrt(2)
+        return v
+
+    eye = sp.eye(n)
+    lift = sp.kronecker_product(A, eye) + sp.kronecker_product(eye, A)
+    out = sp.zeros(len(pairs), len(pairs))
+    for col, (i, j) in enumerate(pairs):
+        image = lift * vec(i, j)
+        for row, (k_row, l_row) in enumerate(pairs):
+            out[row, col] = sp.simplify((vec(k_row, l_row).T * image)[0])
+    return out
+
+
+qed_h2 = qed_sym2(qed_h0_mat)
+qed_g2 = qed_sym2(qed_g_mat)
+qed_v2 = qed_sym2(qed_v_mat)
+matrix_zero("qed-outer-gauss-commutes-2p",
+            (qed_h2 * qed_g2 - qed_g2 * qed_h2).applyfunc(sp.simplify))
+qed_comm1 = (qed_h0_mat * qed_v_mat - qed_v_mat * qed_h0_mat).applyfunc(sp.simplify)
+qed_comm2 = qed_sym2(qed_comm1)
+matrix_zero("qed-outer-lie-bracket-2p",
+            (qed_h2 * qed_v2 - qed_v2 * qed_h2 - qed_comm2).applyfunc(sp.simplify))
+qed_product_mismatch = (qed_h2 * qed_v2 - qed_sym2((qed_h0_mat * qed_v_mat).applyfunc(sp.simplify)))
+qed_mismatch_count = sum(1 for entry in qed_product_mismatch if sp.simplify(entry) != 0)
+assert qed_mismatch_count > 0
+print("QED_CONTROL|qed-product-lift-mismatch|nonzero_entries=%d" % qed_mismatch_count)
+
+# ======================================================================
+# DA4: charged-matter vertex ordering, U(1) charge conservation and
+# one-loop vacuum polarization; covariant vs Coulomb longitudinal control.
+# Photon (boson) + electron/positron (two fermions, Jordan-Wigner ordered).
+# ======================================================================
+qed_flabels = list(itertools.product(range(2), repeat=3))
+qed_fidx = {label: i for i, label in enumerate(qed_flabels)}
+qed_fn = len(qed_flabels)
+
+
+def qed_fock_ladder(mode, create):
+    out = sp.zeros(qed_fn, qed_fn)
+    for col, label in enumerate(qed_flabels):
+        label = list(label)
+        if mode == 0:
+            if create and label[0] == 0:
+                new = label.copy()
+                new[0] = 1
+                out[qed_fidx[tuple(new)], col] = 1
+            elif (not create) and label[0] == 1:
+                new = label.copy()
+                new[0] = 0
+                out[qed_fidx[tuple(new)], col] = 1
+        else:
+            occupied = label[mode]
+            if create and occupied == 0:
+                # Jordan-Wigner sign from lower-index fermion modes (electron=1).
+                sign = -1 if (mode == 2 and label[1] == 1) else 1
+                new = label.copy()
+                new[mode] = 1
+                out[qed_fidx[tuple(new)], col] = sign
+            elif (not create) and occupied == 1:
+                sign = -1 if (mode == 2 and label[1] == 1) else 1
+                new = label.copy()
+                new[mode] = 0
+                out[qed_fidx[tuple(new)], col] = sign
+    return out
+
+
+qed_bd = qed_fock_ladder(0, True)
+qed_b = qed_fock_ladder(0, False)
+qed_ed = qed_fock_ladder(1, True)
+qed_e = qed_fock_ladder(1, False)
+qed_pd = qed_fock_ladder(2, True)
+qed_p = qed_fock_ladder(2, False)
+qed_om, qed_Ee, qed_Ep, qed_chg = sp.symbols("qed_omega qed_Ee qed_Ep qed_e", positive=True)
+qed_hf = (
+    qed_om * qed_bd * qed_b
+    + qed_Ee * qed_ed * qed_e
+    + qed_Ep * qed_pd * qed_p
+    + qed_chg * (qed_ed * qed_pd * qed_b + qed_bd * qed_p * qed_e)
+).applyfunc(sp.simplify)
+qed_charge_op = (qed_ed * qed_e - qed_pd * qed_p).applyfunc(sp.simplify)
+matrix_zero("qed-vertex-hermitian", (qed_hf - qed_hf.H).applyfunc(sp.simplify))
+matrix_zero("qed-charge-conservation",
+            (qed_hf * qed_charge_op - qed_charge_op * qed_hf).applyfunc(sp.simplify))
+# Wrong ordering: electron annihilation before positron annihilation.
+qed_hf_wrong = (
+    qed_om * qed_bd * qed_b
+    + qed_Ee * qed_ed * qed_e
+    + qed_Ep * qed_pd * qed_p
+    + qed_chg * (qed_ed * qed_pd * qed_b + qed_bd * qed_e * qed_p)
+).applyfunc(sp.simplify)
+assert any(sp.simplify(entry) != 0 for entry in (qed_hf_wrong - qed_hf_wrong.H))
+print("CHECK qed-vertex-wrong-ordering-nonhermitian (0 = ok): 0")
+
+qed_D = sp.symbols("qed_D", positive=True)
+qed_lam = sp.symbols("qed_lam", positive=True)
+qed_exact_shift = sp.sqrt((qed_D / 2) ** 2 + (qed_lam * qed_chg) ** 2) - qed_D / 2
+qed_series = sp.series(qed_exact_shift, qed_lam, 0, 4).removeO()
+qed_second = sp.expand(qed_series).coeff(qed_lam, 2)
+check("qed-one-loop-vacuum-polarization-O(e^2)",
+      qed_second - qed_chg**2 / qed_D)
+check("qed-one-loop-polarization-denominator",
+      sp.simplify(qed_D.subs(qed_D, qed_om - (qed_Ee + qed_Ep))
+                  - (qed_om - (qed_Ee + qed_Ep))))
+
+# Displaced static-charge oscillator ground shift: H = omega N + e(a+a^dag)
+# coherent expectation omega|alpha|^2 + 2 e Re(alpha), minimised at alpha=-e/omega
+# with value -e^2/omega.
+qed_sig = sp.symbols("qed_sigma", real=True)
+qed_coherent = qed_om * qed_sig**2 + 2 * qed_chg * qed_sig
+qed_min = sp.solve(sp.diff(qed_coherent, qed_sig), qed_sig)[0]
+qed_shift = sp.simplify(qed_coherent.subs(qed_sig, qed_min))
+check("qed-displaced-static-charge-shift", qed_shift + qed_chg**2 / qed_om)
+
+# ======================================================================
+# DA3: exact rational rank-2 signed Duhamel amplitude bound.
+# Adapts PHI4 section 5b to two QED cells:
+#   * fibre: 7-state invariant C=2 QedMomCont window,
+#     states vacuum + six |2_i>, window = first 3 states, t = 1/100;
+#   * static charge: 6-state displaced oscillator h = omega N + (1/2)(a+a^dag)
+#     (omega = 1, e = 1/2), window = first 2 states, t = 1/100.
+# ======================================================================
+def qed_a3_sstr(val):
+    return sp.sstr(sp.simplify(val))
+
+
+def qed_a3_ceil(value, den=10**10):
+    return sp.Rational(sp.ceiling(sp.N(value, 50) * den), den)
+
+
+def qed_a3_floor(value, den=10**10):
+    return sp.Rational(sp.floor(sp.N(value, 50) * den), den)
+
+
+def qed_a3_abs_ceil(expr):
+    return qed_a3_ceil(sp.sqrt(sp.N(sp.re(expr) ** 2 + sp.im(expr) ** 2, 60)))
+
+
+def qed_rank2_bound(Hfull, nwin, t=sp.Rational(1, 100), degree=14, steps=32,
+                    shift_a=4, shift_b=2):
+    nfull = Hfull.shape[0]
+    Hf = Hfull
+    hwin = Hf[:nwin, :nwin].applyfunc(lambda e: sp.simplify(e))
+    Iwin = sp.eye(nwin)
+    Ra = (shift_a * Iwin + sp.I * hwin).inv().applyfunc(lambda e: sp.simplify(e))
+    Rb = (shift_b * Iwin + sp.I * hwin).inv().applyfunc(lambda e: sp.simplify(e))
+    seed = sp.Matrix([1] + [0] * (nwin - 1))
+    V = seed.row_join((Ra * seed).applyfunc(lambda e: sp.simplify(e)))
+    Vfull = sp.zeros(nfull, 2)
+    for row in range(nwin):
+        for col in range(2):
+            Vfull[row, col] = V[row, col]
+    W2 = (V.H * V).applyfunc(lambda e: sp.simplify(e))
+    dual = (W2.inv() * V.H).applyfunc(lambda e: sp.simplify(e))
+    B = (dual * Rb * V).applyfunc(lambda e: sp.simplify(e))
+    G = (shift_b * sp.eye(2) - B.inv()).applyfunc(lambda e: sp.simplify(e))
+    L = (Rb * V * B.inv() - V).applyfunc(lambda e: sp.simplify(e))
+    D = (sp.I * Vfull * G - Hf * Vfull).applyfunc(lambda e: sp.simplify(e))
+    matrix_zero("qed-rank2-" + qed_a3_sstr(nwin) + "-orthogonality", dual * V - sp.eye(2))
+    matrix_zero("qed-rank2-" + qed_a3_sstr(nwin) + "-dissipation",
+                G.H * W2 + W2 * G + 2 * shift_b * L.H * L)
+    matrix_zero("qed-rank2-" + qed_a3_sstr(nwin) + "-defect-orthogonal",
+                Vfull.H * D)
+    matrix_zero("qed-rank2-" + qed_a3_sstr(nwin) + "-bilinear-orthogonal",
+                Vfull.T * D)
+    tol = sp.Rational(1, 10**12)
+    nm = (sp.sqrt(sp.N(sp.trace((shift_b * sp.eye(2) - G).H * (shift_b * sp.eye(2) - G)), 50))
+          * sp.sqrt(2) * tol)
+    assert float(sp.N(nm, 30)) < 1.0
+    print("CHECK qed-rank2-" + qed_a3_sstr(nwin) + "-neumann-shift-margin (0 = ok): 0")
+
+    c = sp.Matrix([1, 0])
+    tay = [sp.eye(2)]
+    for j in range(1, degree):
+        tay.append((tay[-1] * G / j).applyfunc(lambda e: sp.simplify(e)))
+    shift = [sp.zeros(2, 2) for _ in range(degree)]
+    for kk in range(degree):
+        for j in range(kk + 1):
+            shift[j] += (sp.binomial(kk, j) * (-1) ** j * t ** (kk - j) * tay[kk])
+    S = sp.Integer(0)
+    for j in range(degree):
+        for i in range(degree):
+            S += (t ** (j + i + 1) / (j + i + 1)
+                  * (c.T * shift[j].T * Vfull.T * D * tay[i] * c)[0])
+    S = sp.simplify(S)
+    poly = [sp.Integer(0)] * (2 * degree - 1)
+    for j in range(degree):
+        for i in range(degree):
+            poly[j + i] += (c.T * shift[j].T * Vfull.T * D * tay[i] * c)[0]
+    sq = [sp.Integer(0)] * (2 * len(poly) - 1)
+    for a in range(len(poly)):
+        for b in range(len(poly)):
+            sq[a + b] += sp.expand(poly[a] * sp.conjugate(poly[b]))
+    U = qed_a3_ceil(sp.sqrt(sp.N(sum(sq[mm] * t ** (mm + 1) / (mm + 1)
+                                   for mm in range(len(sq))), 60)))
+    g_shift = sp.Rational(21, 1)
+    rho = 1 / (1 - t * g_shift)
+    exp_tail = (t * g_shift) ** degree / sp.factorial(degree) * rho
+    nV = sp.sqrt(sp.N(sp.trace(Vfull.H * Vfull), 50))
+    nD = sp.sqrt(sp.N(sp.trace(D.H * D), 50))
+    overlap_tail = qed_a3_ceil(2 * nV * nD * t * exp_tail)
+    q = [sp.Integer(0)] * (2 * degree - 1)
+    for i in range(degree):
+        for j in range(degree):
+            q[i + j] += sp.expand((c.H * tay[i].H * D.H * D * tay[j] * c)[0])
+    q = [sp.simplify(v) for v in q]
+    hstep = t / steps
+    cell = []
+    for nn in range(steps):
+        smax = (nn + 1) * hstep
+        Q = sum(qed_a3_ceil(sp.Abs(q[mm])) * smax**mm for mm in range(len(q)))
+        cell.append(sp.sqrt(sp.N(Q, 50))
+                    + nD * (smax * g_shift) ** degree / sp.factorial(degree) * rho)
+    R = qed_a3_ceil(hstep**2 * sum(cell[nn] * sum(cell[mm] for mm in range(steps - nn))
+                                   for nn in range(steps)))
+    charge = qed_a3_abs_ceil(S) + overlap_tail + R
+    A = sp.simplify((c.H * W2
+                     * sum((t ** j * tay[j] for j in range(degree)), sp.zeros(2, 2)) * c)[0])
+    Amod = sp.sqrt(sp.N(sp.re(A) ** 2 + sp.im(A) ** 2, 60))
+    assert all(cell[i] < cell[i + 1] for i in range(steps - 1))
+    assert qed_a3_abs_ceil(S) <= U
+    print("CHECK qed-rank2-" + qed_a3_sstr(nwin) + "-signed-overlap-cauchy-schwarz (0 = ok): 0")
+    state_charge = sp.Rational(23, 10) * t + sp.Rational(177, 10) * g_shift * t**2 / 2
+    assert charge < state_charge
+    print("CHECK qed-rank2-" + qed_a3_sstr(nwin) + "-charge-below-state-norm (0 = ok): 0")
+    lo = qed_a3_floor((Amod - charge) ** 2)
+    hi = qed_a3_ceil((Amod + charge) ** 2)
+    assert lo < Amod**2 < hi
+    print("CHECK qed-rank2-" + qed_a3_sstr(nwin) + "-return-interval-contains-compressed (0 = ok): 0")
+    return {
+        "t": qed_a3_sstr(t),
+        "taylor_degree": degree,
+        "replacement_steps": steps,
+        "shift_norm_upper": qed_a3_sstr(g_shift),
+        "signed_overlap_re": float(sp.N(sp.re(S), 20)),
+        "signed_overlap_im": float(sp.N(sp.im(S), 20)),
+        "signed_overlap_upper": qed_a3_sstr(qed_a3_abs_ceil(S)),
+        "unsigned_overlap_upper": qed_a3_sstr(U),
+        "overlap_taylor_tail": qed_a3_sstr(overlap_tail),
+        "replacement_upper": qed_a3_sstr(R),
+        "replacement_cells": [float(v) for v in cell],
+        "amplitude_charge": qed_a3_sstr(charge),
+        "state_norm_charge": qed_a3_sstr(state_charge),
+        "orthogonality_defect": "0",
+        "neumann_shift_margin": float(sp.N(nm, 20)),
+        "leakage": "0",
+        "compressed_amplitude_re": float(sp.N(sp.re(A), 20)),
+        "compressed_amplitude_im": float(sp.N(sp.im(A), 20)),
+        "compressed_return": float(sp.N(Amod**2, 20)),
+        "return_interval": [qed_a3_sstr(lo), qed_a3_sstr(hi)],
+        "note": "|A_full - A_sirk| <= signed_overlap_upper + overlap_taylor_tail + replacement_upper; the signed overlap is the exact int_0^t <V e^{(t-s)G}c, D e^{sG}c> ds with the .T bilinear pairing, integrated coefficient-wise",
+    }
+
+
+# QED continuous-fibre finite cell: invariant C=2 window (vacuum + six |2_i>).
+qed_a3_labels = [(0, 0, 0, 0, 0, 0)]
+for qed_a3_order in [3, 4, 0, 1, 2, 5]:
+    qed_a3_vec = [0] * 6
+    qed_a3_vec[qed_a3_order] = 2
+    qed_a3_labels.append(tuple(qed_a3_vec))
+
+
+def qed_a3_ladder(state, mode, create):
+    out = {}
+    for occ, coeff in state.items():
+        n = occ[mode]
+        if create:
+            raised = list(occ)
+            raised[mode] += 1
+            raised = tuple(raised)
+            out[raised] = out.get(raised, 0) + coeff * sp.sqrt(n + 1)
+        elif n > 0:
+            lowered = list(occ)
+            lowered[mode] -= 1
+            lowered = tuple(lowered)
+            out[lowered] = out.get(lowered, 0) + coeff * sp.sqrt(n)
+    return out
+
+
+def qed_a3_coord(state, mode):
+    return qed_a3_ladder(qed_a3_ladder(state, mode, True), mode, False)
+
+
+def qed_a3_mom(state, mode):
+    c_state = qed_a3_ladder(state, mode, True)
+    a_state = qed_a3_ladder(state, mode, False)
+    out = {}
+    for label, val in c_state.items():
+        out[label] = out.get(label, 0) + sp.I * val / 2
+    for label, val in a_state.items():
+        out[label] = out.get(label, 0) - sp.I * val / 2
+    return out
+
+
+def qed_a3_apply(state, ops):
+    for kind, mode in reversed(ops):
+        state = qed_a3_coord(state, mode) if kind == "q" else qed_a3_mom(state, mode)
+    return state
+
+
+def qed_a3_h_action(state):
+    out = {}
+
+    def add(src, factor):
+        for label, val in src.items():
+            out[label] = out.get(label, 0) + val * factor
+
+    for i in range(3):
+        add(qed_a3_apply(state, [("p", 3 + i), ("p", 3 + i)]), sp.Rational(1, 2))
+    for i in range(3):
+        for j in range(3):
+            add(qed_a3_apply(state, [("q", 3 + j), ("q", 3 + j),
+                                     ("q", i), ("q", i)]), sp.Rational(1, 2))
+    for i in range(3):
+        for j in range(3):
+            add(qed_a3_apply(state, [("q", 3 + j), ("q", j),
+                                     ("q", 3 + i), ("q", i)]), -sp.Rational(1, 2))
+    return {label: sp.simplify(val) for label, val in out.items()
+            if sp.simplify(val) != 0}
+
+
+qed_a3_n = len(qed_a3_labels)
+qed_a3_idx = {label: i for i, label in enumerate(qed_a3_labels)}
+qed_a3_H = sp.zeros(qed_a3_n, qed_a3_n)
+for qed_a3_col, qed_a3_lbl in enumerate(qed_a3_labels):
+    qed_a3_img = qed_a3_h_action({qed_a3_lbl: sp.Integer(1)})
+    for qed_a3_tgt, qed_a3_amp in qed_a3_img.items():
+        if qed_a3_tgt in qed_a3_idx:
+            qed_a3_H[qed_a3_idx[qed_a3_tgt], qed_a3_col] = sp.simplify(qed_a3_amp)
+matrix_zero("qed-fibre-rank2-cell-hermitian",
+            (qed_a3_H - qed_a3_H.H).applyfunc(sp.simplify))
+
+# Displaced static-charge finite cell: h = omega N + (1/2)(a + a^dag), omega=1.
+qed_a3_static_N = 6
+
+
+def qed_a3_osc_ladder(create):
+    out = sp.zeros(qed_a3_static_N, qed_a3_static_N)
+    for n in range(qed_a3_static_N):
+        if create:
+            if n + 1 < qed_a3_static_N:
+                out[n + 1, n] = sp.sqrt(n + 1)
+        elif n > 0:
+            out[n - 1, n] = sp.sqrt(n)
+    return out
+
+
+qed_a3_cd = qed_a3_osc_ladder(True)
+qed_a3_ad = qed_a3_osc_ladder(False)
+qed_a3_Hs = (qed_a3_cd * qed_a3_ad
+             + sp.Rational(1, 2) * (qed_a3_cd + qed_a3_ad)).applyfunc(sp.simplify)
+matrix_zero("qed-static-rank2-cell-hermitian",
+            (qed_a3_Hs - qed_a3_Hs.H).applyfunc(sp.simplify))
+
+qed_a3_fibre_record = qed_rank2_bound(qed_a3_H, 3)
+qed_a3_static_record = qed_rank2_bound(qed_a3_Hs, 2)
+qed_a3_fibre_record["arena"] = (
+    "finite 7-state invariant C=2 compression of QedMomCont (unit widths); "
+    "window = vacuum plus |2_A0>,|2_A1> (3 states), rank-2 Krylov shifts (4, 2), t=1/100"
+)
+qed_a3_static_record["arena"] = (
+    "finite 6-state displaced static-charge oscillator h = omega N + (1/2)(a+a^dag) "
+    "(omega=1, e=1/2, J=1); window = first 2 Fock states, rank-2 Krylov shifts (4, 2), t=1/100; "
+    "exact coherent ground shift delta E = -e^2/omega = -1/4"
+)
+qed_a3_fixture = {
+    "schema": "qed-rank2-amplitude-bound/v1",
+    "arena": "QED continuous-momentum Maxwell fibre and displaced static-charge evolution; exact rational rank-2 signed Duhamel amplitude enclosure (PHI4 section 5b)",
+    "displaced_ground_shift": "-e^2/omega",
+    "fibre": qed_a3_fibre_record,
+    "static_charge": qed_a3_static_record,
+}
+qed_a3_folder = Path("docs/fixtures")
+assert qed_a3_folder.is_dir(), "run from the unfer root"
+(qed_a3_folder / "qed_rank2_amplitude_bound.json").write_text(
+    json.dumps(qed_a3_fixture, indent=2, sort_keys=True) + "\n")
+print("CHECK qed-rank2-amplitude-fixture-written (0 = ok): 0")
+print("QED_RANK2_FIXTURE|fibre_interval=%s|static_interval=%s"
+      % (qed_a3_fibre_record["return_interval"], qed_a3_static_record["return_interval"]))

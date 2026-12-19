@@ -3101,8 +3101,8 @@ fn perturbation_commutator_dyson_and_sirk_cross_check() {
     let inner_e4 = model.inner_basis([4, 0, 0, 0]).expect("|4,0,0,0> basis");
     let label_vac2 = JointOuterBasis::bosonic([(inner_vac.clone(), 2)]).unwrap();
     let label_44 = JointOuterBasis::bosonic([(inner_e4.clone(), 2)]).unwrap();
-    let label_04 = JointOuterBasis::bosonic([(inner_vac.clone(), 1), (inner_e4.clone(), 1)])
-        .unwrap();
+    let label_04 =
+        JointOuterBasis::bosonic([(inner_vac.clone(), 1), (inner_e4.clone(), 1)]).unwrap();
 
     let action = |expr: &InnerExpr, state: &NestedVector| {
         expr.d_gamma(state, ActionLimits::default())
@@ -3136,8 +3136,10 @@ fn perturbation_commutator_dyson_and_sirk_cross_check() {
         out.retain(|_, amplitude| amplitude.norm() > 0.0);
         out
     };
-    let comm_lhs = subtract(&action(&h0, &action(&v, &pair)),
-        &action(&v, &action(&h0, &pair)));
+    let comm_lhs = subtract(
+        &action(&h0, &action(&v, &pair)),
+        &action(&v, &action(&h0, &pair)),
+    );
     let comm_rhs = action(&hv_comm, &pair);
     let comm_gap = vector_gap(&comm_lhs, &comm_rhs);
     assert!(
@@ -3154,8 +3156,10 @@ fn perturbation_commutator_dyson_and_sirk_cross_check() {
 
     // One-particle version on the vacuum excitation.
     let single = seed(&model, &vacuum_support());
-    let one_lhs = subtract(&action(&h0, &action(&v, &single)),
-        &action(&v, &action(&h0, &single)));
+    let one_lhs = subtract(
+        &action(&h0, &action(&v, &single)),
+        &action(&v, &action(&h0, &single)),
+    );
     let one_rhs = action(&hv_comm, &single);
     let one_gap = vector_gap(&one_lhs, &one_rhs);
     assert!(

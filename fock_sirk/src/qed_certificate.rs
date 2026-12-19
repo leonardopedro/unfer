@@ -16,8 +16,14 @@
 //! The record is an abelian quadratic cell, not a photon mass gap and not an
 //! interacting charged-matter QED model.
 
-use crate::qym_certificate::{QymMatrixBoundCell, dyadic_decimal, qym_matrix_bound_cell};
+use crate::joint_sirk::JointSirkResult;
+use crate::qym_certificate::{
+    QymDynamicCertificate, QymMatrixBoundCell, dyadic_decimal, qym_dynamic_certificate,
+    qym_matrix_bound_cell,
+};
 use crate::sm_defect::DyadicRat;
+use nested_fock_algebra::exact_inner::NestedVector;
+use serde_json::json;
 
 /// The abelian cell fixes the coupling to `g = 0`.
 pub const QED_ABELIAN_COUPLING_BITS: u64 = 0;
@@ -71,6 +77,24 @@ pub fn emit_qed_photon_energy_json(r: &QedPhotonEnergyInterval) -> String {
         dyadic_decimal(r.low),
         dyadic_decimal(r.high),
     )
+}
+
+/// Dynamical live certificate for a solved QED finite cell.
+///
+/// This reuses the exact `phi4-dyadic-crt-certificate/v1` field layout and
+/// `DyadicRat::to_lean_rat` scalar literals, and targets
+/// `ChapterQedDynamicLiveCert.lean` with `crtSystem_47` and the Lean
+/// `phi4_taylor_duhamel_return_bound` theorem.
+pub fn qed_dynamic_certificate(
+    result: &JointSirkResult,
+    initial: &NestedVector,
+    time: f64,
+) -> Result<QymDynamicCertificate, String> {
+    let mut cert = qym_dynamic_certificate(result, initial, time)?;
+    cert.payload["target_module"] = json!("BookProof.Qed.ChapterQedDynamicLiveCert");
+    cert.payload["target_lean_file"] = json!("ChapterQedDynamicLiveCert.lean");
+    cert.payload["crt_system"] = json!("crtSystem_47");
+    Ok(cert)
 }
 
 /// Emit the compact single-line wire record consumed by the Lean QED live

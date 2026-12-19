@@ -216,3 +216,54 @@ So this is a **well-conditioned estimator, not a certificate.** The Lean gap tab
 (`CONSOLIDATED_PLAN.md` §M4.6) still needs an independent bound on `q`. Reporting
 `||H\phi||` as if it certified the gap would be exactly the kind of claim
 `scripts/check-non-claims` exists to catch.
+
+## QYM analytic replay and digest lock (2026-12-18, `YA1`–`YA5`)
+
+The QYM analytic plan (`docs/QYM_ANALYTIC_PLAN.md`) added exact SymPy/Cadabra2
+checks to `docs/yang_mills_hamiltonian.cdb` and `docs/qym_magnetic_packet.cdb`.
+All checks are about the declared finite cells and continuous-packet operators;
+they do not claim a continuum Yang–Mills mass gap or a full-spectrum gap.
+
+- **`YA1`:** two-mode Weyl cell `h(g) = h0 + g V3 + g^2 V4` decomposition,
+  exact `n0 + n1 <= 2` Mehler–Hermite matrices and seed column; the
+  three-profile packet decomposition and seed column; mutation controls that
+  drop `V3` or `V4` and fail as expected.
+- **`YA2`:** SU(2) Gauss algebra `[G_a, G_b] = i f_abc G_c`, lifted
+  `[dΓ(A), dΓ(B)] = dΓ([A, B])` on 2-particle states, a nonzero
+  `dΓ(A)dΓ(B) != dΓ(AB)` control (172 entries), and the `O(g)` two-particle
+  vertex factorization `U_2^(1) = U_1^(0) ∨ U_1^(1) + U_1^(1) ∨ U_1^(0)` at
+  series degree 4.
+- **`YA3`:** exact rational rank-2 signed Duhamel amplitude enclosure on the
+  finite 6-state `weyl_expression(1/2)` cell at `t = 1/100`, shifts `(4, 2)`,
+  with `.T` bilinear pairing, downward `amp_floor`, zero orthogonality defect,
+  and Neumann shift margin `2.947856455774656e-11 < 1`.  Charge
+  `64517/5000000000`; return interval
+  `[9999726309/10000000000, 2000048489/2000000000]` (the raw upper exceeds 1
+  by a conservative fixed allowance and is trivially capped at 1).  Fixture:
+  `docs/fixtures/qym_rank2_amplitude_bound.json`.
+- **`YA4`:** continuous-momentum parity-even SU(2) fibre with 12 coordinates:
+  magnetic expansion, odd cross term under `A -> -A` and `k -> -k`,
+  even-fibre compression, momentum-gradient positivity identity, and the
+  diagonal quartic valley completion and zero point.
+
+Replay on this tree (`cadabra2-cli 2.5.15 private`):
+
+```text
+cadabra2-cli -q -n docs/yang_mills_hamiltonian.cdb   # 8 zero-intent checks
+cadabra2-cli -q -n docs/qym_magnetic_packet.cdb      # 87 zero-intent checks
+bash scripts/verify_cdb_modules.sh --strict          # PASS 32  FAIL 0  UNAVAILABLE 0  NOTE 4
+python3 scripts/check_qym_magnetic_packet.py         # pass
+python3 scripts/check_qym_packet_floor.py            # pass
+bash scripts/check-non-claims                        # PASS, 0 overclaims
+```
+
+| file | SHA-256 |
+|---|---|
+| `docs/yang_mills_hamiltonian.cdb` | `fddbde176d5b0906d0f1572a3b49b3a2bbf22d6f052808f6e8afb402be004fc6` |
+| `docs/qym_magnetic_packet.cdb` | `493998c1275ca238a6ed3d915690cbb54126e88cbef86b3a6ff35b32a5e0ac15` |
+| `docs/fixtures/qym_magnetic_packet.json` | `d66d41bf13008fd0a87d10e4dde7eb6fc1ba29c5d8fc34351e71233e8a82fc42` |
+| `docs/fixtures/qym_rank2_amplitude_bound.json` | `6ddbc923042c4038c46defdf491708b7aeab52912ef50b60d80c7ce8d1c027ee` |
+
+`scripts/verify_cdb_modules.sh` checks these four digests in step `0a`; an
+intentional change to a `.cdb` module or JSON fixture must update both the
+digest block and this table.

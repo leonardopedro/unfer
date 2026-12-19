@@ -1,14 +1,16 @@
 //! Continuous three-profile Weyl-gauge form, before residual Gauss reduction.
 use fock_sirk::joint_sirk::{
-    JointKrylovMethod, JointSirkOptions, hashimoto_unitary_shifts, joint_inner_product,
-    solve_joint_sirk,
+    JointKrylovMethod, JointSirkOptions, JointSirkResult, hashimoto_unitary_shifts,
+    joint_inner_product, solve_joint_sirk,
 };
+use fock_sirk::sm_defect::{AmplitudeIntervalTerms, amplitude_interval_terms};
 use nalgebra::DMatrix;
 use nested_fock_algebra::exact_inner::{
     ActionLimits, InnerExpr, JointInnerBasis, JointOuterBasis, NestedVector,
 };
+use nested_fock_algebra::yang_mills_momentum::{YangMillsMomCont, su2_diagonal_valley_potential};
 use num_complex::Complex64 as C;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 struct Packet {
     entry: f64,
@@ -23,27 +25,61 @@ struct Coefficients {
 
 impl Packet {
     fn hamiltonian(&self, g: f64) -> InnerExpr {
+        self.hamiltonian_with_width(g, 1.0)
+    }
+
+    /// Width-scaled packet action: the physical field amplitudes are scaled by
+    /// `width` relative to the unit-width Mehler reference (`q → width q`,
+    /// `p → p / width`).  A kinetic term carries `1/width²`, a quadratic
+    /// magnetic term `width²`, the cubic cross term `width³`, and each quartic
+    /// wall `width⁴`.
+    fn hamiltonian_with_width(&self, g: f64, width: f64) -> InnerExpr {
+        let quadratures = std::array::from_fn(|mode| InnerExpr::coordinate(mode as u32));
+        let momenta = std::array::from_fn(|mode| InnerExpr::momentum(mode as u32));
+        self.hamiltonian_with_quadratures(g, width, &quadratures, &momenta)
+    }
+
+    fn hamiltonian_with_quadratures(
+        &self,
+        g: f64,
+        width: f64,
+        quadratures: &[InnerExpr; 3],
+        momenta: &[InnerExpr; 3],
+    ) -> InnerExpr {
+        assert!(width > 0.0, "packet width must be positive");
         let coeff = &self.packet_action;
+        let w2 = width * width;
         let mut terms = Vec::new();
         for mode in 0..3 {
-            let q = InnerExpr::coordinate(mode as u32);
-            let p = InnerExpr::momentum(mode as u32);
+            let q = quadratures[mode].clone();
+            let p = momenta[mode].clone();
             terms.push(
                 InnerExpr::Product(vec![p.clone(), p])
-                    .scaled(C::from(0.5 / coeff.profile_metric[mode])),
+                    .scaled(C::from(0.5 / (coeff.profile_metric[mode] * w2))),
             );
             terms.push(
                 InnerExpr::Product(vec![q.clone(), q])
-                    .scaled(C::from(0.5 * coeff.curl_norm_squared[mode])),
+                    .scaled(C::from(0.5 * coeff.curl_norm_squared[mode] * w2)),
             );
         }
-        let triple = (0..3).map(InnerExpr::coordinate).collect();
-        let mixed = self.entry;
+        let triple = vec![
+            quadratures[0].clone(),
+            quadratures[1].clone(),
+            quadratures[2].clone(),
+        ];
+        let mixed = self.entry * width * w2;
         terms.push(InnerExpr::Product(triple).scaled(C::from(g * mixed)));
         for (index, wall) in coeff.wall_12_13.iter().enumerate() {
             let other = (index + 1) as u32;
-            let words = [0, 0, other, other].map(InnerExpr::coordinate);
-            terms.push(InnerExpr::Product(words.to_vec()).scaled(C::from(0.5 * g * g * wall)));
+            let words = [
+                quadratures[0].clone(),
+                quadratures[0].clone(),
+                quadratures[other as usize].clone(),
+                quadratures[other as usize].clone(),
+            ];
+            terms.push(
+                InnerExpr::Product(words.to_vec()).scaled(C::from(0.5 * g * g * wall * w2 * w2)),
+            );
         }
         InnerExpr::Sum(terms)
     }
@@ -64,6 +100,25 @@ fn window(cutoff: u32) -> BTreeSet<JointOuterBasis> {
         for y in 0..=cutoff - x {
             for z in 0..=cutoff - x - y {
                 result.insert(label(x, y, z));
+            }
+        }
+    }
+    result
+}
+
+/// Occupations whose three mode parities are all equal (all even or all odd)
+/// and whose total degree is at most `cutoff`.  This sector is exactly
+/// invariant under the packet Hamiltonian: the quadratic and quartic terms
+/// preserve each mode parity and the cubic term flips all three together.
+fn parity_window(cutoff: u32) -> BTreeSet<JointOuterBasis> {
+    let mut result = BTreeSet::new();
+    for x in 0..=cutoff {
+        for y in 0..=cutoff - x {
+            for z in 0..=cutoff - x - y {
+                let px = x % 2;
+                if y % 2 == px && z % 2 == px {
+                    result.insert(label(x, y, z));
+                }
             }
         }
     }
@@ -264,6 +319,413 @@ fn fixed_shift_whole_window_resolvent_errors() {
             "g=2 cutoff=3 rank={rank} positive={positive_error:.9} complex={complex_error:.9} initial_tails={initial:.9} head={head_error:.2e}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// YN2: cutoff/rank sweeps, paired amplitude responses, and Euclidean control
+// ---------------------------------------------------------------------------
+
+fn packet_seed() -> NestedVector {
+    seed(label(0, 0, 0))
+}
+
+fn packet_shifts(t: f64, budget: f64, spacing: f64, m: usize) -> Vec<C> {
+    hashimoto_unitary_shifts(t, budget * t, spacing * t, m).expect("valid Hashimoto shifts")
+}
+
+fn packet_solve(
+    h: &InnerExpr,
+    initial: &NestedVector,
+    window: &BTreeSet<JointOuterBasis>,
+    shifts: &[C],
+    gram_tolerance: f64,
+) -> JointSirkResult {
+    let options = JointSirkOptions {
+        basis_window: Some(window.clone()),
+        method: JointKrylovMethod::ShiftInvert {
+            relative_tolerance: 1e-13,
+            max_iterations: 200,
+        },
+        gram_relative_tolerance: gram_tolerance,
+        ..JointSirkOptions::default()
+    };
+    solve_joint_sirk(h, initial, shifts, &options).expect("packet SIRK solve")
+}
+
+fn packet_return(result: &JointSirkResult, initial: &NestedVector, t: f64) -> f64 {
+    let state = result
+        .reconstruct(&result.time_evolve(t).expect("finite time"))
+        .expect("reconstruction");
+    joint_inner_product(initial, &state).norm_sqr()
+}
+
+struct PacketWindow {
+    index: BTreeMap<JointOuterBasis, usize>,
+    matrix: DMatrix<C>,
+}
+
+impl PacketWindow {
+    fn build(h: &InnerExpr, window: &BTreeSet<JointOuterBasis>) -> Self {
+        let labels: Vec<JointOuterBasis> = window.iter().cloned().collect();
+        let index: BTreeMap<JointOuterBasis, usize> = labels
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, b)| (b, i))
+            .collect();
+        let mut matrix = DMatrix::<C>::zeros(labels.len(), labels.len());
+        for (j, basis) in labels.iter().enumerate() {
+            let image = h
+                .d_gamma(
+                    &NestedVector::from([(basis.clone(), C::from(1.0))]),
+                    ActionLimits::default(),
+                )
+                .expect("finite packet action");
+            for (target, amplitude) in image {
+                if let Some(&i) = index.get(&target) {
+                    matrix[(i, j)] += amplitude;
+                }
+            }
+        }
+        Self { index, matrix }
+    }
+
+    fn seed_index(&self, initial: &NestedVector) -> usize {
+        assert_eq!(initial.len(), 1);
+        let (lbl, _) = initial.iter().next().unwrap();
+        self.index[lbl]
+    }
+
+    fn reference_return(&self, initial: &NestedVector, t: f64) -> f64 {
+        let j = self.seed_index(initial);
+        let evolved = (self.matrix.clone() * C::new(0.0, -t)).exp();
+        let (_, amp) = initial.iter().next().unwrap();
+        (evolved[(j, j)] * amp * amp.conj()).norm_sqr()
+    }
+
+    fn amplitude_gap(&self, result: &JointSirkResult, initial: &NestedVector, t: f64) -> f64 {
+        let j = self.seed_index(initial);
+        let evolved = (self.matrix.clone() * C::new(0.0, -t)).exp();
+        let exact_amp = evolved[(j, j)];
+        let state = result
+            .reconstruct(&result.time_evolve(t).expect("finite time"))
+            .expect("reconstruction");
+        let sirk_amp = joint_inner_product(initial, &state);
+        (exact_amp - sirk_amp).norm()
+    }
+}
+
+struct ResponseCell {
+    p_sirk: f64,
+    p_exact: f64,
+    interval: AmplitudeIntervalTerms,
+    amplitude_gap: f64,
+}
+
+fn packet_response_cell(
+    h: &InnerExpr,
+    initial: &NestedVector,
+    window: &BTreeSet<JointOuterBasis>,
+    shifts: &[C],
+    t: f64,
+) -> ResponseCell {
+    let result = packet_solve(h, initial, window, shifts, 1e-13);
+    let interval = amplitude_interval_terms(
+        &result.orthonormal_basis,
+        &result.orthonormal_images,
+        &result.function_generator,
+        initial,
+        t,
+        &result.shift_solve_error_bounds,
+        result.neumann_shift_margin,
+    );
+    let reference = PacketWindow::build(h, window);
+    ResponseCell {
+        p_sirk: packet_return(&result, initial, t),
+        p_exact: reference.reference_return(initial, t),
+        amplitude_gap: reference.amplitude_gap(&result, initial, t),
+        interval,
+    }
+}
+
+#[test]
+fn cutoff_tail_decay_and_rank_convergence() {
+    let packet = reference_packet();
+    let initial = packet_seed();
+    let t = 0.05;
+    let h = packet.hamiltonian(1.0);
+
+    // (a) Cutoff sweep at fixed rank: the full-action tail outside the parity
+    // window shrinks as the window grows.
+    let cutoffs = [2u32, 4, 6, 8];
+    let shifts = packet_shifts(t, 60.0, 5.0, 2);
+    let mut tails = Vec::new();
+    for &cutoff in &cutoffs {
+        let window = parity_window(cutoff);
+        let result = packet_solve(&h, &initial, &window, &shifts, 1e-13);
+        let tail = result
+            .projected_action_tail_norms
+            .iter()
+            .copied()
+            .fold(0.0_f64, f64::max);
+        tails.push(tail);
+        eprintln!(
+            "NOTE cutoff={cutoff} states={} max_tail={tail:.6e}",
+            window.len()
+        );
+    }
+    assert!(
+        tails.windows(2).all(|w| w[1] < w[0]),
+        "packet action tail must decay with cutoff: {tails:?}"
+    );
+
+    // (b) Fixed-window rank sweep m = 2..8: the inside-window return
+    // probability approaches the exact dense evolution as rank grows.
+    let window = parity_window(8);
+    let reference = PacketWindow::build(&h, &window);
+    let exact = reference.reference_return(&initial, t);
+    let mut errors = Vec::new();
+    for m in 2..=8usize {
+        let shifts = packet_shifts(t, 80.0, 5.0, m);
+        let result = packet_solve(&h, &initial, &window, &shifts, 1e-13);
+        let p = packet_return(&result, &initial, t);
+        let err = (p - exact).abs();
+        errors.push(err);
+        eprintln!(
+            "NOTE rank={m} actual_rank={} return={p:.12} exact={exact:.12} err={err:.3e}",
+            result.rank()
+        );
+    }
+    assert!(
+        errors.last().copied().unwrap() < 1e-3,
+        "rank 8 must resolve the return probability to 1e-3: {errors:?}"
+    );
+    assert!(
+        errors[4] < errors[0] && errors[5] < errors[1],
+        "Krylov error must fall as rank grows: {errors:?}"
+    );
+}
+
+#[test]
+fn coupling_and_width_responses_are_certified() {
+    let packet = reference_packet();
+    let initial = packet_seed();
+    let t = 0.05;
+    let window = parity_window(12);
+    let shifts = packet_shifts(t, 100.0, 5.0, 8);
+
+    let cell = |g: f64, width: f64| {
+        packet_response_cell(
+            &packet.hamiltonian_with_width(g, width),
+            &initial,
+            &window,
+            &shifts,
+            t,
+        )
+    };
+    let base = cell(1.0, 1.0);
+    let null = cell(1.0, 1.0);
+    let coupled = cell(5.0, 1.0);
+    let spread = cell(1.0, 0.8);
+
+    for (name, cell) in [
+        ("base", &base),
+        ("null", &null),
+        ("coupled", &coupled),
+        ("spread", &spread),
+    ] {
+        eprintln!(
+            "NOTE {name} p_sirk={:.12} p_exact={:.12} amp_gap={:.3e} amp_hi={:.3e} prob_hi={:.3e}",
+            cell.p_sirk,
+            cell.p_exact,
+            cell.amplitude_gap,
+            cell.interval.amplitude_bound.hi,
+            cell.interval.probability_bound.hi
+        );
+        assert!(
+            cell.interval.amplitude_bound.hi >= cell.amplitude_gap,
+            "{name}: amplitude interval must dominate the measured gap"
+        );
+    }
+    let charge = |a: &ResponseCell, b: &ResponseCell| {
+        a.interval.probability_bound.hi + b.interval.probability_bound.hi
+    };
+    let span = |a: &ResponseCell, b: &ResponseCell| {
+        let measured = b.p_sirk - a.p_sirk;
+        let c = charge(a, b);
+        (measured - c, measured + c)
+    };
+
+    let (null_lo, null_hi) = span(&base, &null);
+    assert!(
+        null_lo <= 0.0 && null_hi >= 0.0,
+        "identical-cell null interval [{null_lo:e},{null_hi:e}] must contain 0"
+    );
+
+    let (g_lo, g_hi) = span(&base, &coupled);
+    let g_exact = coupled.p_exact - base.p_exact;
+    assert!(
+        g_lo <= g_exact && g_exact <= g_hi,
+        "g response [{g_lo:e},{g_hi:e}] must contain exact {g_exact:e}"
+    );
+    assert!(
+        g_lo > 0.0 || g_hi < 0.0,
+        "g response interval [{g_lo:e},{g_hi:e}] must exclude 0 (exact {g_exact:e})"
+    );
+
+    let (w_lo, w_hi) = span(&base, &spread);
+    let w_exact = spread.p_exact - base.p_exact;
+    assert!(
+        w_lo <= w_exact && w_exact <= w_hi,
+        "width response [{w_lo:e},{w_hi:e}] must contain exact {w_exact:e}"
+    );
+    assert!(
+        w_lo > 0.0 || w_hi < 0.0,
+        "width response interval [{w_lo:e},{w_hi:e}] must exclude 0 (exact {w_exact:e})"
+    );
+}
+
+#[test]
+fn change_of_basis_diagonal_phase_is_a_null() {
+    let packet = reference_packet();
+    let t = 0.05;
+    let initial = packet_seed();
+    let window = parity_window(8);
+    let shifts = packet_shifts(t, 60.0, 5.0, 6);
+    let g = 1.0;
+    let theta: [f64; 3] = [0.0, 0.3, -0.45];
+
+    let h = packet.hamiltonian(g);
+    let transported = {
+        let mut q = Vec::new();
+        let mut p = Vec::new();
+        for (mode, &angle) in theta.iter().enumerate() {
+            let (sin, cos) = angle.sin_cos();
+            let qm = InnerExpr::coordinate(mode as u32);
+            let pm = InnerExpr::momentum(mode as u32);
+            q.push(InnerExpr::Sum(vec![
+                qm.clone().scaled(C::from(cos)),
+                pm.clone().scaled(C::from(2.0 * sin)),
+            ]));
+            p.push(InnerExpr::Sum(vec![
+                pm.scaled(C::from(cos)),
+                qm.scaled(C::from(-0.5 * sin)),
+            ]));
+        }
+        let q: [InnerExpr; 3] = q.try_into().unwrap();
+        let p: [InnerExpr; 3] = p.try_into().unwrap();
+        packet.hamiltonian_with_quadratures(g, 1.0, &q, &p)
+    };
+    let base_ref = PacketWindow::build(&h, &window);
+    let transported_ref = PacketWindow::build(&transported, &window);
+    let matrix_gap = (&base_ref.matrix - &transported_ref.matrix).norm();
+    assert!(
+        matrix_gap > 1e-4,
+        "the transported packet operator must change: {matrix_gap}"
+    );
+
+    // The diagonal phase fixes the vacuum seed (`theta·n = 0`).
+    let transported_seed = initial.clone();
+    let base = packet_response_cell(&h, &initial, &window, &shifts, t);
+    let transported = packet_response_cell(&transported, &transported_seed, &window, &shifts, t);
+    assert!(
+        (base.p_exact - transported.p_exact).abs() < 1e-12,
+        "the exact change-of-basis response must vanish: {} vs {}",
+        base.p_exact,
+        transported.p_exact
+    );
+    let charge = base.interval.probability_bound.hi + transported.interval.probability_bound.hi;
+    let measured = transported.p_sirk - base.p_sirk;
+    assert!(
+        measured.abs() <= charge,
+        "compressed change-of-basis response {measured} must be covered by {charge}"
+    );
+}
+
+#[test]
+fn real_shift_euclidean_contraction_on_cutoff_one_window() {
+    let packet = reference_packet();
+    let h = packet.hamiltonian(1.0);
+    let window = window(1);
+    let reference = PacketWindow::build(&h, &window);
+    let j = reference.seed_index(&packet_seed());
+    // The finite compression is a principal submatrix of the positive
+    // sum-of-squares Hamiltonian, so it is Hermitian and positive semidefinite.
+    assert!(
+        (&reference.matrix - reference.matrix.adjoint()).norm() < 1e-11,
+        "cutoff-1 packet matrix must be Hermitian"
+    );
+    let min_eig = reference.matrix.clone().symmetric_eigen().eigenvalues.min();
+    assert!(
+        min_eig > -1e-10,
+        "cutoff-1 packet matrix must be positive semidefinite, min eig {min_eig}"
+    );
+    let mut previous = 1.0_f64;
+    for &tau in &[0.1_f64, 0.5, 1.0] {
+        let evolved = (reference.matrix.clone() * C::new(-tau, 0.0)).exp();
+        let norm = evolved.column(j).norm();
+        assert!(
+            norm <= 1.0 + 1e-12 && norm < previous + 1e-12,
+            "Euclidean contraction failed at tau={tau}: {norm} vs previous {previous}"
+        );
+        previous = norm;
+        eprintln!("NOTE tau={tau} norm={norm:.12}");
+    }
+    assert!(previous < 1.0);
+}
+
+#[test]
+fn continuous_fibre_parity_window_and_simon_valley() {
+    // YN3: SU(2) 12-coordinate continuous-momentum fibre, all-even window of
+    // total Hermite degree <= 2 (vacuum + 12 single pair excitations).
+    let window = YangMillsMomCont::window_labels(2);
+    assert_eq!(window.len(), 13);
+    let labels: Vec<JointOuterBasis> = window.iter().cloned().collect();
+    let dense = |g: f64| {
+        let h = YangMillsMomCont::with_coupling(g).hamiltonian();
+        occupied_matrix(&h, &labels)
+    };
+    let free = dense(0.0);
+    let weak = dense(0.1);
+    let strong = dense(0.2);
+    let identity = DMatrix::<C>::identity(labels.len(), labels.len());
+
+    // The quartic difference is a sum of squares of Hermitian operators.
+    let quartic = (&strong - &free) * C::from(25.0);
+    let quartic_sym = (&quartic + quartic.adjoint()) * C::from(0.5);
+    let quartic_min = quartic_sym.clone().symmetric_eigen().eigenvalues.min();
+    assert!(
+        quartic_min > -1e-9,
+        "nonabelian quartic wall must be positive semidefinite, min {quartic_min}"
+    );
+    assert!((&free - free.adjoint()).norm() < 1e-10);
+
+    // Simon-valley stabilization: the free-Maxwell window ground is lifted by
+    // the nonabelian quartic term and rises quadratically in g.
+    let min_eig = |m: &DMatrix<C>| m.clone().symmetric_eigen().eigenvalues.min();
+    let e_free = min_eig(&free);
+    let e_weak = min_eig(&weak);
+    let e_strong = min_eig(&strong);
+    assert!(
+        e_weak > e_free && e_strong > e_weak,
+        "nonabelian wall must lift the free-Maxwell ground: {e_free}, {e_weak}, {e_strong}"
+    );
+    let ratio = (e_strong - e_free) / (e_weak - e_free);
+    assert!(
+        (ratio - 4.0).abs() < 0.05,
+        "g² lift scaling expected 4, got {ratio}"
+    );
+
+    // Closed-form diagonal valley: the Cartan ray b = c = 0 with k along the
+    // 0-axis remains flat, while a non-Cartan diagonal amplitude is lifted.
+    assert_eq!(
+        su2_diagonal_valley_potential(2.0, [1.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
+        0.0
+    );
+    let flat = su2_diagonal_valley_potential(0.0, [1.0, 0.0, 0.0], [0.0, 1.0, 1.0]);
+    let lifted = su2_diagonal_valley_potential(2.0, [1.0, 0.0, 0.0], [0.0, 1.0, 1.0]);
+    assert!(lifted > flat + 1e-12);
+    let _ = identity;
 }
 
 /// Two transverse, colour-complete profiles in the chart standardized to unit variance.

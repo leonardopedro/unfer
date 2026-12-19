@@ -10,19 +10,20 @@ and live dyadic-CRT certification architecture of
 
 ---
 
-## 1. Present Rust Implementation Census (`57` tests across `10` binaries + `src/qed_certificate.rs`)
+## 1. Present Rust Implementation Census (`61` tests across `10` binaries + `src/qed_certificate.rs` + example)
 
 | Test binary / module | Count | Current solver & scope |
 |---|---|---|
 | [`tests/qed_validation.rs`](../fock_sirk/tests/qed_validation.rs) | 9 tests | `solve_forward_sirk_with_opts` on discrete-mode QED builders: Casimir cavity $\omega_n = n\pi/d$, one-photon Coulomb law, exact $\gamma \leftrightarrow e^+e^-$ diagonalization vs $O(\alpha)$ vacuum polarization + strong-coupling departure, `[H, Q] = 0`, and Jaynes–Cummings collapse/revival. |
 | [`tests/qed_further_validation.rs`](../fock_sirk/tests/qed_further_validation.rs) | 9 tests | `qed_further_validation` physical benchmarks (`solve_forward_sirk_with_opts`). |
 | [`tests/qed_precision.rs`](../fock_sirk/tests/qed_precision.rs) | 8 tests | Precision/eigenvalue checks on discrete QED builders. |
-| [`tests/qed_abelian_reduction.rs`](../fock_sirk/tests/qed_abelian_reduction.rs) | 6 tests | Exact identity between `yang_mills_hamiltonian_with_colors(..., g=0)` (`n_colors = 1`) and free Maxwell, normal-ordered `qed_free_photon(ω)`, coherent phase rotation, and static-charge `δE = -g²/ω`. |
+| [`tests/qed_abelian_reduction.rs`](../fock_sirk/tests/qed_abelian_reduction.rs) | 8 tests | Exact identity between `yang_mills_hamiltonian_with_colors(..., g=0)` (`n_colors = 1`) and free Maxwell, normal-ordered `qed_free_photon(ω)`, coherent phase rotation, static-charge `δE = -g²/ω`, continuous-momentum `QedMomCont` Gauss/projector/certified SIRK checks, and cutoff/rank/width/coupling response sweeps with null controls. |
+| [`examples/qed_perturbation_sirk.rs`](../fock_sirk/examples/qed_perturbation_sirk.rs) | 1 example | Weak-coupling Van Loan `PT0/PT1/PT2` vs Shift-Invert SIRK for displaced static charge and `γ ↔ e⁺e⁻` pair production, plus commutator and 2-particle factorization checks. |
 | [`tests/qed_nuclear_astro.rs`](../fock_sirk/tests/qed_nuclear_astro.rs) | 6 tests | Nuclear/astrophysical QED validation (`S38` anchors). |
 | [`tests/qed_hong_ou_mandel.rs`](../fock_sirk/tests/qed_hong_ou_mandel.rs) | 5 tests | Two-photon Hong–Ou–Mandel interference (`2` outer bosons). |
 | [`tests/qed_extended_validation.rs`](../fock_sirk/tests/qed_extended_validation.rs) | 4 tests | JC $\sqrt{n+1}$ ladder, Poisson statistics, $\zeta(-1) = -1/12$ 1D Casimir force. |
 | [`tests/qed_kerr_photon_blockade.rs`](../fock_sirk/tests/qed_kerr_photon_blockade.rs) | 4 tests | Kerr nonlinearity / photon blockade comparison. |
-| [`tests/qed_live_certificate.rs`](../fock_sirk/tests/qed_live_certificate.rs) + [`src/qed_certificate.rs`](../fock_sirk/src/qed_certificate.rs) | 3 tests | Exports static free-photon energies `{1/2, 1, 3/2}` (`qed_photon_energy_v1.json`) and abelian `g = 0`, `n₀+n₁ ≤ 2` cell (`qed_live_cert_g0n2.json`) for `ChapterQedLiveCert.lean`. |
+| [`tests/qed_live_certificate.rs`](../fock_sirk/tests/qed_live_certificate.rs) + [`src/qed_certificate.rs`](../fock_sirk/src/qed_certificate.rs) | 5 tests | Exports static free-photon energies `{1/2, 1, 3/2}` (`qed_photon_energy_v1.json`), abelian `g = 0`, `n₀+n₁ ≤ 2` cell (`qed_live_cert_g0n2.json`) for `ChapterQedLiveCert.lean`, and dynamical `phi4-dyadic-crt-certificate/v1` payloads with `DyadicRat::to_lean_rat` literals for `QedMomCont` and displaced static charge (`t = 0.05`, `C = 8`, `m = 4`). |
 | [`tests/qed_blockade_statistics.rs`](../fock_sirk/tests/qed_blockade_statistics.rs) | 3 tests | Photon blockade statistics. |
 
 ---
@@ -60,7 +61,19 @@ and live dyadic-CRT certification architecture of
 
 ---
 
-## 4. Honest Boundaries
+## 4. Execution Status
+
+`DN1`–`DN5` are implemented on the `unfer` side and checked with exit 0:
+
+- `DN1`: `QedMomCont` in `nested_fock_algebra/src/qed_momentum.rs`, with unit tests and integration checks in `fock_sirk/tests/qed_abelian_reduction.rs` (Gauss commutator, transverse/longitudinal projectors, parity windows, certified SIRK).
+- `DN2`: new example `fock_sirk/examples/qed_perturbation_sirk.rs`.
+- `DN3`: dynamical certificate export in `fock_sirk/src/qed_certificate.rs`, tests in `fock_sirk/tests/qed_live_certificate.rs`, outputs in `../target/qed_dynamic_live_cert_fibre.json` and `../target/qed_dynamic_live_cert_static_charge.json`.
+- `DN4`: cutoff/rank sweeps, `width_k` and coupling `e` zero-excluding responses, and identical-cell / diagonal-phase null controls in `fock_sirk/tests/qed_abelian_reduction.rs`.
+- `DN5`: targeted QED suites, `qed_perturbation_sirk`, strict `scripts/verify_cdb_modules.sh --strict`, `scripts/check-non-claims`, and `scripts/check-links` are green.
+
+The Lean file `ChapterQedDynamicLiveCert.lean` is outside this task scope (`../timepiece`).
+
+## 5. Honest Boundaries
 
 - Certified return/energy intervals never claim a photon mass gap (`irPhoton` and `proca` remain regulator comparisons only), and finite-window charged-matter benchmarks never claim continuum QED UV/renormalization closure.
 - All Cargo runs use targeted `-p fock_sirk --release --test ...` or `--example ...` invocations (never bare workspace `cargo test`).

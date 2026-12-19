@@ -6,11 +6,19 @@
 //! `../target/qed_live_cert_g0n2.json` and asserts the exact arithmetic seam
 //! `0 ≤ eps < mu ≤ dmin − rmax` and `g_bits = 0`.
 
+use fock_sirk::joint_sirk::{
+    JointKrylovMethod, JointSirkOptions, hashimoto_unitary_shifts, solve_joint_sirk,
+};
 use fock_sirk::qed_certificate::{
     QED_ABELIAN_COUPLING_BITS, emit_qed_abelian_cell_json, emit_qed_photon_energy_json,
-    free_photon_energy_interval, qed_abelian_cell,
+    free_photon_energy_interval, qed_abelian_cell, qed_dynamic_certificate,
 };
 use fock_sirk::qym_certificate::weyl_matrix;
+use fock_sirk::sm_defect::DyadicRat;
+use nested_fock_algebra::exact_inner::{JointOuterBasis, NestedVector};
+use nested_fock_algebra::qed_momentum::QedMomCont;
+use num_complex::Complex64 as C;
+use std::collections::BTreeSet;
 
 fn cell() -> fock_sirk::qym_certificate::QymMatrixBoundCell {
     qed_abelian_cell(2, 3).expect("abelian QED cell closes the exact seam")
@@ -77,4 +85,123 @@ fn qed_live_cell_export_is_deterministic_and_printed() {
     let path = "../target/qed_live_cert_g0n2.json";
     std::fs::write(path, format!("{first}\n")).expect("write exported cell");
     eprintln!("QED_LIVE_CERT_JSON: {first}");
+}
+
+fn solve_dynamic_cell(
+    h: &nested_fock_algebra::exact_inner::InnerExpr,
+    initial: &NestedVector,
+    window: &BTreeSet<JointOuterBasis>,
+    time: f64,
+    rank: usize,
+) -> fock_sirk::joint_sirk::JointSirkResult {
+    let options = JointSirkOptions {
+        method: JointKrylovMethod::ShiftInvert {
+            relative_tolerance: 1e-13,
+            max_iterations: 100,
+        },
+        basis_window: Some(window.clone()),
+        ..JointSirkOptions::default()
+    };
+    let shifts = hashimoto_unitary_shifts(time, 60.0 * time, 5.0 * time, rank)
+        .expect("valid Hashimoto shifts");
+    solve_joint_sirk(h, initial, &shifts, &options).expect("dynamic QED SIRK cell solves")
+}
+
+fn check_dynamic_payload(
+    cert: &fock_sirk::qym_certificate::QymDynamicCertificate,
+    window: &BTreeSet<JointOuterBasis>,
+    rank: usize,
+) {
+    let payload = &cert.payload;
+    assert_eq!(payload["schema"], "phi4-dyadic-crt-certificate/v1");
+    assert_eq!(
+        payload["target_module"],
+        "BookProof.Qed.ChapterQedDynamicLiveCert"
+    );
+    assert_eq!(
+        payload["target_lean_file"],
+        "ChapterQedDynamicLiveCert.lean"
+    );
+    assert_eq!(payload["crt_system"], "crtSystem_47");
+    let rows = payload["basis_V"].as_array().unwrap().len();
+    assert!(rows >= window.len(), "basis spans at least the window");
+    assert_eq!(payload["action_HV"].as_array().unwrap().len(), rows);
+    assert_eq!(payload["basis_V"][0].as_array().unwrap().len(), rank);
+    assert_eq!(payload["seed_c"].as_array().unwrap().len(), rank);
+    assert_eq!(payload["generator_G"].as_array().unwrap().len(), rank);
+    let margin = payload["neumann_shift_margin"]["mantissa"]
+        .as_i64()
+        .unwrap();
+    assert!(margin > 0);
+    let interval = payload["return_probability_interval"].as_array().unwrap();
+    let lo = interval[0].as_f64().unwrap();
+    let hi = interval[1].as_f64().unwrap();
+    assert!(lo.is_finite() && hi.is_finite() && lo <= hi);
+    assert_eq!(cert.lean_literals.len(), 4);
+    let spec = [
+        ("amplitude_re", &payload["amplitude"]["re"]),
+        ("amplitude_im", &payload["amplitude"]["im"]),
+        ("duhamel_bound", &payload["duhamel_bound"]),
+        ("neumann_shift_margin", &payload["neumann_shift_margin"]),
+    ];
+    for ((name, literal), (expected_name, field)) in cert.lean_literals.iter().zip(spec.iter()) {
+        assert_eq!(name, expected_name);
+        assert!(
+            literal.contains(": \u{211a}"),
+            "Lean literal must be typed as ℚ: {literal}"
+        );
+        let mantissa = field["mantissa"].as_i64().unwrap();
+        let exp: i16 = field["exp"].as_i64().unwrap().try_into().unwrap();
+        let dyadic = DyadicRat { mantissa, exp };
+        assert_eq!(literal, &dyadic.to_lean_rat());
+    }
+    let text = serde_json::to_string_pretty(payload).unwrap();
+    let roundtrip: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(&roundtrip, payload, "payload must round-trip exactly");
+}
+
+#[test]
+fn qed_dynamic_fibre_certificate_is_exact_and_transcribable() {
+    let t = 0.05;
+    let model = QedMomCont::unit();
+    let h = model.hamiltonian();
+    let window = QedMomCont::window_labels(8);
+    assert_eq!(window.len(), 294);
+    let vacuum = model.one_particle_basis(&[0, 0, 0, 0, 0, 0]);
+    let initial = NestedVector::from([(vacuum, C::new(1.0, 0.0))]);
+    let result = solve_dynamic_cell(&h, &initial, &window, t, 4);
+    let cert = qed_dynamic_certificate(&result, &initial, t).expect("QED fibre certificate");
+    check_dynamic_payload(&cert, &window, result.rank());
+    let text = serde_json::to_string_pretty(&cert.payload).unwrap();
+    let path = "../target/qed_dynamic_live_cert_fibre.json";
+    std::fs::write(path, format!("{text}\n")).expect("write QED fibre certificate");
+    eprintln!(
+        "QED_DYNAMIC_FIBRE: rank={} labels={} prob={:?}",
+        result.rank(),
+        window.len(),
+        cert.payload["return_probability_interval"]
+    );
+}
+
+#[test]
+fn qed_dynamic_static_charge_certificate_is_exact_and_transcribable() {
+    let t = 0.05;
+    let model = QedMomCont::unit();
+    let h = model.static_charge_hamiltonian([1.0, 0.0, 0.0], 0.302_822_120_88);
+    let window = QedMomCont::window_labels_with_axial_source(8, 0);
+    assert_eq!(window.len(), 441);
+    let vacuum = model.one_particle_basis(&[0, 0, 0, 0, 0, 0]);
+    let initial = NestedVector::from([(vacuum, C::new(1.0, 0.0))]);
+    let result = solve_dynamic_cell(&h, &initial, &window, t, 4);
+    let cert = qed_dynamic_certificate(&result, &initial, t).expect("static-charge certificate");
+    check_dynamic_payload(&cert, &window, result.rank());
+    let text = serde_json::to_string_pretty(&cert.payload).unwrap();
+    let path = "../target/qed_dynamic_live_cert_static_charge.json";
+    std::fs::write(path, format!("{text}\n")).expect("write static-charge certificate");
+    eprintln!(
+        "QED_DYNAMIC_STATIC: rank={} labels={} prob={:?}",
+        result.rank(),
+        window.len(),
+        cert.payload["return_probability_interval"]
+    );
 }

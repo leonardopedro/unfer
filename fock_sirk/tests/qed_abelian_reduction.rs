@@ -40,13 +40,24 @@
 
 use fock_sirk::auto::shifts_for_range;
 use fock_sirk::device::best_device;
+use fock_sirk::joint_sirk::{
+    JointKrylovMethod, JointSirkOptions, JointSirkResult, hashimoto_unitary_shifts,
+    joint_inner_product, solve_joint_sirk,
+};
+use fock_sirk::sm_defect::amplitude_interval_terms;
 use fock_sirk::{SirkOpts, solve_forward_sirk_with_opts};
 use nalgebra::DMatrix;
+use nested_fock_algebra::exact_inner::{ActionLimits, InnerExpr, JointOuterBasis, NestedVector};
+use nested_fock_algebra::qed_momentum::{
+    QedMomCont, longitudinal_projector, magnetic_potential, transverse_projector,
+};
 use nested_fock_algebra::{
     Hamiltonian, InnerBosonicState, Operator, QuantumState, qcd_ym_hamiltonian, qed_free_photon,
     qed_static_charge_interaction, yang_mills_hamiltonian, yang_mills_hamiltonian_with_colors,
 };
 use num_complex::Complex64;
+use num_complex::Complex64 as C;
+use std::collections::{BTreeMap, BTreeSet};
 
 // ─────────────────────────────────────────────
 // Local mirrors of the QYM builder helpers (nested_fock_algebra/src/models.rs).
@@ -785,5 +796,335 @@ fn qym_abelian_vacuum_polarization_one_loop_vs_sirk() {
     eprintln!(
         "qym_abelian_vacuum_polarization: one-loop {e_one_loop:.6}, SIRK m=8..14 \
          {e8:.6} {e10:.6} {e12:.6} {e14:.6}, floor −2"
+    );
+}
+
+// ─────────────────────────────────────────────
+// Continuous-momentum QED fibre (`DN1` / `DN4`)
+// ─────────────────────────────────────────────
+
+struct QedWindow {
+    labels: Vec<JointOuterBasis>,
+    set: BTreeSet<JointOuterBasis>,
+    index: BTreeMap<JointOuterBasis, usize>,
+}
+
+impl QedWindow {
+    fn build(set: BTreeSet<JointOuterBasis>) -> Self {
+        let labels: Vec<JointOuterBasis> = set.iter().cloned().collect();
+        let index: BTreeMap<JointOuterBasis, usize> = labels
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, label)| (label, i))
+            .collect();
+        Self { labels, set, index }
+    }
+
+    fn matrix(&self, h: &InnerExpr) -> DMatrix<C> {
+        let limits = ActionLimits::default();
+        let mut matrix = DMatrix::<C>::zeros(self.labels.len(), self.labels.len());
+        for (j, label) in self.labels.iter().enumerate() {
+            let seed = NestedVector::from([(label.clone(), C::new(1.0, 0.0))]);
+            let image = h.d_gamma(&seed, limits).expect("finite QED action");
+            for (target, amplitude) in image {
+                if let Some(&i) = self.index.get(&target) {
+                    matrix[(i, j)] += amplitude;
+                }
+            }
+        }
+        matrix
+    }
+
+    fn initial_vacuum(&self, model: &QedMomCont) -> NestedVector {
+        let label = model.one_particle_basis(&[0, 0, 0, 0, 0, 0]);
+        assert!(
+            self.index.contains_key(&label),
+            "vacuum must be in the window"
+        );
+        NestedVector::from([(label, C::new(1.0, 0.0))])
+    }
+}
+
+struct QedCell {
+    result: JointSirkResult,
+    p_sirk: f64,
+    p_exact: f64,
+    charge: f64,
+}
+
+fn qed_cell(
+    h: &InnerExpr,
+    window: &QedWindow,
+    initial: &NestedVector,
+    t: f64,
+    rank: usize,
+    budget: f64,
+    spacing: f64,
+) -> QedCell {
+    let shifts = hashimoto_unitary_shifts(t, budget * t, spacing * t, rank)
+        .expect("valid QED Hashimoto shifts");
+    let options = JointSirkOptions {
+        method: JointKrylovMethod::ShiftInvert {
+            relative_tolerance: 1e-13,
+            max_iterations: 100,
+        },
+        basis_window: Some(window.set.clone()),
+        gram_relative_tolerance: 1e-14,
+        ..JointSirkOptions::default()
+    };
+    let result = solve_joint_sirk(h, initial, &shifts, &options).expect("QED SIRK solve");
+    let state = result
+        .reconstruct(&result.time_evolve(t).expect("time evolve"))
+        .expect("reconstruct");
+    let p_sirk = joint_inner_product(initial, &state).norm_sqr();
+    let matrix = window.matrix(h);
+    let evolved = (&matrix * C::new(0.0, -t)).exp();
+    let j = window.index[initial.keys().next().unwrap()];
+    let p_exact = evolved[(j, j)].norm_sqr();
+    let live = amplitude_interval_terms(
+        &result.orthonormal_basis,
+        &result.orthonormal_images,
+        &result.function_generator,
+        initial,
+        t,
+        &result.shift_solve_error_bounds,
+        result.neumann_shift_margin,
+    );
+    QedCell {
+        result,
+        p_sirk,
+        p_exact,
+        charge: live.probability_bound.hi,
+    }
+}
+
+#[test]
+fn qed_continuous_fibre_gauss_projector_and_certified_sirk() {
+    let model = QedMomCont::unit();
+    // Exact coordinate-parity windows and invariant sector sizes.
+    assert_eq!(QedMomCont::window_labels_of_parity(2, 0).len(), 7);
+    assert_eq!(QedMomCont::window_labels(2).len(), 7);
+    assert_eq!(QedMomCont::window_labels(4).len(), 31);
+    assert_eq!(QedMomCont::window_labels(6).len(), 105);
+    // Exact continuous Gauss commutation and transverse projector split.
+    let k = [0.9, -0.4, 0.7];
+    let a = [0.2, 0.8, -0.3];
+    let p_perp = transverse_projector(k);
+    let p_par = longitudinal_projector(k);
+    for i in 0..3 {
+        for j in 0..3 {
+            assert!((p_perp[i][j] + p_par[i][j] - f64::from(u8::from(i == j))).abs() < 1e-14);
+        }
+    }
+    let a_perp: [f64; 3] = std::array::from_fn(|i| (0..3).map(|j| p_perp[i][j] * a[j]).sum());
+    let a_par: [f64; 3] = std::array::from_fn(|i| (0..3).map(|j| p_par[i][j] * a[j]).sum());
+    let k_sq = k.iter().map(|v| v * v).sum::<f64>();
+    let a_perp_sq = a_perp.iter().map(|v| v * v).sum::<f64>();
+    assert!((magnetic_potential(k, a) - 0.5 * k_sq * a_perp_sq).abs() < 1e-13);
+    assert!(magnetic_potential(k, a_par).abs() < 1e-14);
+
+    let h = model.hamiltonian();
+    let limits = ActionLimits::default();
+    let gauss = model.gauss_generator();
+    let comm = InnerExpr::Sum(vec![
+        InnerExpr::Product(vec![gauss.clone(), h.clone()]),
+        InnerExpr::Product(vec![h.clone(), gauss]).scaled(C::new(-1.0, 0.0)),
+    ]);
+    let probe_occ = [1, 0, 0, 1, 0, 0];
+    let probe = model.one_particle_basis(&probe_occ);
+    let state = NestedVector::from([(probe, C::new(1.0, 0.0))]);
+    let comm_img = comm.d_gamma(&state, limits).expect("finite commutator");
+    let comm_norm = comm_img.values().map(|z| z.norm_sqr()).sum::<f64>().sqrt();
+    assert!(comm_norm < 1e-12, "[G, H] norm {comm_norm}");
+
+    // Certified Shift-Invert evolution on the C = 4 invariant window.
+    let window = QedWindow::build(QedMomCont::window_labels(4));
+    let initial = window.initial_vacuum(&model);
+    let cell = qed_cell(&h, &window, &initial, 0.05, 4, 60.0, 5.0);
+    assert_eq!(cell.result.rank(), 4);
+    assert!(
+        (cell.p_sirk - cell.p_exact).abs() <= cell.charge,
+        "QED C=4 return error {} exceeds certified charge {}",
+        (cell.p_sirk - cell.p_exact).abs(),
+        cell.charge
+    );
+    eprintln!(
+        "qed_continuous_fibre: C=4 labels={} rank={} p_exact={:.9} err={:.3e} charge={:.3e}",
+        window.labels.len(),
+        cell.result.rank(),
+        cell.p_exact,
+        (cell.p_sirk - cell.p_exact).abs(),
+        cell.charge
+    );
+}
+
+#[test]
+fn qed_sirk_cutoff_rank_and_response_sweeps() {
+    let t = 0.05;
+    let model = QedMomCont::unit();
+    let h0 = model.hamiltonian();
+
+    // Independent cutoff sweep: certified charges shrink with the invariant
+    // window size at fixed Krylov rank.
+    let mut previous_charge = f64::INFINITY;
+    let mut cutoff_cells = Vec::new();
+    for cutoff in [4u32, 6] {
+        let window = QedWindow::build(QedMomCont::window_labels(cutoff));
+        let initial = window.initial_vacuum(&model);
+        let cell = qed_cell(&h0, &window, &initial, t, 6, 80.0, 5.0);
+        assert!((cell.p_sirk - cell.p_exact).abs() <= cell.charge);
+        assert!(
+            cell.charge < previous_charge,
+            "charge must shrink from C={cutoff}: {} vs {previous_charge}",
+            cell.charge
+        );
+        previous_charge = cell.charge;
+        cutoff_cells.push((cutoff, window.labels.len(), cell));
+    }
+    for (cutoff, labels, cell) in &cutoff_cells {
+        eprintln!(
+            "qed_sweep C={cutoff} labels={labels} rank={} p_exact={:.9} charge={:.3e}",
+            cell.result.rank(),
+            cell.p_exact,
+            cell.charge
+        );
+    }
+
+    // Independent Krylov rank sweep on the C = 6 window.
+    let window = QedWindow::build(QedMomCont::window_labels(6));
+    let initial = window.initial_vacuum(&model);
+    let mut previous_rank_error = f64::INFINITY;
+    let mut base = None;
+    for rank in [4usize, 6, 8] {
+        let cell = qed_cell(&h0, &window, &initial, t, rank, 80.0, 5.0);
+        assert!(cell.result.rank() <= rank && cell.result.rank() >= 4);
+        let error = (cell.p_sirk - cell.p_exact).abs();
+        assert!(error <= cell.charge);
+        eprintln!(
+            "qed_sweep rank={rank} p_sirk={:.9} p_exact={:.9} error={error:.3e} charge={:.3e}",
+            cell.p_sirk, cell.p_exact, cell.charge
+        );
+        assert!(
+            error <= previous_rank_error + 1e-11,
+            "rank error must converge at m={rank}: {error} vs {previous_rank_error}"
+        );
+        assert!(cell.charge < 2e-3, "rank {rank} charge {}", cell.charge);
+        previous_rank_error = error;
+        if rank == 6 {
+            base = Some(cell);
+        }
+    }
+    let base = base.expect("rank 6 base cell");
+
+    // Physical width_k response: base width_k = 1 vs width_k = 0.5.
+    let narrow_h = QedMomCont::with_width_k(0.5).hamiltonian();
+    let narrow = qed_cell(&narrow_h, &window, &initial, t, 6, 80.0, 5.0);
+    let width_charge = base.charge + narrow.charge;
+    let width_exact = narrow.p_exact - base.p_exact;
+    let width_measured = narrow.p_sirk - base.p_sirk;
+    assert!(width_exact.abs() > width_charge);
+    assert!(
+        (width_measured - width_exact).abs() <= width_charge,
+        "width response exact {width_exact} vs measured {width_measured}, charge {width_charge}"
+    );
+    let width_span = (width_measured - width_charge, width_measured + width_charge);
+    assert!(
+        width_span.0 > 0.0 || width_span.1 < 0.0,
+        "width response interval {width_span:?} must exclude zero"
+    );
+    eprintln!(
+        "qed_response width_k=0.5 exact={width_exact:.3e} measured={width_measured:.3e} interval={width_span:?}"
+    );
+
+    // Physical static-charge coupling response: e = 0 vs e = 1, same window.
+    let source_window = QedWindow::build(QedMomCont::window_labels_with_axial_source(6, 0));
+    let source_initial = source_window.initial_vacuum(&model);
+    let uncharged_h = model.static_charge_hamiltonian([1.0, 0.0, 0.0], 0.0);
+    let charged_h = model.static_charge_hamiltonian([1.0, 0.0, 0.0], 1.0);
+    let uncharged = qed_cell(
+        &uncharged_h,
+        &source_window,
+        &source_initial,
+        t,
+        6,
+        80.0,
+        5.0,
+    );
+    let charged = qed_cell(&charged_h, &source_window, &source_initial, t, 6, 80.0, 5.0);
+    let charge_charge = uncharged.charge + charged.charge;
+    let charge_exact = charged.p_exact - uncharged.p_exact;
+    let charge_measured = charged.p_sirk - uncharged.p_sirk;
+    assert!(charge_exact.abs() > charge_charge);
+    assert!((charge_measured - charge_exact).abs() <= charge_charge);
+    let charge_span = (
+        charge_measured - charge_charge,
+        charge_measured + charge_charge,
+    );
+    assert!(
+        charge_span.0 > 0.0 || charge_span.1 < 0.0,
+        "coupling response interval {charge_span:?} must exclude zero"
+    );
+    eprintln!(
+        "qed_response e=1 exact={charge_exact:.3e} measured={charge_measured:.3e} interval={charge_span:?}"
+    );
+
+    // Identical-cell null control: the response interval contains zero.
+    let repeat = qed_cell(&h0, &window, &initial, t, 6, 80.0, 5.0);
+    let null_charge = base.charge + repeat.charge;
+    let null_measured = repeat.p_sirk - base.p_sirk;
+    let null_span = (null_measured - null_charge, null_measured + null_charge);
+    assert!(null_span.0 <= 0.0 && null_span.1 >= 0.0);
+    assert_eq!(
+        base.p_sirk, repeat.p_sirk,
+        "identical cell is deterministic"
+    );
+
+    // Diagonal-phase change-of-basis null control: a canonical rotation
+    // q ↦ c q + 2 s p, p ↦ c p − (s/2) q on all six coordinates leaves the
+    // vacuum fixed, hence the exact return probability unchanged, while the
+    // compressed matrix changes.
+    let angles = [0.0_f64, 0.3, -0.45, 0.2, -0.1, 0.5];
+    let mut q_trans = Vec::new();
+    let mut p_trans = Vec::new();
+    for (mode, &angle) in angles.iter().enumerate() {
+        let (s, c) = angle.sin_cos();
+        let qm = InnerExpr::coordinate(mode as u32);
+        let pm = InnerExpr::momentum(mode as u32);
+        q_trans.push(InnerExpr::Sum(vec![
+            qm.clone().scaled(C::new(c, 0.0)),
+            pm.clone().scaled(C::new(2.0 * s, 0.0)),
+        ]));
+        p_trans.push(InnerExpr::Sum(vec![
+            pm.scaled(C::new(c, 0.0)),
+            qm.scaled(C::new(-0.5 * s, 0.0)),
+        ]));
+    }
+    let k_q: [InnerExpr; 3] = q_trans[0..3].to_vec().try_into().unwrap();
+    let a_q: [InnerExpr; 3] = q_trans[3..6].to_vec().try_into().unwrap();
+    let a_p: [InnerExpr; 3] = p_trans[3..6].to_vec().try_into().unwrap();
+    let transported_h = model.hamiltonian_with_operators(&k_q, &a_q, &a_p);
+    let base_matrix = window.matrix(&h0);
+    let transported_matrix = window.matrix(&transported_h);
+    let matrix_gap = (&base_matrix - &transported_matrix).norm();
+    assert!(
+        matrix_gap > 1e-4,
+        "transport must change the compressed matrix: {matrix_gap}"
+    );
+    let transported = qed_cell(&transported_h, &window, &initial, t, 6, 80.0, 5.0);
+    assert!(
+        (base.p_exact - transported.p_exact).abs() < 1e-12,
+        "exact change-of-basis response must vanish: {} vs {}",
+        base.p_exact,
+        transported.p_exact
+    );
+    let basis_charge = base.charge + transported.charge;
+    let basis_measured = transported.p_sirk - base.p_sirk;
+    assert!(
+        basis_measured.abs() <= basis_charge,
+        "compressed change-of-basis response {basis_measured} must be covered by {basis_charge}"
+    );
+    eprintln!(
+        "qed_null change_of_basis matrix_gap={matrix_gap:.3e} measured={basis_measured:.3e} charge={basis_charge:.3e}"
     );
 }
