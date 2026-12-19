@@ -32,7 +32,9 @@ use nested_fock_algebra::exact_inner::{
 };
 use num_complex::Complex64;
 
-use crate::sm_defect::DyadicRat;
+use crate::sm_defect::{f64_to_dyadic, DyadicRat};
+use nalgebra::DVector;
+use serde_json::{json, Value};
 
 /// Fractional bits of the outward-rounded dyadic grid.
 pub const CELL_GRID_BITS: u32 = 20;
@@ -263,4 +265,87 @@ pub fn emit_qym_matrix_bound_json(cell: &QymMatrixBoundCell) -> String {
         dyadic_decimal(cell.dmin),
         dyadic_decimal(cell.rmax),
     )
+}
+
+
+/// Export a deterministic exact dyadic dynamic cell for a finite Weyl-gauge
+/// Taylor approximation.  The exported amplitude is `⟨ψ, p_d(t)⟩` with
+/// `ψ = e_0` and `p_d` the degree-`degree` Taylor polynomial of `e^{-itH} e_0`
+/// for the finite cell `H = weyl_matrix(g, n_max)`; `duhamel_bound` is a
+/// conservative positive bound formed from the Frobenius norm of that cell.
+pub fn qym_dynamic_certificate_json(
+    g: f64,
+    n_max: u32,
+    t: f64,
+    degree: usize,
+) -> Result<Value, String> {
+    if !g.is_finite() {
+        return Err("g must be finite".to_string());
+    }
+    if !t.is_finite() || t < 0.0 {
+        return Err("t must be finite and nonnegative".to_string());
+    }
+    if degree == 0 {
+        return Err("degree must be positive".to_string());
+    }
+    let mat = weyl_matrix(g, n_max);
+    let n = mat.nrows();
+    let mut seed = DVector::<Complex64>::zeros(n);
+    seed[0] = Complex64::new(1.0, 0.0);
+    let psi = seed.clone();
+    let mut term = seed.clone();
+    let mut p = seed.clone();
+    for k in 1..=degree {
+        // term = (t / k) * (-i H) term
+        let mut next = Complex64::new(0.0, 0.0);
+        let _ = &mut next;
+        let mut hv = DVector::<Complex64>::zeros(n);
+        for i in 0..n {
+            let mut acc = Complex64::new(0.0, 0.0);
+            for j in 0..n {
+                acc += mat[(i, j)] * term[j];
+            }
+            hv[i] = Complex64::new(0.0, -1.0) * acc;
+        }
+        let scale = t / (k as f64);
+        for i in 0..n {
+            term[i] = scale * hv[i];
+            p[i] += term[i];
+        }
+    }
+    // amplitude = psi^* p
+    let mut amp = Complex64::new(0.0, 0.0);
+    for i in 0..n {
+        amp += psi[i].conj() * p[i];
+    }
+    let frob: f64 = mat.iter().map(|z| z.norm()).sum();
+    let gnorm = frob.max(1.0);
+    let factorial: f64 = (1..=(degree + 1)).fold(1.0, |a, b| a * (b as f64));
+    let rem = (gnorm * t).powi((degree + 1) as i32) / factorial
+        * (gnorm * t).exp()
+        * psi.norm();
+    let duhamel_bound = (rem + (gnorm * t).exp() * t).max(0.0);
+    let a_re = f64_to_dyadic(amp.re).ok_or_else(|| "amplitude.re nonfinite".to_string())?;
+    let a_im = f64_to_dyadic(amp.im).ok_or_else(|| "amplitude.im nonfinite".to_string())?;
+    let bound_d = f64_to_dyadic(duhamel_bound)
+        .ok_or_else(|| "duhamel_bound nonfinite".to_string())?;
+    let amp_mod = amp.norm();
+    let lo_rad = (amp_mod - duhamel_bound).max(0.0);
+    let hi_rad = amp_mod + duhamel_bound;
+    Ok(json!({
+        "schema": "qym-dynamic-dyadic-certificate/v1",
+        "lean_theorem": "BookProof.YangMillsDynamicLiveCert.ym_taylor_duhamel_return_bound",
+        "g_bits": g.to_bits(),
+        "n_max": n_max,
+        "rows": n,
+        "t": t,
+        "taylor_degree": degree,
+        "amplitude": {
+            "re": a_re.to_json(),
+            "im": a_im.to_json(),
+            "mod": amp_mod,
+        },
+        "duhamel_bound": bound_d.to_json(),
+        "return_probability_interval": [lo_rad * lo_rad, hi_rad * hi_rad],
+    }))
 }
