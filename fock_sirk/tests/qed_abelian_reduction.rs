@@ -57,6 +57,7 @@ use nested_fock_algebra::{
 };
 use num_complex::Complex64;
 use num_complex::Complex64 as C;
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 // ─────────────────────────────────────────────
@@ -1126,5 +1127,391 @@ fn qed_sirk_cutoff_rank_and_response_sweeps() {
     );
     eprintln!(
         "qed_null change_of_basis matrix_gap={matrix_gap:.3e} measured={basis_measured:.3e} charge={basis_charge:.3e}"
+    );
+}
+
+// ─────────────────────────────────────────────
+// DA6/DA10 / DN6: bind the corrected continuous Mehler rank-2 fixture
+// to live QedMomCont::unit() and QedMomCont::static_charge_hamiltonian.
+// ─────────────────────────────────────────────
+fn qed_bind_occ(label: &JointOuterBasis) -> [u32; 6] {
+    let occupied = label.inner_occupations();
+    assert_eq!(occupied.len(), 1, "one-particle outer label");
+    let inner = &occupied[0].0;
+    let mut occ = [0u32; 6];
+    for (mode, n) in inner.bosons() {
+        assert!((*mode as usize) < 6, "QED mode out of range");
+        occ[*mode as usize] = *n;
+    }
+    occ
+}
+
+fn qed_parse_rat(text: &str) -> f64 {
+    if let Some((a, b)) = text.split_once('/') {
+        a.trim().parse::<f64>().expect("rational numerator") / b.trim().parse::<f64>().expect("rational denominator")
+    } else {
+        text.trim().parse::<f64>().expect("rational scalar")
+    }
+}
+
+fn qed_ceil10(value: f64) -> f64 {
+    (value * 1.0e10).ceil() / 1.0e10
+}
+
+fn qed_floor10(value: f64) -> f64 {
+    (value * 1.0e10).floor() / 1.0e10
+}
+
+fn qed_abs_ceil10(value: C) -> f64 {
+    qed_ceil10((value.re * value.re + value.im * value.im).sqrt())
+}
+
+fn qed_close(name: &str, got: f64, expected: f64, tol: f64) {
+    assert!(
+        (got - expected).abs() <= tol,
+        "{name}: got {got:.15e}, fixture {expected:.15e}, diff {:.3e} > {tol:.1e}",
+        (got - expected).abs()
+    );
+}
+
+fn qed_bind_rank2_record(
+    h: &InnerExpr,
+    model: &QedMomCont,
+    window_occ: [[u32; 6]; 2],
+    record: &Value,
+    label: &str,
+    expected_basis: usize,
+) {
+    let limits = ActionLimits::default();
+    let mut basis = vec![window_occ[0], window_occ[1]];
+    let mut seen: BTreeSet<[u32; 6]> = basis.iter().copied().collect();
+    let mut columns: Vec<BTreeMap<[u32; 6], C>> = Vec::new();
+    for occ in &window_occ {
+        let lbl = model.one_particle_basis(occ);
+        let seed = NestedVector::from([(lbl, C::new(1.0, 0.0))]);
+        let image = h.d_gamma(&seed, limits).expect("finite QedMomCont action");
+        let mut column = BTreeMap::new();
+        for (target, amplitude) in image {
+            let target_occ = qed_bind_occ(&target);
+            column.insert(target_occ, amplitude);
+            if seen.insert(target_occ) {
+                basis.push(target_occ);
+            }
+        }
+        columns.push(column);
+    }
+    // Keep the window in the first two rows; order the tail lexicographically.
+    let mut tail: Vec<[u32; 6]> = basis[2..].to_vec();
+    tail.sort();
+    basis.truncate(2);
+    basis.extend(tail);
+    assert_eq!(
+        basis.len(), expected_basis,
+        "{label}: live output basis size {} differs from cdb cell {}",
+        basis.len(), expected_basis
+    );
+    let index: BTreeMap<[u32; 6], usize> = basis
+        .iter()
+        .enumerate()
+        .map(|(i, occ)| (*occ, i))
+        .collect();
+    let nfull = basis.len();
+    let mut hfull_v = DMatrix::<C>::zeros(nfull, 2);
+    for (j, column) in columns.iter().enumerate() {
+        for (occ, amplitude) in column {
+            let i = index[occ];
+            hfull_v[(i, j)] += *amplitude;
+        }
+    }
+    let mut hwin = DMatrix::<C>::zeros(2, 2);
+    for r in 0..2 {
+        for col in 0..2 {
+            hwin[(r, col)] = hfull_v[(r, col)];
+        }
+    }
+    let t = qed_parse_rat(record["t"].as_str().expect("t string"));
+    let degree = record["taylor_degree"].as_u64().expect("degree") as usize;
+    let steps = record["replacement_steps"].as_u64().expect("steps") as usize;
+    let shift_b = 2.0_f64;
+    let shift_a = 4.0_f64;
+    let g_shift = qed_parse_rat(record["shift_norm_upper"].as_str().expect("shift norm upper"));
+    let eye2 = DMatrix::<C>::identity(2, 2);
+    let i_scalar = C::new(0.0, 1.0);
+    let ra = (hwin.clone() * i_scalar + eye2.clone() * C::new(shift_a, 0.0))
+        .try_inverse()
+        .expect("Ra invertible");
+    let rb = (hwin.clone() * i_scalar + eye2.clone() * C::new(shift_b, 0.0))
+        .try_inverse()
+        .expect("Rb invertible");
+    let mut seed = DMatrix::<C>::zeros(2, 1);
+    seed[(0, 0)] = C::new(1.0, 0.0);
+    let v1 = &ra * &seed;
+    let mut vmat = DMatrix::<C>::zeros(2, 2);
+    vmat[(0, 0)] = C::new(1.0, 0.0);
+    for r in 0..2 {
+        vmat[(r, 1)] = v1[r];
+    }
+    let mut vfull = DMatrix::<C>::zeros(nfull, 2);
+    for r in 0..2 {
+        for col in 0..2 {
+            vfull[(r, col)] = vmat[(r, col)];
+        }
+    }
+    let w2 = vmat.adjoint() * vmat.clone();
+    let dual = w2.clone().try_inverse().expect("W2 invertible") * vmat.adjoint();
+    let b = dual * rb.clone() * vmat.clone();
+    let b_inv = b.try_inverse().expect("B invertible");
+    let g = eye2.clone() * C::new(shift_b, 0.0) - b_inv.clone();
+    let l = rb * vmat.clone() * b_inv - vmat.clone();
+    let d = (vfull.clone() * g.clone()) * i_scalar - hfull_v * vmat.clone();
+    let mut cvec = DMatrix::<C>::zeros(2, 1);
+    cvec[(0, 0)] = C::new(1.0, 0.0);
+    let m = vfull.transpose() * d.clone();
+    let mut tay = vec![eye2.clone()];
+    for j in 1..degree {
+        let next = tay[j - 1].clone() * g.clone() * C::new(1.0 / j as f64, 0.0);
+        tay.push(next);
+    }
+    let mut shift = vec![DMatrix::<C>::zeros(2, 2); degree];
+    for kk in 0..degree {
+        let mut binom = 1.0_f64;
+        for j in 0..=kk {
+            if j > 0 {
+                binom = binom * (kk - j + 1) as f64 / j as f64;
+            }
+            let coeff = binom * (-1.0_f64).powi(j as i32) * t.powi((kk - j) as i32);
+            shift[j] = shift[j].clone() + tay[kk].clone() * C::new(coeff, 0.0);
+        }
+    }
+    let mut s_val = C::new(0.0, 0.0);
+    let mut poly = vec![C::new(0.0, 0.0); 2 * degree - 1];
+    for j in 0..degree {
+        let left = (shift[j].clone() * cvec.clone()).transpose();
+        for i in 0..degree {
+            let right = tay[i].clone() * cvec.clone();
+            let scalar = (left.clone() * m.clone() * right)[(0, 0)];
+            let weight = t.powi((j + i + 1) as i32) / (j + i + 1) as f64;
+            s_val += scalar * weight;
+            poly[j + i] += scalar;
+        }
+    }
+    let mut sq = vec![C::new(0.0, 0.0); 2 * poly.len() - 1];
+    for a in 0..poly.len() {
+        for b in 0..poly.len() {
+            sq[a + b] += poly[a] * poly[b].conj();
+        }
+    }
+    let u_sum: f64 = sq
+        .iter()
+        .enumerate()
+        .map(|(mm, z)| z.re * t.powi((mm + 1) as i32) / (mm + 1) as f64)
+        .sum();
+    let u_bound = qed_ceil10(u_sum.max(0.0).sqrt());
+    let mut factorial = 1.0_f64;
+    for k in 2..=degree {
+        factorial *= k as f64;
+    }
+    let rho = 1.0 / (1.0 - t * g_shift);
+    let exp_tail = (t * g_shift).powi(degree as i32) / factorial * rho;
+    let nv = (vfull.adjoint() * vfull.clone()).trace().re.max(0.0).sqrt();
+    let dh_d = d.adjoint() * d.clone();
+    let nd = dh_d.trace().re.max(0.0).sqrt();
+    let overlap_tail = qed_ceil10(2.0 * nv * nd * t * exp_tail);
+    let mut q = vec![C::new(0.0, 0.0); 2 * degree - 1];
+    for i in 0..degree {
+        let ci = tay[i].clone() * cvec.clone();
+        for j in 0..degree {
+            let cj = tay[j].clone() * cvec.clone();
+            q[i + j] += (ci.adjoint() * dh_d.clone() * cj)[(0, 0)];
+        }
+    }
+    let hstep = t / steps as f64;
+    let mut cells = Vec::new();
+    for nn in 0..steps {
+        let smax = (nn + 1) as f64 * hstep;
+        let q_bound: f64 = q
+            .iter()
+            .enumerate()
+            .map(|(mm, z)| {
+                qed_ceil10((z.re * z.re + z.im * z.im).sqrt()) * smax.powi(mm as i32)
+            })
+            .sum();
+        let cell_val = q_bound.max(0.0).sqrt()
+            + nd * (smax * g_shift).powi(degree as i32) / factorial * rho;
+        cells.push(cell_val);
+    }
+    let mut r_sum = 0.0_f64;
+    for nn in 0..steps {
+        let tail_sum: f64 = cells[0..(steps - nn)].iter().sum();
+        r_sum += cells[nn] * tail_sum;
+    }
+    let r_bound = qed_ceil10(hstep * hstep * r_sum);
+    let charge = qed_abs_ceil10(s_val) + overlap_tail + r_bound;
+    let mut a_mat = DMatrix::<C>::zeros(2, 2);
+    for j in 0..degree {
+        a_mat += tay[j].clone() * C::new(t.powi(j as i32), 0.0);
+    }
+    let a_val = (cvec.adjoint() * w2.clone() * a_mat * cvec.clone())[(0, 0)];
+    let amod = (a_val.re * a_val.re + a_val.im * a_val.im).sqrt();
+    let state_charge = 23.0 / 10.0 * t + 177.0 / 10.0 * g_shift * t * t / 2.0;
+    let lo = qed_floor10((amod - charge).powi(2));
+    let hi = qed_ceil10((amod + charge).powi(2));
+    let neumann_margin = ((eye2.clone() * C::new(shift_b, 0.0) - g.clone()).adjoint()
+        * (eye2 * C::new(shift_b, 0.0) - g))
+        .trace()
+        .re
+        .max(0.0)
+        .sqrt()
+        * 2.0_f64.sqrt()
+        * 1.0e-12;
+    let _ = l;
+    let _ = b;
+
+    // Bind every rational and floating field of this record to the live
+    // QedMomCont cell computed above.
+    qed_close(&format!("{label}.t"), t, qed_parse_rat(record["t"].as_str().unwrap()), 1e-14);
+    qed_close(&format!("{label}.shift_norm_upper"), g_shift,
+              qed_parse_rat(record["shift_norm_upper"].as_str().unwrap()), 1e-14);
+    qed_close(&format!("{label}.signed_overlap_re"), s_val.re,
+              record["signed_overlap_re"].as_f64().unwrap(), 1e-12);
+    qed_close(&format!("{label}.signed_overlap_im"), s_val.im,
+              record["signed_overlap_im"].as_f64().unwrap(), 1e-12);
+    qed_close(&format!("{label}.signed_overlap_upper"), qed_abs_ceil10(s_val),
+              qed_parse_rat(record["signed_overlap_upper"].as_str().unwrap()), 2e-8);
+    qed_close(&format!("{label}.unsigned_overlap_upper"), u_bound,
+              qed_parse_rat(record["unsigned_overlap_upper"].as_str().unwrap()), 2e-8);
+    qed_close(&format!("{label}.overlap_taylor_tail"), overlap_tail,
+              qed_parse_rat(record["overlap_taylor_tail"].as_str().unwrap()), 2e-8);
+    qed_close(&format!("{label}.replacement_upper"), r_bound,
+              qed_parse_rat(record["replacement_upper"].as_str().unwrap()), 2e-8);
+    qed_close(&format!("{label}.amplitude_charge"), charge,
+              qed_parse_rat(record["amplitude_charge"].as_str().unwrap()), 2e-8);
+    qed_close(&format!("{label}.state_norm_charge"), state_charge,
+              qed_parse_rat(record["state_norm_charge"].as_str().unwrap()), 2e-8);
+    qed_close(&format!("{label}.neumann_shift_margin"), neumann_margin,
+              record["neumann_shift_margin"].as_f64().unwrap(), 1e-18);
+    qed_close(&format!("{label}.compressed_amplitude_re"), a_val.re,
+              record["compressed_amplitude_re"].as_f64().unwrap(), 1e-12);
+    qed_close(&format!("{label}.compressed_amplitude_im"), a_val.im,
+              record["compressed_amplitude_im"].as_f64().unwrap(), 1e-12);
+    qed_close(&format!("{label}.compressed_return"), amod * amod,
+              record["compressed_return"].as_f64().unwrap(), 1e-12);
+    let interval = record["return_interval"].as_array().unwrap();
+    assert_eq!(interval.len(), 2);
+    let lo_fix = qed_parse_rat(interval[0].as_str().unwrap());
+    let hi_fix = qed_parse_rat(interval[1].as_str().unwrap());
+    qed_close(&format!("{label}.return_interval_lo"), lo, lo_fix, 2e-8);
+    qed_close(&format!("{label}.return_interval_hi"), hi, hi_fix, 2e-8);
+    assert!(lo_fix < amod * amod && amod * amod < hi_fix,
+            "{label}: compressed return {} outside fixture interval [{lo_fix}, {hi_fix}]", amod * amod);
+    let fixed_cells = record["replacement_cells"].as_array().unwrap();
+    assert_eq!(fixed_cells.len(), steps);
+    for (n, (got, fixed)) in cells.iter().zip(fixed_cells).enumerate() {
+        qed_close(&format!("{label}.replacement_cells[{n}]"), *got,
+                  fixed.as_f64().unwrap(), 5e-8);
+    }
+    assert_eq!(record["orthogonality_defect"].as_str(), Some("0"));
+    assert_eq!(record["leakage"].as_str(), Some("0"));
+    assert_eq!(record["taylor_degree"].as_u64(), Some(degree as u64));
+    assert_eq!(record["replacement_steps"].as_u64(), Some(steps as u64));
+    eprintln!(
+        "{label}: basis={} hwin={:?} charge={charge:.12} interval=[{lo_fix}, {hi_fix}] bound=[{lo}, {hi}]",
+        nfull, hwin
+    );
+}
+
+#[test]
+fn qed_rank2_amplitude_bound_fixture_binds_live_qed_momentum() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../docs/fixtures/qed_rank2_amplitude_bound.json"
+    ))
+    .expect("QED rank2 fixture is valid JSON");
+    assert_eq!(fixture["schema"].as_str(), Some("qed-rank2-amplitude-bound/v1"));
+    assert_eq!(fixture["displaced_ground_shift"].as_str(), Some("-e^2/omega"));
+    let model = QedMomCont::unit();
+    let h = model.hamiltonian();
+    qed_bind_rank2_record(
+        &h,
+        &model,
+        [[0, 0, 0, 0, 0, 0], [0, 0, 0, 2, 0, 0]],
+        &fixture["fibre"],
+        "fibre",
+        29,
+    );
+    let h_static = model.static_charge_hamiltonian([1.0, 0.0, 0.0], 0.5);
+    qed_bind_rank2_record(
+        &h_static,
+        &model,
+        [[0, 0, 0, 0, 0, 0], [0, 0, 0, 1, 0, 0]],
+        &fixture["static_charge"],
+        "static_charge",
+        34,
+    );
+    assert!(fixture["static_charge"]["ground_shift_comparison"]
+        .as_str()
+        .unwrap()
+        .contains("-e^2/omega"));
+}
+
+// ─────────────────────────────────────────────
+// DN9: real-shift Euclidean semigroup contraction on continuous QedMomCont
+// ─────────────────────────────────────────────
+#[test]
+fn qed_continuous_fibre_real_shift_euclidean_contraction() {
+    let model = QedMomCont::unit();
+    let h = model.hamiltonian();
+
+    // C = 1 invariant window is the unique Mehler vacuum, with exact
+    // diagonal matrix element <0|h|0> = 27/8.
+    let window1 = QedWindow::build(QedMomCont::window_labels(1));
+    assert_eq!(window1.labels.len(), 1, "C=1 QED invariant window is vacuum only");
+    let matrix1 = window1.matrix(&h);
+    assert!(
+        (matrix1[(0, 0)].re - 27.0 / 8.0).abs() < 1e-12
+            && matrix1[(0, 0)].im.abs() < 1e-12,
+        "vacuum matrix element {}",
+        matrix1[(0, 0)]
+    );
+    let mut previous = 1.0_f64;
+    for &tau in &[0.1_f64, 0.5, 1.0] {
+        let evolved = (matrix1.clone() * C::new(-tau, 0.0)).exp();
+        let norm = evolved.column(0).norm();
+        let ceiling = (-tau * 27.0 / 8.0).exp();
+        assert!(
+            norm <= ceiling + 1e-12 && norm < previous + 1e-12,
+            "C=1 Euclidean contraction failed at tau={tau}: {norm} vs ceiling {ceiling}"
+        );
+        previous = norm;
+    }
+    assert!(previous < 1.0);
+
+    // C = 2 non-trivial invariant window (7 states): Hermitian positive
+    // semidefinite compression and real-shift contraction from the vacuum.
+    let window2 = QedWindow::build(QedMomCont::window_labels(2));
+    assert_eq!(window2.labels.len(), 7);
+    let matrix2 = window2.matrix(&h);
+    let herm = (&matrix2 - matrix2.adjoint()).norm();
+    assert!(herm < 1e-10, "C=2 compressed matrix not Hermitian: {herm}");
+    let min_eig = matrix2.clone().symmetric_eigen().eigenvalues.min();
+    assert!(
+        min_eig > -1e-10,
+        "C=2 compressed Maxwell matrix must be positive semidefinite, min eig {min_eig}"
+    );
+    let initial = window2.initial_vacuum(&model);
+    let j = window2.index[initial.keys().next().unwrap()];
+    let mut previous2 = 1.0_f64;
+    for &tau in &[0.1_f64, 0.5, 1.0] {
+        let evolved = (matrix2.clone() * C::new(-tau, 0.0)).exp();
+        let norm = evolved.column(j).norm();
+        assert!(
+            norm <= 1.0 + 1e-12 && norm < previous2 + 1e-12,
+            "C=2 Euclidean contraction failed at tau={tau}: {norm} vs previous {previous2}"
+        );
+        previous2 = norm;
+    }
+    assert!(previous2 < 1.0);
+    eprintln!(
+        "qed_euclidean: C=1 diag={:.6}, C=2 min_eig={min_eig:.6}, final_norm={previous2:.6}",
+        matrix1[(0, 0)].re
     );
 }

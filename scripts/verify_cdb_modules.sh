@@ -153,10 +153,10 @@ while read -r dpath dexpected; do
         no "$dpath — sha256 drift: expected $dexpected, got $dactual"
     fi
 done <<'EOF'
-docs/qed_abelian_maxwell.cdb 4a29b76f34328ff321e1353e4296b515cf8ed9a0b3bc5894ceecff9964c192f1
+docs/qed_abelian_maxwell.cdb d2b262a29be2b401f27f73250b5952ae87e03b605491b3336baa2a68a2994d9b
 docs/fixtures/qed_photon_energy_v1.json 68bede68a4488379b5cdcf565503d090270a72f4fb63d7073a1bd0dfc046873f
 docs/fixtures/qed_live_cert_g0n2.json 7209c3c3e72fff77a4970076cba91900f1aaac4b548aa9396aaba8ed901f25cc
-docs/fixtures/qed_rank2_amplitude_bound.json fd285f167669453c96f72b89cc9fa88d6ba2965abd4563f8ae659f966a40b796
+docs/fixtures/qed_rank2_amplitude_bound.json 8a7673dfaac8bc9aa48de3a35b0f45451794e0884fbe4b0368406f93cda9239d
 EOF
 
 # ── 0. Engine present? ─────────────────────────────────────────────────────

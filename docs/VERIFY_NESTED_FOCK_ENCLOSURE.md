@@ -61,7 +61,7 @@ proves positivity, ESA, an infinite-mode limit or a physical spectral gap.
 ## QED live certificate and scope (2026-12-17)
 
 `fock_sirk/src/qed_certificate.rs` and `fock_sirk/tests/qed_live_certificate.rs`
-(3 tests) export exact free-QED quadratic data with no trusted `f64`:
+(5 tests; the two dynamical shifts added by `DN9` enclose exact dense-window evolution) export exact free-QED quadratic data with no trusted `f64`:
 
 * the free-photon energy interval for `p_k = (k + 1)/2`: exact dyadic values
   `ω₀ = 1/2`, `ω₁ = 1`, `ω₂ = 3/2` and endpoints `[1/2, 3/2]`. Pinned fixture:
@@ -81,32 +81,42 @@ ghost-vacuum decoupling checks for strict replay.  The records are finite
 quadratic/energy data, not a physical photon mass gap or an interacting
 charged-matter QED construction.
 
-## QED analytic replay and digest lock (2026-12-18, `DA1`–`DA5`)
+## QED analytic replay and digest lock (2026-12-19, `DA6`–`DA10` remediation)
 
-The QED analytic plan (`docs/QED_ANALYTIC_PLAN.md`) added exact SymPy/Cadabra2
-checks to `docs/qed_abelian_maxwell.cdb` and exported
-`docs/fixtures/qed_rank2_amplitude_bound.json`.  All checks are about the
-declared finite/packet cells and continuous-momentum fibre; they do not claim
-a continuum QED construction, renormalized theory, or an interacting photon
-mass gap.
+The QED analytic plan (`docs/QED_ANALYTIC_PLAN.md`) was corrected from the
+2026-12-18 mainstream coordinate-discretized drift to the continuous
+`L²(ℝ³_k × ℝ³_A)` Mehler formalism `Q_m = b_m† + b_m`,
+`P_m = i(b_m† − b_m)/2`.  All checks are about the declared finite/packet
+cells and continuous-momentum fibre; they do not claim a continuum QED
+construction, renormalized theory, or an interacting photon mass gap.
 
-- `docs/qed_abelian_maxwell.cdb`: `45` zero-intent checks reach `0` under
-  strict `cadabra2-cli 2.5.15 private` replay.
+- `docs/qed_abelian_maxwell.cdb`: `76` zero-intent checks reach `0` under
+  strict `cadabra2-cli 2.5.15 private` replay.  They include the corrected
+  Mehler CCR/vacuum-column checks (`mean = 27/8`, `variance = 627/32`,
+  `16` nonzero components, degree-4 tail `9`), quantum Gauss/local
+  observables, untruncated outer commutators, continuous static-charge
+  rank-2 bound, Majorana/Dirac–Maxwell inner-operator checks, and explicitly
+  labelled legacy comparison controls.
 - `docs/fixtures/qed_rank2_amplitude_bound.json` (`qed-rank2-amplitude-bound/v1`):
-  fibre return interval `[3906213/3906250, 9999969741/10000000000]` and
-  displaced static-charge interval `[39999/40000, 9999750009/10000000000]` at
-  `t = 1/100`; the static-charge coherent shift is `-e^2/omega`.
+  fibre return interval `[2494962987/2500000000, 10017103573/10000000000]`
+  (charge `9313619/10000000000`) and continuous static-charge interval
+  `[4989777161/5000000000, 5009983059/5000000000]` (charge
+  `404123/400000000`) at `t = 1/100`; the static-charge coherent comparison
+  shift remains `-e^2/omega`.
 
 | File | SHA-256 |
 |---|---|
-| `docs/qed_abelian_maxwell.cdb` | `4a29b76f34328ff321e1353e4296b515cf8ed9a0b3bc5894ceecff9964c192f1` |
+| `docs/qed_abelian_maxwell.cdb` | `d2b262a29be2b401f27f73250b5952ae87e03b605491b3336baa2a68a2994d9b` |
 | `docs/fixtures/qed_photon_energy_v1.json` | `68bede68a4488379b5cdcf565503d090270a72f4fb63d7073a1bd0dfc046873f` |
 | `docs/fixtures/qed_live_cert_g0n2.json` | `7209c3c3e72fff77a4970076cba91900f1aaac4b548aa9396aaba8ed901f25cc` |
-| `docs/fixtures/qed_rank2_amplitude_bound.json` | `fd285f167669453c96f72b89cc9fa88d6ba2965abd4563f8ae659f966a40b796` |
+| `docs/fixtures/qed_rank2_amplitude_bound.json` | `8a7673dfaac8bc9aa48de3a35b0f45451794e0884fbe4b0368406f93cda9239d` |
 
 `scripts/verify_cdb_modules.sh` checks these four digests in step `0a-QED`; an
 intentional change to the `.cdb` module or its JSON fixtures updates both
-places.
+places.  `fock_sirk/tests/qed_abelian_reduction.rs` binds the corrected
+fixture fields to live `QedMomCont::unit()` and
+`QedMomCont::static_charge_hamiltonian`; `qed_momentum.rs` pins the exact
+16-term vacuum column.
 
 ## Next engine-equipped checks
 

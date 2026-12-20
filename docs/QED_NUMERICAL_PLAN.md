@@ -21,11 +21,11 @@ Companion cross-repo plans:
 
 ---
 
-## 2. Present Rust Implementation Census (`61` tests across `10` binaries + `src/qed_certificate.rs` + example)
+## 2. Present Rust Implementation Census (`63` tests across `10` binaries + `src/qed_certificate.rs` + example)
 
 | Test binary / module | Count | Current solver & role |
 |---|---|---|
-| [`tests/qed_abelian_reduction.rs`](../fock_sirk/tests/qed_abelian_reduction.rs) | 8 tests | **Primary continuous track (`DN1`/`DN4`):** exact `yang_mills_hamiltonian(..., g=0)` reduction + `QedMomCont` continuous Gauss `[k·π_A, H] = 0`, transverse/longitudinal projectors, Shift-Invert SIRK `C = 4, 6` & `m = 4..8` sweeps, zero-excluding `width_k` & `e = 1` responses, and identical-cell / `change_of_basis` nulls. |
+| [`tests/qed_abelian_reduction.rs`](../fock_sirk/tests/qed_abelian_reduction.rs) | 10 tests | **Primary continuous track (`DN1`/`DN4`):** exact `yang_mills_hamiltonian(..., g=0)` reduction + `QedMomCont` continuous Gauss `[k·π_A, H] = 0`, transverse/longitudinal projectors, Shift-Invert SIRK `C = 4, 6` & `m = 4..8` sweeps, zero-excluding `width_k` & `e = 1` responses, and identical-cell / `change_of_basis` nulls. |
 | [`tests/qed_live_certificate.rs`](../fock_sirk/tests/qed_live_certificate.rs) + [`src/qed_certificate.rs`](../fock_sirk/src/qed_certificate.rs) | 5 tests | Exports static `{1/2, 1, 3/2}` (`qed_photon_energy_v1.json`) and `g = 0` (`6×6`) cell (`qed_live_cert_g0n2.json`) for [`ChapterQedLiveCert.lean`](../../timepiece/BookProof/Qed/ChapterQedLiveCert.lean), plus dynamical `phi4-dyadic-crt-certificate/v1` payloads (`QedMomCont` `C = 8, m = 4`, 294 states, and displaced static charge, 441 states). |
 | [`examples/qed_perturbation_sirk.rs`](../fock_sirk/examples/qed_perturbation_sirk.rs) | 1 example | Weak-coupling Van Loan `PT0/PT1/PT2` vs Shift-Invert SIRK for continuous `QedMomCont` static charge (`h_0 + e A_0`) + 1-/2-photon commutator & factorization, plus legacy discrete `PairModel` comparison control. |
 | [`tests/qed_validation.rs`](../fock_sirk/tests/qed_validation.rs), [`qed_further_validation.rs`](../fock_sirk/tests/qed_further_validation.rs), [`qed_precision.rs`](../fock_sirk/tests/qed_precision.rs), [`qed_nuclear_astro.rs`](../fock_sirk/tests/qed_nuclear_astro.rs), [`qed_hong_ou_mandel.rs`](../fock_sirk/tests/qed_hong_ou_mandel.rs), [`qed_extended_validation.rs`](../fock_sirk/tests/qed_extended_validation.rs), [`qed_kerr_photon_blockade.rs`](../fock_sirk/tests/qed_kerr_photon_blockade.rs), [`qed_blockade_statistics.rs`](../fock_sirk/tests/qed_blockade_statistics.rs) | 48 tests (across 8 binaries) | **Frozen mainstream/discrete comparison controls only** (`solve_forward_sirk_with_opts` on discrete-mode cavity, $\gamma \leftrightarrow e^+e^-$ textbook diagonalization, Jaynes–Cummings, Hong–Ou–Mandel, Kerr blockade). Do not confuse with continuous `book.tex` QED. |
@@ -44,6 +44,7 @@ Companion cross-repo plans:
 
 ## 4. PHI4 Numerical Architecture & Remediation Work Order (`DN6`–`DN10`)
 
+- **Status (2026-12-19): `DN6`–`DN10` executed.** `QedDiracMomCont` lives in `qed_momentum.rs` with Clifford/Hermiticity tests; `qed_perturbation_sirk.rs` runs continuous Dirac–Maxwell Dyson vs SIRK, outer 2-photon Gauss invariance, and labels `PairModel` as legacy; `qed_live_certificate.rs` asserts exact-vs-SIRK bounds; `qed_abelian_reduction.rs` holds the real-shift Euclidean contraction test.
 - **Done baseline (`DN1`–`DN5`, `2026-12-18`):** `QedMomCont` in [`qed_momentum.rs`](../nested_fock_algebra/src/qed_momentum.rs), [`qed_perturbation_sirk.rs`](../fock_sirk/examples/qed_perturbation_sirk.rs), dynamical exports in [`qed_certificate.rs`](../fock_sirk/src/qed_certificate.rs) / [`qed_live_certificate.rs`](../fock_sirk/tests/qed_live_certificate.rs), and continuous `QedMomCont` cutoff/rank/response sweeps in [`qed_abelian_reduction.rs`](../fock_sirk/tests/qed_abelian_reduction.rs) across the 4-layer telescope ($\varepsilon_{\mathrm{win}}(C)$ with degree-`+2` quadratic boundary band, $\varepsilon_{\mathrm{Krylov}}(m)$, $\varepsilon_{\mathrm{solve}}(\mathrm{tol})$, $\varepsilon_{\mathrm{prec}}(\mathrm{CRT})$).
 
 | ID | Target files | Implementation & acceptance criterion |

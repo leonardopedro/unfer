@@ -1395,6 +1395,12 @@ decimal output, with no trusted `f64`:
 - **`qed_live_cell_export_is_deterministic_and_printed`** — deterministic export
   to `docs/fixtures/qed_live_cert_g0n2.json` (SHA-256
   `7209c3c3e72fff77a4970076cba91900f1aaac4b548aa9396aaba8ed901f25cc`).
+- **`qed_dynamic_fibre_certificate_is_exact_and_transcribable`** and
+  **`qed_dynamic_static_charge_certificate_is_exact_and_transcribable`** —
+  continuous `QedMomCont` dynamic payloads (`C = 8, m = 4`, 294 states, and the
+  displaced static charge, 441 states). Both tests check
+  `|p_sirk - p_exact| <= duhamel_bound` against dense exact-window evolution
+  (`DN9`), and the exported interval contains that exact probability.
 
 ### 5.10 Special relativity & nuclear — `sr_nuclear_validation.rs`
 

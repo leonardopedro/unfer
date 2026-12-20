@@ -14,7 +14,7 @@ use nalgebra::DMatrix;
 use nested_fock_algebra::exact_inner::{
     ActionLimits, InnerExpr, InnerLadder, JointInnerBasis, JointOuterBasis, NestedVector,
 };
-use nested_fock_algebra::qed_momentum::QedMomCont;
+use nested_fock_algebra::qed_momentum::{QedDiracMomCont, QedMomCont};
 use num_complex::Complex64 as C;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -66,6 +66,41 @@ fn inner_commutator(a: &InnerExpr, b: &InnerExpr) -> InnerExpr {
         product(vec![a.clone(), b.clone()]),
         scaled(product(vec![b.clone(), a.clone()]), -1.0),
     ])
+}
+
+/// DN8: outer two-photon Gauss invariance `[dΓ(h_QED^cont), dΓ(k·π_A)] = 0`.
+fn run_two_photon_gauss_invariance() {
+    let limits = ActionLimits::default();
+    let model = QedMomCont::unit();
+    let h = model.hamiltonian();
+    let gauss = model.gauss_generator();
+    let states: Vec<(&str, NestedVector)> = vec![
+        (
+            "2p |000000,100000>",
+            multi_particle_ket(&[(&[0, 0, 0, 0, 0, 0], 1), (&[1, 0, 0, 0, 0, 0], 1)]),
+        ),
+        (
+            "2p |000100,010010>",
+            multi_particle_ket(&[(&[0, 0, 0, 1, 0, 0], 1), (&[0, 1, 0, 0, 1, 0], 1)]),
+        ),
+        (
+            "2p |100100,001001>",
+            multi_particle_ket(&[(&[1, 0, 0, 1, 0, 0], 1), (&[0, 0, 1, 0, 0, 1], 1)]),
+        ),
+    ];
+    let mut max_err = 0.0_f64;
+    for (name, psi) in &states {
+        let hpsi = h.d_gamma(psi, limits).expect("finite dΓ(h) on 2-photon state");
+        let gpsi = gauss.d_gamma(psi, limits).expect("finite dΓ(G) on 2-photon state");
+        let gh = gauss.d_gamma(&hpsi, limits).expect("finite dΓ(G)dΓ(h)");
+        let hg = h.d_gamma(&gpsi, limits).expect("finite dΓ(h)dΓ(G)");
+        let err = joint_norm(&vector_diff(&gh, &hg));
+        max_err = max_err.max(err);
+        assert!(err < 1e-12, "{name}: outer 2-photon Gauss error {err}");
+    }
+    println!("QedMomCont outer 2-photon Gauss commutator: max err={max_err:.2e}");
+    assert!(max_err < 1e-12);
+    println!();
 }
 
 struct WindowData {
@@ -186,6 +221,9 @@ fn static_charge_window(cutoff: u32) -> Vec<JointOuterBasis> {
         .collect()
 }
 
+/// Legacy discrete 4-mode comparison control only.  This is not the
+/// `book.tex` continuous `QedDiracMomCont` theory; it is kept solely as a
+/// frozen mainstream comparison benchmark.
 struct PairModel {
     photons: Vec<f64>,
     electrons: Vec<f64>,
@@ -274,7 +312,7 @@ impl PairModel {
 }
 
 fn run_commutator_and_factorization() {
-    println!("=== SECTION A: QED Commutator and 2-Particle Outer Factorization ===");
+    println!("=== SECTION A: QED Commutator, 2-Particle Outer Factorization, and 2-Photon Gauss Invariance ===");
     let limits = ActionLimits::default();
     let model = QedMomCont::unit();
     let h0 = model.hamiltonian();
@@ -393,6 +431,7 @@ fn run_commutator_and_factorization() {
     );
     assert!(factor_err < 1e-13, "factorization error {factor_err}");
     println!();
+    run_two_photon_gauss_invariance();
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -511,7 +550,38 @@ fn main() {
         4.0,
     );
 
-    // (b) gamma <-> e+e- pair production.
+    // (b) Continuous Dirac–Maxwell on L²(R³_k × R³_A) ⊗ ℂ⁴ (DN7/DN8).
+    let dirac = QedDiracMomCont::new(1.0, 1.0);
+    let dirac_h0 = sum(vec![
+        dirac.maxwell_hamiltonian(),
+        QedDiracMomCont::new(0.0, 1.0).dirac_hamiltonian(),
+    ]);
+    let dirac_v = dirac.coupling_operator();
+    let dirac_window: Vec<JointOuterBasis> =
+        QedDiracMomCont::window_labels(2).into_iter().collect();
+    let dirac_initial = NestedVector::from([(
+        dirac.one_particle_basis(&[0, 0, 0, 0, 0, 0], 0),
+        c_re(1.0),
+    )]);
+    let dirac_a0 = NestedVector::from([(
+        dirac.one_particle_basis(&[0, 0, 0, 1, 0, 0], 2),
+        c_re(1.0),
+    )]);
+    run_perturbation(
+        "continuous Dirac-Maxwell",
+        &dirac_h0,
+        &dirac_v,
+        |e| QedDiracMomCont::new(e, 1.0).hamiltonian(),
+        &dirac_initial,
+        &dirac_window,
+        &[("0 (return)", dirac_initial.clone()), ("A0=1,s=2", dirac_a0)],
+        1,
+        80.0,
+        5.0,
+    );
+
+    // LEGACY COMPARISON CONTROL ONLY: discrete 4-mode cubic PairModel.
+    println!("=== SECTION C: LEGACY COMPARISON CONTROL — discrete 4-mode PairModel ===");
     let pair = PairModel::new();
     let pair_h0 = pair.h0();
     let pair_v = pair.v();
@@ -519,7 +589,7 @@ fn main() {
     let pair0 = NestedVector::from([(pair.pair_label(0), c_re(1.0))]);
     let photon0 = NestedVector::from([(pair.photon_label(0), c_re(1.0))]);
     run_perturbation(
-        "gamma <-> e+e-",
+        "LEGACY discrete pair",
         &pair_h0,
         &pair_v,
         |e| sum(vec![pair_h0.clone(), scaled(pair_v.clone(), e)]),

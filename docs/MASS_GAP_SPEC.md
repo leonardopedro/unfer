@@ -174,7 +174,8 @@ claimed.
 ### QED live exact energy interval (2026-12-17)
 
 `fock_sirk/src/qed_certificate.rs` and `fock_sirk/tests/qed_live_certificate.rs`
-(3 tests) export exact free-QED quadratic data for the Lean certificate
+(5 tests) export exact free-QED quadratic data and dynamical
+`phi4-dyadic-crt-certificate/v1` payloads for the Lean certificate
 `BookProof/Qed/ChapterQedLiveCert.lean`.  The free-photon interval record pins
 `p_k = (k+1)/2` with exact dyadic dispersion values `ω₀ = 1/2`, `ω₁ = 1`,
 `ω₂ = 3/2` and endpoints `[1/2, 3/2]` (`docs/fixtures/qed_photon_energy_v1.json`,
