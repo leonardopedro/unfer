@@ -159,6 +159,25 @@ docs/fixtures/qed_live_cert_g0n2.json 7209c3c3e72fff77a4970076cba91900f1aaac4b54
 docs/fixtures/qed_rank2_amplitude_bound.json 8a7673dfaac8bc9aa48de3a35b0f45451794e0884fbe4b0368406f93cda9239d
 EOF
 
+# ── 0a-ININ. In-in FRG analytic SHA-256 digest lock (IA5) ──────────────────
+step "0a-ININ. In-in FRG analytic SHA-256 lock"
+while read -r dpath dexpected; do
+    [ -n "$dpath" ] || continue
+    if [ ! -f "$dpath" ]; then
+        no "$dpath is missing (locked digest $dexpected)"
+        continue
+    fi
+    dactual="$(sha256sum "$dpath" | cut -d' ' -f1)"
+    if [ "$dactual" = "$dexpected" ]; then
+        ok "$dpath — sha256 $dactual"
+    else
+        no "$dpath — sha256 drift: expected $dexpected, got $dactual"
+    fi
+done <<'EOF'
+docs/phi4_inin_frg.cdb 79f8c03ee6199c650f43ff7e71c924f64c553631036afa30f0beafe828c23ecc
+docs/fixtures/phi4_inin_frg.json 67e98960a047b316d5fefeedf560392334cbae54bd8a1dbce09e22698da8c687
+EOF
+
 # ── 0. Engine present? ─────────────────────────────────────────────────────
 step "0. cadabra2 engine"
 if ! command -v "$CDB" >/dev/null 2>&1 && [ ! -x "$CDB" ]; then

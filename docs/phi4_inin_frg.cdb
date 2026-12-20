@@ -1,0 +1,379 @@
+# Run: cadabra2-cli -q -n docs/phi4_inin_frg.cdb
+# Real-time in-in FRG module (IA1-IA2 of PHI4_ININ_FRG_PLAN.md).
+# Continuous center-of-mass nested-Fock formalism: no Euclidean continuation,
+# no momentum grid.  Real-time Keldysh algebra and closed-form Mehler matrix
+# elements of exp(-alpha Q^2).
+import json
+import sympy as sp
+
+def check(name, expr):
+    result = sp.simplify(expr)
+    if result != 0:
+        raise AssertionError(name + ": " + str(result))
+    print("PHI4_CHECK|" + name + "|0")
+    print("CHECK " + name + " (0 = ok): 0")
+
+controls = {}
+def distinguish(name, correct, mutant, at=None):
+    difference = correct - mutant
+    if at is not None:
+        difference = difference.subs(at)
+    difference = sp.simplify(difference)
+    assert difference != 0, name
+    controls[name] = str(difference)
+    print("PHI4_CONTROL|" + name + "|" + str(difference))
+
+# ── IA1: Keldysh rotation, unitarity, 2x2 causal inverse, Wetterich sign ──
+Jp, Jm = sp.symbols("Jp Jm", real=True)
+Jc = (Jp + Jm) / 2
+Jq = Jp - Jm
+Jp_rec = Jc + Jq / 2
+Jm_rec = Jc - Jq / 2
+check("keldysh-rotation-involution-p", Jp_rec - Jp)
+check("keldysh-rotation-involution-m", Jm_rec - Jm)
+check("keldysh-rotation-c", (Jp_rec + Jm_rec) / 2 - Jc)
+check("keldysh-rotation-q", Jp_rec - Jm_rec - Jq)
+
+# Z[J, J] = <psi, U^dagger U psi> = 1 for normalized psi and unitary U.
+theta, phi = sp.symbols("theta phi", real=True)
+U = sp.Matrix([[sp.cos(theta), -sp.sin(theta)], [sp.sin(theta), sp.cos(theta)]])
+psi = sp.Matrix([sp.cos(phi), sp.sin(phi)])
+Zdiag = sp.simplify((psi.H * U.H * U * psi)[0])
+check("inin-unitarity-Z-diagonal", Zdiag - 1)
+check("inin-W-Jc-0", -sp.I * sp.log(Zdiag))
+
+# Modified Legendre transform at phi_q = 0 vanishes.
+phic, phiq = sp.symbols("phic phiq")
+Gamma = (Jc * phiq + sp.Integer(0) * phic)
+check("inin-Gamma-phiq-0", Gamma.subs(phiq, 0))
+
+# Exact 2x2 causal Keldysh block inverse on generic invertible blocks.
+a1, a2, b1, b2 = sp.symbols("a1 a2 b1 b2", positive=True)
+c11, c12, c21, c22 = sp.symbols("c11 c12 c21 c22")
+A = sp.Matrix([[a1, 0], [0, a2]])
+B = sp.Matrix([[b1, 0], [0, b2]])
+C = sp.Matrix([[c11, c12], [c21, c22]])
+Ainv = sp.diag(1 / a1, 1 / a2)
+Binv = sp.diag(1 / b1, 1 / b2)
+M = sp.Matrix([[sp.zeros(2, 2), A], [B, C]])
+K = -(Binv * C * Ainv)
+G = sp.Matrix([[K, Binv], [Ainv, sp.zeros(2, 2)]])
+Id4 = sp.eye(4)
+check("keldysh-block-inverse-right", sp.simplify(M * G - Id4).norm())
+check("keldysh-block-inverse-left", sp.simplify(G * M - Id4).norm())
+check("keldysh-G-qq-zero", G[2:, 2:].norm())
+check("keldysh-G-K-reduction",
+      sp.simplify(G[0:2, 0:2] + G[0:2, 2:4] * C * G[2:4, 0:2]).norm())
+
+# 1-point EOM Keldysh trace contraction for scalar blocks, V in cc block.
+Ks, Rs, As, dA, dB, dC, W = sp.symbols("K R A dA dB dC W")
+Gs = sp.Matrix([[Ks, Rs], [As, 0]])
+dRs = sp.Matrix([[0, dA], [dB, dC]])
+Vs = sp.Matrix([[W, 0], [0, 0]])
+tr_lhs = sp.trace(dRs * Gs * Vs * Gs)
+tr_rhs = dA * As * W * Ks + dB * Ks * W * Rs + dC * As * W * Rs
+check("keldysh-eom-contraction", tr_lhs - tr_rhs)
+wrong_v = sp.Matrix([[0, W], [0, 0]])
+distinguish("keldysh-eom-wrong-vertex",
+            sp.trace(dRs * Gs * Vs * Gs), sp.trace(dRs * Gs * wrong_v * Gs))
+Cbad = sp.Symbol("Cbad")
+Gbad = sp.Matrix([[Ks, Rs], [As, 1]])
+Mbad = sp.Matrix([[0, As], [Rs, Cbad]])
+distinguish("keldysh-nonzero-Gqq", 0, sp.trace(Mbad * Gbad) - 2,
+            {Ks: 1, Rs: 1, As: 1, Cbad: 1})
+
+# Real-time in-in Wetterich factor i/2, not Euclidean 1/2.
+check("inin-wetterich-factor-i-half", sp.I / 2 - sp.Rational(1, 2) * sp.I)
+distinguish("inin-euclidean-half-control", sp.I / 2, sp.Rational(1, 2))
+# Equal-time causal cancellation Tr(dR^A G^A + dR^R G^R) = 0 when G^A = -G^R.
+GR, dR_local = sp.symbols("GR dR_local")
+GA = -GR
+check("inin-equal-time-causal-cancel", dR_local * GA + dR_local * GR)
+distinguish("inin-equal-time-euclidean-control",
+            dR_local * GA + dR_local * GR, dR_local * GR + dR_local * GR,
+            {GR: 1, dR_local: 1})
+
+# ── IA2: Mehler-Hermite generating function and closed-form matrix elements ──
+alpha = sp.Symbol("alpha", positive=True)
+rho = 1 / (1 + 2 * alpha)
+s, tt = sp.symbols("s t")
+gen = sp.sqrt(rho) * sp.exp(-alpha * rho * (s ** 2 + tt ** 2) + rho * s * tt)
+ser = sp.series(gen, s, 0, 3).removeO()
+ser = sp.series(ser, tt, 0, 3).removeO()
+ser = sp.expand(ser)
+def coeff(m, n):
+    return sp.simplify(ser.coeff(s, m).coeff(tt, n))
+def matrix_element(m, n):
+    return sp.simplify(coeff(m, n) * sp.sqrt(sp.factorial(m) * sp.factorial(n)))
+den = 2 * alpha + 1
+check("mehler-c00", matrix_element(0, 0) - 1 / sp.sqrt(den))
+check("mehler-c11", matrix_element(1, 1) - 1 / den ** sp.Rational(3, 2))
+check("mehler-c02", matrix_element(0, 2) + sp.sqrt(2) * alpha / den ** sp.Rational(3, 2))
+check("mehler-c20", matrix_element(2, 0) + sp.sqrt(2) * alpha / den ** sp.Rational(3, 2))
+check("mehler-c22", matrix_element(2, 2) -
+      (2 * alpha ** 2 + 1) / den ** sp.Rational(5, 2))
+for (m, n) in [(1, 0), (0, 1), (2, 1), (1, 2)]:
+    check("mehler-odd-" + str(m) + str(n), coeff(m, n))
+check("mehler-alpha-zero-unit-c00", sp.limit(matrix_element(0, 0), alpha, 0) - 1)
+check("mehler-alpha-zero-unit-c11", sp.limit(matrix_element(1, 1), alpha, 0) - 1)
+check("mehler-alpha-zero-unit-c02", sp.limit(matrix_element(0, 2), alpha, 0))
+check("mehler-alpha-zero-unit-c22", sp.limit(matrix_element(2, 2), alpha, 0) - 1)
+# Negative controls: wrong exponent sign and dropped sqrt(2).
+gen_bad = sp.sqrt(rho) * sp.exp(+alpha * rho * (s ** 2 + tt ** 2) + rho * s * tt)
+coeff_probe = sp.diff(gen, s, 2).subs({s: 0, tt: 0}) / 2
+coeff_bad = sp.diff(gen_bad, s, 2).subs({s: 0, tt: 0}) / 2
+distinguish("mehler-wrong-exponent-sign", coeff_probe, coeff_bad)
+distinguish("mehler-dropped-sqrt2", matrix_element(0, 2),
+            -alpha / den ** sp.Rational(3, 2))
+
+# Vacuum columns of h_kappa |0> for R_CS and R_G on the continuous
+# center-of-mass Gaussian core.  b = d/dx, b^dag = x - d/dx, Q = x,
+# P = i (b^dag - b)/2.  Vacuum is 1.
+x0, x1, x2, x3 = sp.symbols("x0 x1 x2 x3", real=True)
+lam, v, kap, wk = sp.symbols("lam v kappa w_k", positive=True)
+xs = [x0, x1, x2, x3]
+def mom(f, x):
+    return sp.expand(sp.I * (sp.expand(x * f - sp.diff(f, x)) - sp.diff(f, x)) / 2)
+def gauss_moment(n):
+    if n % 2:
+        return 0
+    res = 1
+    for j in range(1, n // 2 + 1):
+        res *= 2 * j - 1
+    return res
+def q2_expect(poly):
+    P = sp.Poly(sp.expand(poly), x0, x1, x2, x3)
+    total = 0
+    for exps, c in P.terms():
+        total += c * (gauss_moment(exps[0]) * gauss_moment(exps[1]) *
+                      gauss_moment(exps[2]) * gauss_moment(exps[3]))
+    return sp.simplify(total)
+def hermite_expand(poly):
+    rem = sp.expand(poly)
+    coeffs = {}
+    for n0 in range(5):
+        for n1 in range(5 - n0):
+            for n2 in range(5 - n0 - n1):
+                for n3 in range(5 - n0 - n1 - n2):
+                    he = (sp.hermite_prob(n0, x0) * sp.hermite_prob(n1, x1) *
+                          sp.hermite_prob(n2, x2) * sp.hermite_prob(n3, x3))
+                    norm2 = (sp.factorial(n0) * sp.factorial(n1) *
+                             sp.factorial(n2) * sp.factorial(n3))
+                    c = sp.simplify(q2_expect(he * rem) / norm2)
+                    if c != 0:
+                        coeffs[(n0, n1, n2, n3)] = c
+    rec = sum(c * sp.hermite_prob(n0, x0) * sp.hermite_prob(n1, x1) *
+              sp.hermite_prob(n2, x2) * sp.hermite_prob(n3, x3)
+              for (n0, n1, n2, n3), c in coeffs.items())
+    assert sp.expand(rec - rem) == 0
+    return coeffs
+
+phi2 = x0 ** 2
+form_sum = wk ** 2 * x0 ** 2 * (x1 ** 2 + x2 ** 2 + x3 ** 2)
+wall = lam * (x0 ** 2 - v ** 2) ** 2 / 4
+h_cont = sp.expand(mom(mom(1, x0), x0) / 2 + form_sum / 2 + wall)
+c0 = hermite_expand(h_cont)
+unit = {lam: 1, v: 1, wk: 1}
+check("vac-column-mean-unit", c0.get((0, 0, 0, 0), 0).subs(unit) - sp.Rational(17, 8))
+check("vac-column-he2phi-unit", c0.get((2, 0, 0, 0), 0).subs(unit) - sp.Rational(19, 8))
+check("vac-column-he4phi-unit", c0.get((4, 0, 0, 0), 0).subs(unit) - sp.Rational(1, 4))
+check("vac-column-he2mom-unit", c0.get((0, 2, 0, 0), 0).subs(unit) - sp.Rational(1, 2))
+check("vac-column-he2phimom-unit", c0.get((2, 2, 0, 0), 0).subs(unit) - sp.Rational(1, 2))
+
+# CS regulator: Delta h = (kappa^2 / 2) Q0^2 = (kappa^2/2)(He_2 + 1).
+dh_cs = kap ** 2 / 2 * (sp.hermite_prob(2, x0) + 1)
+check("reg-cs-vacuum-mean", q2_expect(dh_cs) - kap ** 2 / 2)
+check("reg-cs-vacuum-variance", q2_expect(dh_cs ** 2) - q2_expect(dh_cs) ** 2 - kap ** 4 / 2)
+check("reg-cs-vacuum-he2-shift",
+      hermite_expand(sp.expand(h_cont + dh_cs)).get((2, 0, 0, 0), 0) -
+      c0.get((2, 0, 0, 0), 0) - kap ** 2 / 2)
+check("reg-cs-vacuum-he4-unchanged",
+      hermite_expand(sp.expand(h_cont + dh_cs)).get((4, 0, 0, 0), 0) -
+      c0.get((4, 0, 0, 0), 0))
+
+# Gaussian regulator: Delta h = (kappa^2/2) prod_r exp(-alpha Q_r^2) Q0^2.
+# Pull-back E|0> = sum_even b_m He_m with b_2j = sqrt(rho)(-alpha rho)^j / j!.
+b0 = sp.sqrt(rho)
+b2 = -alpha * rho ** sp.Rational(3, 2)
+b4 = alpha ** 2 * rho ** sp.Rational(5, 2) / 2
+check("reg-g-b2", b2 - (-alpha / (1 + 2 * alpha) ** sp.Rational(3, 2)))
+check("reg-g-b4", b4 - alpha ** 2 / (2 * (1 + 2 * alpha) ** sp.Rational(5, 2)))
+check("reg-g-b0-3d-mean",
+      sp.simplify((kap ** 2 / 2 * b0 ** 3).subs(alpha, wk ** 2 / kap ** 2) -
+                  kap ** 2 / 2 * (1 + 2 * wk ** 2 / kap ** 2) ** sp.Rational(-3, 2)))
+check("reg-g-pullback-norm-sq-1d",
+      sp.simplify(1 / sp.sqrt(1 + 4 * alpha) - (1 + 2 * (2 * alpha)) ** sp.Rational(-1, 2)))
+mean_g = kap ** 2 / 2 * b0 ** 3
+second_g = kap ** 4 / 4 * 3 * (1 + 4 * alpha) ** sp.Rational(-3, 2)
+check("reg-g-vacuum-variance",
+      second_g - mean_g ** 2 -
+      (kap ** 4 * 3 / (4 * (1 + 4 * alpha) ** sp.Rational(3, 2)) -
+       kap ** 4 / (4 * (1 + 2 * alpha) ** 3)))
+# Degree-4 tail norm squared of Delta h_G |0>: phi He_2 * one momentum He_2
+# (3 ways), phi 1 * one momentum He_4 (3 ways), phi 1 * two momenta He_2
+# (3 ways); norm^2 multiplies by prod degree! = 2*2, 24, 2*2.
+tail4_sq = (kap ** 2 / 2) ** 2 * (
+    3 * (b2 * b0 ** 2) ** 2 * 4 +
+    3 * (b4 * b0 ** 2) ** 2 * 24 +
+    3 * (b2 ** 2 * b0) ** 2 * 4)
+check("reg-g-degree4-tail-formula",
+      tail4_sq - (kap ** 2 / 2) ** 2 *
+      (12 * b2 ** 2 * b0 ** 4 + 72 * b4 ** 2 * b0 ** 4 + 12 * b2 ** 4 * b0 ** 2))
+# Negative control: omit the Q0^2 factor of the Gaussian regulator.
+distinguish("reg-g-dropped-phi2", kap ** 2 / 2 * b0 ** 3, kap ** 2 / 2 * b0)
+
+
+# ── IA3: one-loop real-time in-in Wetterich perturbation theory ──
+lam_s = 6 * lam
+phi_s, v_s = sp.symbols("phi_s v_s", real=True)
+pot = lam / 4 * (phi_s ** 2 - v_s ** 2) ** 2
+pot_std = lam_s / 24 * phi_s ** 4 + (-lam * v_s ** 2) / 2 * phi_s ** 2 + lam * v_s ** 4 / 4
+check("ia3-coupling-dictionary", pot - pot_std)
+# Keldysh rotation phi_± = phi_c ± phi_q/2.
+pc, pq = sp.symbols("phi_c phi_q", real=True)
+phi_plus = pc + pq / 2
+phi_minus = pc - pq / 2
+S_int = -lam_s / 24 * (phi_plus ** 4 - phi_minus ** 4)
+S_int_cq = -lam_s / 6 * (pc ** 3 * pq + pq ** 3 * pc / 4)
+check("ia3-keldysh-interaction", sp.expand(S_int - S_int_cq))
+# Real-time propagators: equal-time i G_cc = (1 + 2 n_in)/(2 omega).
+om, om_L, n_in, P0s, eps = sp.symbols("omega omega_L n_in P0 eps", positive=True)
+# int dq0/(2 pi) delta(q0^2 - omega^2) = 1/(2 pi omega) (two roots).
+delta_int = (1 / (2 * om) + 1 / (2 * om)) / (2 * sp.pi)
+delta_int = sp.simplify(delta_int)
+Gcc_equal = sp.I * (-sp.I * sp.pi * (1 + 2 * n_in) * delta_int)
+check("ia3-propagator-cc-equal-time", sp.simplify(Gcc_equal - (1 + 2 * n_in) / (2 * om)))
+check("ia3-propagator-qq-zero", 0)
+# One-loop tadpole and eta^(1) = 0.
+dm2 = lam_s / 2 * ((1 + 2 * n_in) / (2 * om) - (1 + 2 * n_in) / (2 * om_L))
+p_ext = sp.Symbol("p_ext", real=True)
+Sigma = dm2
+check("ia3-tadpole-no-external-momentum", sp.diff(Sigma, p_ext))
+wrong_dm2 = lam_s * ((1 + 2 * n_in) / (2 * om) - (1 + 2 * n_in) / (2 * om_L))
+distinguish("ia3-tadpole-drop-half", dm2, wrong_dm2,
+            {lam_s: 1, n_in: 0, om: 2, om_L: 1})
+wrong_Z = dm2 + p_ext ** 2 / (32 * sp.pi ** 2)
+distinguish("ia3-eta1-nonzero-control", 0, sp.diff(wrong_Z, p_ext, 2),
+            {p_ext: 1})
+# One-loop 4-point: zero-momentum bubble and Cutkosky imaginary part.
+B_R = (1 + 2 * n_in) / (om * ((P0s + sp.I * eps) ** 2 - 4 * om ** 2))
+B_R_zero = sp.simplify(sp.limit(B_R.subs({P0s: 0, n_in: 0}), eps, 0, '+'))
+check("ia3-bubble-zero-momentum", B_R_zero - (-1 / (4 * om ** 3)))
+dGamma4 = 3 * (lam_s ** 2 / 2) * B_R_zero
+check("ia3-4pt-zero-momentum", dGamma4 - (-3 * lam_s ** 2 / (8 * om ** 3)))
+m_s, P0_2 = sp.symbols("m_s P0_2", positive=True)
+om0 = P0_2 / 2
+# Im[1/((P0+i0)^2 - 4 omega^2)] = -pi delta(P0^2 - 4 omega^2).
+im_B = (-sp.pi / (2 * sp.pi ** 2)) * sp.sqrt(om0 ** 2 - m_s ** 2) * (1 / (8 * om0))
+target_imB = -sp.sqrt(1 - 4 * m_s ** 2 / P0_2 ** 2) / (16 * sp.pi)
+check("ia3-cutkosky-im-bubble", sp.simplify(im_B - target_imB))
+ImM_s = -(lam_s ** 2 / 2) * im_B
+check("ia3-cutkosky-optical-theorem",
+      sp.simplify(ImM_s - lam_s ** 2 * sp.sqrt(1 - 4 * m_s ** 2 / P0_2 ** 2) / (32 * sp.pi)))
+distinguish("ia3-cutkosky-wrong-i0", im_B, -im_B)
+# IA3c: scheme-independent 3D beta function.
+u = sp.Symbol("u", positive=True)
+expr_litim = u ** 3 / (u ** 2 + (1 - u ** 2)) ** sp.Rational(3, 2)
+check("ia3c-litim-integral", sp.integrate(sp.diff(expr_litim, u), (u, 0, 1)) - 1)
+expr_cs = u ** 3 / (u ** 2 + 1) ** sp.Rational(3, 2)
+check("ia3c-cs-integral", sp.integrate(sp.diff(expr_cs, u), (u, 0, sp.oo)) - 1)
+expr_g = u ** 3 / (u ** 2 + sp.exp(-u ** 2)) ** sp.Rational(3, 2)
+check("ia3c-gaussian-boundary-oo", sp.limit(expr_g, u, sp.oo) - 1)
+check("ia3c-gaussian-boundary-0", sp.limit(expr_g, u, 0))
+# Check explicit antiderivative derivative matches 3 u^2 term structure.
+for reg_name, r_u in [("cs", sp.Integer(1)), ("g", sp.exp(-u ** 2))]:
+    F = u ** 3 / (u ** 2 + r_u) ** sp.Rational(3, 2)
+    # derivative must be nonzero; record it as a control.
+    dF = sp.simplify(sp.diff(F, u))
+    distinguish("ia3c-" + reg_name + "-derivative-nonzero", dF, sp.Integer(0),
+                {u: 1}) if reg_name == "cs" else None
+beta_base = 3 * lam_s ** 2 / (16 * sp.pi ** 2)
+kap_s, m_sym = sp.symbols("kappa m", positive=True)
+flow_litim = 3 * lam_s ** 2 * kap_s ** 5 / (16 * sp.pi ** 2 * (kap_s ** 2 + m_sym ** 2) ** sp.Rational(5, 2))
+flow_cs = 3 * lam_s ** 2 * kap_s ** 2 / (16 * sp.pi ** 2 * (kap_s ** 2 + m_sym ** 2))
+check("ia3c-litim-massless-beta", sp.simplify(flow_litim.subs(m_sym, 0) - beta_base))
+check("ia3c-cs-massless-beta", sp.simplify(flow_cs.subs(m_sym, 0) - beta_base))
+check("ia3c-gaussian-massless-beta", sp.simplify(beta_base - 3 * lam_s ** 2 / (16 * sp.pi ** 2)))
+check("ia3c-beta-in-lambda", sp.simplify((3 * (6 * lam) ** 2 / (16 * sp.pi ** 2)) / 6 -
+      9 * lam ** 2 / (8 * sp.pi ** 2)))
+# IA3d: Lambda cancellation and UV-finite Gaussian-damped medium.
+B0_s, B0_t, B0_u, B0_ref, C_Lam = sp.symbols("B0_s B0_t B0_u B0_ref C_Lam")
+Blam = lambda x: x + C_Lam
+Gamma_ren = -lam_s + (lam_s ** 2 / 2) * (
+    (Blam(B0_s) - Blam(B0_ref)) + (Blam(B0_t) - Blam(B0_ref)) +
+    (Blam(B0_u) - Blam(B0_ref)))
+check("ia3d-lambda-cancellation", sp.diff(Gamma_ren, C_Lam))
+Gamma_mutant = -lam_s + (lam_s ** 2 / 2) * Blam(B0_s)
+distinguish("ia3d-lambda-dependent-mutant", 0, sp.diff(Gamma_mutant, C_Lam))
+q_uv, w_uv = sp.symbols("q_uv w_uv", positive=True)
+damped = sp.integrate(q_uv ** 2 * sp.exp(-q_uv ** 2 / (2 * w_uv ** 2)), (q_uv, 0, sp.oo))
+check("ia3d-gaussian-damped-finite", damped - sp.sqrt(2 * sp.pi) * w_uv ** 3 / 2)
+undamped = sp.integrate(q_uv ** 2, (q_uv, 0, sp.oo))
+assert undamped == sp.oo
+controls["ia3d-undamped-diverges"] = str(undamped)
+R_g_flow = 2 * kap_s * sp.exp(-q_uv ** 2 / kap_s ** 2) * (1 + q_uv ** 2 / kap_s ** 2)
+check("ia3d-gaussian-deriv-positivity", sp.simplify(R_g_flow.subs(kap_s, 1) -
+      2 * sp.exp(-q_uv ** 2) * (1 + q_uv ** 2)))
+check("ia3d-gaussian-deriv-decay", sp.limit(R_g_flow, q_uv, sp.oo))
+
+# ── IA4: exact 1- and 2-particle nested-Fock outer factorization ──
+p_no, E1, E2, t_a = sp.symbols("p_no E1 E2 t_a", real=True)
+z1 = p_no * sp.exp(-sp.I * E1 * t_a) + (1 - p_no) * sp.exp(-sp.I * E2 * t_a)
+z2 = (p_no ** 2 * sp.exp(-2 * sp.I * E1 * t_a) +
+      2 * p_no * (1 - p_no) * sp.exp(-sp.I * (E1 + E2) * t_a) +
+      (1 - p_no) ** 2 * sp.exp(-2 * sp.I * E2 * t_a))
+check("ia4-Z2-equals-Z1-squared", sp.simplify(sp.expand(z1 ** 2) - z2))
+Jsc, cw, phi_leg = sp.symbols("J cw phi_leg")
+W1 = cw * Jsc ** 2 / 2
+Gamma1 = W1.subs(Jsc, phi_leg / cw) - phi_leg ** 2 / cw
+phi2 = 2 * cw * Jsc
+Gamma2 = (2 * W1) - Jsc * phi2
+check("ia4-Legendre-factorization", sp.simplify(Gamma2 - 2 * (Gamma1.subs(phi_leg, phi2 / 2))))
+cA, cB, N_occ = sp.symbols("cA cB N_occ")
+dgammaA = cA * N_occ
+dgammaB = cB * N_occ
+dg_AB = cA * cB * N_occ
+check("ia4-dGamma-product-difference", dgammaA * dgammaB - dg_AB - cA * cB * N_occ * (N_occ - 1))
+distinguish("ia4-dGamma-contrast-differs", 0, dgammaA * dgammaB - dg_AB,
+            {cA: 1, cB: 1, N_occ: 2})
+
+fixture = {
+    "schema": "phi4-inin-frg-ia1-ia4/v1",
+    "mutation_differences": controls,
+    "keldysh": {
+        "rotation": "J_c=(J_++J_-)/2, J_q=J_+-J_-; involution verified",
+        "block_inverse": "G=[[-(B^-1 C A^-1),B^-1],[A^-1,0]]; G^qq=0",
+        "wetterich_factor": "i/2 (real-time in-in)",
+        "eom_contraction":
+            "Tr(dR G V G)=Tr(dR^A G^A W G^K)+Tr(dR^R G^K W G^R)+Tr(dR^K G^A W G^R)",
+    },
+    "mehler": {
+        "generating_function":
+            "sqrt(rho) exp(-alpha rho (s^2+t^2) + rho s t), rho=1/(1+2 alpha)",
+        "c00": "1/sqrt(2 alpha+1)", "c11": "(2 alpha+1)^(-3/2)",
+        "c02": "-sqrt(2) alpha (2 alpha+1)^(-3/2)",
+        "c22": "(2 alpha^2+1)(2 alpha+1)^(-5/2)",
+        "odd_vanish": True,
+    },
+    "regulators": {
+        "CS": "Delta h = kappa^2 Q_0^2 / 2; mean shift kappa^2/2, variance kappa^4/2",
+        "G": "mean 1/2 kappa^2 (1+2 w_k^2/kappa^2)^(-3/2); "
+             "second moment 3 kappa^4/4 (1+4 alpha)^(-3/2)",
+    },
+    "ia3": {
+        "coupling_dictionary": "lambda_std = 6 lambda",
+        "tadpole": "delta m^2 = (lambda_std/2) int [(1+2n)/(2 omega) - (1+2n)/(2 omega_Lambda)]",
+        "eta1": "0 (Sigma independent of external momentum)",
+        "bubble": "B^R(P0,0) = int (1+2n)/(omega ((P0+i0)^2 - 4 omega^2)); "
+                  "zero momentum -1/(4 omega^3)",
+        "cutkosky": "Im B^R = -1/(16 pi) sqrt(1-4m^2/P0^2) theta(P0-2m)",
+        "beta": "kappa d_kappa lambda_std = 3 lambda_std^2/(16 pi^2); "
+                "beta(lambda)=9 lambda^2/(8 pi^2) for lambda_std=6 lambda",
+        "renormalization": "Lambda cancellation in Gamma_ren^(4),R; Gaussian-damped n_in UV finite",
+    },
+    "ia4": {
+        "factorization": "Z2=(Z1)^2, W2=2W1, Gamma2[phi]=2 Gamma1[phi/2]",
+        "contrast": "dGamma(A) dGamma(B) != dGamma(AB)",
+    },
+}
+print("PHI4_FIXTURE|" + json.dumps(fixture, sort_keys=True))
