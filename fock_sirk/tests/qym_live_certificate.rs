@@ -65,10 +65,8 @@ fn qym_live_cell_export_is_deterministic_and_printed() {
 
 #[test]
 fn qym_live_dynamic_certificate_is_deterministic_and_closed() {
-    let first = qym_dynamic_certificate_json(0.5, 2, 0.05, 4)
-        .expect("dynamic certificate");
-    let second = qym_dynamic_certificate_json(0.5, 2, 0.05, 4)
-        .expect("dynamic certificate");
+    let first = qym_dynamic_certificate_json(0.5, 2, 0.05, 4).expect("dynamic certificate");
+    let second = qym_dynamic_certificate_json(0.5, 2, 0.05, 4).expect("dynamic certificate");
     assert_eq!(first, second, "dynamic exporter must be deterministic");
     assert_eq!(first["schema"], "qym-dynamic-dyadic-certificate/v1");
     assert_eq!(first["rows"], 6);

@@ -44,5 +44,6 @@ jobs:
           # read), so check-links reports those as skipped-outside instead of
           # broken -- inside-tree links are still checked, and never skipped.
           git clone --depth 1 https://github.com/leonardopedro/timepiece.git ../timepiece
+          git clone --depth 1 https://github.com/leonardopedro/suzuri.git ../suzuri
       - name: check-links
         run: python3 scripts/check-links

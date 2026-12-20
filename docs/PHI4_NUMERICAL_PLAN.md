@@ -1,5 +1,7 @@
 # Real scalar λφ⁴ — numerical plan for Mehler and Hashimoto–SIRK
 
+Companion center-of-mass real-time FRG track: [`PHI4_ININ_FRG_PLAN.md`](../../timepiece/PHI4_ININ_FRG_PLAN.md).
+
 ## 1. The operator and the observable
 
 The existing Rust suite evolves one outer excitation. Its normalized inner seed is a

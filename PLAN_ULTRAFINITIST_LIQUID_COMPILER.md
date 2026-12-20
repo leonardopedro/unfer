@@ -1,8 +1,8 @@
 # PLAN_ULTRAFINITIST_LIQUID_COMPILER — Why3/SMT + MM0-Verified AustralVM Compiler with Ultrafinitist Liquid Types (SIRK, PCNL Ensembles & Hardware Bounds)
 
-**Status: active implementation plan (updated 2026-12-18; originally drafted 2026-11-30; renamed from `PLAN_FINITIST_LIQUID_COMPILER.md`).**
+**Status: active implementation plan (updated 2026-12-19; originally drafted 2026-11-30; renamed from `PLAN_FINITIST_LIQUID_COMPILER.md`).**
 
-> **Present status (2026-12-18) & foundational update:** Substantial portions of `UL0–UL6` have
+> **Present status (2026-12-19) & foundational update:** Substantial portions of `UL0–UL7` have
 > landed across `unfer`, `../australVM`, and `../timepiece`, tracked against live verification
 > commands in [ULTRAFINITIST_LIQUID_COMPILER.md](docs/ULTRAFINITIST_LIQUID_COMPILER.md),
 > [UL5_REFINEMENT.md](docs/UL5_REFINEMENT.md), and
@@ -45,9 +45,8 @@
 > - **UL6 transfer refinement (2026-12-18):** each edge's ceiling is now per buffer
 >   (`plan_ceiling_<edge> b`, `plan_places_<edge> b`, `plan_live_<edge> m b i`) and the
 >   producer fills each buffer's ceiling from its P3 `off + size <= extent` rows
->   (`HardwareBoundsGate.refinement_rows_json` `ceilings`, checked by
->   `scripts/refinement-ledger-rows`).
-> - **Remaining / proposed:** `UL7` (4-gate self-extension round trip), **`UL7b`**
+>   (`HardwareBoundsGate.refinement_rows_json` `ceilings`, checked by `scripts/refinement-ledger-rows`); and **`UL7` (4-gate self-extension round trip, closed 2026-12-18 in `../australVM` commit `79fdebd5e`):** [check-ul7-roundtrip](../australVM/scripts/check-ul7-roundtrip) proves all four `.mlw` gate specs via `why3 prove -P alt-ergo`, re-extracts with `unfer_ocaml.drv` for byte identity, checks Zarith absence, and re-checks the `UL5` `P6` `Tiles` self-bound row via `mm0-rs` + `mm0-c`.
+> - **Remaining / proposed:** **`UL7b`**
 >   (Direct Why3 `Mltree → DeltaNet` extraction ↔ LLM-AustralVM equivalence & property transfer —
 >   Phase 1 baseline `UL7b.1`+`.1b` `ocaml2coreir` + `logos iso-ocaml` + `int list`/bounded folds,
 >   `UL7b.2` `a1_no_wrap.mlw` + `check-why3-a1-range`, and the `authorize_gate` anchor +
@@ -774,7 +773,7 @@ recognizer have **landed** (`UL4b`).
 
 ## 4. Implementation Status & Phased Roadmap (`UL0–UL8`)
 
-### 4.1 Present Implementation Ledger (2026-12-12)
+### 4.1 Present Implementation Ledger (2026-12-19)
 
 | Packet | Status | Landed Artifacts & Measured Checks | Remaining Work |
 | :--- | :---: | :--- | :--- |
@@ -1409,3 +1408,20 @@ any of controls **N1–N13**:
 | **CRT dynamic-range growth (`P = ∏ m_i` vs. `B = 2^62` and SRAM bytes)** | Increasing `S_m >= m / F₀` and avoiding wraparound (`2 S \|x\| + 1 < P`) requires `k = O(log P)` moduli (`two_pow_le_modulus` in `ChapterSirkCrtPrecision`), where `P` itself exceeds `2^62` while per-modulus hardware buffers grow as `(2 * M) * k * sizeof(word)`. | Keep unbounded `exists_crtSystem_gt` in the external `../timepiece` Lean meta-theory; keep per-modulus machine channels `r_i ∈ [0, m_i)` strictly inside `m_i < 2^62` (`B`) without materializing `P` in one `Int64`; and price `(2 * M) * k * sizeof(word)` in `hwprofile.rs`/`buildgate.rs` under **UL3b** / **N12**. |
 | **Why3 `int` / DeltaNet `Add64` width divergence, LGPL plugin seam (conditional agent landed 2026-12-12)** | Measured in `LIQUID.md §8.5` (`unfer_ocaml.drv` 63-bit OCaml `int` wraps before `Z`), `npu_dma_gate.mlw` (`offset + bytes` fixed by `a1_no_wrap.mlw`), and `check-deltanet-conversion` (`1024` embedding cap between `Add64` and MM0 Peano `+`). The conditional gap is closed: `gate_verdict` used to be `not_lowered` because the reducer had no `If` agent; `AgentKind::Ite` now exists (aux 1–3 = condition/then/else), is lowered from both `if` spellings, and a literal condition selects its arm and eras the other. A general ADT/tag `match` on a value whose constructors the bridge cannot see is still refused by name. | Enforce A1 `in_band` (`\|v\| < 2^62`) postconditions on every `.mlw` via `check-why3-a1-range` (**N13.2**); emit `CoreIR` JSON directly from Why3's verified `Mltree` via `../why3` (`src/extract/deltanet.ml` + `extraction_drivers/deltanet.drv` / `unfer_deltanet.drv` via `WHY3_CLI` subprocess, or optional `.cmxs` plugin on stock `why3`, LGPL-isolated per **N8**) removing the OCaml syntax middleman and 63-bit OCaml `int` squeeze; keep loud exit-2 refusals + `not_lowered` (**N13.3**); and keep Phase 1 `ocaml2coreir` as a differential oracle. |
 | **Pass-to-ledger trust gap (`UL5`)** | `refinement_ledger.mm0` proves the P2/P3 arithmetic cores and P1/P2/P3/P4/P5/P6 rows now come from the build, and the pass-emission edge they depend on is recorded in [`mm0/trusted_edges.json`](../australVM/mm0/trusted_edges.json), gated by [`scripts/check-trusted-edges`](../australVM/scripts/check-trusted-edges) (paths must exist, exactly one `pass_emission` edge over `mm0/rows`, every P5 `origin` resolved against a declared bridge edge). Row completeness is checked at the producer's edge as far as the document itself allows: every counted group a rows file reports needs its own denominator — including one reported empty — so `"loops": []` with no loop coverage, or a `coverage` object that names another group, is refused instead of read as "there were none" (52/52 selftest cases). P1's own denominator is anchored outside the CPS: `coverage.loops.mono` is the monomorphic tree's loop count and must equal `visited`, so a lowering that dropped a loop is refused rather than producing a smaller figure that still adds up. What remains cannot be closed by a denominator at all — P2's `uses` half is a row figure paired at the producer, and P1's runtime-bound rows state a symbol plus an offset rather than a number — so `UL5` remains proposed on the *universal* reading, not on a missing figure. | Keep negative controls in `RefinementCounterexamplesTest.ml` mandatory in CI until row completeness has a producer-side check. |
+
+---
+
+## 7. Cross-Plan Compatibility & Reference Alignment (2026-12-19)
+
+1. **[`PLAN_umbrella_production.md`](../australVM/PLAN_umbrella_production.md) (no general umbrella compiler; `cap-std` on host + `no_std` LFI cells):**
+   `U31`/`U32` are descoped. Portable/untrusted Rust modules compile `no_std` flat `ET_REL` → `avce-from-object` → signed `.avm` **v3** cells (`data_start` + ML-DSA-65) and call host `cap-std` capability verbs inside `cps_worker --image` ([scripts/capstd-probe](../australVM/scripts/capstd-probe)). Host front-end invocations preserve [`frontend::Hardening`](../australVM/PLAN_umbrella_production.md#27-cross-plan-compatibility-contract-plan_avm_pkgmd-plan_lfimd--suzuriplan_termux_avm_pkgmd) + `cache::SCHEMA = "umbrella.frontend-cache/2"` + `fold`-only totality (`TotalityCheck.ml` / `lib/Totality.ml`).
+2. **[`plan_lfi.md`](../australVM/plan_lfi.md) (L3/L5 Non-Elision Invariant & L4 stop):**
+   `TRL-U` / Liquid bounds proofs and `--egison-specialize` must **never** strip `--lfi-sandbox` `__sandbox_load`/`__sandbox_store` + `select_spectre_guard`/`csdb` (**L3**) or bypass `audit_sandbox_addresses` (`LFI-5001`, **L5**) on untrusted or hosted cells, because speculative execution bypasses software-only proof obligations. LFI L4 exotic ARMv8.5–v9.4 opcode decoding stays **FROZEN** at 211 selftest cases.
+3. **[`PLAN_avm_pkg.md`](../australVM/PLAN_avm_pkg.md) (Shared ML-DSA-65 store, Sprint 10, & §12 DeltaNet seam):**
+   Verified cells share `avm-manifest` (`FORMAT_V4`/`FORMAT_V5` ML-DSA-65) and `.avm` **v3** (`data_start`); Sprint 10 prefix/Android (Gate 11.9) and `../graft` `GAVMPK02` sync landed on 2026-12-19. Pure Rust translation in `§12` (`M1–M3` **CLOSED / FROZEN**, `M4` built at 227 selftest rows) shares `logos` CoreIR/DeltaNet and `dnx-verify` with `UL7b` without duplicating DeltaNet pipelines.
+4. **[`PLAN_egison.md`](../australVM/PLAN_egison.md) (`E0–E6` shipped, `E7` planned):**
+   All eight generated rule modules and consumers pass `UL4b` `HardwareBoundsGate` (`LratBvCheck.ml`) in both default and `--egison-specialize` modes; `FockOrderRunner` (`6.7 µs`) bridges directly toward `UL3` `Tent2M` `±1`-commutator symbolic normalization and `E7.1`/`EX4` certified symbolic rewrites (proved sound once via `UL7b` UNF/TED or Why3/MM0 and declared in `trusted_edges.json`); `UL1` `UltrafinitistGate` (`E6040`) separates finite-carrier `Span`/fixed-horizon matchers from unbounded stream producers.
+5. **[`extended.md`](../australVM/extended.md) (`EX1`–`EX5`) & `` `../rattle/` `` (read-only architectural reference):**
+   [`extended.md`](../australVM/extended.md) tracks the adapted `EX1–EX5` roadmap: opaque declaration-level `LiquidWhy3` caching (keyed by active profile/axioms/library order/prover version, never sharing untrusted caches), `<module>.verdict.axioms` ↔ `trusted_edges.json`, witness-producing Cranelift/Rust fast paths instead of raw JIT reflection axioms, `E7.1`/`EX4` certified Egison rewrites, and optional out-of-process `ANTT_CORE_BIN` subprocess replay (strictly never linked into Apache/MIT binaries, honoring **N8**). `` `../rattle/` `` (`antt/`, `rattle/docs/THREAT_MODEL.md`, `x86-model/`) stays strictly a read-only reference for opaque caching, `verdict.axioms` threat-model discipline, and executable ISA differential testing. All Bend-language plans remain paused and untouched.
+6. **[`../suzuri/PLAN_termux_avm_pkg.md`](../suzuri/PLAN_termux_avm_pkg.md) (`app.suzuri` Android consumer & `\formal` subprocess seam):**
+   Suzuri's `mathed` `\formal` derived blocks (`crates/mathed_code_tree/src/formal_seam.rs`, `SUZURI_LOGOS_BIN`, line-delimited JSON `logos unf`) invoke `unfer/logos` strictly out-of-process (**N8**), keeping Why3, Z3, Lean, and `antt-core` completely unlinked from Suzuri's Android APK (`G6`/`G11`). Cross-compiled `mm0-c` (<3 kLoC C, <100 KB `aarch64-linux-android`, `PT_INTERP=/system/bin/linker64`, `min(p_align) >= 0x4000`) stays on hold strictly for explicit execution/build boundaries (`PLAN_termux_avm_pkg.md §3.7`, Task 6.4) — never per editor keystroke — and `extended.md` `EX2` `<module>.verdict.axioms` aligns cleanly with Suzuri's derived `\formal` verdict blocks.

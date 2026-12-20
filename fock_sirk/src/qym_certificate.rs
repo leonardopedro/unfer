@@ -397,7 +397,6 @@ pub fn emit_qym_matrix_bound_json(cell: &QymMatrixBoundCell) -> String {
     )
 }
 
-
 /// Export a deterministic exact dyadic dynamic cell for a finite Weyl-gauge
 /// Taylor approximation.  The exported amplitude is `⟨ψ, p_d(t)⟩` with
 /// `ψ = e_0` and `p_d` the degree-`degree` Taylor polynomial of `e^{-itH} e_0`
@@ -451,14 +450,12 @@ pub fn qym_dynamic_certificate_json(
     let frob: f64 = mat.iter().map(|z| z.norm()).sum();
     let gnorm = frob.max(1.0);
     let factorial: f64 = (1..=(degree + 1)).fold(1.0, |a, b| a * (b as f64));
-    let rem = (gnorm * t).powi((degree + 1) as i32) / factorial
-        * (gnorm * t).exp()
-        * psi.norm();
+    let rem = (gnorm * t).powi((degree + 1) as i32) / factorial * (gnorm * t).exp() * psi.norm();
     let duhamel_bound = (rem + (gnorm * t).exp() * t).max(0.0);
     let a_re = f64_to_dyadic(amp.re).ok_or_else(|| "amplitude.re nonfinite".to_string())?;
     let a_im = f64_to_dyadic(amp.im).ok_or_else(|| "amplitude.im nonfinite".to_string())?;
-    let bound_d = f64_to_dyadic(duhamel_bound)
-        .ok_or_else(|| "duhamel_bound nonfinite".to_string())?;
+    let bound_d =
+        f64_to_dyadic(duhamel_bound).ok_or_else(|| "duhamel_bound nonfinite".to_string())?;
     let amp_mod = amp.norm();
     let lo_rad = (amp_mod - duhamel_bound).max(0.0);
     let hi_rad = amp_mod + duhamel_bound;
