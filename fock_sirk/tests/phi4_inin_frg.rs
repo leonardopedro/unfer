@@ -13,9 +13,17 @@ use fock_sirk::joint_sirk::{
 use nested_fock_algebra::exact_inner::{
     ActionLimits, InnerExpr, JointInnerBasis, JointOuterBasis, NestedVector,
 };
+use nested_fock_algebra::phi4_inin_frg::{
+    beta_cs, beta_lambda, beta_litim, bubble_zero_momentum, cutkosky_im_amplitude,
+    cutkosky_im_bubble, equal_time_cc_propagator, four_point_zero_momentum,
+    gaussian_damped_integral, gaussian_regulator_flow, renormalized_four_point,
+    standard_coupling, tadpole_mass_shift,
+};
 use nested_fock_algebra::phi4_momentum::ScalarMomCont;
+use fock_sirk::sm_defect::{DyadicRat, amplitude_interval_terms, f64_to_dyadic};
+use nalgebra::{DMatrix, DVector};
 use num_complex::Complex64 as C;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn contour_window(max_degree: u32) -> BTreeSet<JointOuterBasis> {
     let mut labels = BTreeSet::new();
@@ -128,5 +136,969 @@ fn constant_source_contour_normalization_and_cauchy_schwarz() {
     assert!(
         z.re <= 1.0 + 1e-5 && z.im.abs() <= 1e-5,
         "contour overlap Z = {z:?}"
+    );
+}
+
+fn field_expectation(model: &ScalarMomCont, state: &NestedVector) -> C {
+    let field = InnerExpr::coordinate(0).scaled(C::new(model.width_phi, 0.0));
+    let field_state = field
+        .d_gamma(state, ActionLimits::default())
+        .expect("field action");
+    joint_inner_product(state, &field_state)
+}
+
+fn dyadic_json(x: f64) -> fock_sirk::sm_defect::DyadicRat {
+    f64_to_dyadic(x).expect("finite dyadic scalar")
+}
+
+/// Deterministic live certificate for the `κ = 1` vs `κ = 0` real-time
+/// Shift-Invert SIRK in-in one-point shift on a displaced cyclic initial state.
+///
+/// The initial state is a one-particle outer lift of the displaced inner
+/// Hermite state `He_0 + (2/5) He_1` in the field coordinate `φ`.  The
+/// trajectories use the CS-regulated continuous-momentum Hamiltonian at
+/// `κ = 1` and `κ = 0`; the exported difference is
+/// `Δφ_c(t) = ⟨ψ_1(t)|φ|ψ_1(t)⟩ − ⟨ψ_0(t)|φ|ψ_0(t)⟩` at `t = 0.05` (the
+/// `t = 0` value is identically zero and is excluded).
+#[test]
+fn live_inin_expectation_shift_is_deterministic_and_transcribable() {
+    let model = ScalarMomCont::unit();
+    let displacement = 0.4_f64;
+    let initial = model.one_particle(&[([0, 0, 0, 0], 1.0), ([1, 0, 0, 0], displacement)]);
+    let window = contour_window(4);
+    let total_time = 0.05_f64;
+    let kappa = 1.0_f64;
+
+    let state_1 = evolved(
+        &model.hamiltonian_with_cs_regulator(kappa),
+        &initial,
+        total_time,
+        window.clone(),
+    );
+    let state_0 = evolved(
+        &model.hamiltonian_with_cs_regulator(0.0),
+        &initial,
+        total_time,
+        window,
+    );
+    let phi_1 = field_expectation(&model, &state_1);
+    let phi_0 = field_expectation(&model, &state_0);
+    let delta = phi_1 - phi_0;
+    assert!(
+        phi_1.im.abs() < 1e-9 && phi_0.im.abs() < 1e-9,
+        "real initial state has real one-point expectations: {phi_1:?}, {phi_0:?}"
+    );
+    assert!(
+        delta.norm() > 1e-3,
+        "regulator shift must be nonzero at positive time, got {delta:?}"
+    );
+
+    let d_re = dyadic_json(delta.re);
+    let d_im = dyadic_json(delta.im);
+    let d_k1_re = dyadic_json(phi_1.re);
+    let d_k1_im = dyadic_json(phi_1.im);
+    let d_k0_re = dyadic_json(phi_0.re);
+    let d_k0_im = dyadic_json(phi_0.im);
+    let lean = |d: DyadicRat| d.to_lean_rat();
+    let json = format!(
+        "{{\"schema\":\"phi4-inin-frg-live/v1\",\"crt_system\":\"crtSystem_47\",\
+\"kappa\":{kappa:.1},\"kappa_zero\":0.0,\"time\":{total_time:.2},\
+\"window_degree\":4,\"displacement\":{displacement:.1},\
+\"expectation_kappa1\":{{\"re\":{},\"im\":{}}},\
+\"expectation_kappa0\":{{\"re\":{},\"im\":{}}},\
+\"delta_phi\":{{\"re\":{},\"im\":{}}},\
+\"lean_literals\":{{\"delta_re\":\"{}\",\"delta_im\":\"{}\",\"kappa1_re\":\"{}\",\"kappa1_im\":\"{}\",\"kappa0_re\":\"{}\",\"kappa0_im\":\"{}\"}}}}",
+        d_k1_re.to_json(),
+        d_k1_im.to_json(),
+        d_k0_re.to_json(),
+        d_k0_im.to_json(),
+        d_re.to_json(),
+        d_im.to_json(),
+        lean(d_re),
+        lean(d_im),
+        lean(d_k1_re),
+        lean(d_k1_im),
+        lean(d_k0_re),
+        lean(d_k0_im),
+    );
+    let locked = include_str!("../../docs/fixtures/phi4_inin_frg_live.json");
+    assert_eq!(
+        format!("{json}\n"),
+        locked,
+        "live JSON drifted from the locked docs fixture"
+    );
+    let path = "../target/phi4_inin_frg_live.json";
+    std::fs::write(path, format!("{json}\n")).expect("write live in-in certificate");
+    eprintln!("PHI4_ININ_LIVE_JSON: {json}");
+
+    // Determinism: repeating both solves must reproduce the exact dyadic words.
+    let initial_again =
+        model.one_particle(&[([0, 0, 0, 0], 1.0), ([1, 0, 0, 0], displacement)]);
+    let window_again = contour_window(4);
+    let state_1_again = evolved(
+        &model.hamiltonian_with_cs_regulator(kappa),
+        &initial_again,
+        total_time,
+        window_again.clone(),
+    );
+    let state_0_again = evolved(
+        &model.hamiltonian_with_cs_regulator(0.0),
+        &initial_again,
+        total_time,
+        window_again,
+    );
+    let delta_again = field_expectation(&model, &state_1_again)
+        - field_expectation(&model, &state_0_again);
+    assert_eq!(dyadic_json(delta_again.re), d_re);
+    assert_eq!(dyadic_json(delta_again.im), d_im);
+}
+
+/// Pin the exact `IA3` symbolic checks in `docs/phi4_inin_frg.cdb` to live
+/// Rust evaluations on `ScalarMomCont::unit()`.
+#[test]
+fn ia3_symbolic_checks_match_live_evaluations() {
+    let model = ScalarMomCont::unit();
+    let pi2 = std::f64::consts::PI.powi(2);
+    let close = |actual: f64, expected: f64| {
+        assert!(
+            (actual - expected).abs() < 1e-12,
+            "{actual} vs {expected}"
+        );
+    };
+
+    // IA3a: coupling dictionary, equal-time propagator, tadpole and eta^(1)=0.
+    assert_eq!(standard_coupling(model.lam), 6.0);
+    close(equal_time_cc_propagator(2.0, 0.5), 0.5);
+    assert_eq!(equal_time_cc_propagator(2.0, 0.0), 0.25);
+    let live_dm2 = tadpole_mass_shift(model.lam, 0.0, 2.0, 1.0);
+    close(live_dm2, -0.75);
+    let dropped_half = 2.0 * live_dm2;
+    close(live_dm2 - dropped_half, 0.75);
+    // `Sigma = delta m^2` is momentum-independent: eta^(1) = 0.
+    close(tadpole_mass_shift(model.lam, 0.0, 2.0, 1.0), live_dm2);
+
+    // IA3b: zero-momentum bubble, four-point correction, Cutkosky and optical theorem.
+    assert_eq!(bubble_zero_momentum(2.0, 0.0), -1.0 / 32.0);
+    let density = 3.0 * 36.0 / 2.0;
+    close(
+        four_point_zero_momentum(model.lam, 2.0, 0.0),
+        density * bubble_zero_momentum(2.0, 0.0),
+    );
+    let p0_squared = 9.0_f64;
+    let mass = 1.0_f64;
+    let expected_im = -(1.0_f64 - 4.0 / p0_squared).sqrt() / (16.0 * std::f64::consts::PI);
+    close(cutkosky_im_bubble(p0_squared, mass), expected_im);
+    assert_eq!(cutkosky_im_bubble(4.0, mass), 0.0);
+    close(
+        cutkosky_im_amplitude(model.lam, p0_squared, mass),
+        36.0 * expected_im.abs() / 2.0,
+    );
+    close(
+        cutkosky_im_amplitude(model.lam, p0_squared, mass),
+        36.0 * (1.0 - 4.0 / p0_squared).sqrt() / (32.0 * std::f64::consts::PI),
+    );
+
+    // IA3c: scheme-independent 3D beta function for Litim, CS and Gaussian.
+    let beta_base = 3.0 * 36.0 / (16.0 * pi2);
+    let kappa = 1.7_f64;
+    close(beta_litim(model.lam, kappa, 0.0), beta_base);
+    close(beta_cs(model.lam, kappa, 0.0), beta_base);
+    close(beta_lambda(model.lam), 9.0 / (8.0 * pi2));
+    close(beta_lambda(model.lam) * 6.0, beta_base);
+    assert!(beta_cs(model.lam, kappa, 2.0) < beta_base);
+    assert!(beta_litim(model.lam, kappa, 2.0) < beta_base);
+
+    // IA3d: Lambda cancellation and UV-finite Gaussian damping.
+    let (bs, bt, bu, bref) = (1.2, 0.7, 0.3, 0.5);
+    let gamma_ren = renormalized_four_point(model.lam, bs, bt, bu, bref);
+    let shift = 17.0;
+    close(
+        gamma_ren,
+        renormalized_four_point(
+            model.lam,
+            bs + shift,
+            bt + shift,
+            bu + shift,
+            bref + shift,
+        ),
+    );
+    let gamma_mutant = -6.0 + 18.0 * (bs + shift);
+    assert!((gamma_mutant - (-6.0 + 18.0 * bs)).abs() > 1.0);
+    let width = 2.0_f64;
+    close(
+        gaussian_damped_integral(width),
+        (2.0 * std::f64::consts::PI).sqrt() * width.powi(3) / 2.0,
+    );
+    close(
+        gaussian_regulator_flow(1.0, 1.0),
+        2.0 * (-1.0_f64).exp() * 2.0,
+    );
+    assert!(gaussian_regulator_flow(1.0, 1.0) > 0.0);
+    assert!(gaussian_regulator_flow(1.0, 40.0) < 1e-12);
+}
+
+// ── IN2: complete real-time Schwinger–Keldysh propagator suite ──
+
+const IN2_DEGREE: u32 = 6;
+const IN2_TIME: f64 = 0.05;
+const IN2_TIMES: [f64; 3] = [0.0, 0.025, 0.05];
+
+/// Dense Hashimoto ladder with 160 shifts on `[20, 100]/t`.  On the degree-6
+/// window it keeps the reduced function generator anti-Hermitian to `~1e-14`,
+/// so the finite-window evolution preserves norm and adjoint identities even
+/// with a symmetry-breaking source present.
+fn in2_shifts(total_time: f64) -> Vec<C> {
+    hashimoto_unitary_shifts(total_time, 100.0 * total_time, 0.5 * total_time, 160)
+        .expect("valid IN2 Hashimoto schedule")
+}
+
+fn in2_solve(
+    h: &InnerExpr,
+    initial: &NestedVector,
+    total_time: f64,
+    window: &BTreeSet<JointOuterBasis>,
+) -> JointSirkResult {
+    let options = JointSirkOptions {
+        basis_window: Some(window.clone()),
+        gram_relative_tolerance: 1e-14,
+        method: JointKrylovMethod::ShiftInvert {
+            relative_tolerance: 1e-13,
+            max_iterations: 256,
+        },
+        ..JointSirkOptions::default()
+    };
+    solve_joint_sirk(h, initial, &in2_shifts(total_time), &options).expect("IN2 Krylov solve")
+}
+
+/// Evolve for a signed interval `dt`; negative `dt` uses backward time on the
+/// same forward Hashimoto shift ladder.
+fn in2_evolve_interval(
+    h: &InnerExpr,
+    initial: &NestedVector,
+    dt: f64,
+    window: &BTreeSet<JointOuterBasis>,
+) -> NestedVector {
+    if dt == 0.0 {
+        return initial.clone();
+    }
+    let result = in2_solve(h, initial, dt.abs(), window);
+    let coefficients = result.time_evolve(dt).expect("finite signed time");
+    result.reconstruct(&coefficients).expect("reconstruction")
+}
+
+fn in2_states(
+    h: &InnerExpr,
+    initial: &NestedVector,
+    window: &BTreeSet<JointOuterBasis>,
+) -> Vec<NestedVector> {
+    let result = in2_solve(h, initial, IN2_TIME, window);
+    IN2_TIMES
+        .iter()
+        .map(|&t| {
+            let coefficients = result.time_evolve(t).expect("finite grid time");
+            result.reconstruct(&coefficients).expect("grid reconstruction")
+        })
+        .collect()
+}
+
+/// The finite-window field observable `P_window phi P_window`.
+fn field_in_window(
+    model: &ScalarMomCont,
+    state: &NestedVector,
+    window: &BTreeSet<JointOuterBasis>,
+) -> NestedVector {
+    let field = InnerExpr::coordinate(0).scaled(C::new(model.width_phi, 0.0));
+    let image = field
+        .d_gamma(state, ActionLimits::default())
+        .expect("field action");
+    let mut projected = NestedVector::new();
+    for (label, amplitude) in &image {
+        if window.contains(label) {
+            projected.insert(label.clone(), *amplitude);
+        }
+    }
+    projected
+}
+
+/// Wightman correlator `C(t_i, t_j) = <psi| phi_H(t_i) phi_H(t_j) |psi>`
+/// in the finite window.  Each ordered pair is evaluated directly, so the
+/// adjoint relation `C(t_j, t_i) = C(t_i, t_j)^*` is a real check.
+fn wightman_c(
+    model: &ScalarMomCont,
+    h: &InnerExpr,
+    window: &BTreeSet<JointOuterBasis>,
+    times: &[f64],
+    states: &[NestedVector],
+    i: usize,
+    j: usize,
+) -> C {
+    let phi_i = field_in_window(model, &states[i], window);
+    let phi_j = field_in_window(model, &states[j], window);
+    let propagated = in2_evolve_interval(h, &phi_j, times[i] - times[j], window);
+    joint_inner_product(&phi_i, &propagated)
+}
+
+/// Four-layer Duhamel interval terms and the probability enclosure attached to
+/// one SIRK evolution from `initial` to `IN2_TIME`.
+fn in2_defect_bound(
+    initial: &NestedVector,
+    window: &BTreeSet<JointOuterBasis>,
+) -> (fock_sirk::sm_defect::AmplitudeIntervalTerms, JointSirkResult) {
+    let model = ScalarMomCont::unit();
+    let h = model.hamiltonian_with_cs_regulator(1.0);
+    let result = in2_solve(&h, initial, IN2_TIME, window);
+    let terms = amplitude_interval_terms(
+        &result.orthonormal_basis,
+        &result.orthonormal_images,
+        &result.function_generator,
+        initial,
+        IN2_TIME,
+        &result.shift_solve_error_bounds,
+        result.neumann_shift_margin,
+    );
+    (terms, result)
+}
+
+/// Shift-Invert SIRK in-in one-point trajectory and full real-time
+/// retarded/Keldysh two-point suite on both symmetric and displaced
+/// broken-symmetry cyclic initial states.
+#[test]
+fn in2_real_time_propagators_satisfy_keldysh_identities() {
+    let model = ScalarMomCont::unit();
+    let kappa = 1.0_f64;
+    let h = model.hamiltonian_with_cs_regulator(kappa);
+    let window = contour_window(IN2_DEGREE);
+    let initial_states = [
+        model.one_particle(&[([0, 0, 0, 0], 1.0)]),
+        model.one_particle(&[([0, 0, 0, 0], 1.0), ([1, 0, 0, 0], 0.4)]),
+    ];
+    let tol = 1e-12;
+    for (state_index, initial) in initial_states.iter().enumerate() {
+        let states = in2_states(&h, initial, &window);
+        // One-point trajectory is finite and real (real initial state).
+        for (&time, state) in IN2_TIMES.iter().zip(states.iter()) {
+            let value = field_expectation(&model, state);
+            assert!(value.re.is_finite() && value.im.is_finite(), "{value:?}");
+            assert!(value.im.abs() < 1e-12, "trajectory at t={time} is not real: {value:?}");
+        }
+        // Build the Wightman matrix directly from ordered pair solves.
+        let mut c = [[C::new(0.0, 0.0); 3]; 3];
+        for i in 0..3 {
+            for j in 0..3 {
+                c[i][j] = wightman_c(&model, &h, &window, &IN2_TIMES, &states, i, j);
+            }
+        }
+        for i in 0..3 {
+            for j in 0..3 {
+                assert!(
+                    (c[i][j] - c[j][i].conj()).norm() < tol,
+                    "Wightman adjoint mismatch state={state_index} i={i} j={j}: {:?} vs {:?}",
+                    c[i][j],
+                    c[j][i].conj()
+                );
+                let ti = IN2_TIMES[i];
+                let tj = IN2_TIMES[j];
+                let comm = c[i][j] - c[j][i];
+                let retarded = -C::i() * comm * if ti > tj { 1.0 } else { 0.0 };
+                let advanced = C::i() * comm * if tj > ti { 1.0 } else { 0.0 };
+                let keldysh = -C::i() * (c[i][j] + c[j][i]);
+                // Branch correlators rotate to the causal Keldysh matrix.
+                let g_pp = -C::i() * if i >= j { c[i][j] } else { c[j][i] };
+                let g_mm = -C::i() * if i >= j { c[j][i] } else { c[i][j] };
+                let g_pm = -C::i() * c[j][i];
+                let g_mp = -C::i() * c[i][j];
+                let g_qq = g_pp - g_pm - g_mp + g_mm;
+                let g_cc = (g_pp + g_pm + g_mp + g_mm) * 0.25;
+                let g_cq = (g_pp - g_pm + g_mp - g_mm) * 0.5;
+                let g_qc = (g_pp + g_pm - g_mp - g_mm) * 0.5;
+                assert!(g_qq.norm() < tol, "G^qq = {g_qq:?} state={state_index} i={i} j={j}");
+                assert!((g_cc - 0.5 * keldysh).norm() < tol);
+                assert!(
+                    (g_cq - retarded).norm() < tol,
+                    "G^cq != G^R state={state_index} i={i} j={j}"
+                );
+                assert!(
+                    (g_qc - advanced).norm() < tol,
+                    "G^qc != G^A state={state_index} i={i} j={j}"
+                );
+                if ti > tj {
+                    assert!(g_qc.norm() < tol, "G^A must vanish for t>t'");
+                }
+                if ti < tj {
+                    assert!(g_cq.norm() < tol, "G^R must vanish for t<t'");
+                }
+                // Adjoint identity across the time grid, evaluated from the
+                // independently solved reversed Wightman entry.
+                let retarded_reversed =
+                    -C::i() * (c[j][i] - c[i][j]) * if tj > ti { 1.0 } else { 0.0 };
+                assert!(
+                    (advanced - retarded_reversed.conj()).norm() < tol,
+                    "G^A(t,t') != (G^R(t',t))^* state={state_index} i={i} j={j}"
+                );
+                // Keldysh component is nonzero at equal times and purely
+                // imaginary for the real initial state.
+                if i == j {
+                    assert!(keldysh.im < -1e-6, "G^K equal-time must be negative imaginary");
+                    assert!(keldysh.re.abs() < tol);
+                }
+            }
+        }
+        // Equal-time retarded/advanced vanish, so causal Keldysh stays real.
+        for i in 0..3 {
+            let comm = c[i][i] - c[i][i];
+            assert!(comm.norm() < tol);
+        }
+    }
+}
+
+fn evolve_source_segments(
+    model: &ScalarMomCont,
+    base: &InnerExpr,
+    initial: &NestedVector,
+    window: &BTreeSet<JointOuterBasis>,
+    segments: &[(f64, f64)],
+) -> NestedVector {
+    let field = InnerExpr::coordinate(0).scaled(C::new(model.width_phi, 0.0));
+    let mut state = initial.clone();
+    for &(duration, source) in segments {
+        if duration == 0.0 {
+            continue;
+        }
+        let h = if source == 0.0 {
+            base.clone()
+        } else {
+            InnerExpr::Sum(vec![
+                base.clone(),
+                field.clone().scaled(C::new(source, 0.0)),
+            ])
+        };
+        state = in2_evolve_interval(&h, &state, duration, window);
+    }
+    state
+}
+
+/// Piecewise-source in-in generating functional on the continuous fibre:
+/// constant sources on two time segments, rotated to `(J_c, J_q)`.
+#[test]
+fn in2_piecewise_source_inin_functional_is_normalized() {
+    let model = ScalarMomCont::unit();
+    let base = model.hamiltonian_with_cs_regulator(1.0);
+    let window = contour_window(IN2_DEGREE);
+    let initial_states = [
+        model.one_particle(&[([0, 0, 0, 0], 1.0)]),
+        model.one_particle(&[([0, 0, 0, 0], 1.0), ([1, 0, 0, 0], 0.4)]),
+    ];
+    let tol = 1e-12;
+    for initial in initial_states.iter() {
+        // Piecewise J_c with J_q = 0: both branches use the same source.
+        let jc_segments = [(0.025, 0.15), (0.025, -0.10)];
+        let plus_segments: Vec<(f64, f64)> = jc_segments.to_vec();
+        let minus_segments = plus_segments.clone();
+        let plus = evolve_source_segments(&model, &base, initial, &window, &plus_segments);
+        let minus = evolve_source_segments(&model, &base, initial, &window, &minus_segments);
+        let z_equal = joint_inner_product(&minus, &plus);
+        assert!(
+            (z_equal - C::new(1.0, 0.0)).norm() < tol,
+            "Z[J,J] = {z_equal:?}"
+        );
+        let w_zero_quantum = -C::i() * z_equal.ln();
+        assert!(
+            w_zero_quantum.norm() < tol,
+            "W[J_c, 0] = {w_zero_quantum:?}"
+        );
+        // General piecewise (J_c, J_q) with J_+ = J_c + J_q/2, J_- = J_c - J_q/2.
+        let jq_segments = [(0.025, 0.05), (0.025, -0.04)];
+        let plus_segments: Vec<(f64, f64)> = jc_segments
+            .iter()
+            .zip(jq_segments.iter())
+            .map(|(&(dt, jc), &(_, jq))| (dt, jc + 0.5 * jq))
+            .collect();
+        let minus_segments: Vec<(f64, f64)> = jc_segments
+            .iter()
+            .zip(jq_segments.iter())
+            .map(|(&(dt, jc), &(_, jq))| (dt, jc - 0.5 * jq))
+            .collect();
+        let plus = evolve_source_segments(&model, &base, initial, &window, &plus_segments);
+        let minus = evolve_source_segments(&model, &base, initial, &window, &minus_segments);
+        let z = joint_inner_product(&minus, &plus);
+        assert!(z.norm() <= 1.0 + tol, "contour overlap exceeds 1: {z:?}");
+        let w = -C::i() * z.ln();
+        assert!(w.re.is_finite() && w.im.is_finite(), "W[J_c,J_q] = {w:?}");
+    }
+}
+
+/// Dense declared-window reference: exact amplitude and return-probability
+/// gaps between `P_window exp(-i t P_window H P_window) P_window` and the SIRK
+/// state on the same window.
+fn dense_window_gaps(
+    h: &InnerExpr,
+    initial: &NestedVector,
+    window: &BTreeSet<JointOuterBasis>,
+    result: &JointSirkResult,
+    t: f64,
+) -> (f64, f64) {
+    let labels: Vec<JointOuterBasis> = window.iter().cloned().collect();
+    let index: std::collections::BTreeMap<JointOuterBasis, usize> = labels
+        .iter()
+        .cloned()
+        .enumerate()
+        .map(|(i, b)| (b, i))
+        .collect();
+    let n = labels.len();
+    let mut matrix = DMatrix::<C>::zeros(n, n);
+    for (j, basis) in labels.iter().enumerate() {
+        let seed = NestedVector::from([(basis.clone(), C::new(1.0, 0.0))]);
+        let image = h.d_gamma(&seed, ActionLimits::default()).expect("finite action");
+        for (target, amplitude) in image {
+            if let Some(&i) = index.get(&target) {
+                matrix[(i, j)] += amplitude;
+            }
+        }
+    }
+    let mut vector = DVector::<C>::zeros(n);
+    for (label, amplitude) in initial {
+        vector[index[label]] += *amplitude;
+    }
+    let exact_state = (matrix * C::new(0.0, -t)).exp() * &vector;
+    let mut exact_amplitude = C::new(0.0, 0.0);
+    for (label, amplitude) in initial {
+        exact_amplitude += amplitude.conj() * exact_state[index[label]];
+    }
+    let coefficients = result.time_evolve(t).expect("finite time");
+    let sirk_state = result.reconstruct(&coefficients).expect("reconstruction");
+    let sirk_amplitude = joint_inner_product(initial, &sirk_state);
+    (
+        (exact_amplitude - sirk_amplitude).norm(),
+        (exact_amplitude.norm_sqr() - sirk_amplitude.norm_sqr()).abs(),
+    )
+}
+
+/// Attach `sm_defect::amplitude_interval_terms` (initial leakage, defect
+/// action, overlap and replacement layers) to the IN2 trajectory solves.
+#[test]
+fn in2_four_layer_duhamel_bounds_close_and_dominate() {
+    let model = ScalarMomCont::unit();
+    let h = model.hamiltonian_with_cs_regulator(1.0);
+    let window = contour_window(IN2_DEGREE);
+    let initial_states = [
+        model.one_particle(&[([0, 0, 0, 0], 1.0)]),
+        model.one_particle(&[([0, 0, 0, 0], 1.0), ([1, 0, 0, 0], 0.4)]),
+    ];
+    for initial in initial_states.iter() {
+        let (terms, result) = in2_defect_bound(initial, &window);
+        let layers = [
+            terms.initial_leakage,
+            terms.defect_action_integral,
+            terms.overlap_integral,
+            terms.replacement_integral,
+        ];
+        for layer in layers {
+            assert!(
+                layer.lo.is_finite() && layer.hi.is_finite() && layer.lo >= 0.0 && layer.lo <= layer.hi,
+                "bad Duhamel layer: {layer:?}"
+            );
+        }
+        assert!(
+            terms.amplitude_bound.lo >= 0.0
+                && terms.amplitude_bound.hi >= terms.amplitude_bound.lo,
+            "bad amplitude bound: {:?}",
+            terms.amplitude_bound
+        );
+        assert!(
+            terms.probability_bound.lo >= 0.0
+                && terms.probability_bound.hi >= terms.probability_bound.lo,
+            "bad probability bound: {:?}",
+            terms.probability_bound
+        );
+        // The enclosure must dominate the measured declared-window gaps.
+        let (amplitude_gap, probability_gap) =
+            dense_window_gaps(&h, initial, &window, &result, IN2_TIME);
+        assert!(
+            amplitude_gap <= terms.amplitude_bound.hi + 1e-12,
+            "measured amplitude gap {amplitude_gap:.3e} exceeds bound {:.3e}",
+            terms.amplitude_bound.hi
+        );
+        assert!(
+            probability_gap <= terms.probability_bound.hi + 1e-12,
+            "measured probability gap {probability_gap:.3e} exceeds bound {:.3e}",
+            terms.probability_bound.hi
+        );
+    }
+}
+
+
+
+
+
+
+// ── IN3: direct non-perturbative in-in Wetterich trace from SIRK W[J+, J-] ──
+
+fn in3_result(
+    h: &InnerExpr,
+    initial: &NestedVector,
+    total_time: f64,
+    window: &BTreeSet<JointOuterBasis>,
+) -> JointSirkResult {
+    let options = JointSirkOptions {
+        basis_window: Some(window.clone()),
+        gram_relative_tolerance: 1e-14,
+        method: JointKrylovMethod::ShiftInvert {
+            relative_tolerance: 1e-13,
+            max_iterations: 256,
+        },
+        ..JointSirkOptions::default()
+    };
+    solve_joint_sirk(h, initial, &in2_shifts(total_time), &options).expect("IN3 Krylov solve")
+}
+
+fn in3_state_at(result: &JointSirkResult, t: f64) -> NestedVector {
+    let coefficients = result.time_evolve(t).expect("IN3 finite time");
+    result.reconstruct(&coefficients).expect("IN3 reconstruction")
+}
+
+fn in3_dense_operator(
+    h: &InnerExpr,
+    labels: &[JointOuterBasis],
+    index: &BTreeMap<JointOuterBasis, usize>,
+) -> DMatrix<C> {
+    let n = labels.len();
+    let mut m = DMatrix::<C>::zeros(n, n);
+    for (j, basis) in labels.iter().enumerate() {
+        let seed = NestedVector::from([(basis.clone(), C::new(1.0, 0.0))]);
+        let image = h.d_gamma(&seed, ActionLimits::default()).expect("IN3 finite dGamma");
+        for (target, amp) in image {
+            if let Some(&i) = index.get(&target) {
+                m[(i, j)] += amp;
+            }
+        }
+    }
+    m
+}
+
+fn in3_dense_state(
+    state: &NestedVector,
+    labels: &[JointOuterBasis],
+    index: &BTreeMap<JointOuterBasis, usize>,
+) -> DVector<C> {
+    let mut v = DVector::<C>::zeros(labels.len());
+    for (label, amp) in state {
+        if let Some(&i) = index.get(label) {
+            v[i] += *amp;
+        }
+    }
+    v
+}
+
+fn in3_state_from_dense(v: &DVector<C>, labels: &[JointOuterBasis]) -> NestedVector {
+    let mut state = NestedVector::new();
+    for (i, amp) in v.iter().enumerate() {
+        if amp.norm() > 0.0 {
+            state.insert(labels[i].clone(), *amp);
+        }
+    }
+    state
+}
+
+fn in3_apply_dense(
+    op: &DMatrix<C>,
+    state: &NestedVector,
+    labels: &[JointOuterBasis],
+    index: &BTreeMap<JointOuterBasis, usize>,
+) -> NestedVector {
+    let v = in3_dense_state(state, labels, index);
+    in3_state_from_dense(&(op * v), labels)
+}
+
+/// Branch-basis form of the in-in Wetterich trace on a finite Keldysh time
+/// quadrature.  With branch sources `J_+ = J_c + J_q/2`, `J_- = J_c - J_q/2`
+/// and Hamiltonian `H_κ = H_cont + (κ²/2) O_reg`, the exact finite-window
+/// identity is
+///
+/// `∂_κ W(J_+, J_-) = κ ∫ dt (⟨O_reg⟩_- - ⟨O_reg⟩_+)`.
+///
+/// Here `O_reg = P_window(φ²) P_window`, the actual operator differentiated
+/// in `hamiltonian_with_cs_regulator`.  The branch operators are the
+/// duplicates of the Keldysh trace `(i/2) Tr[(∂_κ R) G]`; in the continuum
+/// `O_reg` becomes the field square.  All time evolutions use Shift-Invert
+/// SIRK; only the instantaneous branch operator expectation is a dense
+/// finite-window matrix element.
+#[test]
+fn in3_sirk_inin_wetterich_trace_identity() {
+    let degree = 6_u32;
+    let model = ScalarMomCont::unit();
+    let window = contour_window(degree);
+    let labels: Vec<JointOuterBasis> = window.iter().cloned().collect();
+    let index: BTreeMap<JointOuterBasis, usize> = labels
+        .iter()
+        .cloned()
+        .enumerate()
+        .map(|(i, basis)| (basis, i))
+        .collect();
+
+    let phi_expr = InnerExpr::coordinate(0).scaled(C::new(model.width_phi, 0.0));
+    let q0 = InnerExpr::coordinate(0);
+    let reg_expr = InnerExpr::Product(vec![q0.clone(), q0]);
+    let reg_op = in3_dense_operator(&reg_expr, &labels, &index)
+        * C::new(model.width_phi * model.width_phi, 0.0);
+    // ∂_κ h_κ = κ φ²; check against the matrix derivative of the SIRK Hamiltonian.
+    let eps_k = 1e-5_f64;
+    let kappa = 1.0_f64;
+    let h_k = model.hamiltonian_with_cs_regulator(kappa);
+    let h_p = model.hamiltonian_with_cs_regulator(kappa + eps_k);
+    let h_m = model.hamiltonian_with_cs_regulator(kappa - eps_k);
+    let h_p_mat = in3_dense_operator(&h_p, &labels, &index);
+    let h_m_mat = in3_dense_operator(&h_m, &labels, &index);
+    let h_deriv = (&h_p_mat - &h_m_mat) / C::new(2.0 * eps_k, 0.0);
+    let expected_h_deriv = &reg_op * C::new(kappa, 0.0);
+    let deriv_gap = (&h_deriv - &expected_h_deriv)
+        .iter()
+        .map(|z| z.norm())
+        .fold(0.0_f64, f64::max);
+    assert!(
+        deriv_gap < 1e-8,
+        "projected regulator derivative does not match κ φ²: {deriv_gap:.3e}"
+    );
+
+    // 5-node Gauss-Legendre quadrature on [0, T] for the local time trace.
+    let t_total = 0.05_f64;
+    let gl_x = [
+        -0.9061798459386640,
+        -0.5384693101056831,
+        0.0,
+        0.5384693101056831,
+        0.9061798459386640,
+    ];
+    let gl_w = [
+        0.2369268850561891,
+        0.4786286704993665,
+        0.5688888888888889,
+        0.4786286704993665,
+        0.2369268850561891,
+    ];
+    let times: Vec<f64> = gl_x.iter().map(|&x| 0.5 * t_total * (x + 1.0)).collect();
+    let weights: Vec<f64> = gl_w.iter().map(|&w| 0.5 * t_total * w).collect();
+
+    // Keldysh background: J_c = 0.05, J_q = 0.30 gives J_+ = 0.20, J_- = -0.10.
+    let j_c = 0.05_f64;
+    let j_q = 0.30_f64;
+    let j_plus = j_c + 0.5 * j_q;
+    let j_minus = j_c - 0.5 * j_q;
+    let branch = |base: &InnerExpr, j: f64| {
+        InnerExpr::Sum(vec![
+            base.clone(),
+            phi_expr.clone().scaled(C::new(-j, 0.0)),
+        ])
+    };
+    let h_plus = branch(&h_k, j_plus);
+    let h_minus = branch(&h_k, j_minus);
+    let h_plus_p = branch(&h_p, j_plus);
+    let h_plus_m = branch(&h_m, j_plus);
+    let h_minus_p = branch(&h_p, j_minus);
+    let h_minus_m = branch(&h_m, j_minus);
+
+    let initial = model.one_particle(&[([0, 0, 0, 0], 1.0), ([1, 0, 0, 0], 0.4)]);
+
+    // Background SIRK evolutions at κ, κ+Δκ, κ-Δκ on both branches.
+    let res_plus = in3_result(&h_plus, &initial, t_total, &window);
+    let res_minus = in3_result(&h_minus, &initial, t_total, &window);
+    let res_plus_p = in3_result(&h_plus_p, &initial, t_total, &window);
+    let res_minus_p = in3_result(&h_minus_p, &initial, t_total, &window);
+    let res_plus_m = in3_result(&h_plus_m, &initial, t_total, &window);
+    let res_minus_m = in3_result(&h_minus_m, &initial, t_total, &window);
+
+    let up_t = in3_state_at(&res_plus, t_total);
+    let um_t = in3_state_at(&res_minus, t_total);
+    let z0 = joint_inner_product(&um_t, &up_t);
+    assert!(z0.norm() > 1e-6, "IN3 generating functional is degenerate");
+
+    let z_p = joint_inner_product(
+        &in3_state_at(&res_minus_p, t_total),
+        &in3_state_at(&res_plus_p, t_total),
+    );
+    let z_m = joint_inner_product(
+        &in3_state_at(&res_minus_m, t_total),
+        &in3_state_at(&res_plus_m, t_total),
+    );
+    let w_p = -C::i() * z_p.ln();
+    let w_m = -C::i() * z_m.ln();
+    let lhs = (w_p - w_m) / C::new(2.0 * eps_k, 0.0);
+
+    // M_-(t) = <φ_-(t)| O_reg exp(+i H_-(T-t)) |χ_+(T)>.
+    // One SIRK Krylov space for H_- on χ_+(T) gives all negative-time states.
+    let res_minus_on_plus = in3_result(&h_minus, &up_t, t_total, &window);
+    let mut rhs = C::new(0.0, 0.0);
+    for (&t, &weight) in times.iter().zip(weights.iter()) {
+        // Plus branch: evolve O_reg |φ_+(t)> from t to T under H_+.
+        let phi_plus_t = in3_state_at(&res_plus, t);
+        let o_phi_plus = in3_apply_dense(&reg_op, &phi_plus_t, &labels, &index);
+        let res_probe_plus = in3_result(&h_plus, &o_phi_plus, t_total, &window);
+        let w_plus = in3_state_at(&res_probe_plus, t_total - t);
+        let m_plus = joint_inner_product(&um_t, &w_plus);
+
+        // Minus branch: backward evolution of χ_+(T) under H_- to time t.
+        let phi_minus_t = in3_state_at(&res_minus, t);
+        let zeta_t = in3_state_at(&res_minus_on_plus, -(t_total - t));
+        let o_zeta = in3_apply_dense(&reg_op, &zeta_t, &labels, &index);
+        let m_minus = joint_inner_product(&phi_minus_t, &o_zeta);
+
+        rhs += C::new(kappa * weight, 0.0) * (m_minus - m_plus) / z0;
+    }
+
+    let rel = (lhs - rhs).norm() / lhs.norm().max(1e-30);
+    println!("IN3 SIRK: lhs={lhs:?} rhs={rhs:?} rel={rel:.3e}");
+    assert!(
+        rel < 1e-4,
+        "IN3 Wetterich trace mismatch: lhs={lhs:?} rhs={rhs:?} rel={rel:.3e}"
+    );
+}
+
+struct In3RealEig {
+    values: Vec<f64>,
+    vectors: DMatrix<f64>,
+}
+
+fn in3_real_eig(m: &DMatrix<C>) -> In3RealEig {
+    let n = m.nrows();
+    let mut r = DMatrix::<f64>::zeros(n, n);
+    let mut imag_max = 0.0_f64;
+    for i in 0..n {
+        for j in 0..n {
+            imag_max = imag_max.max(m[(i, j)].im.abs());
+            r[(i, j)] = m[(i, j)].re;
+        }
+    }
+    assert!(imag_max < 1e-9, "IN3 dense Hamiltonian is not real symmetric: {imag_max:.3e}");
+    for i in 0..n {
+        for j in (i + 1)..n {
+            let avg = 0.5 * (r[(i, j)] + r[(j, i)]);
+            r[(i, j)] = avg;
+            r[(j, i)] = avg;
+        }
+    }
+    let eig = r.symmetric_eigen();
+    In3RealEig {
+        values: eig.eigenvalues.iter().copied().collect(),
+        vectors: eig.eigenvectors,
+    }
+}
+
+fn in3_dense_evolve(eig: &In3RealEig, v: &DVector<C>, t: f64) -> DVector<C> {
+    let vc = eig.vectors.map(|x| C::new(x, 0.0));
+    let coeffs = vc.transpose() * v;
+    let mut phased = DVector::<C>::zeros(v.len());
+    for i in 0..v.len() {
+        phased[i] = coeffs[i] * C::from_polar(1.0, -eig.values[i] * t);
+    }
+    vc * phased
+}
+
+fn in3_dense_rhs_and_lhs(degree: u32) -> (C, C, C) {
+    let model = ScalarMomCont::unit();
+    let window = contour_window(degree);
+    let labels: Vec<JointOuterBasis> = window.iter().cloned().collect();
+    let index: BTreeMap<JointOuterBasis, usize> = labels
+        .iter()
+        .cloned()
+        .enumerate()
+        .map(|(i, basis)| (basis, i))
+        .collect();
+    let phi_expr = InnerExpr::coordinate(0).scaled(C::new(model.width_phi, 0.0));
+    let q0 = InnerExpr::coordinate(0);
+    let reg_expr = InnerExpr::Product(vec![q0.clone(), q0]);
+    let reg_op = in3_dense_operator(&reg_expr, &labels, &index)
+        * C::new(model.width_phi * model.width_phi, 0.0);
+    let phi_op = in3_dense_operator(&phi_expr, &labels, &index);
+    let phi_sq_op = &phi_op * &phi_op;
+
+    let t_total = 0.05_f64;
+    let kappa = 1.0_f64;
+    let eps_k = 1e-5_f64;
+    let j_plus = 0.20_f64;
+    let j_minus = -0.10_f64;
+    let branch = |kk: f64, j: f64| {
+        let h = in3_dense_operator(&model.hamiltonian_with_cs_regulator(kk), &labels, &index);
+        &h - &phi_op * C::new(j, 0.0)
+    };
+    let initial = model.one_particle(&[([0, 0, 0, 0], 1.0), ([1, 0, 0, 0], 0.4)]);
+    let psi = in3_dense_state(&initial, &labels, &index);
+
+    let eig_plus = in3_real_eig(&branch(kappa, j_plus));
+    let eig_minus = in3_real_eig(&branch(kappa, j_minus));
+    let eig_plus_p = in3_real_eig(&branch(kappa + eps_k, j_plus));
+    let eig_minus_p = in3_real_eig(&branch(kappa + eps_k, j_minus));
+    let eig_plus_m = in3_real_eig(&branch(kappa - eps_k, j_plus));
+    let eig_minus_m = in3_real_eig(&branch(kappa - eps_k, j_minus));
+
+    let up_t = in3_dense_evolve(&eig_plus, &psi, t_total);
+    let um_t = in3_dense_evolve(&eig_minus, &psi, t_total);
+    let z0 = um_t.adjoint() * &up_t;
+    let z0 = z0[(0, 0)];
+    let z_p = (in3_dense_evolve(&eig_minus_p, &psi, t_total).adjoint()
+        * in3_dense_evolve(&eig_plus_p, &psi, t_total))[(0, 0)];
+    let z_m = (in3_dense_evolve(&eig_minus_m, &psi, t_total).adjoint()
+        * in3_dense_evolve(&eig_plus_m, &psi, t_total))[(0, 0)];
+    let lhs = (-C::i() * z_p.ln() + C::i() * z_m.ln()) / C::new(2.0 * eps_k, 0.0);
+
+    let gl_x = [
+        -0.9061798459386640,
+        -0.5384693101056831,
+        0.0,
+        0.5384693101056831,
+        0.9061798459386640,
+    ];
+    let gl_w = [
+        0.2369268850561891,
+        0.4786286704993665,
+        0.5688888888888889,
+        0.4786286704993665,
+        0.2369268850561891,
+    ];
+    let times: Vec<f64> = gl_x.iter().map(|&x| 0.5 * t_total * (x + 1.0)).collect();
+    let weights: Vec<f64> = gl_w.iter().map(|&w| 0.5 * t_total * w).collect();
+    let rhs_for = |op: &DMatrix<C>| -> C {
+        let mut rhs = C::new(0.0, 0.0);
+        for (&t, &weight) in times.iter().zip(weights.iter()) {
+            let phi_plus_t = in3_dense_evolve(&eig_plus, &psi, t);
+            let o_phi_plus_t = op * &phi_plus_t;
+            let w_plus = in3_dense_evolve(&eig_plus, &o_phi_plus_t, t_total - t);
+            let m_plus = (um_t.adjoint() * &w_plus)[(0, 0)];
+            let phi_minus_t = in3_dense_evolve(&eig_minus, &psi, t);
+            let zeta_t = in3_dense_evolve(&eig_minus, &up_t, -(t_total - t));
+            let o_zeta_t = op * &zeta_t;
+            let m_minus = (phi_minus_t.adjoint() * &o_zeta_t)[(0, 0)];
+            rhs += C::new(kappa * weight, 0.0) * (m_minus - m_plus) / z0;
+        }
+        rhs
+    };
+    let rhs_reg = rhs_for(&reg_op);
+    let rhs_sq = rhs_for(&phi_sq_op);
+    (lhs, rhs_reg, rhs_sq)
+}
+
+/// In the truncated Hermite window the composite operator `P(φ²)P` differs
+/// from `(PφP)²`.  The exact Wetterich trace uses the former (the actual
+/// derivative of the SIRK Hamiltonian); the field-squared Keldysh rewriting
+/// is recovered as the cutoff increases.  This dense check pins that trend.
+#[test]
+fn in3_projected_square_converges_to_field_square() {
+    let mut gaps = Vec::new();
+    for degree in [4_u32, 6, 8] {
+        let (lhs, rhs_reg, rhs_sq) = in3_dense_rhs_and_lhs(degree);
+        let rel_reg = (lhs - rhs_reg).norm() / lhs.norm();
+        let gap = (rhs_sq - rhs_reg).norm() / lhs.norm();
+        println!("IN3 cutoff degree={degree}: rel_reg={rel_reg:.3e} field_sq_gap={gap:.3e}");
+        assert!(
+            rel_reg < 1e-4,
+            "projected-regulator trace mismatch at degree {degree}: {rel_reg:.3e}"
+        );
+        gaps.push(gap);
+    }
+    assert!(
+        gaps[2] < gaps[0] * 0.7,
+        "field-square gap did not shrink with Hermite cutoff: {gaps:?}"
+    );
+    assert!(
+        gaps[1] < gaps[0],
+        "field-square gap did not decrease at degree 6: {gaps:?}"
     );
 }

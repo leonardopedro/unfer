@@ -176,6 +176,7 @@ while read -r dpath dexpected; do
 done <<'EOF'
 docs/phi4_inin_frg.cdb 79f8c03ee6199c650f43ff7e71c924f64c553631036afa30f0beafe828c23ecc
 docs/fixtures/phi4_inin_frg.json 67e98960a047b316d5fefeedf560392334cbae54bd8a1dbce09e22698da8c687
+docs/fixtures/phi4_inin_frg_live.json d39d19113fcc850c70fea061eeee3b5fd6ac684c293790835f9c49215dd88ea4
 EOF
 
 # ── 0. Engine present? ─────────────────────────────────────────────────────

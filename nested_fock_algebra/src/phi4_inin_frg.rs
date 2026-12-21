@@ -192,6 +192,100 @@ impl GaussianRegulatedHamiltonian {
     }
 }
 
+/// Standard coupling dictionary of the center-of-mass scalar model:
+/// `lambda_std = 6 lambda` (the `(1/4) lambda (phi^2 - v^2)^2` wall).
+pub fn standard_coupling(lam: f64) -> f64 {
+    6.0 * lam
+}
+
+/// Equal-time causal propagator `i G_cc = (1 + 2 n_in) / (2 omega)`.
+pub fn equal_time_cc_propagator(omega: f64, n_in: f64) -> f64 {
+    (1.0 + 2.0 * n_in) / (2.0 * omega)
+}
+
+/// One-loop tadpole mass shift `delta m^2` with the medium occupation
+/// `n_in` and the UV cutoff `omega_cutoff`.
+pub fn tadpole_mass_shift(lam: f64, n_in: f64, omega: f64, omega_cutoff: f64) -> f64 {
+    0.5 * standard_coupling(lam)
+        * (equal_time_cc_propagator(omega, n_in)
+            - equal_time_cc_propagator(omega_cutoff, n_in))
+}
+
+/// Zero-momentum retarded bubble `B^R(0, 0) = -(1 + 2 n_in) / (4 omega^3)`.
+pub fn bubble_zero_momentum(omega: f64, n_in: f64) -> f64 {
+    -(1.0 + 2.0 * n_in) / (4.0 * omega * omega * omega)
+}
+
+/// Zero-momentum one-loop four-point correction
+/// `delta Gamma_4 = 3 (lambda_std^2 / 2) B^R(0, 0)`.
+pub fn four_point_zero_momentum(lam: f64, omega: f64, n_in: f64) -> f64 {
+    3.0 * (standard_coupling(lam).powi(2) / 2.0) * bubble_zero_momentum(omega, n_in)
+}
+
+/// Real-time Cutkosky imaginary part of the retarded bubble for `P0^2 > 4 m^2`.
+pub fn cutkosky_im_bubble(p0_squared: f64, mass: f64) -> f64 {
+    if p0_squared <= 4.0 * mass * mass {
+        return 0.0;
+    }
+    -(1.0 - 4.0 * mass * mass / p0_squared).sqrt() / (16.0 * std::f64::consts::PI)
+}
+
+/// One-loop optical-theorem imaginary part of the 4-point amplitude.
+pub fn cutkosky_im_amplitude(lam: f64, p0_squared: f64, mass: f64) -> f64 {
+    -(standard_coupling(lam).powi(2) / 2.0) * cutkosky_im_bubble(p0_squared, mass)
+}
+
+/// 3D Litim-regulator beta flow `3 lambda_std^2 kappa^5 /
+/// (16 pi^2 (kappa^2 + m^2)^(5/2))`.
+pub fn beta_litim(lam: f64, kappa: f64, mass: f64) -> f64 {
+    3.0 * standard_coupling(lam).powi(2) * kappa.powi(5)
+        / (16.0 * std::f64::consts::PI.powi(2)
+            * (kappa * kappa + mass * mass).powf(2.5))
+}
+
+/// 3D Callan-Symanzik beta flow `3 lambda_std^2 kappa^2 /
+/// (16 pi^2 (kappa^2 + m^2))`.
+pub fn beta_cs(lam: f64, kappa: f64, mass: f64) -> f64 {
+    3.0 * standard_coupling(lam).powi(2) * kappa * kappa
+        / (16.0 * std::f64::consts::PI.powi(2) * (kappa * kappa + mass * mass))
+}
+
+/// Massless 3D beta function in the `lambda` normalization:
+/// `beta(lambda) = 9 lambda^2 / (8 pi^2)`.
+pub fn beta_lambda(lam: f64) -> f64 {
+    9.0 * lam * lam / (8.0 * std::f64::consts::PI.powi(2))
+}
+
+/// Renormalized one-loop four-point function after subtracting the reference
+/// bubble from each of the `s, t, u` channels.  The cutoff constant cancels
+/// identically because it is added to every bubble.
+pub fn renormalized_four_point(
+    lam: f64,
+    bubble_s: f64,
+    bubble_t: f64,
+    bubble_u: f64,
+    bubble_reference: f64,
+) -> f64 {
+    let lambda_std = standard_coupling(lam);
+    -lambda_std
+        + 0.5
+            * lambda_std * lambda_std
+            * ((bubble_s - bubble_reference)
+                + (bubble_t - bubble_reference)
+                + (bubble_u - bubble_reference))
+}
+
+/// UV-finite Gaussian-damped `q^2` integral:
+/// `int_0^oo q^2 exp(-q^2 / (2 w^2)) dq = sqrt(2 pi) w^3 / 2`.
+pub fn gaussian_damped_integral(width: f64) -> f64 {
+    0.5 * (2.0 * std::f64::consts::PI).sqrt() * width.powi(3)
+}
+
+/// `kappa d_kappa R_G` for the Gaussian regulator `R_G = kappa^2 exp(-q^2/kappa^2)`.
+pub fn gaussian_regulator_flow(kappa: f64, q: f64) -> f64 {
+    2.0 * kappa * (-(q * q) / (kappa * kappa)).exp() * (1.0 + q * q / (kappa * kappa))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
