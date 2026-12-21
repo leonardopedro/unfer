@@ -397,11 +397,15 @@ pub fn emit_qym_matrix_bound_json(cell: &QymMatrixBoundCell) -> String {
     )
 }
 
-/// Export a deterministic exact dyadic dynamic cell for a finite Weyl-gauge
-/// Taylor approximation.  The exported amplitude is `⟨ψ, p_d(t)⟩` with
+/// Non-SIRK finite-cell comparison helper: export a deterministic exact
+/// dyadic Taylor approximation of the finite Weyl-gauge cell.
+///
+/// This function does **not** run Shift-Invert SIRK and is not a live SIRK
+/// dynamical certificate.  The exported amplitude is `⟨ψ, p_d(t)⟩` with
 /// `ψ = e_0` and `p_d` the degree-`degree` Taylor polynomial of `e^{-itH} e_0`
 /// for the finite cell `H = weyl_matrix(g, n_max)`; `duhamel_bound` is a
 /// conservative positive bound formed from the Frobenius norm of that cell.
+/// Use [`qym_dynamic_certificate`] for live Shift-Invert SIRK runs.
 pub fn qym_dynamic_certificate_json(
     g: f64,
     n_max: u32,

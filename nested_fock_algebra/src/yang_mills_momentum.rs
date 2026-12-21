@@ -2,7 +2,7 @@
 //!
 //! The fibre lives on `L²(ℝ³_k × ℝ^{3 N_c}_A)` with the three continuous
 //! momentum multipliers `k = (k₀, k₁, k₂)` in modes `0..=2` and the gauge-field
-//! amplitudes `A_{j a}` in modes `3 + 3 j + a` (`j` spatial, `a` colour).  For
+//! amplitudes `A_{j a}` in modes `3 + n_color j + a` (`j` spatial, `a` colour).  For
 //! the SU(2) benchmark `N_c = 3` this is the twelve-coordinate operator
 //!
 //! ```text
@@ -11,7 +11,9 @@
 //!                    + g²/8 Σ_{i,a} (ε_{ijk} f_{abc} A_{j b} A_{k c})²,
 //! ```
 //!
-//! where `f_{abc} = ε_{abc}` for SU(2).  It is the continuous-momentum peer of
+//! where `f_{abc} = ε_{abc}` for SU(2) (`n_color = 3`, 12 coordinates) and
+//! `f_{abc}` are the Gell-Mann structure constants for SU(3) (`n_color = 8`,
+//! 27 coordinates).  It is the continuous-momentum peer of
 //! [`crate::phi4_momentum::ScalarMomCont`]: `k` and `A` stay continuous
 //! multiplication coordinates; only the Mehler–Hermite occupation window and
 //! the Krylov rank are discrete.
@@ -20,9 +22,9 @@
 //! even total degree in the nine `A` coordinates, so the total `k`-parity and
 //! total `A`-parity sectors decouple exactly.  Individual coordinate parity bits
 //! are not all conserved: the cross terms of `|k × A_a|²` flip them in pairs.
-//! [`YangMillsMomCont::window_labels`] builds the all-even-occupation window;
-//! [`YangMillsMomCont::window_labels_of_parity`] accepts a per-coordinate parity
-//! bitmask for building arbitrary finite windows.
+//! [`YangMillsMomCont::window_labels`] builds the exact even-total-`k` /
+//! even-total-`A` window; [`YangMillsMomCont::window_labels_of_parity`] accepts a
+//! per-coordinate parity bitmask for building arbitrary finite windows.
 //!
 //! This is the fibre model of `docs/QYM_ANALYTIC_PLAN.md` object 2.  It omits
 //! the cubic gradient vertex `-g(∇×A)·(A×A)` of the full 3D jet model by
@@ -39,6 +41,8 @@ pub const K_MODES: [u32; 3] = [0, 1, 2];
 pub const SPATIAL: u32 = 3;
 /// SU(2) colour count; the benchmark has `3 + 3 * 3 = 12` coordinates.
 pub const SU2_COLORS: u32 = 3;
+/// SU(3) colour count (Gell-Mann structure constants); `3 + 3 * 8 = 27` coordinates.
+pub const SU3_COLORS: u32 = 8;
 
 /// Mode index of the continuous momentum multiplier `k_i`.
 pub fn k_mode(i: u32) -> u32 {
@@ -50,13 +54,64 @@ pub fn k_mode(i: u32) -> u32 {
 pub fn field_mode(j: u32, a: u32, n_color: u32) -> u32 {
     assert!(j < SPATIAL, "spatial index is 0, 1, or 2");
     assert!(a < n_color, "colour index is in range");
-    3 + SPATIAL * j + a
+    3 + n_color * j + a
 }
 
 fn eps3(a: u32, b: u32, c: u32) -> f64 {
     match (a, b, c) {
         (0, 1, 2) | (1, 2, 0) | (2, 0, 1) => 1.0,
         (0, 2, 1) | (2, 1, 0) | (1, 0, 2) => -1.0,
+        _ => 0.0,
+    }
+}
+
+/// The totally antisymmetric SU(3) structure constants `f_{abc}` (0-indexed)
+/// with Gell-Mann generators normalized by `tr(T_a T_b) = ½ δ_{ab}`.
+///
+/// The canonical entries match `crate::models::su3_f` and are checked against
+/// `crate::sm_full::su3_structure()` in the unit tests.
+pub fn su3_f(a: u32, b: u32, c: u32) -> f64 {
+    assert!(a < 8 && b < 8 && c < 8, "SU(3) colour index is in range");
+    const TABLE: &[(u32, u32, u32, f64)] = &[
+        (0, 1, 2, 1.0),
+        (0, 3, 6, 0.5),
+        (0, 4, 5, -0.5),
+        (1, 3, 5, 0.5),
+        (1, 4, 6, 0.5),
+        (2, 3, 4, 0.5),
+        (2, 5, 6, -0.5),
+        (3, 4, 7, 0.866_025_403_784_438_6),
+        (5, 6, 7, 0.866_025_403_784_438_6),
+    ];
+    for &(v1, v2, v3, value) in TABLE {
+        let mut sorted = [v1, v2, v3];
+        sorted.sort_unstable();
+        let mut indices = [a, b, c];
+        indices.sort_unstable();
+        if indices == sorted {
+            let mut current = [a, b, c];
+            let mut swaps = 0usize;
+            for i in 0..2 {
+                for j in 0..2 - i {
+                    if current[j] > current[j + 1] {
+                        current.swap(j, j + 1);
+                        swaps += 1;
+                    }
+                }
+            }
+            let sign = if swaps % 2 == 0 { 1.0 } else { -1.0 };
+            return sign * value;
+        }
+    }
+    0.0
+}
+
+/// Structure constants for the benchmarked colour counts: SU(2) (`n_color = 3`)
+/// and SU(3) (`n_color = 8`).  Other colour counts have zero structure constants.
+pub fn structure_constant(a: u32, b: u32, c: u32, n_color: u32) -> f64 {
+    match n_color {
+        3 => eps3(a, b, c),
+        8 => su3_f(a, b, c),
         _ => 0.0,
     }
 }
@@ -107,6 +162,11 @@ impl YangMillsMomCont {
         }
     }
 
+    /// The SU(3) benchmark at coupling `g` and unit widths.
+    pub fn su3_with_coupling(g: f64) -> Self {
+        Self::with_parameters(g, SU3_COLORS, 1.0, 1.0)
+    }
+
     /// The free-Maxwell (`g = 0`) limit of the SU(2) benchmark.
     pub fn free_maxwell() -> Self {
         Self::with_coupling(0.0)
@@ -134,6 +194,40 @@ impl YangMillsMomCont {
     /// The tree is built directly — never through `Expression::expand()` — and
     /// every product is formed inside `h` before the single `dΓ` lift.
     pub fn hamiltonian(&self) -> InnerExpr {
+        self.hamiltonian_with_dispersion(true)
+    }
+
+    /// Hamiltonian built from an arbitrary real structure-constant tensor
+    /// `fabc`.  Only the antisymmetric part `fabc a b c - fabc a c b` enters
+    /// the quartic form, so a symmetric-in-`(b,c)` perturbation leaves the
+    /// operator unchanged.  This is the Rust counterpart of Lean's
+    /// `ymMomContModel Nc g fabc` for general asymmetric `fabc`.
+    pub fn hamiltonian_with_fabc<F: Fn(u32, u32, u32) -> f64>(&self, fabc: &F) -> InnerExpr {
+        self.hamiltonian_with_structure(fabc, true)
+    }
+
+    /// The `k = 0` Lüscher coupled-oscillator core: the kinetic and quartic
+    /// terms only, with the continuous momentum dispersion dropped.
+    ///
+    /// Under the unitary dilation `A -> g^{-1/3} A`, `π -> g^{1/3} π` the
+    /// operator scales as `H_core(g) = g^{2/3} H_core(1)` when the Mehler width
+    /// is chosen as `width_a = g^{-1/3}`.
+    pub fn k0_core_hamiltonian(&self) -> InnerExpr {
+        self.hamiltonian_with_dispersion(false)
+    }
+
+    fn hamiltonian_with_dispersion(&self, include_dispersion: bool) -> InnerExpr {
+        self.hamiltonian_with_structure(
+            &|a, b, c| structure_constant(a, b, c, self.n_color),
+            include_dispersion,
+        )
+    }
+
+    fn hamiltonian_with_structure<F: Fn(u32, u32, u32) -> f64>(
+        &self,
+        fabc: &F,
+        include_dispersion: bool,
+    ) -> InnerExpr {
         let wk2 = self.width_k * self.width_k;
         let wa2 = self.width_a * self.width_a;
         let mut terms = Vec::new();
@@ -147,26 +241,28 @@ impl YangMillsMomCont {
         }
 
         // ½ Σ_a |k × A_a|² = ½ Σ_{i,a} (ε_{ijk} k_j A_{k a})².
-        let dispersion_prefactor = 0.5 * wk2 * wa2;
-        for i in 0..SPATIAL {
-            for a in 0..self.n_color {
-                let mut parts = Vec::new();
-                for j in 0..SPATIAL {
-                    for k in 0..SPATIAL {
-                        let e = eps3(i, j, k);
-                        if e == 0.0 {
-                            continue;
+        if include_dispersion {
+            let dispersion_prefactor = 0.5 * wk2 * wa2;
+            for i in 0..SPATIAL {
+                for a in 0..self.n_color {
+                    let mut parts = Vec::new();
+                    for j in 0..SPATIAL {
+                        for k in 0..SPATIAL {
+                            let e = eps3(i, j, k);
+                            if e == 0.0 {
+                                continue;
+                            }
+                            let kj = InnerExpr::coordinate(k_mode(j));
+                            let ak = InnerExpr::coordinate(field_mode(k, a, self.n_color));
+                            parts.push(scaled(product(vec![kj, ak]), e));
                         }
-                        let kj = InnerExpr::coordinate(k_mode(j));
-                        let ak = InnerExpr::coordinate(field_mode(k, a, self.n_color));
-                        parts.push(scaled(product(vec![kj, ak]), e));
                     }
+                    let b_i_a = sum(parts);
+                    terms.push(scaled(
+                        product(vec![b_i_a.clone(), b_i_a]),
+                        dispersion_prefactor,
+                    ));
                 }
-                let b_i_a = sum(parts);
-                terms.push(scaled(
-                    product(vec![b_i_a.clone(), b_i_a]),
-                    dispersion_prefactor,
-                ));
             }
         }
 
@@ -175,7 +271,7 @@ impl YangMillsMomCont {
             let prefactor = self.g * self.g * wa2 * wa2 / 8.0;
             for i in 0..SPATIAL {
                 for a in 0..self.n_color {
-                    let b = unit_parts_to_expr(i, a, self.n_color);
+                    let b = unit_parts_to_expr(i, a, self.n_color, fabc);
                     terms.push(scaled(product(vec![b.clone(), b]), prefactor));
                 }
             }
@@ -228,9 +324,77 @@ impl YangMillsMomCont {
         state
     }
 
-    /// The parity-even SU(2) window: every coordinate even, total degree ≤ `max_degree`.
+    /// Exact conserved SU(2) window: total `k` occupation even and total `A`
+    /// occupation even, with total occupation degree `≤ max_degree`.
+    ///
+    /// This retains the odd-pair degree-4 states (two odd `k` coordinates or two
+    /// odd `A` coordinates) that an all-even-per-coordinate window drops.
     pub fn window_labels(max_degree: u32) -> BTreeSet<JointOuterBasis> {
-        Self::window_labels_of_parity(max_degree, 0)
+        Self::window_labels_with_global_parity(max_degree, SU2_COLORS, 0, 0)
+    }
+
+    /// Window with prescribed total `k`-parity and total `A`-parity.
+    pub fn window_labels_with_global_parity(
+        max_degree: u32,
+        n_color: u32,
+        k_parity: u32,
+        a_parity: u32,
+    ) -> BTreeSet<JointOuterBasis> {
+        let coordinates = 3 + 3 * n_color as usize;
+        let k_modes = 3usize;
+        let mut labels = BTreeSet::new();
+        let mut occupations = vec![0u32; coordinates];
+        fn recurse(
+            cursor: usize,
+            remaining: u32,
+            k_modes: usize,
+            k_parity: u32,
+            a_parity: u32,
+            occupations: &mut [u32],
+            labels: &mut BTreeSet<JointOuterBasis>,
+        ) {
+            if cursor == occupations.len() {
+                let k_sum: u32 = occupations[..k_modes].iter().sum();
+                let a_sum: u32 = occupations[k_modes..].iter().sum();
+                if k_sum % 2 == k_parity % 2 && a_sum % 2 == a_parity % 2 {
+                    let inner = JointInnerBasis::new(
+                        occupations
+                            .iter()
+                            .enumerate()
+                            .map(|(mode, &n)| (mode as u32, n)),
+                        [],
+                    )
+                    .expect("valid occupations");
+                    labels.insert(JointOuterBasis::bosonic([(inner, 1)]).expect("bosonic label"));
+                }
+                return;
+            }
+            let mut n = 0u32;
+            while n <= remaining {
+                occupations[cursor] = n;
+                recurse(
+                    cursor + 1,
+                    remaining - n,
+                    k_modes,
+                    k_parity,
+                    a_parity,
+                    occupations,
+                    labels,
+                );
+                n += 1;
+            }
+            occupations[cursor] = 0;
+        }
+        recurse(
+            0,
+            max_degree,
+            k_modes,
+            k_parity,
+            a_parity,
+            &mut occupations,
+            &mut labels,
+        );
+        labels
     }
 
     /// SU(2) window with one occupation-parity bit per coordinate.
@@ -288,6 +452,62 @@ impl YangMillsMomCont {
         labels
     }
 
+    /// Global colour charge `Q_a = Σ_{j,b,c} f_{abc} A_{j b} π_{j c}`.
+    ///
+    /// With the Mehler convention `[A, π] = i`, this generator obeys
+    /// `[Q_a, Q_b] = i ε_{abc} Q_c` for `SU(2)`.  The width factors cancel in
+    /// `A · π`, so the expression is independent of `width_a`.
+    pub fn color_charge(&self, a: u32) -> InnerExpr {
+        assert!(a < self.n_color, "colour index is in range");
+        let mut terms = Vec::new();
+        for j in 0..SPATIAL {
+            for b in 0..self.n_color {
+                for c in 0..self.n_color {
+                    let coefficient = structure_constant(a, b, c, self.n_color);
+                    if coefficient == 0.0 {
+                        continue;
+                    }
+                    let ajb = InnerExpr::coordinate(field_mode(j, b, self.n_color));
+                    let pjc = InnerExpr::momentum(field_mode(j, c, self.n_color));
+                    terms.push(scaled(product(vec![ajb, pjc]), coefficient));
+                }
+            }
+        }
+        sum(terms)
+    }
+
+    /// Abelian local Gauss shift `G_a^(0) = Σ_j k_j π_{j a}`.
+    ///
+    /// The physical momentum is `width_k` times the Mehler coordinate, and the
+    /// conjugate momentum is `width_a` inverse times the Mehler momentum, so
+    /// the prefactor is `width_k / width_a`.
+    pub fn abelian_gauss(&self, a: u32) -> InnerExpr {
+        assert!(a < self.n_color, "colour index is in range");
+        let prefactor = self.width_k / self.width_a;
+        let mut terms = Vec::new();
+        for j in 0..SPATIAL {
+            let kj = InnerExpr::coordinate(k_mode(j));
+            let pja = InnerExpr::momentum(field_mode(j, a, self.n_color));
+            terms.push(scaled(product(vec![kj, pja]), prefactor));
+        }
+        sum(terms)
+    }
+
+    /// Full occupation vector of a one-particle outer label, if its inner
+    /// occupation pattern fits this model's coordinate count.
+    pub fn occupations(&self, label: &JointOuterBasis) -> Option<Vec<u32>> {
+        let mut occupation = vec![0u32; self.num_coordinates()];
+        let occupied = label.inner_occupations();
+        let (inner, _) = occupied.first()?;
+        for (mode, n) in inner.bosons() {
+            if (*mode as usize) >= occupation.len() {
+                return None;
+            }
+            occupation[*mode as usize] = *n;
+        }
+        Some(occupation)
+    }
+
     /// The per-coordinate parity bitmask of a one-particle outer label.
     pub fn coordinate_parity(&self, label: &JointOuterBasis) -> Option<u32> {
         let mut occupation = vec![0u32; self.num_coordinates()];
@@ -309,21 +529,12 @@ impl YangMillsMomCont {
     }
 }
 
-fn su2_f(a: u32, b: u32, c: u32, n_color: u32) -> f64 {
-    if n_color == 3 {
-        eps3(a, b, c)
-    } else {
-        // The benchmark is SU(2); other colour counts use the same epsilon
-        // structure only where indices lie inside the SU(2) block.
-        if a < 3 && b < 3 && c < 3 {
-            eps3(a, b, c)
-        } else {
-            0.0
-        }
-    }
-}
-
-fn unit_parts_to_expr(i: u32, a: u32, n_color: u32) -> InnerExpr {
+fn unit_parts_to_expr<F: Fn(u32, u32, u32) -> f64>(
+    i: u32,
+    a: u32,
+    n_color: u32,
+    fabc: &F,
+) -> InnerExpr {
     let mut terms = Vec::new();
     for j in 0..SPATIAL {
         for k in 0..SPATIAL {
@@ -333,7 +544,7 @@ fn unit_parts_to_expr(i: u32, a: u32, n_color: u32) -> InnerExpr {
             }
             for b in 0..n_color {
                 for c in 0..n_color {
-                    let color_eps = su2_f(a, b, c, n_color);
+                    let color_eps = fabc(a, b, c);
                     let e = spatial_eps * color_eps;
                     if e == 0.0 {
                         continue;
@@ -372,11 +583,48 @@ mod tests {
     use super::*;
     use crate::exact_inner::{ActionLimits, InnerVector};
 
+    fn occupations_of(label: &JointOuterBasis) -> Vec<u32> {
+        let mut occupations = vec![0u32; YangMillsMomCont::unit().num_coordinates()];
+        let occupied = label.inner_occupations();
+        let (inner, _) = occupied.first().expect("one-particle label");
+        for (mode, n) in inner.bosons() {
+            occupations[*mode as usize] = *n;
+        }
+        occupations
+    }
+
+    fn norm(vector: &NestedVector) -> f64 {
+        vector.values().map(|z| z.norm_sqr()).sum::<f64>().sqrt()
+    }
+
+    fn vector_diff(a: &NestedVector, b: &NestedVector) -> NestedVector {
+        let mut out = a.clone();
+        for (k, &v) in b {
+            *out.entry(k.clone()).or_default() -= v;
+        }
+        out
+    }
+
+    fn one_particle_state(model: &YangMillsMomCont, occupations: &[u32]) -> NestedVector {
+        let label = model.one_particle_basis(occupations);
+        NestedVector::from([(label, Complex64::new(1.0, 0.0))])
+    }
+
+    fn apply(expr: &InnerExpr, state: &NestedVector) -> NestedVector {
+        expr.d_gamma(state, ActionLimits::default())
+            .expect("finite action")
+    }
+
     #[test]
     fn parity_even_window_and_global_parity_conservation() {
         assert_eq!(YangMillsMomCont::unit().num_coordinates(), 12);
         let window = YangMillsMomCont::window_labels(2);
-        assert_eq!(window.len(), 13, "1 + 12 single-even-excitation labels");
+        // degree 0: 1; degree 2: 12 doubled coordinates + 3 odd k pairs + 36 odd A pairs.
+        assert_eq!(
+            window.len(),
+            52,
+            "even-total-k / even-total-A degree <= 2 window"
+        );
         let global_parity = |label: &JointOuterBasis| {
             let bits = YangMillsMomCont::unit()
                 .coordinate_parity(label)
@@ -385,12 +633,19 @@ mod tests {
             let a_parity = (bits >> 3).count_ones() & 1;
             (k_parity, a_parity)
         };
-        let h = YangMillsMomCont::unit().hamiltonian();
+        let mut odd_pairs = 0usize;
         for label in &window {
-            let parity = YangMillsMomCont::unit()
+            assert_eq!(global_parity(label), (0, 0), "even total k/A parity");
+            let bits = YangMillsMomCont::unit()
                 .coordinate_parity(label)
                 .expect("one-particle label");
-            assert_eq!(parity, 0, "all coordinates even");
+            if bits.count_ones() == 2 {
+                odd_pairs += 1;
+            }
+        }
+        assert_eq!(odd_pairs, 39, "degree-2 odd pairs must be retained");
+        let h = YangMillsMomCont::unit().hamiltonian();
+        for label in &window {
             let image = h
                 .d_gamma(
                     &NestedVector::from([(label.clone(), Complex64::new(1.0, 0.0))]),
@@ -400,7 +655,7 @@ mod tests {
             for target in image.keys() {
                 assert_eq!(
                     global_parity(target),
-                    global_parity(label),
+                    (0, 0),
                     "action preserves total k-parity and total A-parity"
                 );
             }
@@ -414,6 +669,184 @@ mod tests {
                 .expect("one-particle label");
             assert_eq!(parity & 1, 1);
             assert_eq!(parity & !1, 0);
+        }
+    }
+
+    #[test]
+    fn vacuum_column_keeps_67_terms_and_exact_moments() {
+        let model = YangMillsMomCont::unit();
+        let window = YangMillsMomCont::window_labels(4);
+        let vacuum = model.one_particle_basis(&[0; 12]);
+        assert!(window.contains(&vacuum));
+        for g in [0.25_f64, 0.5, 1.0, 2.0] {
+            let h = YangMillsMomCont::with_coupling(g).hamiltonian();
+            let vacuum_state = NestedVector::from([(vacuum.clone(), Complex64::new(1.0, 0.0))]);
+            let image = apply(&h, &vacuum_state);
+            assert_eq!(
+                image.len(),
+                67,
+                "vacuum column must have 67 components at g={g}"
+            );
+            let mut vacuum_amp = Complex64::new(0.0, 0.0);
+            let mut norm_sq = 0.0;
+            let mut tail_deg4 = 0.0;
+            let mut odd_pair_norm2 = 0.0;
+            let mut odd_pair_components = 0usize;
+            for (target, amp) in &image {
+                assert!(
+                    window.contains(target),
+                    "vacuum image left the exact window"
+                );
+                let occ = occupations_of(target);
+                let degree: u32 = occ.iter().sum();
+                let k_parity: u32 = occ[..3].iter().sum::<u32>() % 2;
+                let a_parity: u32 = occ[3..].iter().sum::<u32>() % 2;
+                assert_eq!((k_parity, a_parity), (0, 0));
+                if *target == vacuum {
+                    vacuum_amp += *amp;
+                }
+                norm_sq += amp.norm_sqr();
+                if degree == 4 {
+                    tail_deg4 += amp.norm_sqr();
+                }
+                if occ.iter().any(|n| *n % 2 == 1) {
+                    odd_pair_norm2 += amp.norm_sqr();
+                    odd_pair_components += 1;
+                }
+            }
+            assert_eq!(
+                odd_pair_components, 18,
+                "18 components lie outside the all-even-per-coordinate sector at g={g}"
+            );
+            let mean = vacuum_amp.re;
+            assert!(vacuum_amp.im.abs() < 1e-10, "mean must be real");
+            let expected_mean = 81.0 / 8.0 + 9.0 * g * g;
+            let expected_var = 3033.0 / 32.0 + 63.0 * g * g + 99.0 * g.powi(4);
+            let expected_tail = 27.0 + 27.0 * g.powi(4);
+            let expected_odd = 9.0 + 9.0 * g.powi(4);
+            assert!(
+                (mean - expected_mean).abs() < 1e-9,
+                "mean {mean} vs {expected_mean} at g={g}"
+            );
+            let variance = norm_sq - mean * mean;
+            assert!(
+                (variance - expected_var).abs() < 1e-7,
+                "variance {variance} vs {expected_var} at g={g}"
+            );
+            assert!(
+                (tail_deg4 - expected_tail).abs() < 1e-7,
+                "deg-4 tail {tail_deg4} vs {expected_tail} at g={g}"
+            );
+            assert!(
+                (odd_pair_norm2 - expected_odd).abs() < 1e-7,
+                "odd-pair norm2 {odd_pair_norm2} vs {expected_odd} at g={g}"
+            );
+        }
+    }
+
+    #[test]
+    fn color_charge_and_abelian_gauss_commutators() {
+        let model = YangMillsMomCont::unit();
+        let h = model.hamiltonian();
+        let h0 = YangMillsMomCont::free_maxwell().hamiltonian();
+        let probes: Vec<Vec<u32>> = vec![
+            vec![0; 12],
+            {
+                let mut occ = vec![0; 12];
+                occ[3] = 2;
+                occ
+            },
+            {
+                let mut occ = vec![0; 12];
+                occ[0] = 1;
+                occ[1] = 1;
+                occ
+            },
+            {
+                let mut occ = vec![0; 12];
+                occ[3] = 1;
+                occ[4] = 1;
+                occ
+            },
+        ];
+        for occ in &probes {
+            let psi = one_particle_state(&model, occ);
+            for a in 0..3 {
+                let qa = model.color_charge(a);
+                let lhs = apply(&qa, &apply(&h, &psi));
+                let rhs = apply(&h, &apply(&qa, &psi));
+                let err = norm(&vector_diff(&lhs, &rhs));
+                assert!(err < 1e-10, "occ={occ:?} [Q{a},h] err {err}");
+            }
+            for a in 0..3 {
+                for b in 0..3 {
+                    let qa = model.color_charge(a);
+                    let qb = model.color_charge(b);
+                    let lhs = vector_diff(
+                        &apply(&qa, &apply(&qb, &psi)),
+                        &apply(&qb, &apply(&qa, &psi)),
+                    );
+                    let mut rhs = NestedVector::new();
+                    for c in 0..3 {
+                        let eps = structure_constant(a, b, c, SU2_COLORS);
+                        if eps == 0.0 {
+                            continue;
+                        }
+                        let image = apply(&model.color_charge(c), &psi);
+                        for (k, v) in image {
+                            *rhs.entry(k).or_default() += Complex64::new(0.0, eps) * v;
+                        }
+                    }
+                    let err = norm(&vector_diff(&lhs, &rhs));
+                    assert!(err < 1e-10, "occ={occ:?} [Q{a},Q{b}] err {err}");
+                }
+            }
+            for a in 0..3 {
+                let ga = model.abelian_gauss(a);
+                let lhs = apply(&ga, &apply(&h0, &psi));
+                let rhs = apply(&h0, &apply(&ga, &psi));
+                let err = norm(&vector_diff(&lhs, &rhs));
+                assert!(err < 1e-10, "occ={occ:?} [G{a}(0),h(0)] err {err}");
+            }
+        }
+    }
+
+    #[test]
+    fn su3_structure_constants_match_gell_mann_and_satisfy_jacobi() {
+        let reference = crate::sm_full::su3_structure();
+        for a in 0..8u32 {
+            for b in 0..8u32 {
+                for c in 0..8u32 {
+                    let value = su3_f(a, b, c);
+                    assert!(
+                        (value - reference[a as usize][b as usize][c as usize]).abs() < 1e-12,
+                        "su3_f({a},{b},{c}) = {value}"
+                    );
+                    assert!(
+                        (value + su3_f(b, a, c)).abs() < 1e-12,
+                        "antisymmetry in the first two slots"
+                    );
+                    assert!(
+                        (value + su3_f(a, c, b)).abs() < 1e-12,
+                        "antisymmetry in the last two slots"
+                    );
+                }
+            }
+        }
+        for a in 0..8u32 {
+            for b in 0..8u32 {
+                for c in 0..8u32 {
+                    for h in 0..8u32 {
+                        let mut sum = 0.0;
+                        for e in 0..8u32 {
+                            sum += su3_f(a, b, e) * su3_f(e, c, h)
+                                + su3_f(b, c, e) * su3_f(e, a, h)
+                                + su3_f(c, a, e) * su3_f(e, b, h);
+                        }
+                        assert!(sum.abs() < 1e-12, "Jacobi({a},{b},{c},{h}) = {sum}");
+                    }
+                }
+            }
         }
     }
 

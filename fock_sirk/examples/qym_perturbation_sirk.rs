@@ -15,8 +15,9 @@ use fock_sirk::qym_certificate::weyl_expression;
 use fock_sirk::sm_defect::amplitude_interval_terms;
 use nalgebra::DMatrix;
 use nested_fock_algebra::exact_inner::{
-    ActionLimits, InnerExpr, InnerLadder, JointInnerBasis, JointOuterBasis, NestedVector,
+    ActionLimits, InnerExpr, JointInnerBasis, JointOuterBasis, NestedVector,
 };
+use nested_fock_algebra::yang_mills_momentum::YangMillsMomCont;
 use num_complex::Complex64 as C;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -70,34 +71,8 @@ fn inner_commutator(a: &InnerExpr, b: &InnerExpr) -> InnerExpr {
     ])
 }
 
-// ---------------------------------------------------------------------------
-// SU(2) Schwinger-boson Gauss generators on inner modes 0 and 1.
-// G_1 = (c0 a1 + c1 a0)/2, G_2 = (c0 a1 - c1 a0)/(2i), G_3 = (c0 a0 - c1 a1)/2.
-// ---------------------------------------------------------------------------
-fn c_ladder(mode: u32) -> InnerExpr {
-    InnerExpr::Ladder(InnerLadder::BosonCreate(mode))
-}
-
-fn a_ladder(mode: u32) -> InnerExpr {
-    InnerExpr::Ladder(InnerLadder::BosonAnnihilate(mode))
-}
-
-fn gauss_generators() -> [InnerExpr; 3] {
-    let c0a1 = product(vec![c_ladder(0), a_ladder(1)]);
-    let c1a0 = product(vec![c_ladder(1), a_ladder(0)]);
-    let g1 = scaled(sum(vec![c0a1.clone(), c1a0.clone()]), 0.5);
-    let g2 = sum(vec![
-        c0a1.clone().scaled(C::new(0.0, -0.5)),
-        c1a0.clone().scaled(C::new(0.0, 0.5)),
-    ]);
-    let g3 = scaled(
-        sum(vec![
-            product(vec![c_ladder(0), a_ladder(0)]),
-            scaled(product(vec![c_ladder(1), a_ladder(1)]), -1.0),
-        ]),
-        0.5,
-    );
-    [g1, g2, g3]
+fn expr_diff(a: InnerExpr, b: InnerExpr) -> InnerExpr {
+    sum(vec![a, scaled(b, -1.0)])
 }
 
 fn eps3(a: usize, b: usize, c: usize) -> f64 {
@@ -387,7 +362,22 @@ fn run_commutator_section() {
         - (&p_h0.matrix + &p_v3.matrix * c_re(g) + &p_v4.matrix * c_re(g * g)))
     .norm();
     assert!(p_split_err < 1e-12, "packet split error {p_split_err}");
-    println!("split checks: ||weyl(g)-(h0+gV3+g²V4)||={split_err:.2e}, packet={p_split_err:.2e}");
+    let ym_model = YangMillsMomCont::unit();
+    let ym_window: Vec<JointOuterBasis> = YangMillsMomCont::window_labels(2).into_iter().collect();
+    let ym_h0 = YangMillsMomCont::free_maxwell().hamiltonian();
+    let ym_v4 = expr_diff(ym_model.hamiltonian(), ym_h0.clone());
+    let ym_probe = WindowData::build(&ym_h0, &ym_window);
+    let ym_probe_v4 = WindowData::build(&ym_v4, &ym_window);
+    let ym_full = WindowData::build(
+        &YangMillsMomCont::with_coupling(g).hamiltonian(),
+        &ym_window,
+    );
+    let ym_split_err =
+        (&ym_full.matrix - (&ym_probe.matrix + &ym_probe_v4.matrix * c_re(g * g))).norm();
+    assert!(ym_split_err < 1e-11, "YangMills split error {ym_split_err}");
+    println!(
+        "split checks: ||weyl(g)-(h0+gV3+g²V4)||={split_err:.2e}, packet={p_split_err:.2e}, yang_mills={ym_split_err:.2e}"
+    );
 
     let models: [(&str, &InnerExpr, &InnerExpr, &InnerExpr); 2] = [
         ("weyl_expression", &weyl_h0, &weyl_v3, &weyl_v4),
@@ -447,50 +437,103 @@ fn run_commutator_section() {
         }
     }
 
-    // Gauss algebra [G_a, G_b] = i ε_abc G_c.
-    let generators = gauss_generators();
-    let mut max_gauss = 0.0_f64;
-    let mut max_gauss_prod = 0.0_f64;
-    for (sname, psi) in &states {
+    // Physical continuous YangMillsMomCont generators on 1-/2-particle states.
+    run_physical_generator_section();
+    println!();
+}
+
+fn run_physical_generator_section() {
+    println!("=== SECTION A2: Continuous YangMillsMomCont Physical Generators ===");
+    let limits = ActionLimits::default();
+    let apply = |expr: &InnerExpr, state: &NestedVector| -> NestedVector {
+        expr.d_gamma(state, limits).expect("finite dΓ action")
+    };
+    let model = YangMillsMomCont::unit();
+    let h = model.hamiltonian();
+    let h0 = YangMillsMomCont::free_maxwell().hamiltonian();
+
+    let vacuum = vec![0u32; 12];
+    let mut k_pair = vacuum.clone();
+    k_pair[0] = 1;
+    k_pair[1] = 1;
+    let mut a_pair = vacuum.clone();
+    a_pair[3] = 1;
+    a_pair[7] = 1;
+
+    let one_particle = |occ: &[u32]| -> NestedVector {
+        NestedVector::from([(model.one_particle_basis(occ), c_re(1.0))])
+    };
+    let two_particle = |left: &[u32], right: &[u32]| -> NestedVector {
+        let inner_left = model.inner_basis(left).expect("valid inner label");
+        let inner_right = model.inner_basis(right).expect("valid inner label");
+        let label = JointOuterBasis::bosonic([(inner_left, 1), (inner_right, 1)])
+            .expect("bosonic two-particle label");
+        NestedVector::from([(label, c_re(1.0))])
+    };
+
+    let probes: Vec<(&str, NestedVector)> = vec![
+        ("1p |0>", one_particle(&vacuum)),
+        ("1p k0k1", one_particle(&k_pair)),
+        ("1p A00 A11", one_particle(&a_pair)),
+        ("2p |0> k0k1", two_particle(&vacuum, &k_pair)),
+        ("2p |0> A00 A11", two_particle(&vacuum, &a_pair)),
+        ("2p A00A11^2", two_particle(&a_pair, &a_pair)),
+    ];
+
+    let mut max_qh = 0.0_f64;
+    let mut max_qh0 = 0.0_f64;
+    let mut max_qq = 0.0_f64;
+    let mut max_gh0 = 0.0_f64;
+    for (sname, psi) in &probes {
+        for a in 0..3 {
+            let qa = model.color_charge(a);
+
+            let qh_lhs = vector_diff(&apply(&qa, &apply(&h, psi)), &apply(&h, &apply(&qa, psi)));
+            let qh_err = joint_norm(&qh_lhs);
+            max_qh = max_qh.max(qh_err);
+            assert!(qh_err < 1e-9, "{sname} [Q{a}, h_QYM^cont] err {qh_err}");
+
+            let qh0_lhs = vector_diff(&apply(&qa, &apply(&h0, psi)), &apply(&h0, &apply(&qa, psi)));
+            let qh0_err = joint_norm(&qh0_lhs);
+            max_qh0 = max_qh0.max(qh0_err);
+            assert!(qh0_err < 1e-9, "{sname} [Q{a}, h0] err {qh0_err}");
+
+            let ga = model.abelian_gauss(a);
+            let gh0_lhs = vector_diff(&apply(&ga, &apply(&h0, psi)), &apply(&h0, &apply(&ga, psi)));
+            let gh0_err = joint_norm(&gh0_lhs);
+            max_gh0 = max_gh0.max(gh0_err);
+            assert!(gh0_err < 1e-9, "{sname} [G{a}^(0), h0] err {gh0_err}");
+        }
         for a in 0..3 {
             for b in 0..3 {
-                let ga = generators[a].d_gamma(psi, limits).expect("finite dΓ(Ga)");
-                let gb = generators[b].d_gamma(psi, limits).expect("finite dΓ(Gb)");
-                let ga_gb = generators[a].d_gamma(&gb, limits).expect("finite");
-                let gb_ga = generators[b].d_gamma(&ga, limits).expect("finite");
-                let comm_lhs = vector_diff(&ga_gb, &gb_ga);
+                let qa = model.color_charge(a);
+                let qb = model.color_charge(b);
+                let comm_lhs =
+                    vector_diff(&apply(&qa, &apply(&qb, psi)), &apply(&qb, &apply(&qa, psi)));
                 let mut rhs = NestedVector::new();
-                for (c, g_c) in generators.iter().enumerate() {
-                    let eps = eps3(a, b, c);
+                for c in 0..3u32 {
+                    let eps = eps3(a as usize, b as usize, c as usize);
                     if eps == 0.0 {
                         continue;
                     }
-                    let image = g_c.d_gamma(psi, limits).expect("finite");
+                    let image = apply(&model.color_charge(c), psi);
                     for (k, v) in image {
                         *rhs.entry(k).or_default() += C::new(0.0, eps) * v;
                     }
                 }
                 let err = joint_norm(&vector_diff(&comm_lhs, &rhs));
-                max_gauss = max_gauss.max(err);
-                assert!(err < 1e-12, "{sname} [G{a},G{b}] err {err}");
-
-                let prod = product(vec![generators[a].clone(), generators[b].clone()]);
-                let prod_rhs = prod.d_gamma(psi, limits).expect("finite");
-                let prod_err = joint_norm(&vector_diff(&ga_gb, &prod_rhs));
-                if sname.starts_with("2p") || sname.starts_with("3p") {
-                    max_gauss_prod = max_gauss_prod.max(prod_err);
-                } else {
-                    assert!(prod_err < 1e-12, "{sname} 1p G product mismatch {prod_err}");
-                }
+                max_qq = max_qq.max(err);
+                assert!(err < 1e-9, "{sname} [Q{a},Q{b}] err {err}");
             }
         }
     }
     println!(
-        "Gauss algebra on 1p/2p/3p states: max commutator err={max_gauss:.2e}, max multi product mismatch={max_gauss_prod:.3e}"
+        "physical generators on 1p/2p states: max [Q,h]={max_qh:.2e}, [Q,h0]={max_qh0:.2e}, [Q,Q]={max_qq:.2e}, [G0,h0]={max_gh0:.2e}"
     );
-    assert!(max_gauss < 1e-12);
-    assert!(max_gauss_prod > 1e-3);
-    println!();
+    assert!(max_qh < 1e-9);
+    assert!(max_qh0 < 1e-9);
+    assert!(max_qq < 1e-9);
+    assert!(max_gh0 < 1e-9);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -504,6 +547,7 @@ fn run_perturbation_model(
     window: &[JointOuterBasis],
     channels: &[(&str, &[u32])],
     scaling_channel: usize,
+    expected_ratios: (f64, f64, f64),
     budget: f64,
     spacing: f64,
 ) {
@@ -580,19 +624,28 @@ fn run_perturbation_model(
             let _ = (ch_idx, e0, e1, e2);
         }
     }
-    let _ = scaling_channel;
     let (e0_lo, e1_lo, e2_lo) = matrix_errors[0];
     let (e0_hi, e1_hi, e2_hi) = matrix_errors[1];
     let r0 = e0_hi / e0_lo;
     let r1 = e1_hi / e1_lo;
     let r2 = e2_hi / e2_lo;
+    let (exp0, exp1, exp2) = expected_ratios;
     println!(
-        "  Matrix Frobenius scaling (g 0.01/0.001): PT0={r0:.2}x (exp 10), PT1={r1:.2}x (exp 100), PT2={r2:.2}x (exp 1000); channel {} shown above",
+        "  Matrix Frobenius scaling (g 0.01/0.001): PT0={r0:.2}x (exp {exp0}), PT1={r1:.2}x (exp {exp1}), PT2={r2:.2}x (exp {exp2}); channel {} shown above",
         channels[scaling_channel].0
     );
-    assert!((r0 - 10.0).abs() < 1.5, "{name} PT0 ratio {r0}");
-    assert!((r1 - 100.0).abs() < 20.0, "{name} PT1 ratio {r1}");
-    assert!((r2 - 1000.0).abs() < 300.0, "{name} PT2 ratio {r2}");
+    assert!(
+        (r0 - exp0).abs() < 1.5_f64.max(0.05 * exp0),
+        "{name} PT0 ratio {r0}"
+    );
+    assert!(
+        (r1 - exp1).abs() < 20.0_f64.max(0.05 * exp1),
+        "{name} PT1 ratio {r1}"
+    );
+    assert!(
+        (r2 - exp2).abs() < 300.0_f64.max(0.05 * exp2),
+        "{name} PT2 ratio {r2}"
+    );
     println!();
 }
 
@@ -704,6 +757,62 @@ fn run_factorization_section() {
 fn main() {
     run_commutator_section();
 
+    // Primary continuous benchmark: direct-Fourier 12-coordinate YangMillsMomCont.
+    let ym_model = YangMillsMomCont::unit();
+    let ym_h0 = YangMillsMomCont::free_maxwell().hamiltonian();
+    let ym_v4 = expr_diff(ym_model.hamiltonian(), ym_h0.clone());
+    let ym_zero = sum(vec![]);
+    let ym_vacuum = vec![0u32; 12];
+    let ym_initial = one_particle_ket(&ym_vacuum);
+    let mut ym_kpair = ym_vacuum.clone();
+    ym_kpair[0] = 2;
+    let mut ym_apair = ym_vacuum.clone();
+    ym_apair[3] = 2;
+    let ym_channels: [(&str, &[u32]); 3] = [
+        ("0->0 (ret)", ym_vacuum.as_slice()),
+        ("0->k0^2", ym_kpair.as_slice()),
+        ("0->A00^2", ym_apair.as_slice()),
+    ];
+    let ym_window: Vec<JointOuterBasis> = YangMillsMomCont::window_labels(2).into_iter().collect();
+    run_perturbation_model(
+        "YangMillsMomCont (12-coord direct Fourier; h0 + g² V4)",
+        &ym_h0,
+        &ym_zero,
+        &ym_v4,
+        |g| YangMillsMomCont::with_coupling(g).hamiltonian(),
+        &ym_initial,
+        &ym_window,
+        &ym_channels,
+        2,
+        (100.0, 100.0, 10000.0),
+        40.0,
+        4.0,
+    );
+
+    // Classical-pullback convolution contrast: 3-profile qym_magnetic_packet.
+    let packet = Packet::reference();
+    let packet_initial = one_particle_ket(&[0, 0, 0]);
+    let packet_channels: [(&str, &[u32]); 3] = [
+        ("0->0 (ret)", &[0, 0, 0]),
+        ("0->111 (V3)", &[1, 1, 1]),
+        ("0->200", &[2, 0, 0]),
+    ];
+    run_perturbation_model(
+        "qym_magnetic_packet (classical-pullback convolution contrast)",
+        &packet.h0(),
+        &packet.v3(),
+        &packet.v4(),
+        |g| packet.hamiltonian(g),
+        &packet_initial,
+        &packet_window(3),
+        &packet_channels,
+        1,
+        (10.0, 100.0, 1000.0),
+        40.0,
+        4.0,
+    );
+
+    // 2-mode comparison cell.
     let (weyl_h0, weyl_v3, weyl_v4) = weyl_split();
     let weyl_initial = one_particle_ket(&[0, 0, 0]);
     let weyl_channels: [(&str, &[u32]); 4] = [
@@ -713,7 +822,7 @@ fn main() {
         ("0->22 (V4)", &[2, 2, 0]),
     ];
     run_perturbation_model(
-        "weyl_expression",
+        "weyl_expression (2-mode comparison cell)",
         &weyl_h0,
         &weyl_v3,
         &weyl_v4,
@@ -722,27 +831,7 @@ fn main() {
         &weyl_window(6),
         &weyl_channels,
         2,
-        40.0,
-        4.0,
-    );
-
-    let packet = Packet::reference();
-    let packet_initial = one_particle_ket(&[0, 0, 0]);
-    let packet_channels: [(&str, &[u32]); 3] = [
-        ("0->0 (ret)", &[0, 0, 0]),
-        ("0->111 (V3)", &[1, 1, 1]),
-        ("0->200", &[2, 0, 0]),
-    ];
-    run_perturbation_model(
-        "qym_magnetic_packet",
-        &packet.h0(),
-        &packet.v3(),
-        &packet.v4(),
-        |g| packet.hamiltonian(g),
-        &packet_initial,
-        &packet_window(3),
-        &packet_channels,
-        1,
+        (10.0, 100.0, 1000.0),
         40.0,
         4.0,
     );
