@@ -7,16 +7,21 @@
 //! exact arithmetic seam `0 ≤ eps < mu ≤ dmin − rmax`.
 
 use fock_sirk::joint_sirk::{
-    JointKrylovMethod, JointSirkOptions, hashimoto_unitary_shifts, solve_joint_sirk,
+    JointKrylovMethod, JointSirkOptions, JointSirkResult, hashimoto_unitary_shifts,
+    joint_inner_product, solve_joint_sirk,
 };
 use fock_sirk::qym_certificate::{
     emit_qym_matrix_bound_json, qym_dynamic_certificate, qym_dynamic_certificate_json,
     qym_matrix_bound_cell, weyl_expression, weyl_matrix, weyl_occupation_window,
 };
 use fock_sirk::sm_defect::DyadicRat;
-use nested_fock_algebra::exact_inner::{InnerExpr, JointInnerBasis, JointOuterBasis, NestedVector};
+use nalgebra::DMatrix;
+use nested_fock_algebra::exact_inner::{
+    ActionLimits, InnerExpr, JointInnerBasis, JointOuterBasis, NestedVector,
+};
+use nested_fock_algebra::yang_mills_momentum::YangMillsMomCont;
 use num_complex::Complex64 as C;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn cell() -> fock_sirk::qym_certificate::QymMatrixBoundCell {
     qym_matrix_bound_cell(0.5, 2, 3).expect("real QYM cell closes the seam")
@@ -90,7 +95,7 @@ fn solve_dynamic_cell(
     window: &BTreeSet<JointOuterBasis>,
     time: f64,
     rank: usize,
-) -> fock_sirk::joint_sirk::JointSirkResult {
+) -> JointSirkResult {
     let options = JointSirkOptions {
         method: JointKrylovMethod::ShiftInvert {
             relative_tolerance: 1e-13,
@@ -102,6 +107,96 @@ fn solve_dynamic_cell(
     let shifts = hashimoto_unitary_shifts(time, 60.0 * time, 5.0 * time, rank)
         .expect("valid Hashimoto shifts");
     solve_joint_sirk(h, initial, &shifts, &options).expect("dynamic SIRK cell solves")
+}
+
+/// Dense finite-window reference evolution of the same operator.
+struct WindowReference {
+    index: BTreeMap<JointOuterBasis, usize>,
+    matrix: DMatrix<C>,
+}
+
+impl WindowReference {
+    fn build(h: &InnerExpr, window: &BTreeSet<JointOuterBasis>) -> Self {
+        let labels: Vec<JointOuterBasis> = window.iter().cloned().collect();
+        let index: BTreeMap<JointOuterBasis, usize> = labels
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, label)| (label, i))
+            .collect();
+        let mut matrix = DMatrix::<C>::zeros(labels.len(), labels.len());
+        for (j, basis) in labels.iter().enumerate() {
+            let image = h
+                .d_gamma(
+                    &NestedVector::from([(basis.clone(), C::from(1.0))]),
+                    ActionLimits::default(),
+                )
+                .expect("finite window action");
+            for (target, amplitude) in image {
+                if let Some(&i) = index.get(&target) {
+                    matrix[(i, j)] += amplitude;
+                }
+            }
+        }
+        Self { index, matrix }
+    }
+
+    fn reference_return(&self, initial: &NestedVector, t: f64) -> f64 {
+        assert_eq!(initial.len(), 1, "reference seed must be one basis label");
+        let (label, amplitude) = initial.iter().next().unwrap();
+        let j = self.index[label];
+        let evolved = (self.matrix.clone() * C::new(0.0, -t)).exp();
+        (evolved[(j, j)] * amplitude * amplitude.conj()).norm_sqr()
+    }
+}
+
+fn sirk_return(result: &JointSirkResult, initial: &NestedVector, t: f64) -> f64 {
+    let state = result
+        .reconstruct(&result.time_evolve(t).expect("finite time"))
+        .expect("reconstruction");
+    joint_inner_product(initial, &state).norm_sqr()
+}
+
+fn dyadic_f64(field: &serde_json::Value) -> f64 {
+    let mantissa = field["mantissa"].as_i64().expect("dyadic mantissa") as f64;
+    let exp = field["exp"].as_i64().expect("dyadic exponent") as i32;
+    mantissa * 2f64.powi(exp)
+}
+
+/// Assert the live SIRK return probability is enclosed by the Duhamel bound
+/// and the exact dense-window return probability lies in the exported interval.
+fn assert_certified_return(
+    name: &str,
+    payload: &serde_json::Value,
+    result: &JointSirkResult,
+    initial: &NestedVector,
+    h: &InnerExpr,
+    window: &BTreeSet<JointOuterBasis>,
+    t: f64,
+) -> f64 {
+    let reference = WindowReference::build(h, window);
+    let p_exact = reference.reference_return(initial, t);
+    let p_sirk = sirk_return(result, initial, t);
+    let duhamel = dyadic_f64(&payload["duhamel_bound"]);
+    let gap = (p_sirk - p_exact).abs();
+    let interval = payload["return_probability_interval"]
+        .as_array()
+        .expect("return interval");
+    let lo = interval[0].as_f64().unwrap();
+    let hi = interval[1].as_f64().unwrap();
+    eprintln!(
+        "QYM_DYNAMIC_{name}: p_sirk={p_sirk:.12} p_exact={p_exact:.12} \
+         gap={gap:.3e} duhamel={duhamel:.3e} interval=[{lo:.6e},{hi:.6e}]"
+    );
+    assert!(
+        gap <= duhamel,
+        "{name}: |p_sirk - p_exact| = {gap:e} exceeds duhamel_bound {duhamel:e}"
+    );
+    assert!(
+        lo <= p_exact && p_exact <= hi,
+        "{name}: exact return {p_exact:e} outside [{lo:e},{hi:e}]"
+    );
+    p_exact
 }
 
 fn packet_label(x: u32, y: u32, z: u32) -> JointOuterBasis {
@@ -234,13 +329,14 @@ fn qym_dynamic_weyl_certificate_is_exact_and_transcribable() {
         assert_eq!(literal, &dyadic.to_lean_rat());
     }
 
+    let p_exact = assert_certified_return("WEYL", payload, &result, &initial, &h, &window, t);
     let text = serde_json::to_string_pretty(payload).unwrap();
     let path = "../target/qym_dynamic_live_cert_weyl.json";
     std::fs::write(path, format!("{text}\n")).expect("write Weyl dynamic certificate");
     let roundtrip: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(&roundtrip, payload, "payload must round-trip exactly");
     eprintln!(
-        "QYM_DYNAMIC_WEYL: rank={} labels={} duhamel={duh}",
+        "QYM_DYNAMIC_WEYL: rank={} labels={} duhamel={duh} p_exact={p_exact:.12}",
         result.rank(),
         window.len()
     );
@@ -283,11 +379,71 @@ fn qym_dynamic_packet_certificate_is_exact_and_transcribable() {
         );
         assert!(literal.contains(": \u{211a}"));
     }
+    let p_exact = assert_certified_return("PACKET", payload, &result, &initial, &h, &window, t);
     let text = serde_json::to_string_pretty(payload).unwrap();
     let path = "../target/qym_dynamic_live_cert_packet.json";
     std::fs::write(path, format!("{text}\n")).expect("write packet dynamic certificate");
     eprintln!(
-        "QYM_DYNAMIC_PACKET: rank={} labels={} prob=[{lo:.6e},{hi:.6e}]",
+        "QYM_DYNAMIC_PACKET: rank={} labels={} prob=[{lo:.6e},{hi:.6e}] p_exact={p_exact:.12}",
+        result.rank(),
+        window.len()
+    );
+}
+
+#[test]
+fn qym_dynamic_yang_mills_certificate_is_exact_and_transcribable() {
+    let t = 0.05;
+    let model = YangMillsMomCont::with_coupling(1.0);
+    let h = model.hamiltonian();
+    let window = YangMillsMomCont::window_labels(2);
+    assert_eq!(window.len(), 52, "continuous even-total parity window");
+    let vacuum = model.one_particle_basis(&[0; 12]);
+    let initial = NestedVector::from([(vacuum, C::from(1.0))]);
+    let result = solve_dynamic_cell(&h, &initial, &window, t, 6);
+    let cert = qym_dynamic_certificate(&result, &initial, t)
+        .expect("YangMillsMomCont dynamic certificate");
+    let repeat = qym_dynamic_certificate(&result, &initial, t)
+        .expect("repeat YangMillsMomCont dynamic certificate");
+    assert_eq!(
+        cert.payload, repeat.payload,
+        "exporter must be deterministic"
+    );
+    let payload = &cert.payload;
+    assert_eq!(payload["schema"], "phi4-dyadic-crt-certificate/v1");
+    assert_eq!(
+        payload["target_module"],
+        "BookProof.Qym.ChapterYangMillsDynamicLiveCert"
+    );
+    assert_eq!(
+        payload["target_lean_file"],
+        "ChapterYangMillsDynamicLiveCert.lean"
+    );
+    assert_eq!(payload["crt_system"], "crtSystem_47");
+    let rows = payload["basis_V"].as_array().unwrap().len();
+    assert!(
+        rows >= result.rank(),
+        "basis covers the compiled Krylov rank"
+    );
+    assert_eq!(payload["action_HV"].as_array().unwrap().len(), rows);
+    assert_eq!(
+        payload["basis_V"][0].as_array().unwrap().len(),
+        result.rank()
+    );
+    for (name, literal) in &cert.lean_literals {
+        assert!(
+            !literal.contains("NaN") && !literal.contains("inf"),
+            "{name}: {literal}"
+        );
+        assert!(literal.contains(": \u{211a}"));
+    }
+    let p_exact = assert_certified_return("YANG_MILLS", payload, &result, &initial, &h, &window, t);
+    let text = serde_json::to_string_pretty(payload).unwrap();
+    let path = "../target/qym_dynamic_live_cert_yang_mills.json";
+    std::fs::write(path, format!("{text}\n")).expect("write YangMills dynamic certificate");
+    let roundtrip: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(&roundtrip, payload, "payload must round-trip exactly");
+    eprintln!(
+        "QYM_DYNAMIC_YANG_MILLS: rank={} labels={} p_exact={p_exact:.12}",
         result.rank(),
         window.len()
     );
