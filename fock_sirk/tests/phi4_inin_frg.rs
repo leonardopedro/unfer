@@ -1845,3 +1845,568 @@ fn in3_explore() {
     let dwk = (wp - wm) / C::new(2.0 * hk, 0.0);
     println!("EXPLORE dW/dk={dwk:?}");
 }
+
+// TEMPORARY node-grid exploration for IN3 fixed-field EOM with Gamma^{qcc}.
+struct In3NodeGrid {
+    labels: Vec<JointOuterBasis>,
+    phi: DMatrix<C>,
+    phi_eig: In3RealEig,
+    times: Vec<f64>,
+    weights: Vec<f64>,
+    t_total: f64,
+}
+
+fn in3_gl3(t_total: f64) -> (Vec<f64>, Vec<f64>) {
+    let x = [0.0_f64, -0.7745966692414834, 0.7745966692414834];
+    let w = [0.8888888888888888, 0.5555555555555556, 0.5555555555555556];
+    let times: Vec<f64> = x.iter().map(|&t| 0.5 * t_total * (t + 1.0)).collect();
+    let weights: Vec<f64> = w.iter().map(|&t| 0.5 * t_total * t).collect();
+    (times, weights)
+}
+
+fn in3_kick(grid: &In3NodeGrid, alpha: f64) -> DMatrix<C> {
+    let n = grid.labels.len();
+    let vc = grid.phi_eig.vectors.clone();
+    let mut d = DMatrix::<C>::zeros(n, n);
+    for i in 0..n {
+        d[(i, i)] = C::from_polar(1.0, alpha * grid.phi_eig.values[i]);
+    }
+    let vc_c = vc.map(|x| C::new(x, 0.0));
+    &vc_c * d * vc_c.transpose()
+}
+
+fn in3_node_w(
+    model: &ScalarMomCont,
+    grid: &In3NodeGrid,
+    initial: &NestedVector,
+    index: &BTreeMap<JointOuterBasis, usize>,
+    h: &DMatrix<C>,
+    alpha_c: &[f64],
+    alpha_q: &[f64],
+) -> C {
+    let n = grid.labels.len();
+    let eig = in3_real_eig(h);
+    let psi = in3_dense_state(initial, &grid.labels, index);
+    // intervals between node times, plus boundaries 0 and T
+    let m = grid.times.len();
+    let mut evo: Vec<DMatrix<C>> = Vec::new();
+    let mut prev = 0.0_f64;
+    for &t in grid.times.iter() {
+        let mut e = DMatrix::<C>::zeros(n, n);
+        for j in 0..n {
+            let mut ej = DVector::<C>::zeros(n);
+            ej[j] = C::new(1.0, 0.0);
+            let col = in3_dense_evolve(&eig, &ej, t - prev);
+            for i in 0..n {
+                e[(i, j)] = col[i];
+            }
+        }
+        evo.push(e);
+        prev = t;
+    }
+    let mut e_end = DMatrix::<C>::zeros(n, n);
+    for j in 0..n {
+        let mut ej = DVector::<C>::zeros(n);
+        ej[j] = C::new(1.0, 0.0);
+        let col = in3_dense_evolve(&eig, &ej, grid.t_total - prev);
+        for i in 0..n {
+            e_end[(i, j)] = col[i];
+        }
+    }
+    evo.push(e_end);
+    let evolve = |alphas: &[f64]| -> DVector<C> {
+        let mut v = psi.clone();
+        v = &evo[0] * &v;
+        for i in 0..m {
+            let k = in3_kick(grid, alphas[i]);
+            v = &k * &v;
+            v = &evo[i + 1] * &v;
+        }
+        v
+    };
+    let ap: Vec<f64> = (0..m)
+        .map(|i| alpha_c[i] + 0.5 * alpha_q[i])
+        .collect();
+    let am: Vec<f64> = (0..m)
+        .map(|i| alpha_c[i] - 0.5 * alpha_q[i])
+        .collect();
+    let vp = evolve(&ap);
+    let vm = evolve(&am);
+    let z = vm.adjoint() * &vp;
+    -C::i() * z[(0, 0)].ln()
+}
+
+#[test]
+fn in3_node_explore() {
+    let degree = 4_u32;
+    let model = ScalarMomCont::unit();
+    let window = contour_window(degree);
+    let labels: Vec<JointOuterBasis> = window.iter().cloned().collect();
+    let index: BTreeMap<JointOuterBasis, usize> = labels
+        .iter()
+        .cloned()
+        .enumerate()
+        .map(|(i, basis)| (basis, i))
+        .collect();
+    let phi_expr = InnerExpr::coordinate(0).scaled(C::new(model.width_phi, 0.0));
+    let phi = in3_dense_operator(&phi_expr, &labels, &index);
+    let phi_eig = in3_real_eig(&phi);
+    let t_total = 0.05_f64;
+    let (times, weights) = in3_gl3(t_total);
+    let grid = In3NodeGrid {
+        labels: labels.clone(),
+        phi,
+        phi_eig,
+        times,
+        weights,
+        t_total,
+    };
+    let initial = model.one_particle(&[([0, 0, 0, 0], 1.0), ([1, 0, 0, 0], 0.4)]);
+    let kappa = 1.0_f64;
+    let m = 3_usize;
+    let n2 = 2 * m;
+    let h_mat = in3_dense_operator(&model.hamiltonian_with_cs_regulator(kappa), &labels, &index);
+    let jc = 0.1_f64;
+    let alpha_c0: Vec<f64> = (0..m).map(|i| jc * grid.weights[i]).collect();
+    let alpha_q0 = vec![0.0_f64; m];
+
+    let eval = |h: &DMatrix<C>, x: &[f64]| -> C {
+        // x ordering = (alpha_c[0..m], alpha_q[0..m])
+        in3_node_w(&model, &grid, &initial, &index, h, &x[0..m], &x[m..n2])
+    };
+
+    let x0: Vec<f64> = alpha_c0
+        .iter()
+        .cloned()
+        .chain(alpha_q0.iter().cloned())
+        .collect();
+    let w0 = eval(&h_mat, &x0);
+    println!("NODE w0={w0:?}");
+
+    // finite differences: Hessian and selected third derivatives with grid values.
+    let hd = 1e-4_f64;
+    // Build function at offsets: 0, +-hd for each of 6 variables -> 3^6 grid.
+    let mut vals = vec![C::new(0.0, 0.0); 729];
+    let mut xs_store = vec![x0.clone(); 729];
+    for code in 0..729_usize {
+        let mut x = x0.clone();
+        let mut cc = code;
+        for k in 0..n2 {
+            let digit = cc % 3;
+            cc /= 3;
+            let off = match digit { 0 => -hd, 1 => 0.0, _ => hd };
+            x[k] += off;
+        }
+        xs_store[code] = x.clone();
+        vals[code] = eval(&h_mat, &x);
+    }
+    // index map: code = sum over k digit_k * 3^k with digit 0:-h,1:0,2:+h
+    let v_at = |offs: &[i32]| -> C {
+        // offs each in {-1,0,1}
+        let mut code = 0_usize;
+        let mut mult = 1_usize;
+        for &o in offs {
+            let digit = match o { -1 => 0, 0 => 1, _ => 2 };
+            code += digit * mult;
+            mult *= 3;
+        }
+        vals[code]
+    };
+    // derivatives helper: first/second/third with central stencils using v_at
+    let d1 = |i: usize| -> C {
+        let mut a = vec![0_i32; n2]; a[i] = 1;
+        let mut b = vec![0_i32; n2]; b[i] = -1;
+        (v_at(&a) - v_at(&b)) / C::new(2.0 * hd, 0.0)
+    };
+    let d2 = |i: usize, j: usize| -> C {
+        if i == j {
+            let mut a = vec![0_i32; n2]; a[i] = 1;
+            let mut z = vec![0_i32; n2];
+            let mut b = vec![0_i32; n2]; b[i] = -1;
+            (v_at(&a) - C::new(2.0, 0.0) * v_at(&z) + v_at(&b)) / C::new(hd * hd, 0.0)
+        } else {
+            let mut a = vec![0_i32; n2]; a[i] = 1; a[j] = 1;
+            let mut b = vec![0_i32; n2]; b[i] = 1; b[j] = -1;
+            let mut c = vec![0_i32; n2]; c[i] = -1; c[j] = 1;
+            let mut d = vec![0_i32; n2]; d[i] = -1; d[j] = -1;
+            (v_at(&a) - v_at(&b) - v_at(&c) + v_at(&d)) / C::new(4.0 * hd * hd, 0.0)
+        }
+    };
+    let d3 = |i: usize, j: usize, k: usize| -> C {
+        // Symmetric third derivative evaluated directly at x0.
+        let at = |off: &[(usize, f64)]| -> C {
+            let mut x = x0.clone();
+            for &(idx, d) in off {
+                x[idx] += d;
+            }
+            eval(&h_mat, &x)
+        };
+        let mut idx = [i, j, k];
+        idx.sort_unstable();
+        if idx[0] == idx[2] {
+            let a = idx[0];
+            let fp2 = at(&[(a, 2.0 * hd)]);
+            let fp1 = at(&[(a, hd)]);
+            let fm1 = at(&[(a, -hd)]);
+            let fm2 = at(&[(a, -2.0 * hd)]);
+            (fp2 - C::new(2.0, 0.0) * fp1 + C::new(2.0, 0.0) * fm1 - fm2)
+                / C::new(2.0 * hd * hd * hd, 0.0)
+        } else if idx[0] == idx[1] || idx[1] == idx[2] {
+            let (a, b) = if idx[0] == idx[1] {
+                (idx[0], idx[2])
+            } else {
+                (idx[1], idx[0])
+            };
+            let d2 = |b_off: f64| -> C {
+                let fp = at(&[(a, hd), (b, b_off)]);
+                let fm = at(&[(a, -hd), (b, b_off)]);
+                let f0 = at(&[(b, b_off)]);
+                (fp + fm - C::new(2.0, 0.0) * f0) / C::new(hd * hd, 0.0)
+            };
+            (d2(hd) - d2(-hd)) / C::new(2.0 * hd, 0.0)
+        } else {
+            let mut sum = C::new(0.0, 0.0);
+            for &si in &[-1.0_f64, 1.0] {
+                for &sj in &[-1.0_f64, 1.0] {
+                    for &sk in &[-1.0_f64, 1.0] {
+                        let f = at(&[(i, si * hd), (j, sj * hd), (k, sk * hd)]);
+                        sum += C::new(si * sj * sk, 0.0) * f;
+                    }
+                }
+            }
+            sum / C::new(8.0 * hd * hd * hd, 0.0)
+        }
+    };
+
+    let mut mmat = DMatrix::<C>::zeros(n2, n2);
+    for i in 0..n2 {
+        for j in 0..n2 {
+            mmat[(i, j)] = d2(i, j);
+        }
+    }
+    println!("NODE M={mmat:?}");
+    // first derivatives wrt alpha_q (block2 indices m..n2-1) -> Phi_c
+    let mut phi_c = DVector::<C>::zeros(m);
+    for i in 0..m {
+        phi_c[i] = d1(m + i);
+    }
+    println!("NODE phi_c={phi_c:?}");
+    // L direct: (B^T)^{-1} d_kappa Phi_c, where B = d2(alpha_c_i, alpha_q_j)
+    let mut bmat = DMatrix::<C>::zeros(m, m);
+    for i in 0..m {
+        for j in 0..m {
+            bmat[(i, j)] = mmat[(i, m + j)];
+        }
+    }
+    let hk = 1e-3_f64;
+    let hp = in3_dense_operator(&model.hamiltonian_with_cs_regulator(kappa + hk), &labels, &index);
+    let hm = in3_dense_operator(&model.hamiltonian_with_cs_regulator(kappa - hk), &labels, &index);
+    let mut dphi_dk = DVector::<C>::zeros(m);
+    for i in 0..m {
+        let mut x = x0.clone();
+        x[m + i] += hd;
+        let wp = eval(&hp, &x);
+        x[m + i] -= 2.0 * hd;
+        let wm = eval(&hp, &x);
+        let phip = (wp - wm) / C::new(2.0 * hd, 0.0);
+        let mut x = x0.clone();
+        x[m + i] += hd;
+        let wp = eval(&hm, &x);
+        x[m + i] -= 2.0 * hd;
+        let wm = eval(&hm, &x);
+        let phim = (wp - wm) / C::new(2.0 * hd, 0.0);
+        dphi_dk[i] = (phip - phim) / C::new(2.0 * hk, 0.0);
+    }
+    let bt_inv = bmat.transpose().try_inverse().expect("B^T invert");
+    let l_direct = &bt_inv * &dphi_dk;
+    println!("NODE dphi_dk={dphi_dk:?} L={l_direct:?}");
+
+    // Gamma^{qcc}_{m; b c}: y ordering (phi_q=block1, phi_c=block2)
+    // M^{-1} with M in x=(alpha_c,alpha_q)
+    let minv = mmat.clone().try_inverse().expect("M invert");
+    // third derivatives W_{i j k} with j,k in block1 (alpha_c)
+    let mut gamma_qcc = vec![vec![vec![C::new(0.0,0.0); m]; m]; m];
+    for mm in 0..m {
+        for b in 0..m {
+            for c in 0..m {
+                let mut sum = C::new(0.0, 0.0);
+                for i in 0..n2 {
+                    for j in 0..m {
+                        for k in 0..m {
+                            sum += minv[(mm, i)]
+                                * d3(i, j, k)
+                                * minv[(j, m + b)]
+                                * minv[(k, m + c)];
+                        }
+                    }
+                }
+                gamma_qcc[mm][b][c] = sum;
+            }
+        }
+    }
+    println!("NODE gamma_qcc={gamma_qcc:?}");
+
+    // Propagator G in (c,q) ordering = permutation of -M.
+    let perm: Vec<usize> = (0..n2).map(|i| (i + m) % n2).collect();
+    let mut g = DMatrix::<C>::zeros(n2, n2);
+    for i in 0..n2 {
+        for j in 0..n2 {
+            g[(i, j)] = -mmat[(perm[i], perm[j])];
+        }
+    }
+    // dR local from Delta S = -kappa^2 sum_i w_i phi_q_i phi_c_i:
+    // Hessian in y=(q,c) cross blocks = -kappa^2 w; in (c,q) ordering same cross blocks.
+    // d/dkappa = -2 kappa w.
+    let mut dr = DMatrix::<C>::zeros(n2, n2);
+    for i in 0..m {
+        dr[(i, m + i)] = C::new(-2.0 * kappa * grid.weights[i], 0.0);
+        dr[(m + i, i)] = C::new(-2.0 * kappa * grid.weights[i], 0.0);
+    }
+    let dtilde_g = -(&g * &dr * &g);
+    // G^K = cc block of G = first m x m
+    // candidate trace for each external m node
+    for sign in [-1.0_f64, 1.0] {
+        let mut trace = DVector::<C>::zeros(m);
+        for mm in 0..m {
+            let mut s = C::new(0.0, 0.0);
+            for b in 0..m {
+                for c in 0..m {
+                    s += dtilde_g[(b, c)] * gamma_qcc[mm][c][b];
+                }
+            }
+            trace[mm] = C::new(sign, 0.0) * C::i() * 0.5 * s;
+        }
+        let gap = (&trace - &l_direct).norm() / l_direct.norm().max(1e-30);
+        println!("NODE sign={sign} trace={trace:?} gap={gap:.3e}");
+    }
+}
+
+// TEMPORARY dense-segment exploration for IN3.
+fn in3_dense_seg_w(
+    model: &ScalarMomCont,
+    kappa: f64,
+    labels: &[JointOuterBasis],
+    index: &BTreeMap<JointOuterBasis, usize>,
+    initial: &NestedVector,
+    window: &BTreeSet<JointOuterBasis>,
+    jc: &[f64],
+    jq: &[f64],
+    seg: f64,
+) -> C {
+    let phi_expr = InnerExpr::coordinate(0).scaled(C::new(model.width_phi, 0.0));
+    let phi = in3_dense_operator(&phi_expr, labels, index);
+    let base = in3_dense_operator(
+        &model.hamiltonian_with_cs_regulator(kappa),
+        labels,
+        index,
+    );
+    let psi = in3_dense_state(initial, labels, index);
+    let m = jc.len();
+    let evolve = |sign: f64| -> DVector<C> {
+        let mut v = psi.clone();
+        for i in 0..m {
+            let j = jc[i] + sign * 0.5 * jq[i];
+            let hj = &base - &phi * C::new(j, 0.0);
+            let eig = in3_real_eig(&hj);
+            v = in3_dense_evolve(&eig, &v, seg);
+        }
+        v
+    };
+    let vp = evolve(1.0);
+    let vm = evolve(-1.0);
+    let z = vm.adjoint() * &vp;
+    let _ = window;
+    -C::i() * z[(0, 0)].ln()
+}
+
+#[test]
+fn in3_dense_seg_explore() {
+    let degree = 4_u32;
+    let model = ScalarMomCont::unit();
+    let window = contour_window(degree);
+    let labels: Vec<JointOuterBasis> = window.iter().cloned().collect();
+    let index: BTreeMap<JointOuterBasis, usize> = labels
+        .iter()
+        .cloned()
+        .enumerate()
+        .map(|(i, basis)| (basis, i))
+        .collect();
+    let initial = model.one_particle(&[([0, 0, 0, 0], 1.0), ([1, 0, 0, 0], 0.4)]);
+    let kappa = 1.0_f64;
+    let m = 2_usize;
+    let t_total = 0.05_f64;
+    let seg = t_total / m as f64;
+    let n2 = 2 * m;
+    let jc0 = vec![0.05_f64; m];
+    let jq0 = vec![0.0_f64; m];
+    let x0: Vec<f64> = jc0.iter().cloned().chain(jq0.iter().cloned()).collect();
+    let eval = |kk: f64, x: &[f64]| -> C {
+        in3_dense_seg_w(
+            &model,
+            kk,
+            &labels,
+            &index,
+            &initial,
+            &window,
+            &x[0..m],
+            &x[m..n2],
+            seg,
+        )
+    };
+    let hd = 1e-3_f64;
+    // use direct nested finite differences via helper
+    let deriv = |kk: f64, off: &[(usize, f64)]| -> C {
+        let mut x = x0.clone();
+        for &(i, d) in off {
+            x[i] += d;
+        }
+        eval(kk, &x)
+    };
+    let d1 = |i: usize| -> C {
+        (deriv(kappa, &[(i, hd)]) - deriv(kappa, &[(i, -hd)])) / C::new(2.0 * hd, 0.0)
+    };
+    let d2 = |i: usize, j: usize| -> C {
+        if i == j {
+            (deriv(kappa, &[(i, hd)]) - C::new(2.0, 0.0) * eval(kappa, &x0)
+                + deriv(kappa, &[(i, -hd)]))
+                / C::new(hd * hd, 0.0)
+        } else {
+            let mut s = C::new(0.0, 0.0);
+            for &si in &[-1.0_f64, 1.0] {
+                for &sj in &[-1.0_f64, 1.0] {
+                    s += C::new(si * sj, 0.0)
+                        * deriv(kappa, &[(i, si * hd), (j, sj * hd)]);
+                }
+            }
+            s / C::new(4.0 * hd * hd, 0.0)
+        }
+    };
+    let d3 = |i: usize, j: usize, k: usize| -> C {
+        let mut idx = [i, j, k];
+        idx.sort_unstable();
+        if idx[0] == idx[2] {
+            let a = idx[0];
+            (deriv(kappa, &[(a, 2.0 * hd)])
+                - C::new(2.0, 0.0) * deriv(kappa, &[(a, hd)])
+                + C::new(2.0, 0.0) * deriv(kappa, &[(a, -hd)])
+                - deriv(kappa, &[(a, -2.0 * hd)]))
+                / C::new(2.0 * hd * hd * hd, 0.0)
+        } else if idx[0] == idx[1] || idx[1] == idx[2] {
+            let (a, b) = if idx[0] == idx[1] {
+                (idx[0], idx[2])
+            } else {
+                (idx[1], idx[0])
+            };
+            let d2b = |bo: f64| -> C {
+                (deriv(kappa, &[(a, hd), (b, bo)])
+                    + deriv(kappa, &[(a, -hd), (b, bo)])
+                    - C::new(2.0, 0.0) * deriv(kappa, &[(b, bo)]))
+                    / C::new(hd * hd, 0.0)
+            };
+            (d2b(hd) - d2b(-hd)) / C::new(2.0 * hd, 0.0)
+        } else {
+            let mut s = C::new(0.0, 0.0);
+            for &si in &[-1.0_f64, 1.0] {
+                for &sj in &[-1.0_f64, 1.0] {
+                    for &sk in &[-1.0_f64, 1.0] {
+                        s += C::new(si * sj * sk, 0.0)
+                            * deriv(kappa, &[(i, si * hd), (j, sj * hd), (k, sk * hd)]);
+                    }
+                }
+            }
+            s / C::new(8.0 * hd * hd * hd, 0.0)
+        }
+    };
+
+    let w0 = eval(kappa, &x0);
+    let mut mmat = DMatrix::<C>::zeros(n2, n2);
+    for i in 0..n2 {
+        for j in 0..n2 {
+            mmat[(i, j)] = d2(i, j);
+        }
+    }
+    let mut phi_c = DVector::<C>::zeros(m);
+    for i in 0..m {
+        phi_c[i] = d1(m + i);
+    }
+    println!("DSEG w0={w0:?} phi_c={phi_c:?}");
+    // L direct
+    let mut bmat = DMatrix::<C>::zeros(m, m);
+    for i in 0..m {
+        for j in 0..m {
+            bmat[(i, j)] = mmat[(i, m + j)];
+        }
+    }
+    let hk = 1e-3_f64;
+    let mut dphi_dk = DVector::<C>::zeros(m);
+    for i in 0..m {
+        let phip = (deriv(kappa + hk, &[(m + i, hd)])
+            - deriv(kappa + hk, &[(m + i, -hd)]))
+            / C::new(2.0 * hd, 0.0);
+        let phim = (deriv(kappa - hk, &[(m + i, hd)])
+            - deriv(kappa - hk, &[(m + i, -hd)]))
+            / C::new(2.0 * hd, 0.0);
+        dphi_dk[i] = (phip - phim) / C::new(2.0 * hk, 0.0);
+    }
+    let bt_inv = bmat.transpose().try_inverse().expect("B^T invert");
+    let l_direct = &bt_inv * &dphi_dk;
+    println!("DSEG dphi_dk={dphi_dk:?} L={l_direct:?}");
+    // S = dW/dk at background
+    let s_bg = (eval(kappa + hk, &x0) - eval(kappa - hk, &x0)) / C::new(2.0 * hk, 0.0);
+    println!("DSEG S_bg={s_bg:?}");
+    // Gamma qcc
+    let minv = mmat.clone().try_inverse().expect("M invert");
+    let mut gamma_qcc = vec![vec![vec![C::new(0.0, 0.0); m]; m]; m];
+    for mm in 0..m {
+        for b in 0..m {
+            for c in 0..m {
+                let mut sum = C::new(0.0, 0.0);
+                for i in 0..n2 {
+                    for j in 0..m {
+                        for k in 0..m {
+                            sum += minv[(mm, i)]
+                                * d3(i, j, k)
+                                * minv[(j, m + b)]
+                                * minv[(k, m + c)];
+                        }
+                    }
+                }
+                gamma_qcc[mm][b][c] = sum;
+            }
+        }
+    }
+    println!("DSEG gamma_qcc={gamma_qcc:?}");
+    // G (c,q) = -P M P
+    let perm: Vec<usize> = (0..n2).map(|i| (i + m) % n2).collect();
+    let mut g = DMatrix::<C>::zeros(n2, n2);
+    for i in 0..n2 {
+        for j in 0..n2 {
+            g[(i, j)] = -mmat[(perm[i], perm[j])];
+        }
+    }
+    // naive local Q derivative in Phi variables: -2 kappa / w diag cross
+    let mut dr = DMatrix::<C>::zeros(n2, n2);
+    for i in 0..m {
+        dr[(i, m + i)] = C::new(-2.0 * kappa / seg, 0.0);
+        dr[(m + i, i)] = C::new(-2.0 * kappa / seg, 0.0);
+    }
+    // zero-point trace with naive dR
+    let tr0 = (&dr * &g).diagonal().iter().map(|z| *z).sum::<C>();
+    println!("DSEG i/2 Tr[dR G]={:?}", C::i() * 0.5 * tr0);
+    // ∂tilde G = -G dR G
+    let dtilde_g = -(&g * &dr * &g);
+    for sign in [-1.0_f64, 1.0] {
+        let mut trace = DVector::<C>::zeros(m);
+        for mm in 0..m {
+            let mut s = C::new(0.0, 0.0);
+            for b in 0..m {
+                for c in 0..m {
+                    s += dtilde_g[(b, c)] * gamma_qcc[mm][c][b];
+                }
+            }
+            trace[mm] = C::new(sign, 0.0) * C::i() * 0.5 * s;
+        }
+        let gap = (&trace - &l_direct).norm() / l_direct.norm().max(1e-30);
+        println!("DSEG sign={sign} trace={trace:?} gap={gap:.3e}");
+    }
+}
