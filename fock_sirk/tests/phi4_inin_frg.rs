@@ -14,10 +14,14 @@ use nested_fock_algebra::exact_inner::{
     ActionLimits, InnerExpr, JointInnerBasis, JointOuterBasis, NestedVector,
 };
 use nested_fock_algebra::phi4_inin_frg::{
-    beta_cs, beta_lambda, beta_litim, bubble_zero_momentum, cutkosky_im_amplitude,
-    cutkosky_im_bubble, equal_time_cc_propagator, four_point_zero_momentum,
-    gaussian_damped_integral, gaussian_regulator_flow, renormalized_four_point,
-    standard_coupling, tadpole_mass_shift,
+    InInLpaState, beta_cs, beta_lambda, beta_litim, bubble_zero_momentum,
+    cutkosky_im_amplitude, cutkosky_im_bubble, equal_time_cc_propagator,
+    four_point_zero_momentum, gaussian_damped_integral, gaussian_regulator_flow,
+    gauss_legendre, integrate_inin_lpa_flow, integrate_inin_lpa_flow_profile,
+    keldysh_propagator_litim, keldysh_self_energy_litim, litim_frequency,
+    medium_tadpole_integral, one_loop_coupling_shift_litim, one_loop_mass_shift_litim,
+    one_loop_mass_shift_litim_profile, renormalized_four_point, standard_coupling,
+    tadpole_mass_shift,
 };
 use nested_fock_algebra::phi4_momentum::ScalarMomCont;
 use fock_sirk::sm_defect::{DyadicRat, amplitude_interval_terms, f64_to_dyadic};
@@ -1040,18 +1044,28 @@ fn in3_dense_rhs_and_lhs(degree: u32) -> (C, C, C) {
     let lhs = (-C::i() * z_p.ln() + C::i() * z_m.ln()) / C::new(2.0 * eps_k, 0.0);
 
     let gl_x = [
-        -0.9061798459386640,
-        -0.5384693101056831,
-        0.0,
-        0.5384693101056831,
-        0.9061798459386640,
+        -0.9739065285171717,
+        -0.8650633666889845,
+        -0.6794095682990244,
+        -0.4333953941292472,
+        -0.1488743389816312,
+        0.1488743389816312,
+        0.4333953941292472,
+        0.6794095682990244,
+        0.8650633666889845,
+        0.9739065285171717,
     ];
     let gl_w = [
-        0.2369268850561891,
-        0.4786286704993665,
-        0.5688888888888889,
-        0.4786286704993665,
-        0.2369268850561891,
+        0.0666713443086881,
+        0.1494513491505806,
+        0.2190863625159820,
+        0.2692667193099963,
+        0.2955242247147529,
+        0.2955242247147529,
+        0.2692667193099963,
+        0.2190863625159820,
+        0.1494513491505806,
+        0.0666713443086881,
     ];
     let times: Vec<f64> = gl_x.iter().map(|&x| 0.5 * t_total * (x + 1.0)).collect();
     let weights: Vec<f64> = gl_w.iter().map(|&w| 0.5 * t_total * w).collect();
@@ -1082,7 +1096,7 @@ fn in3_dense_rhs_and_lhs(degree: u32) -> (C, C, C) {
 #[test]
 fn in3_projected_square_converges_to_field_square() {
     let mut gaps = Vec::new();
-    for degree in [4_u32, 6, 8] {
+    for degree in [4_u32, 6, 8, 10, 12] {
         let (lhs, rhs_reg, rhs_sq) = in3_dense_rhs_and_lhs(degree);
         let rel_reg = (lhs - rhs_reg).norm() / lhs.norm();
         let gap = (rhs_sq - rhs_reg).norm() / lhs.norm();
@@ -1093,12 +1107,741 @@ fn in3_projected_square_converges_to_field_square() {
         );
         gaps.push(gap);
     }
+    for i in 1..gaps.len() {
+        assert!(
+            gaps[i] < gaps[i - 1],
+            "field-square gap did not decrease with Hermite cutoff: {gaps:?}"
+        );
+    }
     assert!(
-        gaps[2] < gaps[0] * 0.7,
-        "field-square gap did not shrink with Hermite cutoff: {gaps:?}"
+        gaps[4] < gaps[0] * 0.4,
+        "field-square gap did not shrink enough by degree 12: {gaps:?}"
+    );
+}
+
+
+
+/// Differentiate the exact branch Wetterich identity with respect to the
+/// quantum source `J_q` at `J_q = 0` and fixed `J_c`.  With the integrated
+/// one-point field `Φ_c = ∂W/∂J_q` on the degree-6 window
+/// and the projected regulator operator `O_reg = P(φ²)P`, the exact identity is
+///
+/// `∂_κ Φ_c|J_c = κ ∫ dt ∂_{J_q}(⟨O_reg⟩_- - ⟨O_reg⟩_+)|_{J_q=0}`.
+///
+/// The left side uses central differences of SIRK `W` runs at `κ ± Δκ`; the
+/// right side uses central differences in `J_q` of the SIRK branch expectation
+/// difference, integrated by 5-node Gauss-Legendre quadrature.
+#[test]
+fn in3_sirk_source_differentiated_wetterich_eom() {
+    let degree = 6_u32;
+    let model = ScalarMomCont::unit();
+    let window = contour_window(degree);
+    let labels: Vec<JointOuterBasis> = window.iter().cloned().collect();
+    let index: BTreeMap<JointOuterBasis, usize> = labels
+        .iter()
+        .cloned()
+        .enumerate()
+        .map(|(i, basis)| (basis, i))
+        .collect();
+    let phi_expr = InnerExpr::coordinate(0).scaled(C::new(model.width_phi, 0.0));
+    let q0 = InnerExpr::coordinate(0);
+    let reg_expr = InnerExpr::Product(vec![q0.clone(), q0]);
+    let reg_op = in3_dense_operator(&reg_expr, &labels, &index)
+        * C::new(model.width_phi * model.width_phi, 0.0);
+    let t_total = 0.05_f64;
+    let kappa = 1.0_f64;
+    let j_c = 0.06_f64;
+    let h_q = 0.02_f64;
+    let initial = model.one_particle(&[([0, 0, 0, 0], 1.0), ([1, 0, 0, 0], 0.4)]);
+    let branch = |kk: f64, jc: f64, jq: f64, sign: f64| -> InnerExpr {
+        let h = model.hamiltonian_with_cs_regulator(kk);
+        let j = if sign > 0.0 { jc + 0.5 * jq } else { jc - 0.5 * jq };
+        InnerExpr::Sum(vec![h, phi_expr.clone().scaled(C::new(-j, 0.0))])
+    };
+    let w_of = |jc: f64, jq: f64, kk: f64| -> C {
+        let hp = branch(kk, jc, jq, 1.0);
+        let hm = branch(kk, jc, jq, -1.0);
+        let res_p = in3_result(&hp, &initial, t_total, &window);
+        let res_m = in3_result(&hm, &initial, t_total, &window);
+        let up = in3_state_at(&res_p, t_total);
+        let um = in3_state_at(&res_m, t_total);
+        let z = joint_inner_product(&um, &up);
+        -C::i() * z.ln()
+    };
+    let gl_x = [
+        -0.9061798459386640,
+        -0.5384693101056831,
+        0.0,
+        0.5384693101056831,
+        0.9061798459386640,
+    ];
+    let gl_w = [
+        0.2369268850561891,
+        0.4786286704993665,
+        0.5688888888888889,
+        0.4786286704993665,
+        0.2369268850561891,
+    ];
+    let times: Vec<f64> = gl_x.iter().map(|&x| 0.5 * t_total * (x + 1.0)).collect();
+    let weights: Vec<f64> = gl_w.iter().map(|&w| 0.5 * t_total * w).collect();
+    let integral = |jc: f64, jq: f64, kk: f64| -> C {
+        let hp = branch(kk, jc, jq, 1.0);
+        let hm = branch(kk, jc, jq, -1.0);
+        let res_p = in3_result(&hp, &initial, t_total, &window);
+        let res_m = in3_result(&hm, &initial, t_total, &window);
+        let up_t = in3_state_at(&res_p, t_total);
+        let um_t = in3_state_at(&res_m, t_total);
+        let z0 = joint_inner_product(&um_t, &up_t);
+        let res_m_on_p = in3_result(&hm, &up_t, t_total, &window);
+        let mut sum = C::new(0.0, 0.0);
+        for (&t, &weight) in times.iter().zip(weights.iter()) {
+            let phi_p_t = in3_state_at(&res_p, t);
+            let o_phi_p = in3_apply_dense(&reg_op, &phi_p_t, &labels, &index);
+            let res_probe = in3_result(&hp, &o_phi_p, t_total, &window);
+            let w_p = in3_state_at(&res_probe, t_total - t);
+            let m_plus = joint_inner_product(&um_t, &w_p);
+            let phi_m_t = in3_state_at(&res_m, t);
+            let zeta_t = in3_state_at(&res_m_on_p, -(t_total - t));
+            let o_zeta = in3_apply_dense(&reg_op, &zeta_t, &labels, &index);
+            let m_minus = joint_inner_product(&phi_m_t, &o_zeta);
+            sum += C::new(weight, 0.0) * (m_minus - m_plus) / z0;
+        }
+        sum
+    };
+    // Phi_c = dW/dJ_q at fixed J_c.
+    let hk = 1e-3_f64;
+    let phi_c = |kk: f64| -> C {
+        (w_of(j_c, h_q, kk) - w_of(j_c, -h_q, kk)) / C::new(2.0 * h_q, 0.0)
+    };
+    let lhs = (phi_c(kappa + hk) - phi_c(kappa - hk)) / C::new(2.0 * hk, 0.0);
+    let i_p = integral(j_c, h_q, kappa);
+    let i_m = integral(j_c, -h_q, kappa);
+    let rhs = C::new(kappa, 0.0) * (i_p - i_m) / C::new(2.0 * h_q, 0.0);
+    let rel = (lhs - rhs).norm() / lhs.norm().max(1e-30);
+    println!(
+        "IN3 EOM source flow: phi_c={:?} lhs={lhs:?} rhs={rhs:?} rel={rel:.3e}",
+        phi_c(kappa)
     );
     assert!(
-        gaps[1] < gaps[0],
-        "field-square gap did not decrease at degree 6: {gaps:?}"
+        phi_c(kappa).re > 1e-4 && phi_c(kappa).im.abs() < 1e-9,
+        "IN3 source background is degenerate: {:?}",
+        phi_c(kappa)
     );
+    assert!(
+        lhs.norm() > 1e-6,
+        "IN3 source-differentiated flow is zero: {lhs:?}"
+    );
+    assert!(
+        rel < 1e-4,
+        "IN3 source-differentiated Wetterich mismatch: lhs={lhs:?} rhs={rhs:?} rel={rel:.3e}"
+    );
+}
+
+// ── IN4: real-time center-of-mass in-in LPA flow benchmark ──
+
+/// Integrate the Litim LPA flow across the weak-to-strong coupling grid and
+/// both initial-state branches.  At small `lambda` the ODE flow must agree with
+/// the fixed-mass one-loop mass and coupling shifts.  The constant-occupation
+/// `n_in` flow must scale its leading shifts by `1 + 2 n_in`.
+#[test]
+fn in4_lpa_flow_matches_one_loop_and_is_deterministic() {
+    let lambdas = [0.001_f64, 0.01, 0.1, 0.5, 1.0, 2.0];
+    let kappa_uv = 5.0_f64;
+    let kappa_ir = 0.05_f64;
+    let steps = 400_usize;
+
+    for &lam in &lambdas {
+        for &(label, m2_uv) in &[("symmetric", 1.25_f64), ("broken", 2.0 * lam)] {
+            let initial = InInLpaState {
+                mass_squared: m2_uv,
+                lam,
+            };
+            let flow = integrate_inin_lpa_flow(initial, 0.0, kappa_uv, kappa_ir, steps);
+            assert!(
+                flow.mass_squared.is_finite()
+                    && flow.lam.is_finite()
+                    && flow.mass_squared > 0.0
+                    && flow.lam > 0.0,
+                "bad LPA flow {label} lambda={lam}: {flow:?}"
+            );
+            let again = integrate_inin_lpa_flow(initial, 0.0, kappa_uv, kappa_ir, steps);
+            assert_eq!(flow.mass_squared.to_bits(), again.mass_squared.to_bits());
+            assert_eq!(flow.lam.to_bits(), again.lam.to_bits());
+
+            if lam <= 0.01 {
+                let dm_pert = one_loop_mass_shift_litim(
+                    lam, m2_uv, kappa_uv, kappa_ir, 0.0, steps,
+                );
+                let dm_flow = flow.mass_squared - m2_uv;
+                let rel_m = (dm_flow - dm_pert).abs() / dm_pert.abs().max(1e-30);
+                let dlam_pert = one_loop_coupling_shift_litim(
+                    lam, m2_uv, kappa_uv, kappa_ir, 0.0, steps,
+                );
+                let dlam_flow = flow.lam - lam;
+                let rel_l = (dlam_flow - dlam_pert).abs() / dlam_pert.abs().max(1e-30);
+                println!(
+                    "IN4 {label} lam={lam}: dm={dm_flow:.6e} pert={dm_pert:.6e} rel={rel_m:.3e}; \
+                     dlam={dlam_flow:.6e} pert={dlam_pert:.6e} rel={rel_l:.3e}"
+                );
+                assert!(
+                    rel_m < 1e-2,
+                    "IN4 mass flow mismatch {label} lam={lam}: {rel_m:.3e}"
+                );
+                // The coupling shift is O(lambda^2); the fixed-coupling
+                // benchmark differs by the O(lambda^3) running of lambda and m^2.
+                assert!(
+                    rel_l < 5e-2,
+                    "IN4 coupling flow mismatch {label} lam={lam}: {rel_l:.3e}"
+                );
+            }
+        }
+    }
+
+    // Non-equilibrium occupation scaling at leading order.
+    let lam = 0.001_f64;
+    let m2_uv = 1.25_f64;
+    let n_in = 0.25_f64;
+    let base = integrate_inin_lpa_flow(
+        InInLpaState {
+            mass_squared: m2_uv,
+            lam,
+        },
+        0.0,
+        kappa_uv,
+        kappa_ir,
+        steps,
+    );
+    let medium = integrate_inin_lpa_flow(
+        InInLpaState {
+            mass_squared: m2_uv,
+            lam,
+        },
+        n_in,
+        kappa_uv,
+        kappa_ir,
+        steps,
+    );
+    let expected = 1.0 + 2.0 * n_in;
+    let ratio_m = (medium.mass_squared - m2_uv) / (base.mass_squared - m2_uv);
+    let ratio_l = (medium.lam - lam) / (base.lam - lam);
+    println!(
+        "IN4 occupation scaling: ratio_m={ratio_m:.12} ratio_l={ratio_l:.12} expected={expected:.12}"
+    );
+    assert!(
+        (ratio_m - expected).abs() < 1e-3,
+        "IN4 mass occupation scaling mismatch: {ratio_m} vs {expected}"
+    );
+    assert!(
+        (ratio_l - expected).abs() < 1e-3,
+        "IN4 coupling occupation scaling mismatch: {ratio_l} vs {expected}"
+    );
+}
+
+
+// ── IN4: SIRK kappa = 0 reference across coupling and regulated factorization ──
+
+/// Exact finite-window Shift-Invert SIRK reference at `kappa = 0` across the
+/// coupling grid and both phases.
+///
+/// The model is `ScalarMomCont(lam, v, 1, 1)` with no regulator (`kappa = 0`):
+/// `v = 0` is the symmetric quartic wall and `v = 1` is the broken-symmetry
+/// wall with curvature `2 lam` at `phi = +/- v`.  The initial state is the
+/// displaced one-particle lift `He_0 + (2/5) He_1` in `phi`.  The measured
+/// field expectation is the non-perturbative SIRK reference for the FRG grid;
+/// the LPA flow at the same coupling is printed beside it.
+#[test]
+fn in4_sirk_kappa_zero_reference_across_coupling() {
+    let lambdas = [0.001_f64, 0.01, 0.1, 0.5, 1.0, 2.0];
+    let kappa_uv = 5.0_f64;
+    let kappa_ir = 0.05_f64;
+    let steps = 400_usize;
+    let total_time = 0.05_f64;
+    let window = contour_window(4);
+
+    for &lam in &lambdas {
+        for &(label, v) in &[("symmetric", 0.0_f64), ("broken", 1.0_f64)] {
+            let model = ScalarMomCont::with_parameters(lam, v, 1.0, 1.0);
+            let h = model.hamiltonian();
+            let initial = model.one_particle(&[([0, 0, 0, 0], 1.0), ([1, 0, 0, 0], 0.4)]);
+            let state = evolved(&h, &initial, total_time, window.clone());
+            let value = field_expectation(&model, &state);
+            assert!(
+                value.re.is_finite() && value.im.is_finite() && value.im.abs() < 1e-9,
+                "bad SIRK kappa=0 expectation {label} lam={lam}: {value:?}"
+            );
+            let again = evolved(&h, &initial, total_time, window.clone());
+            let value_again = field_expectation(&model, &again);
+            assert_eq!(value.re.to_bits(), value_again.re.to_bits());
+
+            let flow = integrate_inin_lpa_flow(
+                InInLpaState {
+                    mass_squared: if label == "symmetric" { 1.25 } else { 2.0 * lam },
+                    lam,
+                },
+                0.0,
+                kappa_uv,
+                kappa_ir,
+                steps,
+            );
+            println!(
+                "IN4 SIRK kappa=0 {label} lam={lam}: phi={:.12} LPA m2_ir={:.12} lambda_ir={:.12}",
+                value.re, flow.mass_squared, flow.lam
+            );
+        }
+    }
+
+    // Small-lambda response must be linear in lambda at the two weakest points.
+    let response = |v: f64, lam: f64| {
+        let model = ScalarMomCont::with_parameters(lam, v, 1.0, 1.0);
+        let initial = model.one_particle(&[([0, 0, 0, 0], 1.0), ([1, 0, 0, 0], 0.4)]);
+        let state = evolved(&model.hamiltonian(), &initial, total_time, window.clone());
+        field_expectation(&model, &state).re
+    };
+    for v in [0.0_f64, 1.0_f64] {
+        let base = response(v, 0.0);
+        let small = response(v, 0.001) - base;
+        let ten = (response(v, 0.01) - base) / 10.0;
+        let ratio = ten / small;
+        assert!(
+            (ratio - 1.0).abs() < 5e-2,
+            "SIRK kappa=0 small-lambda response is not linear (v={v}): ratio={ratio:.6}"
+        );
+    }
+}
+
+fn in4_even_inner_labels(degree: u32) -> Vec<JointInnerBasis> {
+    let mut labels = Vec::new();
+    let mut n0 = 0;
+    while n0 <= degree {
+        let rest = degree - n0;
+        for n1 in (0..=rest).step_by(2) {
+            for n2 in (0..=(rest - n1)).step_by(2) {
+                for n3 in (0..=(rest - n1 - n2)).step_by(2) {
+                    let occupations = [n0, n1, n2, n3];
+                    labels.push(
+                        JointInnerBasis::new(
+                            occupations
+                                .iter()
+                                .enumerate()
+                                .map(|(mode, &n)| (mode as u32, n)),
+                            [],
+                        )
+                        .expect("valid occupations"),
+                    );
+                }
+            }
+        }
+        n0 += 2;
+    }
+    labels
+}
+
+fn in4_two_particle_window(degree: u32) -> BTreeSet<JointOuterBasis> {
+    use nested_fock_algebra::phi4_momentum::total_degree;
+    let bases = in4_even_inner_labels(degree);
+    let mut labels = BTreeSet::new();
+    for (index, left) in bases.iter().enumerate() {
+        for right in &bases[index..] {
+            if total_degree(left) + total_degree(right) <= degree {
+                labels.insert(
+                    JointOuterBasis::bosonic([(left.clone(), 1), (right.clone(), 1)])
+                        .expect("bosonic label"),
+                );
+            }
+        }
+    }
+    labels
+}
+
+fn in4_factor_result(
+    h: &InnerExpr,
+    initial: &NestedVector,
+    total_time: f64,
+    window: BTreeSet<JointOuterBasis>,
+) -> JointSirkResult {
+    let shifts = hashimoto_unitary_shifts(total_time, 600.0 * total_time, 50.0 * total_time, 4)
+        .expect("valid factorization schedule");
+    let options = JointSirkOptions {
+        basis_window: Some(window),
+        method: JointKrylovMethod::ShiftInvert {
+            relative_tolerance: 1e-13,
+            max_iterations: 64,
+        },
+        ..JointSirkOptions::default()
+    };
+    solve_joint_sirk(h, initial, &shifts, &options).expect("factorization Krylov solve")
+}
+
+fn in4_overlap(result: &JointSirkResult, initial: &NestedVector, t: f64) -> C {
+    let coefficients = result.time_evolve(t).expect("finite time");
+    let state = result.reconstruct(&coefficients).expect("reconstruction");
+    joint_inner_product(initial, &state)
+}
+
+/// Exact outer factorization `W_kappa^(2) = 2 W_kappa^(1)` under the
+/// CS-regulated Hamiltonian `H_kappa = dGamma(h_kappa)`.
+///
+/// The two-particle seed is the symmetric outer state `|psi, psi>` built from
+/// the vacuum inner label with outer occupation 2.  Because `dGamma(h)` acts
+/// as `h (x) I + I (x) h`, `Z_2 = Z_1^2` and `W_2 = 2 W_1`; the regulated flow
+/// must keep both relations.  The same one-particle flow at `kappa = 0`
+/// differs from the regulated one, so the check is not vacuous.
+#[test]
+fn in4_regulated_w_factorization() {
+    let model = ScalarMomCont::unit();
+    let kappa = 1.0_f64;
+    let total_time = 0.05_f64;
+    let h = model.hamiltonian_with_cs_regulator(kappa);
+
+    let vacuum_inner = model.inner_basis([0, 0, 0, 0]).expect("vacuum inner label");
+    let single = model.one_particle(&[([0, 0, 0, 0], 1.0)]);
+    let one = in4_factor_result(
+        &h,
+        &single,
+        total_time,
+        ScalarMomCont::window_labels(10),
+    );
+    let pair_label =
+        JointOuterBasis::bosonic([(vacuum_inner.clone(), 2)]).expect("pair label");
+    let mut pair = NestedVector::new();
+    pair.insert(pair_label.clone(), C::new(1.0, 0.0));
+    let window_two = in4_two_particle_window(10);
+    assert!(window_two.contains(&pair_label), "pair seed must be in window");
+    let two = in4_factor_result(&h, &pair, total_time, window_two);
+
+    let z1 = in4_overlap(&one, &single, total_time);
+    let z2 = in4_overlap(&two, &pair, total_time);
+    let z_defect = (z2 - z1 * z1).norm() / z1.norm().max(1e-30);
+    let w1 = -C::i() * z1.ln();
+    let w2 = -C::i() * z2.ln();
+    let w_defect = (w2 - 2.0 * w1).norm() / w1.norm().max(1e-30);
+    println!(
+        "IN4 regulated factorization: z1={z1:?} z2={z2:?} z_defect={z_defect:.3e} w_defect={w_defect:.3e}"
+    );
+    assert!(
+        z_defect < 1e-3,
+        "regulated Z2 = Z1^2 failed: {z_defect:.3e}"
+    );
+    assert!(
+        w_defect < 1e-3,
+        "regulated W2 = 2 W1 failed: {w_defect:.3e}"
+    );
+
+    // Regulator is active: kappa = 1 shifts W relative to kappa = 0.
+    let h0 = model.hamiltonian_with_cs_regulator(0.0);
+    let one0 = in4_factor_result(
+        &h0,
+        &single,
+        total_time,
+        ScalarMomCont::window_labels(10),
+    );
+    let z1_zero = in4_overlap(&one0, &single, total_time);
+    let w1_zero = -C::i() * z1_zero.ln();
+    assert!(
+        (w1 - w1_zero).norm() > 1e-5,
+        "CS regulator must change W_kappa: {} vs {}",
+        w1,
+        w1_zero
+    );
+}
+
+// ── IN4: full mode-dependent non-equilibrium G^K flow ──
+
+/// Independent momentum-integral form of the O(lambda) Litim mass shift:
+///
+/// ```text
+/// delta m^2 = (lambda_std / 2) int_0^{kappa_uv} d^3q/(2 pi)^3
+///     (1 + 2 n(q)) [ G_{kappa_ir}(q) - G_{kappa_uv}(q) ],
+/// ```
+///
+/// with `G_kappa(q) = 1 / (2 omega_kappa(q))`, split at the kink `q = kappa_ir`.
+fn in4_litim_tadpole_difference<F: Fn(f64) -> f64>(
+    lam: f64,
+    mass_squared: f64,
+    kappa_ir: f64,
+    kappa_uv: f64,
+    occupation: &F,
+) -> f64 {
+    let (nodes, weights) = gauss_legendre(64);
+    let piece = |a: f64, b: f64| -> f64 {
+        nodes
+            .iter()
+            .zip(weights.iter())
+            .map(|(&x, &w)| {
+                let q = 0.5 * (b - a) * x + 0.5 * (a + b);
+                let diff = 1.0 / (2.0 * litim_frequency(q, kappa_ir, mass_squared))
+                    - 1.0 / (2.0 * litim_frequency(q, kappa_uv, mass_squared));
+                w * q * q * (1.0 + 2.0 * occupation(q)) * diff
+            })
+            .sum::<f64>()
+            * 0.5 * (b - a)
+    };
+    let integral = piece(0.0, kappa_ir) + piece(kappa_ir, kappa_uv);
+    0.5 * standard_coupling(lam) * integral / (2.0 * std::f64::consts::PI.powi(2))
+}
+
+/// Full mode-dependent non-equilibrium Keldysh flow.
+///
+/// The LPA flow carries `1 + 2 n(q)` inside the continuous momentum integrals
+/// (not a pulled-out constant occupation), and the Keldysh propagator
+/// `G_kappa^K(q)` and 2-point Keldysh vertex `C_kappa(q)` are evaluated mode
+/// by mode from the running mass.  Constant profiles reproduce the previous
+/// `n_in` flow; Gaussian profiles match the independent O(lambda) momentum
+/// integral to my quadrature budget, and their medium part is UV finite.
+#[test]
+fn in4_mode_dependent_gk_flow_matches_one_loop_and_is_uv_finite() {
+    let lambdas = [0.001_f64, 0.01, 0.1, 0.5, 1.0, 2.0];
+    let kappa_uv = 5.0_f64;
+    let kappa_ir = 0.05_f64;
+    let steps = 400_usize;
+
+    // 1. Constant occupation: the profile flow is exactly the old LPA flow.
+    let constant = |q: f64| {
+        let _ = q;
+        0.25_f64
+    };
+    for &lam in &lambdas {
+        for &mass_squared_uv in &[1.25_f64, 2.0 * lam] {
+            let initial = InInLpaState {
+                mass_squared: mass_squared_uv,
+                lam,
+            };
+            let old = integrate_inin_lpa_flow(initial, 0.25, kappa_uv, kappa_ir, steps);
+            let new =
+                integrate_inin_lpa_flow_profile(initial, kappa_uv, kappa_ir, steps, &constant);
+            assert!(
+                (old.mass_squared - new.mass_squared).abs() < 1e-12,
+                "constant profile mass flow drifted at lam={lam}: {} vs {}",
+                old.mass_squared,
+                new.mass_squared
+            );
+            assert!(
+                (old.lam - new.lam).abs() < 1e-12,
+                "constant profile coupling flow drifted at lam={lam}: {} vs {}",
+                old.lam,
+                new.lam
+            );
+        }
+    }
+
+    // 2. Mode-dependent Gaussian occupation: the O(lambda) flow shift equals
+    //    the independent continuum momentum integral.
+    let amplitude = 0.5_f64;
+    let width = 0.8_f64;
+    let gaussian = |q: f64| amplitude * (-(q * q) / (2.0 * width * width)).exp();
+    let mass_squared = 1.25_f64;
+    for &lam in &[0.001_f64, 0.01, 0.1] {
+        let flow_shift = one_loop_mass_shift_litim_profile(
+            lam,
+            mass_squared,
+            kappa_uv,
+            kappa_ir,
+            steps,
+            &gaussian,
+        );
+        let direct =
+            in4_litim_tadpole_difference(lam, mass_squared, kappa_ir, kappa_uv, &gaussian);
+        let rel = (flow_shift - direct).abs() / direct.abs();
+        assert!(
+            rel < 1e-8,
+            "mode-dependent O(lambda) mass shift mismatch at lam={lam}: flow={flow_shift:.12} direct={direct:.12} rel={rel:.3e}"
+        );
+    }
+    for &lam in &[0.001_f64, 0.01] {
+        let flow_shift = one_loop_mass_shift_litim(lam, mass_squared, kappa_uv, kappa_ir, 0.25, steps);
+        let direct =
+            in4_litim_tadpole_difference(lam, mass_squared, kappa_ir, kappa_uv, &constant);
+        let rel = (flow_shift - direct).abs() / direct.abs();
+        assert!(
+            rel < 1e-8,
+            "constant O(lambda) mass shift mismatch at lam={lam}: flow={flow_shift:.12} direct={direct:.12} rel={rel:.3e}"
+        );
+    }
+
+    // 3. The mode-dependent flow is deterministic and differs from vacuum n=0.
+    let initial = InInLpaState {
+        mass_squared,
+        lam: 0.1,
+    };
+    let first = integrate_inin_lpa_flow_profile(initial, kappa_uv, kappa_ir, steps, &gaussian);
+    let second = integrate_inin_lpa_flow_profile(initial, kappa_uv, kappa_ir, steps, &gaussian);
+    assert_eq!(first.mass_squared.to_bits(), second.mass_squared.to_bits());
+    assert_eq!(first.lam.to_bits(), second.lam.to_bits());
+    let vacuum =
+        integrate_inin_lpa_flow_profile(initial, kappa_uv, kappa_ir, steps, &|_q: f64| 0.0);
+    assert!(
+        (first.mass_squared - vacuum.mass_squared).abs() > 1e-8,
+        "mode-dependent occupation must change the flow: {} vs {}",
+        first.mass_squared,
+        vacuum.mass_squared
+    );
+
+    // 4. Mode-dependent G^K(q) and the exact 2x2 block inverse G^K = -G^R C G^A.
+    let kappa = 1.1_f64;
+    let running_mass = first.mass_squared;
+    let momenta = [0.05_f64, 0.4, 1.5];
+    let mut gk = Vec::new();
+    for &q in &momenta {
+        let value = keldysh_propagator_litim(&gaussian, q, kappa, running_mass);
+        let vertex = keldysh_self_energy_litim(&gaussian, q, kappa, running_mass);
+        let omega = litim_frequency(q, kappa, running_mass);
+        let retarded = C::new(1.0 / (2.0 * omega), 0.0);
+        let block = -(retarded * vertex * retarded);
+        assert!(
+            (block - value).norm() < 1e-13,
+            "block inverse mismatch at q={q}: {block:?} vs {value:?}"
+        );
+        assert!(value.re == 0.0 && value.im < 0.0, "bad G^K: {value:?}");
+        gk.push(value);
+    }
+    assert!(
+        (gk[0] - gk[1]).norm() > 1e-3,
+        "G^K must depend on the momentum mode: {gk:?}"
+    );
+    assert!(
+        (gk[1] - gk[2]).norm() > 1e-4,
+        "G^K must depend on the momentum mode: {gk:?}"
+    );
+    let low_scale = keldysh_propagator_litim(&gaussian, 0.4, 0.5, running_mass);
+    let high_scale = keldysh_propagator_litim(&gaussian, 0.4, 2.0, running_mass);
+    assert!(
+        (low_scale - high_scale).norm() > 1e-3,
+        "G^K must flow with kappa: {low_scale:?} vs {high_scale:?}"
+    );
+
+    // 5. Medium part of the tadpole is UV finite for the Gaussian profile and
+    //    diverges for a constant occupation.
+    let gauss_low = medium_tadpole_integral(&gaussian, mass_squared, 8.0);
+    let gauss_high = medium_tadpole_integral(&gaussian, mass_squared, 32.0);
+    assert!(
+        gauss_low > 0.0 && (gauss_low - gauss_high).abs() < 1e-6,
+        "Gaussian medium tadpole did not converge: {gauss_low:.12} vs {gauss_high:.12}"
+    );
+    let constant_low = medium_tadpole_integral(&constant, mass_squared, 8.0);
+    let constant_high = medium_tadpole_integral(&constant, mass_squared, 32.0);
+    assert!(
+        (constant_high - constant_low).abs() > 1.0,
+        "constant medium tadpole should diverge with cutoff: {constant_low:.6} vs {constant_high:.6}"
+    );
+    println!(
+        "IN4 mode-dependent G^K: m2_ir={:.12} lambda_ir={:.12} gk(0.05)={:?} gk(0.4)={:?} gk(1.5)={:?}",
+        first.mass_squared, first.lam, gk[0], gk[1], gk[2]
+    );
+}
+
+// TEMPORARY exploration for IN3 fixed-field EOM.
+fn in3_seg_branch_state(
+    model: &ScalarMomCont,
+    kappa: f64,
+    window: &BTreeSet<JointOuterBasis>,
+    initial: &NestedVector,
+    sources: &[f64],
+    seg_len: f64,
+) -> NestedVector {
+    let base = model.hamiltonian_with_cs_regulator(kappa);
+    let field = InnerExpr::coordinate(0).scaled(C::new(model.width_phi, 0.0));
+    let mut state = initial.clone();
+    for &j in sources {
+        let h = InnerExpr::Sum(vec![
+            base.clone(),
+            field.clone().scaled(C::new(-j, 0.0)),
+        ]);
+        state = in2_evolve_interval(&h, &state, seg_len, window);
+    }
+    state
+}
+
+fn in3_seg_w(
+    model: &ScalarMomCont,
+    kappa: f64,
+    window: &BTreeSet<JointOuterBasis>,
+    initial: &NestedVector,
+    jc: &[f64],
+    jq: &[f64],
+    seg_len: f64,
+) -> C {
+    let plus: Vec<f64> = jc.iter().zip(jq.iter()).map(|(&c, &q)| c + 0.5 * q).collect();
+    let minus: Vec<f64> = jc.iter().zip(jq.iter()).map(|(&c, &q)| c - 0.5 * q).collect();
+    let up = in3_seg_branch_state(model, kappa, window, initial, &plus, seg_len);
+    let um = in3_seg_branch_state(model, kappa, window, initial, &minus, seg_len);
+    let z = joint_inner_product(&um, &up);
+    -C::i() * z.ln()
+}
+
+#[test]
+fn in3_explore() {
+    let degree = 4_u32;
+    let model = ScalarMomCont::unit();
+    let window = contour_window(degree);
+    let initial = model.one_particle(&[([0, 0, 0, 0], 1.0), ([1, 0, 0, 0], 1.0)]);
+    let kappa = 1.0_f64;
+    let m = 2_usize;
+    let t_total = 0.05_f64;
+    let seg = t_total / m as f64;
+    let jc0 = vec![0.10_f64; m];
+    let jq0 = vec![0.0_f64; m];
+    let h = 1e-3_f64;
+    let w0 = in3_seg_w(&model, kappa, &window, &initial, &jc0, &jq0, seg);
+    println!("EXPLORE M={m} deg={degree} w0={w0:?}");
+    // First derivatives wrt jq.
+    let mut d_wq = vec![C::new(0.0, 0.0); m];
+    let mut d_wc = vec![C::new(0.0, 0.0); m];
+    for i in 0..m {
+        let mut jc = jc0.clone();
+        let mut jq = jq0.clone();
+        jq[i] += h;
+        let wp = in3_seg_w(&model, kappa, &window, &initial, &jc, &jq, seg);
+        jq[i] -= 2.0 * h;
+        let wm = in3_seg_w(&model, kappa, &window, &initial, &jc, &jq, seg);
+        d_wq[i] = (wp - wm) / C::new(2.0 * h, 0.0);
+        let mut jc = jc0.clone();
+        let mut jq = jq0.clone();
+        jc[i] += h;
+        let wp = in3_seg_w(&model, kappa, &window, &initial, &jc, &jq, seg);
+        jc[i] -= 2.0 * h;
+        let wm = in3_seg_w(&model, kappa, &window, &initial, &jc, &jq, seg);
+        d_wc[i] = (wp - wm) / C::new(2.0 * h, 0.0);
+    }
+    println!("EXPLORE dW/djq={d_wq:?}");
+    println!("EXPLORE dW/djc={d_wc:?}");
+    // Hessian in x=(Jc,Jq): blocks A(cc), B(cq), C(qq)
+    let mut a = vec![vec![C::new(0.0,0.0); m]; m];
+    let mut b = vec![vec![C::new(0.0,0.0); m]; m];
+    let mut c = vec![vec![C::new(0.0,0.0); m]; m];
+    for i in 0..m {
+        for j in 0..m {
+            // A_ij = d2W/dJc_i dJc_j
+            let eval = |dc_i: f64, dc_j: f64, dq_i: f64, dq_j: f64| -> C {
+                let mut jc = jc0.clone();
+                let mut jq = jq0.clone();
+                jc[i] += dc_i; jc[j] += dc_j;
+                jq[i] += dq_i; jq[j] += dq_j;
+                in3_seg_w(&model, kappa, &window, &initial, &jc, &jq, seg)
+            };
+            let wpp = eval(h, h, 0.0, 0.0);
+            let wpm = eval(h, -h, 0.0, 0.0);
+            let wmp = eval(-h, h, 0.0, 0.0);
+            let wmm = eval(-h, -h, 0.0, 0.0);
+            a[i][j] = (wpp - wpm - wmp + wmm) / C::new(4.0 * h * h, 0.0);
+            let wpp = eval(h, 0.0, 0.0, h);
+            let wpm = eval(h, 0.0, 0.0, -h);
+            let wmp = eval(-h, 0.0, 0.0, h);
+            let wmm = eval(-h, 0.0, 0.0, -h);
+            b[i][j] = (wpp - wpm - wmp + wmm) / C::new(4.0 * h * h, 0.0);
+            let wpp = eval(0.0, 0.0, h, h);
+            let wpm = eval(0.0, 0.0, h, -h);
+            let wmp = eval(0.0, 0.0, -h, h);
+            let wmm = eval(0.0, 0.0, -h, -h);
+            c[i][j] = (wpp - wpm - wmp + wmm) / C::new(4.0 * h * h, 0.0);
+        }
+    }
+    println!("EXPLORE A={a:?}");
+    println!("EXPLORE B={b:?}");
+    println!("EXPLORE C={c:?}");
+    // W at kappa +/- hk
+    let hk = 1e-3_f64;
+    let wp = in3_seg_w(&model, kappa + hk, &window, &initial, &jc0, &jq0, seg);
+    let wm = in3_seg_w(&model, kappa - hk, &window, &initial, &jc0, &jq0, seg);
+    let dwk = (wp - wm) / C::new(2.0 * hk, 0.0);
+    println!("EXPLORE dW/dk={dwk:?}");
 }

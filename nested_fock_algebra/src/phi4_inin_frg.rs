@@ -256,6 +256,415 @@ pub fn beta_lambda(lam: f64) -> f64 {
     9.0 * lam * lam / (8.0 * std::f64::consts::PI.powi(2))
 }
 
+/// Center-of-mass LPA state at RG scale `kappa`: running mass squared and
+/// running quartic coupling `lambda` (in the `ScalarMomCont` normalization).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InInLpaState {
+    pub mass_squared: f64,
+    pub lam: f64,
+}
+
+/// One-loop Litim mass beta with constant initial-state occupation `n_in`:
+/// `kappa d_kappa m^2 = -(1 + 2 n_in) lambda_std kappa^5 /
+/// (24 pi^2 (kappa^2 + m^2)^(3/2))`.
+pub fn mass_beta_litim(
+    lam: f64,
+    kappa: f64,
+    mass_squared: f64,
+    n_in: f64,
+) -> f64 {
+    let denominator = kappa * kappa + mass_squared;
+    assert!(
+        denominator > 0.0,
+        "Litim mass beta requires kappa^2 + m^2 > 0"
+    );
+    -(1.0 + 2.0 * n_in) * standard_coupling(lam) * kappa.powi(5)
+        / (24.0 * std::f64::consts::PI.powi(2) * denominator.powf(1.5))
+}
+
+/// One-loop Litim coupling beta with constant initial-state occupation `n_in`:
+/// `kappa d_kappa lambda = (1 + 2 n_in) beta_litim / 6`.
+pub fn coupling_beta_litim(
+    lam: f64,
+    kappa: f64,
+    mass_squared: f64,
+    n_in: f64,
+) -> f64 {
+    assert!(
+        mass_squared >= 0.0,
+        "Litim coupling beta requires m^2 >= 0"
+    );
+    (1.0 + 2.0 * n_in) * beta_litim(lam, kappa, mass_squared.sqrt()) / 6.0
+}
+
+fn lpa_rhs(state: InInLpaState, kappa: f64, n_in: f64) -> (f64, f64) {
+    (
+        mass_beta_litim(state.lam, kappa, state.mass_squared, n_in),
+        coupling_beta_litim(state.lam, kappa, state.mass_squared, n_in),
+    )
+}
+
+/// Integrate the real-time center-of-mass LPA flow from `kappa_uv` down to
+/// `kappa_ir` with classical RK4 in `t = ln kappa`.
+///
+/// The flow is deterministic. The occupation `n_in` is held fixed; this is the
+/// constant-occupation truncation of the non-equilibrium Keldysh propagator.
+pub fn integrate_inin_lpa_flow(
+    initial: InInLpaState,
+    n_in: f64,
+    kappa_uv: f64,
+    kappa_ir: f64,
+    steps: usize,
+) -> InInLpaState {
+    assert!(kappa_uv >= kappa_ir && kappa_ir > 0.0, "invalid RG interval");
+    assert!(initial.mass_squared > 0.0, "initial m^2 must be positive");
+    if steps == 0 || kappa_uv == kappa_ir {
+        return initial;
+    }
+    let dt = (kappa_ir.ln() - kappa_uv.ln()) / steps as f64;
+    let mut state = initial;
+    let mut kappa = kappa_uv;
+    for _ in 0..steps {
+        let k1 = lpa_rhs(state, kappa, n_in);
+        let kappa2 = kappa * (0.5 * dt).exp();
+        let s2 = InInLpaState {
+            mass_squared: state.mass_squared + 0.5 * dt * k1.0,
+            lam: state.lam + 0.5 * dt * k1.1,
+        };
+        let k2 = lpa_rhs(s2, kappa2, n_in);
+        let s3 = InInLpaState {
+            mass_squared: state.mass_squared + 0.5 * dt * k2.0,
+            lam: state.lam + 0.5 * dt * k2.1,
+        };
+        let k3 = lpa_rhs(s3, kappa2, n_in);
+        let kappa4 = kappa * dt.exp();
+        let s4 = InInLpaState {
+            mass_squared: state.mass_squared + dt * k3.0,
+            lam: state.lam + dt * k3.1,
+        };
+        let k4 = lpa_rhs(s4, kappa4, n_in);
+        state.mass_squared += dt / 6.0 * (k1.0 + 2.0 * k2.0 + 2.0 * k3.0 + k4.0);
+        state.lam += dt / 6.0 * (k1.1 + 2.0 * k2.1 + 2.0 * k3.1 + k4.1);
+        kappa = kappa4;
+    }
+    state
+}
+
+fn composite_simpson_in_ln_kappa<F>(
+    f: F,
+    kappa_ir: f64,
+    kappa_uv: f64,
+    steps: usize,
+) -> f64
+where
+    F: Fn(f64) -> f64,
+{
+    assert!(kappa_uv >= kappa_ir && kappa_ir > 0.0 && steps > 0);
+    let a = kappa_ir.ln();
+    let b = kappa_uv.ln();
+    let n = if steps % 2 == 1 { steps + 1 } else { steps };
+    let h = (b - a) / n as f64;
+    let mut sum = f(a.exp()) + f(b.exp());
+    for i in 1..n {
+        let t = a + i as f64 * h;
+        let weight = if i % 2 == 0 { 2.0 } else { 4.0 };
+        sum += weight * f(t.exp());
+    }
+    sum * h / 3.0
+}
+
+/// O(lambda) Litim mass shift from `kappa_uv` to `kappa_ir` at fixed mass.
+/// This is the perturbative benchmark for the small-`lambda` flow.
+pub fn one_loop_mass_shift_litim(
+    lam: f64,
+    mass_squared: f64,
+    kappa_uv: f64,
+    kappa_ir: f64,
+    n_in: f64,
+    steps: usize,
+) -> f64 {
+    let integrate = composite_simpson_in_ln_kappa(
+        |kappa| mass_beta_litim(lam, kappa, mass_squared, n_in),
+        kappa_ir,
+        kappa_uv,
+        steps,
+    );
+    -integrate
+}
+
+/// O(lambda^2) Litim coupling shift from `kappa_uv` to `kappa_ir` at fixed
+/// mass and fixed coupling.
+pub fn one_loop_coupling_shift_litim(
+    lam: f64,
+    mass_squared: f64,
+    kappa_uv: f64,
+    kappa_ir: f64,
+    n_in: f64,
+    steps: usize,
+) -> f64 {
+    let integrate = composite_simpson_in_ln_kappa(
+        |kappa| coupling_beta_litim(lam, kappa, mass_squared, n_in),
+        kappa_ir,
+        kappa_uv,
+        steps,
+    );
+    -integrate
+}
+
+/// Deterministic `n`-point Gauss-Legendre nodes and weights on `[-1, 1]`.
+///
+/// The nodes are the continuous momentum quadrature points used for the
+/// mode-dependent Keldysh integrals; this is numerical integration of a
+/// continuum integral, not a momentum discretization.
+pub fn gauss_legendre(n: usize) -> (Vec<f64>, Vec<f64>) {
+    assert!(n > 0, "quadrature order must be positive");
+    let mut nodes = vec![0.0_f64; n];
+    let mut weights = vec![0.0_f64; n];
+    let half = (n + 1) / 2;
+    for i in 0..half {
+        let mut z = (std::f64::consts::PI * (i as f64 + 0.75) / (n as f64 + 0.5)).cos();
+        let mut pp = 0.0_f64;
+        for _ in 0..100 {
+            let mut p1 = 1.0_f64;
+            let mut p2 = 0.0_f64;
+            for j in 1..=n {
+                let p3 = p2;
+                p2 = p1;
+                p1 = ((2 * j - 1) as f64 * z * p2 - (j - 1) as f64 * p3) / j as f64;
+            }
+            pp = n as f64 * (z * p1 - p2) / (z * z - 1.0);
+            let z_old = z;
+            z = z_old - p1 / pp;
+            if (z - z_old).abs() < 1e-15 {
+                break;
+            }
+        }
+        nodes[i] = -z;
+        nodes[n - 1 - i] = z;
+        weights[i] = 2.0 / ((1.0 - z * z) * pp * pp);
+        weights[n - 1 - i] = weights[i];
+    }
+    (nodes, weights)
+}
+
+/// Continuous momentum shell average of the non-equilibrium Keldysh factor
+/// `1 + 2 n(q)` over the 3D Litim ball `|q| < kappa`:
+///
+/// ```text
+/// <1 + 2 n>_kappa = (3 / kappa^3) int_0^kappa q^2 (1 + 2 n(q)) dq.
+/// ```
+///
+/// With `n(q) = const` this is exactly `1 + 2 n`.
+pub fn litim_shell_average<F: Fn(f64) -> f64>(kappa: f64, occupation: &F) -> f64 {
+    assert!(kappa > 0.0, "Litim shell requires positive kappa");
+    let (nodes, weights) = gauss_legendre(32);
+    let sum: f64 = nodes
+        .iter()
+        .zip(weights.iter())
+        .map(|(&x, &w)| {
+            let q = 0.5 * kappa * (x + 1.0);
+            w * q * q * (1.0 + 2.0 * occupation(q))
+        })
+        .sum();
+    let integral = 0.5 * kappa * sum;
+    3.0 * integral / kappa.powi(3)
+}
+
+/// Mode-dependent Litim mass beta with the Keldysh occupation profile
+/// `n(|q|)` inside the momentum integral:
+///
+/// ```text
+/// kappa d_kappa m^2 = -
+///   <1 + 2 n>_kappa lambda_std kappa^5 / (24 pi^2 (kappa^2 + m^2)^(3/2)).
+/// ```
+///
+/// With a constant profile this reduces exactly to [`mass_beta_litim`].
+pub fn mass_beta_litim_profile<F: Fn(f64) -> f64>(
+    lam: f64,
+    kappa: f64,
+    mass_squared: f64,
+    occupation: &F,
+) -> f64 {
+    let denominator = kappa * kappa + mass_squared;
+    assert!(
+        denominator > 0.0,
+        "Litim mass beta requires kappa^2 + m^2 > 0"
+    );
+    let average = litim_shell_average(kappa, occupation);
+    -average * standard_coupling(lam) * kappa.powi(5)
+        / (24.0 * std::f64::consts::PI.powi(2) * denominator.powf(1.5))
+}
+
+/// Mode-dependent Litim coupling beta with the Keldysh occupation profile
+/// `n(|q|)` inside the momentum integral:
+///
+/// ```text
+/// kappa d_kappa lambda = <1 + 2 n>_kappa beta_litim / 6.
+/// ```
+///
+/// With a constant profile this reduces exactly to [`coupling_beta_litim`].
+pub fn coupling_beta_litim_profile<F: Fn(f64) -> f64>(
+    lam: f64,
+    kappa: f64,
+    mass_squared: f64,
+    occupation: &F,
+) -> f64 {
+    assert!(
+        mass_squared >= 0.0,
+        "Litim coupling beta requires m^2 >= 0"
+    );
+    let average = litim_shell_average(kappa, occupation);
+    average * beta_litim(lam, kappa, mass_squared.sqrt()) / 6.0
+}
+
+/// Frequency `omega_kappa(q) = sqrt(q^2 + m^2 + R_kappa(q))` of the 3D
+/// Litim-regulated mode with momentum magnitude `q`.
+pub fn litim_frequency(q: f64, kappa: f64, mass_squared: f64) -> f64 {
+    assert!(kappa > 0.0, "Litim regulator requires positive kappa");
+    let regulator = if q < kappa {
+        kappa * kappa - q * q
+    } else {
+        0.0
+    };
+    (q * q + mass_squared + regulator).sqrt()
+}
+
+/// Non-equilibrium Keldysh propagator of one continuous momentum mode:
+///
+/// ```text
+/// G_kappa^K(q) = -i (1 + 2 n(q)) / (2 omega_kappa(q)).
+/// ```
+///
+/// Its modulus and phase depend on `q` through both `n(q)` and
+/// `omega_kappa(q)`, and it flows with `kappa` through the regulator.
+pub fn keldysh_propagator_litim<F: Fn(f64) -> f64>(
+    occupation: &F,
+    q: f64,
+    kappa: f64,
+    mass_squared: f64,
+) -> Complex64 {
+    let omega = litim_frequency(q, kappa, mass_squared);
+    Complex64::new(0.0, -(1.0 + 2.0 * occupation(q)) / (2.0 * omega))
+}
+
+/// Keldysh 2-point vertex `C_kappa(q) = Gamma_kappa^K(q) + R_kappa^K(q)`
+/// determined by the exact IF1 block inverse
+/// `G^K = -G^R C G^A` with `G^R = G^A = 1 / (2 omega_kappa(q))`.
+pub fn keldysh_self_energy_litim<F: Fn(f64) -> f64>(
+    occupation: &F,
+    q: f64,
+    kappa: f64,
+    mass_squared: f64,
+) -> Complex64 {
+    let omega = litim_frequency(q, kappa, mass_squared);
+    Complex64::new(0.0, 2.0 * omega * (1.0 + 2.0 * occupation(q)))
+}
+
+fn profile_lpa_rhs<F: Fn(f64) -> f64>(
+    state: InInLpaState,
+    kappa: f64,
+    occupation: &F,
+) -> (f64, f64) {
+    (
+        mass_beta_litim_profile(state.lam, kappa, state.mass_squared, occupation),
+        coupling_beta_litim_profile(state.lam, kappa, state.mass_squared, occupation),
+    )
+}
+
+/// Integrate the real-time center-of-mass LPA flow with a mode-dependent
+/// non-equilibrium occupation profile `n(|q|)`.
+///
+/// The flow carries the full mode-dependent Keldysh factor `1 + 2 n(q)`
+/// inside the momentum loop integrals (through [`litim_shell_average`]);
+/// the Keldysh propagator `G_kappa^K(q)` and the 2-point Keldysh vertex
+/// [`keldysh_self_energy_litim`] are evaluated mode by mode from the running
+/// mass.  A constant profile reproduces [`integrate_inin_lpa_flow`].
+pub fn integrate_inin_lpa_flow_profile<F: Fn(f64) -> f64>(
+    initial: InInLpaState,
+    kappa_uv: f64,
+    kappa_ir: f64,
+    steps: usize,
+    occupation: &F,
+) -> InInLpaState {
+    assert!(kappa_uv >= kappa_ir && kappa_ir > 0.0, "invalid RG interval");
+    assert!(initial.mass_squared > 0.0, "initial m^2 must be positive");
+    if steps == 0 || kappa_uv == kappa_ir {
+        return initial;
+    }
+    let dt = (kappa_ir.ln() - kappa_uv.ln()) / steps as f64;
+    let mut state = initial;
+    let mut kappa = kappa_uv;
+    for _ in 0..steps {
+        let k1 = profile_lpa_rhs(state, kappa, occupation);
+        let kappa2 = kappa * (0.5 * dt).exp();
+        let s2 = InInLpaState {
+            mass_squared: state.mass_squared + 0.5 * dt * k1.0,
+            lam: state.lam + 0.5 * dt * k1.1,
+        };
+        let k2 = profile_lpa_rhs(s2, kappa2, occupation);
+        let s3 = InInLpaState {
+            mass_squared: state.mass_squared + 0.5 * dt * k2.0,
+            lam: state.lam + 0.5 * dt * k2.1,
+        };
+        let k3 = profile_lpa_rhs(s3, kappa2, occupation);
+        let kappa4 = kappa * dt.exp();
+        let s4 = InInLpaState {
+            mass_squared: state.mass_squared + dt * k3.0,
+            lam: state.lam + dt * k3.1,
+        };
+        let k4 = profile_lpa_rhs(s4, kappa4, occupation);
+        state.mass_squared += dt / 6.0 * (k1.0 + 2.0 * k2.0 + 2.0 * k3.0 + k4.0);
+        state.lam += dt / 6.0 * (k1.1 + 2.0 * k2.1 + 2.0 * k3.1 + k4.1);
+        kappa = kappa4;
+    }
+    state
+}
+
+/// O(lambda) Litim mass shift from `kappa_uv` to `kappa_ir` at fixed mass
+/// with a mode-dependent occupation profile.
+pub fn one_loop_mass_shift_litim_profile<F: Fn(f64) -> f64>(
+    lam: f64,
+    mass_squared: f64,
+    kappa_uv: f64,
+    kappa_ir: f64,
+    steps: usize,
+    occupation: &F,
+) -> f64 {
+    let integrate = composite_simpson_in_ln_kappa(
+        |kappa| mass_beta_litim_profile(lam, kappa, mass_squared, occupation),
+        kappa_ir,
+        kappa_uv,
+        steps,
+    );
+    -integrate
+}
+
+/// Medium part of the equal-time tadpole integral up to momentum cutoff
+/// `cutoff`: `(1 / (2 pi^2)) int_0^cutoff q^2 n(q) / omega(q) dq`.
+///
+/// For a normalizable profile `n(q)` (such as a Gaussian) this converges as
+/// `cutoff -> infinity`; a constant profile diverges quadratically.
+pub fn medium_tadpole_integral<F: Fn(f64) -> f64>(
+    occupation: &F,
+    mass_squared: f64,
+    cutoff: f64,
+) -> f64 {
+    assert!(
+        cutoff > 0.0 && mass_squared > 0.0,
+        "medium tadpole requires cutoff > 0 and m^2 > 0"
+    );
+    let (nodes, weights) = gauss_legendre(64);
+    let sum: f64 = nodes
+        .iter()
+        .zip(weights.iter())
+        .map(|(&x, &w)| {
+            let q = 0.5 * cutoff * (x + 1.0);
+            w * q * q * occupation(q) / (q * q + mass_squared).sqrt()
+        })
+        .sum();
+    0.5 * cutoff * sum / (2.0 * std::f64::consts::PI.powi(2))
+}
+
 /// Renormalized one-loop four-point function after subtracting the reference
 /// bubble from each of the `s, t, u` channels.  The cutoff constant cancels
 /// identically because it is added to every bubble.
