@@ -2239,8 +2239,14 @@ fn in3_dense_seg_explore() {
     let n2 = 2 * m;
     let jc0 = vec![0.05_f64; m];
     let jq0 = vec![0.0_f64; m];
-    let x0: Vec<f64> = jc0.iter().cloned().chain(jq0.iter().cloned()).collect();
+    let x0: Vec<f64> = jc0
+        .iter()
+        .map(|&j| j * seg)
+        .chain(jq0.iter().map(|&j| j * seg))
+        .collect();
     let eval = |kk: f64, x: &[f64]| -> C {
+        let jc: Vec<f64> = x[0..m].iter().map(|&a| a / seg).collect();
+        let jq: Vec<f64> = x[m..n2].iter().map(|&a| a / seg).collect();
         in3_dense_seg_w(
             &model,
             kk,
@@ -2248,8 +2254,8 @@ fn in3_dense_seg_explore() {
             &index,
             &initial,
             &window,
-            &x[0..m],
-            &x[m..n2],
+            &jc,
+            &jq,
             seg,
         )
     };
@@ -2387,8 +2393,8 @@ fn in3_dense_seg_explore() {
     // naive local Q derivative in Phi variables: -2 kappa / w diag cross
     let mut dr = DMatrix::<C>::zeros(n2, n2);
     for i in 0..m {
-        dr[(i, m + i)] = C::new(-2.0 * kappa / seg, 0.0);
-        dr[(m + i, i)] = C::new(-2.0 * kappa / seg, 0.0);
+        dr[(i, m + i)] = C::new(-2.0 * kappa * seg, 0.0);
+        dr[(m + i, i)] = C::new(-2.0 * kappa * seg, 0.0);
     }
     // zero-point trace with naive dR
     let tr0 = (&dr * &g).diagonal().iter().map(|z| *z).sum::<C>();
