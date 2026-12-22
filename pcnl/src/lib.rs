@@ -68,6 +68,7 @@ pub mod approx_pricing;
 pub mod bayes;
 pub mod budget;
 pub mod certificate;
+pub mod codebook_task;
 pub mod constrained;
 pub mod continual;
 pub mod device;
