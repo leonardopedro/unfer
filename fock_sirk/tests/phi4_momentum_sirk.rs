@@ -57,6 +57,7 @@ use fock_sirk::joint_sirk::{
 use fock_sirk::sm_defect::{
     AmplitudeBound, AmplitudeIntervalTerms, DefectTerms, amplitude_interval_terms, amplitude_terms,
     defect_terms, phi4_dyadic_certificate_json, reduced_growth,
+    transition_amplitude_interval_terms,
 };
 use fock_sirk::{Certificate, GapCertificate, emit_gap_certificate_ndjson};
 use nalgebra::{DMatrix, DVector};
@@ -3369,5 +3370,92 @@ fn perturbation_commutator_dyson_and_sirk_cross_check() {
         "NOTE λ=1 SIRK: return sirk={sirk_return:.9} ref={reference:.9} \
          sirk_gap={sirk_gap:.3e} pt2_gap={pt2_gap:.3e} live_hi={:.3e}",
         live.amplitude_bound.hi
+    );
+
+    // ---- X3a: two-seed transition certificates on the four off-diagonal
+    // channels (`0->4`, `1->5`, `|0,0>->sym|0,4>`, `|0,0>->|4,4>`). ----
+    let transition_certificate = |
+        h: &InnerExpr,
+        initial: &NestedVector,
+        final_ket: &NestedVector,
+        window: &BTreeSet<JointOuterBasis>,
+    | -> (f64, f64) {
+        let shifts = physical_shifts(t, 600.0, 50.0, 6);
+        let res_i = solve(h, initial, &shifts, window.clone(), shift_invert());
+        let res_f = solve(h, final_ket, &shifts, window.clone(), shift_invert());
+        let terms = transition_amplitude_interval_terms(
+            &res_i.orthonormal_basis,
+            &res_i.orthonormal_images,
+            &res_i.function_generator,
+            initial,
+            &res_f.orthonormal_basis,
+            &res_f.orthonormal_images,
+            &res_f.function_generator,
+            final_ket,
+            t,
+            &res_i.shift_solve_error_bounds,
+            res_i.neumann_shift_margin,
+            &res_f.shift_solve_error_bounds,
+            res_f.neumann_shift_margin,
+        );
+        let sirk_state = res_i
+            .reconstruct(&res_i.time_evolve(t).expect("finite time"))
+            .expect("reconstruction");
+        let approx = joint_inner_product(final_ket, &sirk_state);
+        let op = WindowOperator::build(h, window);
+        let i = op.seed_index(initial);
+        let f = op.seed_index(final_ket);
+        let exact = (op.matrix.clone() * C::new(0.0, -t)).exp()[(f, i)];
+        let gap = (exact - approx).norm();
+        assert!(
+            gap <= terms.amplitude_bound.hi + 1e-14,
+            "transition enclosure {} must dominate the channel gap {gap:e}",
+            terms.amplitude_bound.hi
+        );
+        assert!(
+            terms.amplitude_bound.hi.is_finite() && terms.amplitude_bound.hi >= 0.0,
+            "transition enclosure must be finite nonnegative"
+        );
+        (terms.amplitude_bound.hi, gap)
+    };
+    let even_ket = |occ: [u32; 4]| seed(&model, &[(occ, 1.0)]);
+    let even_channel = transition_certificate(
+        &h_full,
+        &even_ket([0, 0, 0, 0]),
+        &even_ket([4, 0, 0, 0]),
+        &window,
+    );
+    let odd_window = ScalarMomCont::window_labels_of_parity(9, 1);
+    let odd_channel = transition_certificate(
+        &h_full,
+        &even_ket([1, 0, 0, 0]),
+        &even_ket([5, 0, 0, 0]),
+        &odd_window,
+    );
+    let pair_initial = unit_state(&label_vac2);
+    let pair_04_channel = transition_certificate(
+        &h_full,
+        &pair_initial,
+        &unit_state(&label_04),
+        &pair_window,
+    );
+    let pair_44_channel = transition_certificate(
+        &h_full,
+        &pair_initial,
+        &unit_state(&label_44),
+        &pair_window,
+    );
+    eprintln!(
+        "NOTE X3a transition certificates: 0->4 hi={:.3e} gap={:.3e}; \
+         1->5 hi={:.3e} gap={:.3e}; |0,0>->sym|0,4> hi={:.3e} gap={:.3e}; \
+         |0,0>->|4,4> hi={:.3e} gap={:.3e}",
+        even_channel.0,
+        even_channel.1,
+        odd_channel.0,
+        odd_channel.1,
+        pair_04_channel.0,
+        pair_04_channel.1,
+        pair_44_channel.0,
+        pair_44_channel.1
     );
 }

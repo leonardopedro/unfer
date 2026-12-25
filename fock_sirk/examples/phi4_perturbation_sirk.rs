@@ -11,7 +11,9 @@ use fock_sirk::joint_sirk::{
     JointKrylovMethod, JointSirkResult, hashimoto_unitary_shifts, joint_inner_product, joint_norm,
     solve_joint_sirk,
 };
-use fock_sirk::sm_defect::amplitude_interval_terms;
+use fock_sirk::sm_defect::{
+    amplitude_interval_terms, transition_amplitude_interval_terms,
+};
 use nalgebra::{DMatrix, SymmetricEigen};
 use nested_fock_algebra::exact_inner::{
     ActionLimits, InnerExpr, JointInnerBasis, JointOuterBasis, NestedVector,
@@ -223,6 +225,48 @@ fn sirk_solve_window(
         res.neumann_shift_margin,
     );
     (res, state, amp_terms.amplitude_bound.hi)
+}
+
+fn transition_sirk_certificate(
+    h: &InnerExpr,
+    initial: &NestedVector,
+    final_ket: &NestedVector,
+    window: &BTreeSet<JointOuterBasis>,
+    t: f64,
+    m: usize,
+) -> f64 {
+    let shifts = hashimoto_unitary_shifts(t, 600.0 * t, 50.0 * t, m).expect("valid shifts");
+    let opts = fock_sirk::joint_sirk::JointSirkOptions {
+        basis_window: Some(window.clone()),
+        method: JointKrylovMethod::ShiftInvert {
+            relative_tolerance: 1e-13,
+            max_iterations: 64,
+        },
+        ..Default::default()
+    };
+    let res_i = solve_joint_sirk(h, initial, &shifts, &opts).expect("initial SIRK solve");
+    let res_f = solve_joint_sirk(h, final_ket, &shifts, &opts).expect("final SIRK solve");
+    let terms = transition_amplitude_interval_terms(
+        &res_i.orthonormal_basis,
+        &res_i.orthonormal_images,
+        &res_i.function_generator,
+        initial,
+        &res_f.orthonormal_basis,
+        &res_f.orthonormal_images,
+        &res_f.function_generator,
+        final_ket,
+        t,
+        &res_i.shift_solve_error_bounds,
+        res_i.neumann_shift_margin,
+        &res_f.shift_solve_error_bounds,
+        res_f.neumann_shift_margin,
+    );
+    assert!(
+        terms.amplitude_bound.hi.is_finite() && terms.amplitude_bound.hi >= 0.0,
+        "transition enclosure must be finite nonnegative: {}",
+        terms.amplitude_bound.hi
+    );
+    terms.amplitude_bound.hi
 }
 
 fn run_commutator_section() {
@@ -523,6 +567,21 @@ fn run_inner_perturbation_vs_sirk() {
                 let dp1 = (a_ex.norm_sqr() - a_pt1.norm_sqr()).abs();
                 let cert_str = if i_f == j0 {
                     format!("{cert_hi:.3e}")
+                } else if lam == 1.0 {
+                    let cert = transition_sirk_certificate(
+                        &h_lam,
+                        &init_ket,
+                        &f_ket,
+                        &win,
+                        case.t,
+                        6,
+                    );
+                    assert!(
+                        e_sirk <= cert + 1e-14,
+                        "{} lam={lam} {ch_name}: transition SIRK err {e_sirk} > cert {cert}",
+                        case.name
+                    );
+                    format!("{cert:.3e}")
                 } else {
                     "-".to_string()
                 };
@@ -670,6 +729,20 @@ fn run_outer_two_particle_section() {
             }
             let cert_str = if row == j2_00 {
                 format!("{cert_hi:.3e}")
+            } else if lam == 1.0 {
+                let cert = transition_sirk_certificate(
+                    &h_lam,
+                    &pair_00,
+                    f_ket,
+                    &win2,
+                    t,
+                    6,
+                );
+                assert!(
+                    e_sirk <= cert + 1e-14,
+                    "2p {label} lam={lam}: transition SIRK err {e_sirk} > cert {cert}"
+                );
+                format!("{cert:.3e}")
             } else {
                 "-".to_string()
             };

@@ -1465,6 +1465,675 @@ pub fn amplitude_interval_terms(
 }
 
 // ---------------------------------------------------------------------------
+// Two-seed transition-amplitude enclosure (`X3a`)
+// ---------------------------------------------------------------------------
+
+/// Public result of [`transition_amplitude_interval_terms`].  The four upper
+/// bounds mirror the four right-hand-side terms of
+/// `BookProof.Phi4.duhamel_transition_amplitude_bound_near`:
+/// `‖ψi - wi 0‖ * ‖ψf‖`, the coherent overlap integral, the final-path
+/// residual integral, and the final-seed near-real mismatch integral.
+#[derive(Clone, Debug)]
+pub struct TransitionIntervalTerms {
+    pub initial_leakage_term: Interval,
+    pub coherent_integral: Interval,
+    pub final_residual_term: Interval,
+    pub near_seed_mismatch: Interval,
+    pub near_seed_term: Interval,
+    pub amplitude_bound: Interval,
+    pub initial_path_leakage: Interval,
+    pub final_path_leakage: Interval,
+    pub initial_residual_integral: Interval,
+    pub final_residual_integral_only: Interval,
+    pub final_seed_norm: Interval,
+    pub degree: usize,
+    pub initial_generator_norm: f64,
+    pub final_generator_norm: f64,
+    pub initial_neumann_margin: f64,
+    pub final_neumann_margin: f64,
+    pub time: f64,
+}
+
+impl TransitionIntervalTerms {
+    pub fn to_json(&self) -> Value {
+        let interval = |value: Interval| json!({ "lo": value.lo, "hi": value.hi });
+        json!({
+            "initial_leakage_term": interval(self.initial_leakage_term),
+            "coherent_integral": interval(self.coherent_integral),
+            "final_residual_term": interval(self.final_residual_term),
+            "near_seed_mismatch": interval(self.near_seed_mismatch),
+            "near_seed_term": interval(self.near_seed_term),
+            "amplitude_bound": interval(self.amplitude_bound),
+            "initial_path_leakage": interval(self.initial_path_leakage),
+            "final_path_leakage": interval(self.final_path_leakage),
+            "initial_residual_integral": interval(self.initial_residual_integral),
+            "final_residual_integral_only": interval(self.final_residual_integral_only),
+            "final_seed_norm": interval(self.final_seed_norm),
+            "degree": self.degree,
+            "initial_generator_norm": self.initial_generator_norm,
+            "final_generator_norm": self.final_generator_norm,
+            "initial_neumann_margin": self.initial_neumann_margin,
+            "final_neumann_margin": self.final_neumann_margin,
+            "time": self.time,
+            "rounding": "f64-directed-endpoints",
+        })
+    }
+}
+
+/// Private per-seed path enclosure: defect residual polynomials and their
+/// integrated norm, mirroring the polynomial machinery of
+/// [`amplitude_interval_terms`] for one seed.
+struct PathEnclosure {
+    degree: usize,
+    steps: usize,
+    h: f64,
+    initial_leakage: Interval,
+    generator_norm: f64,
+    action_tail: Interval,
+    path_tail: f64,
+    action_coefficients: Vec<Vec<Interval>>,
+    step_action: Vec<Interval>,
+    action_poly: Vec<Vec<Vec<ComplexInterval>>>,
+    path_poly: Vec<Vec<Vec<ComplexInterval>>>,
+    cumulative: Vec<f64>,
+    tail_norm: f64,
+}
+
+fn path_integrate_segment(
+    action_coefficients: &[Vec<Interval>],
+    h: f64,
+    step: usize,
+    lo: f64,
+    hi: f64,
+) -> Interval {
+    if hi <= lo {
+        return Interval::point(0.0);
+    }
+    integrate_polynomial(
+        &action_coefficients[step],
+        Interval {
+            lo: down(lo / h),
+            hi: up(lo / h),
+        },
+        Interval {
+            lo: down(hi / h),
+            hi: up(hi / h),
+        },
+    )
+    .mul(Interval::point(h))
+}
+
+fn path_action_on(
+    action_coefficients: &[Vec<Interval>],
+    step_action: &[Interval],
+    h: f64,
+    steps: usize,
+    from: f64,
+    to: f64,
+) -> f64 {
+    if to <= from {
+        return 0.0;
+    }
+    let mut total = 0.0_f64;
+    let mut cursor = from;
+    let mut guard = 0usize;
+    while cursor < to && guard <= steps + 1 {
+        guard += 1;
+        let step_index = ((cursor / h).floor() as usize).min(steps - 1);
+        let start = step_index as f64 * h;
+        let seg_end = to.min(start + h);
+        let lo = (cursor - start).max(0.0);
+        let hi = (seg_end - start).min(h);
+        let value = if hi <= lo {
+            0.0
+        } else if hi - lo >= h * (1.0 - 1e-12) {
+            step_action[step_index].hi.max(0.0)
+        } else {
+            path_integrate_segment(action_coefficients, h, step_index, lo, hi)
+                .hi
+                .max(0.0)
+        };
+        total = add_up(total, value);
+        if seg_end <= cursor {
+            break;
+        }
+        cursor = seg_end;
+    }
+    total
+}
+
+impl PathEnclosure {
+    fn build(
+        basis: &[NestedVector],
+        full_images: &[NestedVector],
+        generator: &DMatrix<C>,
+        state: &NestedVector,
+        time: f64,
+        solve_residuals: &[f64],
+        neumann_shift_margin: f64,
+    ) -> Self {
+        let rank = basis.len();
+        assert_eq!(full_images.len(), rank);
+        assert_eq!(generator.nrows(), rank);
+        assert_eq!(generator.ncols(), rank);
+        assert!(
+            neumann_shift_margin.is_finite() && neumann_shift_margin < 1.0,
+            "Neumann shift-residual inflation needs ||B^-1|| ||dB|| < 1, got {neumann_shift_margin:e}"
+        );
+        let mut coefficients: Vec<ComplexInterval> = Vec::with_capacity(rank);
+        let mut coefficient_square = 0.0_f64;
+        for vector in basis {
+            let mut acc = ComplexInterval::point(C::new(0.0, 0.0));
+            for (label, amplitude) in vector {
+                let Some(value) = state.get(label) else {
+                    continue;
+                };
+                let conj = ComplexInterval {
+                    re: Interval::point(amplitude.re),
+                    im: Interval::point(-amplitude.im),
+                };
+                acc = acc.add(conj.mul(ComplexInterval::point(*value)));
+            }
+            coefficient_square = add_up(coefficient_square, acc.norm_square_upper());
+            coefficients.push(acc);
+        }
+        let seed_norm = Interval::point(up(coefficient_square.sqrt()));
+        let mut residual: BTreeMap<JointOuterBasis, ComplexInterval> = state
+            .iter()
+            .map(|(label, amplitude)| (label.clone(), ComplexInterval::point(*amplitude)))
+            .collect();
+        for (vector, coefficient) in basis.iter().zip(coefficients.iter()) {
+            for (label, amplitude) in vector {
+                let entry = residual
+                    .entry(label.clone())
+                    .or_insert_with(|| ComplexInterval::point(C::new(0.0, 0.0)));
+                *entry = entry.sub(coefficient.mul(ComplexInterval::point(*amplitude)));
+            }
+        }
+        let mut leakage_square = 0.0_f64;
+        for amplitude in residual.values() {
+            leakage_square = add_up(leakage_square, amplitude.norm_square_upper());
+        }
+        let initial_leakage = Interval::point(up(leakage_square.sqrt()));
+
+        let basis_norm = nested_frobenius_upper(basis);
+        let defect_columns: Vec<NestedVector> = (0..rank)
+            .map(|column| {
+                let mut point = vec![C::new(0.0, 0.0); rank];
+                point[column] = C::new(1.0, 0.0);
+                defect_action(basis, full_images, generator, &point)
+            })
+            .collect();
+        let defect_norm = nested_frobenius_upper(&defect_columns);
+        let mut generator_square = 0.0_f64;
+        for row in 0..rank {
+            for column in 0..rank {
+                let value = generator[(row, column)];
+                generator_square = add_up(generator_square, value.norm_sqr());
+            }
+        }
+        let generator_norm = up(generator_square.sqrt());
+        let solve_error = solve_residuals.iter().copied().fold(0.0_f64, f64::max);
+        let generator_inflation = mul_up(generator_norm, mul_up(basis_norm, solve_error));
+        let generator_norm = add_up(generator_norm, generator_inflation);
+        let generator_square = mul_up(generator_norm, generator_norm);
+        let defect_inflation = mul_up(generator_square, mul_up(basis_norm, solve_error));
+        let defect_norm = add_up(defect_norm, defect_inflation);
+
+        let enclosed_generator: Vec<Vec<ComplexInterval>> = (0..rank)
+            .map(|row| {
+                (0..rank)
+                    .map(|column| ComplexInterval::point(generator[(row, column)]))
+                    .collect()
+            })
+            .collect();
+        let spectral_growth = hermitian_growth_upper(&enclosed_generator);
+        let growth_upper = spectral_growth.hi.max(0.0);
+        let flow = (growth_upper * time).exp();
+        let seed = seed_norm.hi;
+        let g_time = generator_norm * time;
+
+        let degree = 24usize;
+        let steps = ((2.0 * g_time).ceil() as usize).max(1);
+        let h = time / steps as f64;
+        let h_m = h * generator_norm;
+        let scale = ComplexInterval::point(C::new(
+            1.0 / generator_norm.max(f64::MIN_POSITIVE),
+            0.0,
+        ));
+        let normalized: Vec<Vec<ComplexInterval>> = enclosed_generator
+            .iter()
+            .map(|row| row.iter().map(|entry| entry.mul(scale)).collect())
+            .collect();
+        let identity: Vec<Vec<ComplexInterval>> = (0..rank)
+            .map(|row| {
+                (0..rank)
+                    .map(|column| {
+                        ComplexInterval::point(C::new(if row == column { 1.0 } else { 0.0 }, 0.0))
+                    })
+                    .collect()
+            })
+            .collect();
+        let mut term = identity.clone();
+        let mut step_matrix = identity.clone();
+        for k in 1..degree {
+            term = interval_matmul(&term, &normalized);
+            let factor = Interval::point(h_m / k as f64);
+            for row in term.iter_mut() {
+                for entry in row.iter_mut() {
+                    *entry = entry.mul(ComplexInterval {
+                        re: factor,
+                        im: Interval::point(0.0),
+                    });
+                }
+            }
+            for (target, source) in step_matrix.iter_mut().zip(term.iter()) {
+                for (value, increment) in target.iter_mut().zip(source.iter()) {
+                    *value = value.add(*increment);
+                }
+            }
+        }
+        let mut step_tail = (h_m).exp();
+        for k in 1..degree {
+            step_tail *= h_m / k as f64;
+        }
+        let step_tail = up(step_tail);
+        for row in step_matrix.iter_mut() {
+            for entry in row.iter_mut() {
+                entry.re = Interval {
+                    lo: down(entry.re.lo - step_tail),
+                    hi: up(entry.re.hi + step_tail),
+                };
+                entry.im = Interval {
+                    lo: down(entry.im.lo - step_tail),
+                    hi: up(entry.im.hi + step_tail),
+                };
+            }
+        }
+        let mut prefix = Vec::with_capacity(steps + 1);
+        prefix.push(identity.clone());
+        for i in 0..steps {
+            prefix.push(interval_matmul(&step_matrix, &prefix[i]));
+        }
+        let mut suffix = vec![identity.clone(); steps + 1];
+        for i in (0..steps).rev() {
+            suffix[i] = interval_matmul(&suffix[i + 1], &step_matrix);
+        }
+
+        let mut label_set: BTreeSet<JointOuterBasis> = BTreeSet::new();
+        for column in &defect_columns {
+            label_set.extend(column.keys().cloned());
+        }
+        for vector in basis {
+            label_set.extend(vector.keys().cloned());
+        }
+        let labels: Vec<JointOuterBasis> = label_set.into_iter().collect();
+        let defect_map = |coeff: &[ComplexInterval]| -> Vec<ComplexInterval> {
+            labels
+                .iter()
+                .map(|label| {
+                    let mut acc = ComplexInterval::point(C::new(0.0, 0.0));
+                    for (weight, column) in coeff.iter().zip(&defect_columns) {
+                        if let Some(amplitude) = column.get(label) {
+                            acc = acc.add(weight.mul(ComplexInterval::point(*amplitude)));
+                        }
+                    }
+                    acc
+                })
+                .collect()
+        };
+        let basis_map = |coeff: &[ComplexInterval]| -> Vec<ComplexInterval> {
+            labels
+                .iter()
+                .map(|label| {
+                    let mut acc = ComplexInterval::point(C::new(0.0, 0.0));
+                    for (weight, vector) in coeff.iter().zip(basis) {
+                        if let Some(amplitude) = vector.get(label) {
+                            acc = acc.add(weight.mul(ComplexInterval::point(*amplitude)));
+                        }
+                    }
+                    acc
+                })
+                .collect()
+        };
+
+        let interval_coefficients: Vec<ComplexInterval> = coefficients.clone();
+        let mut action_poly: Vec<Vec<Vec<ComplexInterval>>> = Vec::with_capacity(steps);
+        let mut path_poly: Vec<Vec<Vec<ComplexInterval>>> = Vec::with_capacity(steps);
+        for i in 0..steps {
+            let mut r_coeff = interval_matvec(&prefix[i], &interval_coefficients);
+            let mut r_terms = Vec::with_capacity(degree);
+            r_terms.push(defect_map(&r_coeff));
+            for k in 1..degree {
+                r_coeff = interval_matvec(&normalized, &r_coeff);
+                let factor = Interval::point(h_m / k as f64);
+                for value in r_coeff.iter_mut() {
+                    *value = value.mul(ComplexInterval {
+                        re: factor,
+                        im: Interval::point(0.0),
+                    });
+                }
+                r_terms.push(defect_map(&r_coeff));
+            }
+            action_poly.push(r_terms);
+
+            let mut u_coeff = interval_matvec(&suffix[i + 1], &interval_coefficients);
+            let mut u_terms = Vec::with_capacity(degree);
+            u_terms.push(basis_map(&u_coeff));
+            for k in 1..degree {
+                u_coeff = interval_matvec(&normalized, &u_coeff);
+                let factor = Interval::point(h_m / k as f64);
+                for value in u_coeff.iter_mut() {
+                    *value = value.mul(ComplexInterval {
+                        re: factor,
+                        im: Interval::point(0.0),
+                    });
+                }
+                u_terms.push(basis_map(&u_coeff));
+            }
+            let mut u_poly =
+                vec![vec![ComplexInterval::point(C::new(0.0, 0.0)); labels.len()]; degree];
+            for (m, poly_row) in u_poly.iter_mut().enumerate() {
+                let mut binomial = 1.0_f64;
+                let sign = if m % 2 == 0 { 1.0 } else { -1.0 };
+                for (k, term) in u_terms.iter().enumerate().skip(m) {
+                    if k > m {
+                        binomial *= k as f64 / (k - m) as f64;
+                    }
+                    let weight = sign * binomial;
+                    for (target, source) in poly_row.iter_mut().zip(term.iter()) {
+                        *target = target.add(source.mul(ComplexInterval {
+                            re: Interval::point(weight),
+                            im: Interval::point(0.0),
+                        }));
+                    }
+                }
+            }
+            path_poly.push(u_poly);
+        }
+
+        let polynomial_width = 2 * degree - 1;
+        let mut action_coefficients: Vec<Vec<Interval>> = Vec::with_capacity(steps);
+        let mut step_action: Vec<Interval> = Vec::with_capacity(steps);
+        for step in 0..steps {
+            let r_poly = &action_poly[step];
+            let mut action = vec![Interval::point(0.0); polynomial_width];
+            for label in 0..labels.len() {
+                let r_re: Vec<Interval> = (0..degree).map(|k| r_poly[k][label].re).collect();
+                let r_im: Vec<Interval> = (0..degree).map(|k| r_poly[k][label].im).collect();
+                for term in [
+                    polynomial_product(&r_re, &r_re),
+                    polynomial_product(&r_im, &r_im),
+                ] {
+                    for (target, value) in action.iter_mut().zip(term.iter()) {
+                        *target = target.add(*value);
+                    }
+                }
+            }
+            let step_scale = Interval::point(h);
+            step_action.push(integrate_unit(&action).mul(step_scale));
+            action_coefficients.push(action);
+        }
+
+        let steps_f = steps as f64;
+        let tail_plain = up(
+            steps_f * step_tail / (1.0 - (h_m / (degree as f64 + 1.0)).min(0.5)),
+        );
+        let action_scale = mul_up(mul_up(defect_norm, seed), flow);
+        let action_tail = Interval::point(mul_up(
+            2.0 * time,
+            mul_up(action_scale, mul_up(action_scale, tail_plain)),
+        ));
+        let path_tail = mul_up(mul_up(basis_norm, seed), tail_plain);
+
+        let cells = steps;
+        let cell_width = time / cells as f64;
+        let mut cumulative = Vec::with_capacity(cells + 1);
+        cumulative.push(0.0_f64);
+        for cell in 0..cells {
+            let square = path_action_on(
+                &action_coefficients,
+                &step_action,
+                h,
+                steps,
+                cell as f64 * cell_width,
+                (cell + 1) as f64 * cell_width,
+            );
+            let piece = up(mul_up(cell_width, square).max(0.0).sqrt());
+            cumulative.push(add_up(cumulative[cell], piece));
+        }
+        let tail_norm = up(mul_up(time, action_tail.hi.max(0.0)).sqrt());
+        PathEnclosure {
+            degree,
+            steps,
+            h,
+            initial_leakage,
+            generator_norm,
+            action_tail,
+            path_tail,
+            action_coefficients,
+            step_action,
+            action_poly,
+            path_poly,
+            cumulative,
+            tail_norm,
+        }
+    }
+
+    fn norm_integral(&self, tau: f64) -> f64 {
+        if tau <= 0.0 {
+            return 0.0;
+        }
+        let cell_width = self.h;
+        let full = ((tau / cell_width).floor() as usize).min(self.steps);
+        let mut total = self.cumulative[full];
+        let remainder = tau - full as f64 * cell_width;
+        if remainder > 0.0 && full < self.steps {
+            let square = path_action_on(
+                &self.action_coefficients,
+                &self.step_action,
+                self.h,
+                self.steps,
+                full as f64 * cell_width,
+                tau,
+            );
+            total = add_up(total, up(mul_up(remainder, square).max(0.0).sqrt()));
+        }
+        add_up(total, self.tail_norm)
+    }
+
+    fn sup_norm_on(&self, lower: f64, upper: f64) -> f64 {
+        self.sup_vector_poly_on(&self.action_poly, lower, upper)
+    }
+
+    fn sup_path_norm_on(&self, lower: f64, upper: f64) -> f64 {
+        self.sup_vector_poly_on(&self.path_poly, lower, upper)
+    }
+
+    fn sup_vector_poly_on(
+        &self,
+        polynomials: &[Vec<Vec<ComplexInterval>>],
+        lower: f64,
+        upper: f64,
+    ) -> f64 {
+        let first = ((lower / self.h).floor() as usize).min(self.steps - 1);
+        let last = ((upper / self.h).floor() as usize).min(self.steps - 1);
+        let mut sup = 0.0_f64;
+        for step_index in first..=last {
+            let start = step_index as f64 * self.h;
+            let lo = (lower - start).max(0.0);
+            let hi = (upper - start).min(self.h);
+            if hi > lo {
+                sup = sup.max(vector_poly_sup(
+                    &polynomials[step_index],
+                    self.degree,
+                    self.h,
+                    lo,
+                    hi,
+                ));
+            }
+        }
+        up(sup)
+    }
+}
+
+fn vector_poly_sup(
+    polynomial: &[Vec<ComplexInterval>],
+    degree: usize,
+    h: f64,
+    lo: f64,
+    hi: f64,
+) -> f64 {
+    let delta = ComplexInterval {
+        re: Interval {
+            lo: down(lo / h),
+            hi: up(hi / h),
+        },
+        im: Interval::point(0.0),
+    };
+    let mut values = polynomial[degree - 1].clone();
+    for k in (0..degree - 1).rev() {
+        for (value, coefficient) in values.iter_mut().zip(polynomial[k].iter()) {
+            *value = value.mul(delta).add(*coefficient);
+        }
+    }
+    let mut square = 0.0_f64;
+    for value in &values {
+        square = add_up(square, value.norm_square_upper());
+    }
+    square.max(0.0).sqrt()
+}
+
+/// **Two-seed transition-amplitude interval enclosure.**  For an initial seed
+/// `ψi` and final seed `ψf` with their own reduced flows `wi(s) = V_i e^{s G_i} c_i`,
+/// `wf(s) = V_f e^{s G_f} c_f` and defect residuals `ri`, `rf` (encoded by the
+/// exported full images and reduced generators), this returns an upper bound on
+/// `‖⟪ψf, e^{-itH} ψi⟫ - ⟪ψf, wi(t)⟫‖` matching the right-hand side of
+/// `BookProof.Phi4.duhamel_transition_amplitude_bound_near` with
+/// `ε = ‖conjL2 ψf - ψf‖`.
+#[allow(clippy::too_many_arguments)]
+pub fn transition_amplitude_interval_terms(
+    initial_basis: &[NestedVector],
+    initial_images: &[NestedVector],
+    initial_generator: &DMatrix<C>,
+    initial_state: &NestedVector,
+    final_basis: &[NestedVector],
+    final_images: &[NestedVector],
+    final_generator: &DMatrix<C>,
+    final_state: &NestedVector,
+    time: f64,
+    initial_solve_residuals: &[f64],
+    initial_neumann_shift_margin: f64,
+    final_solve_residuals: &[f64],
+    final_neumann_shift_margin: f64,
+) -> TransitionIntervalTerms {
+    assert!(
+        time.is_finite() && time > 0.0,
+        "transition enclosure needs finite positive time, got {time:e}"
+    );
+    let initial = PathEnclosure::build(
+        initial_basis,
+        initial_images,
+        initial_generator,
+        initial_state,
+        time,
+        initial_solve_residuals,
+        initial_neumann_shift_margin,
+    );
+    let final_path = PathEnclosure::build(
+        final_basis,
+        final_images,
+        final_generator,
+        final_state,
+        time,
+        final_solve_residuals,
+        final_neumann_shift_margin,
+    );
+
+    let final_seed_norm_hi = nested_frobenius_upper(std::slice::from_ref(final_state));
+    let final_seed_norm = Interval {
+        lo: 0.0,
+        hi: final_seed_norm_hi,
+    };
+    let initial_leakage_term = initial.initial_leakage.mul(final_seed_norm);
+
+    let initial_residual_integral = Interval::point(initial.norm_integral(time));
+    let final_residual_integral_only = Interval::point(final_path.norm_integral(time));
+
+    let sup_wf = add_up(
+        final_path.sup_path_norm_on(0.0, time),
+        final_path.path_tail,
+    );
+    let coherent_upper = mul_up(sup_wf, initial_residual_integral.hi.max(0.0));
+    let coherent_integral = Interval {
+        lo: 0.0,
+        hi: coherent_upper,
+    };
+
+    let leakage_f_times = final_path.initial_leakage.mul(initial_residual_integral);
+    let sup_per_cell = 4usize;
+    let sup_cells = sup_per_cell * initial.steps;
+    let sup_width = time / sup_cells as f64;
+    let sup_inflation = up(initial.action_tail.hi.max(0.0).sqrt());
+    let cell_width_i = time / initial.steps as f64;
+    let mut cross = 0.0_f64;
+    for cell in 0..sup_cells {
+        let lower = cell as f64 * sup_width;
+        let upper = (cell + 1) as f64 * sup_width;
+        let sup = add_up(initial.sup_norm_on(lower, upper), sup_inflation);
+        let coarse = (cell as f64 * sup_width / cell_width_i).floor() as usize;
+        let remaining = final_path.norm_integral(time - coarse as f64 * cell_width_i);
+        cross = add_up(cross, mul_up(mul_up(remaining, sup), sup_width));
+    }
+    let final_residual_term = leakage_f_times.add(Interval {
+        lo: 0.0,
+        hi: cross,
+    });
+
+    let mut mismatch_square = 0.0_f64;
+    for amplitude in final_state.values() {
+        let im = amplitude.im;
+        mismatch_square = add_up(
+            mismatch_square,
+            mul_up(4.0, mul_up(im.abs(), im.abs())),
+        );
+    }
+    let mismatch_hi = up(mismatch_square.max(0.0).sqrt());
+    let near_seed_mismatch = Interval {
+        lo: 0.0,
+        hi: mismatch_hi,
+    };
+    let near_seed_term = Interval {
+        lo: 0.0,
+        hi: mul_up(mismatch_hi, initial_residual_integral.hi.max(0.0)),
+    };
+
+    let amplitude_bound = initial_leakage_term
+        .add(coherent_integral)
+        .add(final_residual_term)
+        .add(near_seed_term);
+    TransitionIntervalTerms {
+        initial_leakage_term,
+        coherent_integral,
+        final_residual_term,
+        near_seed_mismatch,
+        near_seed_term,
+        amplitude_bound,
+        initial_path_leakage: initial.initial_leakage,
+        final_path_leakage: final_path.initial_leakage,
+        initial_residual_integral,
+        final_residual_integral_only,
+        final_seed_norm,
+        degree: initial.degree,
+        initial_generator_norm: initial.generator_norm,
+        final_generator_norm: final_path.generator_norm,
+        initial_neumann_margin: initial_neumann_shift_margin,
+        final_neumann_margin: final_neumann_shift_margin,
+        time,
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Interval fixture
 // ---------------------------------------------------------------------------
 
