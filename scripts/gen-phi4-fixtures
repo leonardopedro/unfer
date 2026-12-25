@@ -11,11 +11,12 @@ needs the engine):
   section 7   -> docs/fixtures/phi4_momentum_convolution.json
   section 2b  -> docs/fixtures/phi4_localized_quartic_gram.json
   sections 4-5b -> docs/fixtures/phi4_rank2_amplitude_bound.json
+  sections 8c-8d -> docs/fixtures/phi4_three_particle_dyson.json
 
 Section 5b needs the window and the rank-2 Krylov data of sections 4 and 5, so
 its marker spans all three; that is also why it is the slowest entry here.
 
-Usage: scripts/gen-phi4-fixtures [cdb] [--only conv|gram|amp] [--check]
+Usage: scripts/gen-phi4-fixtures [cdb] [--only conv|gram|amp|dy3] [--check]
 
 `--check` writes nothing: it recomputes each payload, compares it with the
 committed fixture and exits non-zero if the fixture is stale.  That is the mode
@@ -54,6 +55,12 @@ SECTIONS = {
         "end": "# 6. Outer quadratic ordering dGamma(h).",
         "variable": "amplitude_fixture",
         "out": "docs/fixtures/phi4_rank2_amplitude_bound.json",
+    },
+    "dy3": {
+        "start": "# 8c. Low-lambda perturbation",
+        "end": None,
+        "variable": "three_particle_fixture",
+        "out": "docs/fixtures/phi4_three_particle_dyson.json",
     },
 }
 
@@ -98,7 +105,10 @@ gens = [x] + list(k)
 def section(text, marker):
     lines = text.splitlines(keepends=True)
     start = next(i for i, line in enumerate(lines) if marker["start"] in line)
-    end = next(i for i, line in enumerate(lines) if i > start and marker["end"] in line)
+    if marker["end"] is None:
+        end = len(lines)
+    else:
+        end = next(i for i, line in enumerate(lines) if i > start and marker["end"] in line)
     body = lines[start:end]
     while body and body[-1].lstrip().startswith("# --"):
         body.pop()

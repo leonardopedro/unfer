@@ -3329,6 +3329,75 @@ fn perturbation_commutator_dyson_and_sirk_cross_check() {
         "U₂^(1)(|0,0⟩→|4,4⟩) must equal 2 A₁^(0) A₁^(1): {measured} vs {predicted}"
     );
 
+    // ---- X4: Three-particle bare vertices and Dyson factorization. ----
+    let label_000_3 = JointOuterBasis::bosonic([(inner_vac.clone(), 3)]).unwrap();
+    let label_004_3 =
+        JointOuterBasis::bosonic([(inner_vac.clone(), 2), (inner_e4.clone(), 1)]).unwrap();
+    let label_444_3 = JointOuterBasis::bosonic([(inner_e4.clone(), 3)]).unwrap();
+    let dv_triple = action(&v, &unit_state(&label_000_3));
+    let v40 = opv_small.matrix[(i4_small, js)];
+    let expected_004 = C::new(3.0_f64.sqrt(), 0.0) * v40;
+    let amp_004 = joint_inner_product(&unit_state(&label_004_3), &dv_triple);
+    let amp_444 = joint_inner_product(&unit_state(&label_444_3), &dv_triple);
+    assert!(
+        (amp_004 - expected_004).norm() < 1e-12,
+        "3p <0,0,4|dΓ(V)|0,0,0> = {amp_004}, expected {expected_004}"
+    );
+    assert!(
+        amp_444.norm() < 1e-12,
+        "3p <4,4,4|dΓ(V)|0,0,0> must vanish, got {amp_444}"
+    );
+    let mut block_small3 = DMatrix::<C>::zeros(3 * ns, 3 * ns);
+    for i in 0..ns {
+        for k in 0..ns {
+            block_small3[(i, k)] = a_small[(i, k)];
+            block_small3[(i, ns + k)] = b_small[(i, k)];
+            block_small3[(ns + i, ns + k)] = a_small[(i, k)];
+            block_small3[(ns + i, 2 * ns + k)] = b_small[(i, k)];
+            block_small3[(2 * ns + i, 2 * ns + k)] = a_small[(i, k)];
+        }
+    }
+    let u2_small_dyson = (block_small3 * C::new(t, 0.0))
+        .exp()
+        .view((0, 2 * ns), (ns, ns))
+        .into_owned();
+    let a2 = u2_small_dyson[(i4_small, js)];
+    let c0 = a1_0 * a1_0 * a1_0;
+    let c1 = C::new(3.0, 0.0) * a1_0 * a1_0 * a1_1;
+    let c2 = C::new(3.0, 0.0) * a1_0 * a1_0 * a2
+        + C::new(3.0, 0.0) * a1_0 * a1_1 * a1_1;
+    assert!(
+        c1.norm() > 1e-12,
+        "3p first-order Dyson coefficient must be nonzero: {c1}"
+    );
+    let gap_coarse = {
+        let lam = 0.01_f64;
+        let h = &op0_small.matrix + &opv_small.matrix * C::new(lam, 0.0);
+        let a_ex = (h * C::new(0.0, -t)).exp()[(i4_small, js)];
+        (a_ex * a_ex * a_ex - (c0 + C::new(lam, 0.0) * c1
+            + C::new(lam * lam, 0.0) * c2)).norm()
+    };
+    let gap_fine = {
+        let lam = 0.001_f64;
+        let h = &op0_small.matrix + &opv_small.matrix * C::new(lam, 0.0);
+        let a_ex = (h * C::new(0.0, -t)).exp()[(i4_small, js)];
+        (a_ex * a_ex * a_ex - (c0 + C::new(lam, 0.0) * c1
+            + C::new(lam * lam, 0.0) * c2)).norm()
+    };
+    eprintln!(
+        "NOTE X4 3p Dyson: <0,0,4|dG(V)|0,0,0>={amp_004} c1={c1} \
+         PT2_gap(0.01)={gap_coarse:e} PT2_gap(0.001)={gap_fine:e}"
+    );
+    assert!(
+        gap_fine < 1e-10,
+        "3p PT2 error at λ = 0.001 must be tiny: {gap_fine:e}"
+    );
+    let ratio_3p = gap_coarse / gap_fine.max(1e-30);
+    assert!(
+        (500.0..1500.0).contains(&ratio_3p),
+        "3p PT2 error must scale as λ³ (≈1000×): {ratio_3p}×"
+    );
+
     // ---- SIRK dominance and live interval certification at λ = 1.0. ----
     // The SIRK run uses the converged C = 12 window (the C = 8 window only
     // converges the Dyson series); the PT2 gap is the C = 8 projected error.
@@ -3380,7 +3449,7 @@ fn perturbation_commutator_dyson_and_sirk_cross_check() {
         final_ket: &NestedVector,
         window: &BTreeSet<JointOuterBasis>,
     | -> (f64, f64) {
-        let shifts = physical_shifts(t, 600.0, 50.0, 6);
+        let shifts = physical_shifts(t, 600.0, 50.0, 10);
         let res_i = solve(h, initial, &shifts, window.clone(), shift_invert());
         let res_f = solve(h, final_ket, &shifts, window.clone(), shift_invert());
         let terms = transition_amplitude_interval_terms(
@@ -3419,13 +3488,14 @@ fn perturbation_commutator_dyson_and_sirk_cross_check() {
         (terms.amplitude_bound.hi, gap)
     };
     let even_ket = |occ: [u32; 4]| seed(&model, &[(occ, 1.0)]);
+    let even12 = ScalarMomCont::window_labels(12);
     let even_channel = transition_certificate(
         &h_full,
         &even_ket([0, 0, 0, 0]),
         &even_ket([4, 0, 0, 0]),
-        &window,
+        &even12,
     );
-    let odd_window = ScalarMomCont::window_labels_of_parity(9, 1);
+    let odd_window = ScalarMomCont::window_labels_of_parity(13, 1);
     let odd_channel = transition_certificate(
         &h_full,
         &even_ket([1, 0, 0, 0]),

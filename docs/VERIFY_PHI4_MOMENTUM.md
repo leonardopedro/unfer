@@ -53,13 +53,14 @@ The operator keeps the full nonnegative square including `λv⁴/4`, forms the
 
 | file | SHA-256 |
 |---|---|
-| `docs/phi4_momentum_nested.cdb` | `fee2c2e5e8ebd8eccd0d2a6ca45497b2c9cd0641839c5cbcb2596ff08e7773c6` |
+| `docs/phi4_momentum_nested.cdb` | `6e9af05f053f0231ca19e2529a8dd9a39c53205ee62c4788ad7fff1bdd215531` |
 | `docs/fixtures/phi4_localized_wall.json` | `9ede665e2a613d220afdad9495d83082e0a024d0bce27ec1157bf795aeb57d16` |
 | `docs/fixtures/phi4_momentum_mehler.json` | `9b1e9c15ccbb53c876a4818f8d2898d8faec5f26c54d0664406cbcc9912d15bb` |
 | `docs/fixtures/phi4_momentum_convolution.json` | `16628297941667b9411fdf55ac868cd78ad67df20e8380351e06c9615336af4a` |
 | `docs/fixtures/phi4_momentum_sirk_sweep.json` | `17c21a76039b61eb3adc57a86a09c0ba646cdb11541964a402a77af61002ddf8` |
 | `docs/fixtures/phi4_localized_quartic_gram.json` | `f91a19e0e859adafeb900a02e7b7e69c4d049d1c38aec5854c3ab03391cf892e` |
 | `docs/fixtures/phi4_rank2_amplitude_bound.json` | `ac696f3db4735af03ec466545bc6c8b6ea1b295d5b60ea1cd688a5461c275021` |
+| `docs/fixtures/phi4_three_particle_dyson.json` | `021b1ab99f58959d85cd1034c20dc8a005dab9df5267a839f81cce33c8c8a738` |
 
 The measured cells come from a 2026-12-02 pass assembled one cell per
 invocation by `scripts/sweep-phi4-cells`, so `source_revision.git_head` is the
@@ -119,11 +120,12 @@ bash scripts/verify_cdb_modules.sh --strict  # PASS 28  FAIL 0  UNAVAILABLE 0  N
 # produced `ModuleNotFoundError: encodings` / `_struct`.
 
 # on a host without the engine the gate still reports a *recorded*, narrower
-# verdict for the sections that are plain sympy (§2b, §4–§5b, §7, §7b), by
-# running `scripts/gen-phi4-fixtures --check` from its ENGINE_FREE_MODULES table:
+# verdict for the sections that are plain sympy (§2b, §4–§5b, §7, §7b, §8c–§8d),
+# by running `scripts/gen-phi4-fixtures --check` from its ENGINE_FREE_MODULES
+# table:
 #   [ENGINE-FREE] phi4_momentum_nested — … certified by 'scripts/gen-phi4-fixtures --check'
 #   PASS 0   FAIL 0   ENGINE-FREE 1   UNAVAILABLE 1        (2026-12-05)
-# The harness re-derives the sections' "0 = ok" handles and requires all three
+# The harness re-derives the sections' "0 = ok" handles and requires all four
 # fixtures byte-identical, so a stale fixture or a broken section is a FAIL and
 # exit 1.  `--strict` still exits 1: no module is Cadabra-certified.  The
 # `amp` entry spans §4–§5b because the amplitude bound consumes the rank-2
@@ -2979,3 +2981,25 @@ it is the slow entry of the engine-free path (`~101 s` of `~161 s`).
 - Reference example `fock_sirk/examples/phi4_perturbation_sirk.rs` runs and
   prints the two-particle vertices, commutator gap (`3.8e-15`), Dyson scaling
   (`10.00× / 99.94× / 1000.18×`), and λ-dependent SIRK-vs-Dyson amplitudes.
+
+## 8.14 `X4` three-particle outer Dyson check (2026-12-25)
+
+- `docs/phi4_momentum_nested.cdb` §8d adds the three-particle checks:
+  `<0,0,4|dΓ(V)|0,0,0> = √3 · (√6/2)`, `<4,4,4|dΓ(V)|0,0,0> = 0`, the leading
+  `t⁵` coefficient of `U₃^(1)(|0,0,0⟩→|4,4,4⟩)` via `H₀²·V`, and the
+  `λ¹`/`λ²` coefficients of `(A₀ + λ A₁ + λ² A₂)³`. The module SHA-256 is
+  `6e9af05f053f0231ca19e2529a8dd9a39c53205ee62c4788ad7fff1bdd215531`.
+  The local host has no `cadabra2-cli`, so the strict Cadabra replay of §8d was
+  not run here. The SymPy engine-free harness now covers §8c–§8d as the `dy3`
+  section (`scripts/gen-phi4-fixtures --check`): both sections' zero-intent
+  handles reach `0`, and `docs/fixtures/phi4_three_particle_dyson.json`
+  (`021b1ab99f58959d85cd1034c20dc8a005dab9df5267a839f81cce33c8c8a738`) is
+  byte-identical. The recorded values are `<0,0,4|dΓ(V)|0,0,0> = 3√2/2`,
+  `<4,4,4|dΓ(V)|0,0,0> = 0`, and the leading `t⁵` coefficient
+  `-131769 i√6/4096`.
+- `fock_sirk/examples/phi4_perturbation_sirk.rs` §D and
+  `perturbation_commutator_dyson_and_sirk_cross_check` check the same three-
+  particle vertices and the Dyson factorization `(A₁(λ))³` live in Rust. The
+  targeted release test passes (`1 passed`, `19.17 s`), with
+  `<0,0,4|dΓ(V)|0,0,0> = 2.12132034` and the `λ³` scaling of the three-particle
+  PT2 gap (`1.939e-10` at `λ = 0.01` vs `1.921e-13` at `λ = 0.001`).

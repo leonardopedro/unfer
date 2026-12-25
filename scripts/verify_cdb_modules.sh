@@ -92,8 +92,10 @@ EXPLICIT_OVERRIDES='mass_gap_norm_residual G1 G2 G3 G4 -- G5'
 # and fails if the committed fixture no longer matches.  Used ONLY when the
 # Cadabra engine is absent: it gives those sections a recorded verdict instead
 # of a bare UNAVAILABLE, and never claims the Cadabra certification.
-#   phi4_momentum_nested  §2b (localized quartic Gram) and §7 (Mehler
-#                         convolutions) — see docs/VERIFY_PHI4_MOMENTUM.md §8.9/§8.10.
+#   phi4_momentum_nested  §2b (localized quartic Gram), §7 (Mehler
+#                         convolutions) and §8c–§8d (perturbation and three-
+#                         particle Dyson) — see docs/VERIFY_PHI4_MOMENTUM.md
+#                         §8.9/§8.10/§8.14.
 ENGINE_FREE_MODULES='phi4_momentum_nested|scripts/gen-phi4-fixtures'
 
 # Resolve the engine: an explicit CADABRA_CLI wins, else a PATH search.

@@ -574,7 +574,7 @@ fn run_inner_perturbation_vs_sirk() {
                         &f_ket,
                         &win,
                         case.t,
-                        6,
+                        10,
                     );
                     assert!(
                         e_sirk <= cert + 1e-14,
@@ -736,7 +736,7 @@ fn run_outer_two_particle_section() {
                     f_ket,
                     &win2,
                     t,
-                    6,
+                    10,
                 );
                 assert!(
                     e_sirk <= cert + 1e-14,
@@ -761,8 +761,87 @@ fn run_outer_two_particle_section() {
     }
 }
 
+fn run_outer_three_particle_section() {
+    println!("=== SECTION D: Outer 3-Particle Dyson Transition Check ===");
+    let v_val = 1.0;
+    let t = 0.05;
+    let win1 = ScalarMomCont::window_labels(4);
+    let h0 = ScalarMomCont::with_parameters(0.0, v_val, 1.0, 1.0).hamiltonian();
+    let v_op = quartic_perturbation(v_val);
+    let w1_h0 = WindowData::build(&h0, &win1);
+    let w1_v = WindowData::build(&v_op, &win1);
+    assert_eq!(win1.len(), 15);
+    let (u1_0, u1_1, u1_2) = van_loan_dyson(&w1_h0.matrix, &w1_v.matrix, t);
+
+    let ket0 = one_particle_ket([0, 0, 0, 0]);
+    let ket4 = one_particle_ket([4, 0, 0, 0]);
+    let i0 = w1_h0.idx(&ket0);
+    let i4 = w1_h0.idx(&ket4);
+    let v40 = w1_v.matrix[(i4, i0)];
+
+    let triple_000 = multi_particle_ket(&[([0, 0, 0, 0], 3)]);
+    let triple_004 = multi_particle_ket(&[([0, 0, 0, 0], 2), ([4, 0, 0, 0], 1)]);
+    let triple_444 = multi_particle_ket(&[([4, 0, 0, 0], 3)]);
+    let dv = v_op
+        .d_gamma(&triple_000, ActionLimits::default())
+        .expect("finite 3p dGamma(V)");
+    let amp004 = joint_inner_product(&triple_004, &dv);
+    let amp444 = joint_inner_product(&triple_444, &dv);
+    let expected004 = c_re(3.0_f64.sqrt()) * v40;
+    assert!(
+        (amp004 - expected004).norm() < 1e-13,
+        "3p vertex <0,0,4|dG(V)|0,0,0> = {amp004}, expected {expected004}"
+    );
+    assert!(
+        amp444.norm() < 1e-13,
+        "3p bare vertex <4,4,4|dG(V)|0,0,0> must vanish, got {amp444}"
+    );
+    println!(
+        "3p bare vertices: <0,0,4|dG(V)|0,0,0>={:.8} (sqrt(3)*V40), <4,4,4|dG(V)|0,0,0>={:.2e}",
+        amp004.re,
+        amp444.norm()
+    );
+
+    let a0 = u1_0[(i4, i0)];
+    let a1 = u1_1[(i4, i0)];
+    let a2 = u1_2[(i4, i0)];
+    let c0 = a0 * a0 * a0;
+    let c1 = c_re(3.0) * a0 * a0 * a1;
+    let c2 = c_re(3.0) * a0 * a0 * a2 + c_re(3.0) * a0 * a1 * a1;
+    println!(
+        "3p Dyson coefficients |0,0,0> -> |4,4,4>: U3^(0)={:.8}, U3^(1)=3 A0^2 A1={:.8e}, U3^(2)=3 A0^2 A2+3 A0 A1^2={:.8e}",
+        c0.norm(),
+        c1.norm(),
+        c2.norm()
+    );
+    assert!(c1.norm() > 1e-12, "3p first-order Dyson coefficient vanished");
+    assert!(c2.norm() > 1e-12, "3p second-order Dyson coefficient vanished");
+    for &lam in &[0.001, 0.01, 0.1, 1.0] {
+        let h = &w1_h0.matrix + &w1_v.matrix * c_re(lam);
+        let u = (h * C::new(0.0, -t)).exp();
+        let a_ex = u[(i4, i0)];
+        let exact3 = a_ex * a_ex * a_ex;
+        let series = c0 + c_re(lam) * c1 + c_re(lam * lam) * c2;
+        let gap = (exact3 - series).norm();
+        println!(
+            "3p exact=(A1(lam))^3 lam={lam:<6}: |A3_exact|={:.8e} |A3_PT2|={:.8e} gap={:.3e}",
+            exact3.norm(),
+            series.norm(),
+            gap
+        );
+        if lam == 0.001 {
+            assert!(
+                gap < 1e-10,
+                "3p PT2 must be accurate at lam=0.001: gap {gap:e}"
+            );
+        }
+    }
+    println!();
+}
+
 fn main() {
     run_commutator_section();
     run_inner_perturbation_vs_sirk();
     run_outer_two_particle_section();
+    run_outer_three_particle_section();
 }
