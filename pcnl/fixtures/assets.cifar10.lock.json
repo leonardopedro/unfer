@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "base_id": "pcnl-vq-task-n1-cifar10",
+  "base_revision": "1",
+  "scale": "narrow",
+  "hidden_dim": 32,
+  "num_classes": 256,
+  "synthetic_selftest": false,
+  "files": {
+    "task_n1": {
+      "path": "pcnl/fixtures/task_n1_cifar10.safetensors",
+      "sha256": "d8362c3da891639c1ffe881812f341f8892da15339517e0b3c6cfb476e5ad381",
+      "bytes": 16133200,
+      "rows": 50000,
+      "source": "cifar-10 binary release (archive sha256 c4a38c50a1bc5f3a1c5537f2155ab9d68f9f25eb1ed8d9ddda3db29a59bca1dd): 50000 train + 10000 test images; L=16 codes from k-means V=256 on 192-dim 8x8x3 patches of the train split (seed 39001, distortion 9.842478); d_in=64 8x8 grayscale; d_code=32 top-PCA of centroids; batches sha256 013ba16d14ecc4829da62bf2af648ca30f600491ecb3e7f329c827db0dd17522"
+    }
+  }
+}
