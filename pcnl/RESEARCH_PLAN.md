@@ -1,4 +1,4 @@
-# Research plan — frozen-base LLM-configuration ensembles, calibrated priors, low-bit serving, peer-only RLCD, distillation & sequential updates
+# Research plan — maximally diverse 4-bit normalized full-model ensembles (narrow single-pass generation), calibrated priors, peer-only RLCD, distillation & sequential updates
 
 > **Status: proposed (2026-12-11), executed core (2026-12-11c), campaign run
 > (2026-12-12).** As proposed it claimed no implementation, run, log, gate row,
@@ -174,6 +174,22 @@ deviation (xxiii).
 > > no proxy was reported as an LLM result. The runtime was deleted after the
 > > run (details under Stage 31 and in `colab/results/`).
 > >
+> > **OPERATIONAL RULE (Invariant 18): disconnect the VM whenever it is not in
+> > active use.** A T4 connected while an agent reads output, rebuilds a bundle
+> > or waits for instructions burns credits for no GPU work. Switch to CPU
+> > between bursts and use **Runtime → Disconnect and delete runtime** the
+> > moment a run finishes or pauses; reconnecting is cheap, idle billing is not.
+> >
+> > **Stage 39-GPU Phase A (2026-12-20, offline).** After the strategic pivot,
+> > the four previously absent active modules and the Stage 39-GPU driver were
+> > implemented and compile-checked, and the three-phase zero-waste
+> > orchestrator was added at `../../australVM/colab/scripts/gpu_lifecycle.py`.
+> > `pcnl --lib` passes 378 tests; the driver's synthetic selftest runs all six
+> > G-FM arms while labelling them `SYNTHETIC_SELFTEST_ONLY_NO_LLM_GATE`, and
+> > its real path exits 2 `E-ASSET-CUNREFUSED` without a pinned codebook.
+> > `G-FM-1..6` remain open/unrun: no Phase-B T4 burst has scored them and no
+> > synthetic number closes a gate (details under Stage 39-GPU).
+> >
 > > **Ensemble-to-single-student T4 amendment (proposed 2026-12-17b).** To
 > > resolve the `2026-12-17` `E-ASSET-CUNREFUSED` and tiny-proxy bottlenecks
 > > (`din=64` giving `F16/F32=0.80`) and align the GPU plan directly around
@@ -267,84 +283,118 @@ deviation (xxiii).
 > dot-product SNR theory, peer-only non-self-judging RLCD, and optional ensemble-critic
 > distillation). The archived SG-pCNL / R0–R14 record remains in
 > [RESEARCH_PCNL.md](RESEARCH_PCNL.md) and `../test/unfer/ngpt-previous.md`.
+>
+> **Strategic pivot (2026-12-20b — maximally diverse 4-bit normalized full smaller models on narrow applications; frozen-base + LoRA superseded as active GPU target).**
+>
+> - *No frozen base + LoRA as active target:* Frozen-base + LoRA (and analogous adapter-only schemes) are superseded as the active GPU target architecture. Executed `T1` (`Stages 0–50`) and the `2026-12-15b`/`12-17b` frozen-base + LoRA specification (`L0–L3`, Mode B/A) remain verbatim as historical CPU-proxy evidence and as an optional matched-RAM negative comparator (`G-FM-2`), never deleted or rewritten.
+> - *Maximally diverse full smaller models under a loss ceiling:* The active `T2-T4` target is an ensemble $\mathcal{E} = \{f_{\theta_1}, \dots, f_{\theta_M}\}$ of $M$ independent, **full-weight smaller models** (`S0–S3`: `~5M–120M` params, *all* weights moving), engineered to be **as different from each other as possible** (heterogeneous normalized-transformer configurations plus non-normalized/hybrid architectural comparators, varied depths/widths/heads, $\xi$-conditioning, curricula, and loss-constrained functional repulsion) **subject to keeping every member's data loss reasonably small** ($\Phi(\theta_k) \le \tau$; elite buffer ranked strictly by $\Phi$ alone, Invariant 3).
+> - *Same RAM as one unquantized model via 4-bit normalized transformers ([Fishman et al., 2026](https://arxiv.org/html/2605.06067v1)):* Hyperspherically normalized transformer architectures (`nGPT`) naturally suppress outliers and favor **4-bit quantization** (`~0.5 bytes/param`), allowing a **full multi-model ensemble to occupy the exact same RAM/VRAM as a single unquantized model**: `4` full 4-bit models match `1` unquantized `FP16` model of identical size (`4 × 0.5 = 2 B/param`), `8` full 4-bit models match `1` unquantized `FP32` model (`8 × 0.5 = 4 B/param`), and `16–24` compact 4-bit `S1` (`20M`) models match `1` larger unquantized `FP16` `S3` (`80M–120M`) model — giving full-model ensembling at single-model memory cost without ever resorting to LoRA.
+> - *Narrow application inspired by [Liu, Li, Zhang & Wang (2026), *Jeveration: System One Models Now Generate*](https://arxiv.org/html/2611.24738v2):* Adopt Jeveration's **single-forward-pass ("System One") parallel discrete codebook generation conditioned on a shared random state $\xi$** (predicting all $L$ spatial/sequence discrete tokens simultaneously in one forward pass for global structural consistency without slow multi-step diffusion or sequential AR decoding), applied to narrow discrete-codebook domains on Colab T4 — while **explicitly rejecting Jeveration's own frozen `Qwen3.5-4B` + shared LoRA design** in favor of $M$ distinct full-weight smaller models.
 
-**Deliverable.** An **established multi-configuration ensemble**
-$\mathcal{E} = \{\mathcal{C}_1,\dots,\mathcal{C}_M\}$ over a shared frozen base that (1)
-is cheap to generate across structural, prompt, and data-shard axes, calibrated as an
-equal-weight probability sample, and *directly servable at a declared low bit-width*, (2)
-acts as a non-self-judging **peer-only RLCD** committee, and (3) optionally compresses into
-**one validated single-pass student** ($S_\text{prior} \to S_\text{post}$) whose
-calibration, forward-KL/peer-RLCD distillation, sequential update objective, estimator, and
-exact analytical references (`q_dir`, `q_exact`, `q_ent`) are separated and audited against
-both the full ensemble and a matched-VRAM single model. The result is a pipeline, not a
-single unverified model: each stage has its own gate and can fail on its own, and a failure
-stops that stage rather than being tuned into a pass. Tiers `T2-T4` (§3c–§3d,
-proposed 2026-12-15b / amended 2026-12-17b / aligned 2026-12-17c) extend this gated
-pipeline from the CPU proxy to Colab T4 GPU execution: generating large, genuinely diverse
-**ensembles of LLM configurations** (`0.5B–8B`, $M \in \{1..128\}$) and distilling each
-established ensemble into **one single-pass distilled LLM ($S_\text{prior} \to S_\text{post}$)**
-benchmarked against the full ensemble and a matched-VRAM single model.
+**Deliverable.** An **established ensemble of $M$ maximally diverse full compact models**
+$\mathcal{E} = \{f_{\theta_1},\dots,f_{\theta_M}\}$ (`S0–S3`, `~5M–120M` params, all weights
+moving, primarily hyperspherically normalized transformers favoring 4-bit serving so `4–8`
+full 4-bit members fit in the RAM of `1` unquantized model; zero frozen-base LoRA in the
+active path) that (1) is generated across structural, normalization, $\xi$-conditioning, and
+data-shard axes under a loss ceiling $\Phi(\theta_k) \le \tau$, calibrated as an equal-weight
+probability sample, and *directly servable at 4 bits in the RAM footprint of one unquantized
+model*, (2) acts as a non-self-judging **peer-only RLCD** committee, and (3) optionally
+compresses into **one validated single-pass full student** ($S_\text{prior} \to S_\text{post}$)
+whose calibration, forward-KL/peer-RLCD distillation, sequential update objective,
+estimator, and exact analytical references (`q_dir`, `q_exact`, `q_ent`) are separated and
+audited against the full-model ensemble, a matched-RAM unquantized single model, and (as an
+optional historical comparator) the superseded frozen-base + LoRA track. The result is a
+pipeline, not a single unverified model: each stage has its own gate and can fail on its
+own, and a failure stops that stage rather than being tuned into a pass. Tiers `T2-T4`
+(§3c–§3d, proposed 2026-12-15b / amended 2026-12-17b / aligned 2026-12-17c / pivoted
+2026-12-20b) extend this gated pipeline from the historical `T1` CPU proxy to Colab T4 GPU
+execution: training large, genuinely diverse **ensembles of full smaller models** on narrow
+single-pass parallel discrete-codebook tasks (`Stage 39-GPU`) and optionally distilling each
+established ensemble into **one single-pass full student ($S_\text{prior} \to S_\text{post}$)**
+benchmarked against the 4-bit full-model ensemble and a matched-RAM unquantized single
+model.
 
 ---
 
 ## 1. The strategy in one page
 
 The active pipeline is an **ensemble-centered architecture** built around an
-established multi-configuration ensemble $\mathcal{E} = \{\mathcal{C}_1,\dots,\mathcal{C}_M\}$
-over a single shared frozen base $f_{\theta_0}$. Rather than acting as a disposable
-training pre-step, $\mathcal{E}$ plays four roles simultaneously: (i) the calibrated
-equal-weight statistical predictive, (ii) a directly servable low-bit artifact, (iii) the
+established ensemble of $M$ independent, maximally diverse **full smaller models**
+$\mathcal{E} = \{f_{\theta_1},\dots,f_{\theta_M}\}$ (`S0–S3`, `~5M–120M` params, *all*
+weights moving, zero frozen-base LoRA in the active GPU path; `T1`'s frozen-base proxy
+remains as the historical baseline and optional comparator). Rather than acting as a
+disposable training pre-step, $\mathcal{E}$ plays four roles simultaneously: (i) the
+calibrated equal-weight statistical predictive, (ii) a directly servable **4-bit
+normalized ensemble fitting inside the RAM of one unquantized model**, (iii) the
 peer-only RLCD committee (Invariant 12), and (iv) an optional external non-self teacher /
-critic for compressing into one single-pass student $S_\text{prior} \to S_\text{post}$.
+critic for compressing into one single-pass full student $S_\text{prior} \to S_\text{post}$.
 
 ```text
-  Frozen Base f_{theta_0} (UltraBERT / VectorShapes in T1; 0.5B–8B LLM in T2-T4)
+  Shared Narrow Domain + Pinned Discrete Codebook Tokenizer (VQ / discrete output space;
+  historical T1 CPU proxy used frozen UltraBERT / VectorShapes; zero frozen-base LoRA here)
         |
         v
-  [1. Established Ensemble of M Configurations: C_1, ..., C_M]
-        |  (adapters, target sites, prompts/prefixes, data shards; Phi-ranked elite buffer)
+  [1. Established Ensemble of M Distinct Full Compact Models: f_{theta_1}, ..., f_{theta_M}]
+        |  (all weights moving; nGPT normalized + heterogeneous families, xi-conditioning,
+        |   data shards, loss-constrained maximal diversity Phi(theta_k) <= tau; Phi-ranked buffer)
         |
-        +--> [2. Calibrated Equal-Weight Mixture]  p_prior(y|x) = (1/M) sum_k softmax(z_k(x)/T_k)
-        |           |
-        |           +--> [2b. Low-Bit Served Ensemble]  INT8 / INT4 / codebook + radial restore
-        |           |                                   (primary M-member deployment via GPU sharing)
-        |           |
-        |           +--> [2c. Optional Student Compression S_prior]  1x student via forward KL, OR
-        |                optional D3 peer-RLCD distillation (ensemble as external non-self critic)
-        |                       |
-        |                       v  new labelled stream D_new
-        |                [3-4. Sequential Posterior Update (SPU -> S_post)]
-        |                       forward-KL anchor audited vs. q_dir, q_exact, q_ent
+        +--> [Output-Mode Bit]  b_bar(x) = (1/M) sum_k b_k(x)   (Invariant 17: equal-weight averaged bit)
+        |       |
+        |       +-- m_hat = 0 (AVG_GEN) ------> [2. Calibrated Equal-Weight Mixture]
+        |       |                               p_prior(y_l|c,xi) = (1/M) sum_k softmax(z_{k,l}(c,xi)/T_k)
+        |       |                                    |
+        |       |                                    +--> [2b. Low-Bit Served Normalized Ensemble]  INT4 (~0.5 B/p) + radial restore
+        |       |                                    |         (4-bit normalized ensemble fits in RAM of 1 unquantized model;
+        |       |                                    |          M=4 INT4 = 1x FP16 RAM, M=8 INT4 = 1x FP32 RAM)
+        |       |                                    |
+        |       |                                    +--> [2c. Optional Full-Model Student S_prior]  1x System-One student via forward KL,
+        |       |                                         OR optional D3 peer-RLCD distillation (ensemble as external non-self critic)
+        |       |                                                |
+        |       |                                                v  new labelled stream D_new
+        |       |                                         [3-4. Sequential Posterior Update (SPU -> S_post)]
+        |       |                                                forward-KL anchor audited vs. q_dir, q_exact, q_ent
+        |       |
+        |       +-- m_hat = 1 (RAW_DECISION) -> [2d. Raw Decision-Model Probability Outputs]
+        |                                       explicit full probability distributions / Boolean event-algebra tables {q_k}
+        |                                       passed raw without generative token averaging/decoding collapse
         |
-        +--> [5. Peer-Only RLCD Cross-Evaluation]  off-diagonal PairMask (judge != proposer)
-                 preference over peer disagreements + Frechet-bounded joint escalation J_k
+        +--> [5. Peer-Only RLCD Cross-Evaluation]  off-diagonal PairMask / EventMask (judge not in proposers)
+                 preference over peer disagreements + Boolean event-algebra probabilities
+                 (A & B, A v B, !A, A xor B, A -> B, A given B, Frechet-bounded m-of-r J_k)
 ```
 
-1. **Base.** A base model $f_{\theta_0}$ is frozen. In the proxy tier (`T1`) it is the
-   committed `768`-d text embedding table or a small trained trunk; in the active GPU
-   tier (`T2-T4`, Colab T4) it is a GPU-resident open-weight LLM checkpoint in FP16 or
-   4-bit quantized form (`0.5B–8B`); in the external tier (`T2-ext`) it is an FP16
-   `8B+` or multi-GPU checkpoint. It is never part of the posterior: it is a fixed
-   feature map.
-2. **Members.** Member `k` adds a rank-`r` adapter $\omega_k=(A_k,B_k)$ at a declared
-   site, with $\Delta W_k=B_kA_k$, plus a re-fitted readout. In `T2-T4`, each member
-   `k` generalizes to a typed **LLM configuration** $\mathcal{C}_k$ (frozen base +
-   multi-site rank-$r_k$ adapter + declared configuration axes: target layers,
-   normalization mode, prompt/soft-prefix conditioning, data shard, serving precision)
-   executed as a batched `[M, ...]` GPU tensor over a single amortized frozen-base
-   forward pass. Training minimises the data objective $\Phi$ plus a declared diversity
-   term $\lambda R$ against an elite buffer.
+1. **Task, representation & retired frozen base.** In the active GPU tier (`T2-T4`,
+   pivoted `2026-12-20b`), ensemble members use **no frozen backbone + LoRA** (nor
+   analogous adapter-only schemes): every model $f_{\theta_k}$ is a full-weight compact
+   architecture (`~5M–120M` params) trained end-to-end on a **narrow application** (with
+   at most a tiny pinned external discrete VQ tokenizer/codebook defining the parallel
+   discrete output vocabulary $\{1,\dots,V\}^L$, never a frozen LLM base). By contrast, in
+   the historical CPU proxy tier (`T1`, Stages `0–50`) a `768`-d UltraBERT table or small
+   trunk $f_{\theta_0}$ was frozen, and in the superseded `2026-12-15b` `L0–L3` comparator
+   track an open-weight `0.5B–8B` LLM base was frozen and never entered the posterior.
+2. **Members — maximally diverse full models under a loss ceiling.** In the active
+   `T2-T4` track (`Stage 39-GPU`), member $k \in \{1..M\}$ is a complete independent model
+   $f_{\theta_k}$ with *all* parameters $\theta_k$ moving and its own declared provenance
+   $\mathcal{M}_k$ (`arch_family`, depth/width/heads, normalization mode — primarily `nGPT`
+   hyperspherical plus unnormalized/hybrid controls — $\xi$-injection mechanism, data shard /
+   curriculum, and serving precision). Training minimizes $\Phi(\theta_k) + \lambda
+   R_\text{func}(f_{\theta_k}, B)$ **subject to keeping every member's data loss
+   reasonably small** ($\Phi(\theta_k) \le \tau$): candidates exceeding $\tau$ are
+   rejected, and repulsion maximizes function-space and representation-space dissimilarity
+   (pairwise TV, JS disagreement, CKA dissimilarity) without sacrificing fit quality.
+   *(Historically in `T1`, member `k` added a rank-`r` adapter $\omega_k=(A_k,B_k)$ over
+   frozen $\theta_0$.)*
 3. **Buffer.** The elite buffer holds the `K` best finished members ranked by $\Phi$
    alone. It shapes *where* the next member trains; it never buys elite standing for a
    member that fits worse.
 4. **Prior.** Each member is temperature-calibrated on a held-out calibration split, so
    each member contributes its own probability distribution
-   $p_k(y\mid x)=\mathrm{softmax}(z_k(x)/T_k)$. The ensemble predictive is the
-   equal-weight mean of those probabilities,
-   $p_\text{prior}(y\mid x)=\frac1M\sum_{k=1}^M p_k(y\mid x)$: the ensemble is treated
-   as a statistical sample and every member weights the same. Averaging probabilities
-   rather than logits avoids geometric-mean / product-of-experts OOD vetoes by a single
-   overconfident member, and by convexity of $-\log$ satisfies the exact
+   $p_k(y\mid x)=\mathrm{softmax}(z_k(x)/T_k)$ (or $p_k(y_\ell\mid c,\xi)$ per parallel
+   codebook token $\ell \in \{1..L\}$). The ensemble predictive is the equal-weight mean of
+   those probabilities, $p_\text{prior}(y\mid x)=\frac1M\sum_{k=1}^M p_k(y\mid x)$: the
+   ensemble is treated as a statistical sample and every member weights the same. Averaging
+   probabilities rather than logits avoids geometric-mean / product-of-experts OOD vetoes
+   by a single overconfident member, and by convexity of $-\log$ satisfies the exact
    **Jensen–Shannon disagreement identity**:
    $$\frac{1}{M}\sum_{k=1}^M \mathrm{NLL}(p_k; y) - \mathrm{NLL}(p_\text{prior}; y) = \mathrm{JS}(p_1,\dots,p_M) \ge 0,$$
    so genuine member disagreement converts directly into a measurable proper-scoring NLL
@@ -354,19 +404,32 @@ critic for compressing into one single-pass student $S_\text{prior} \to S_\text{
    single-pass student $S_\text{prior}$ by forward KL (or gated `D3` peer-RLCD comparator)
    once $\mathcal{E}$ is established — student distillation is a compression stage, never a
    prerequisite for $\mathcal{E}$'s value.
-5. **Serve.** The ensemble (or the student) is quantized at a declared bit-width
-   $b\in\{8,4\}$. Because a normalized member's forward map sees only
-   $\widehat W=W/(\lVert W\rVert_F+\epsilon)$, the radial component is a gauge direction:
-   it is discarded by the quantizer and *restored* after dequantization, not stored.
-   Hyperspherical normalization also underpins
+   *(Ensemble-averaged output-mode bit, `2026-12-20d`, Invariant 17):* Each member also
+   emits a calibrated mode probability $b_k(x) = \sigma(u_k(x)/T_{b,k}) \in [0, 1]$,
+   averaged equally across the ensemble ($\bar{b}(x) = \frac{1}{M}\sum_{k=1}^M b_k(x)$ per
+   Invariant 11), with binary dispatch $\hat{m}(x) = \mathbb{1}[\bar{b}(x) \ge \tau_b]$
+   (default $\tau_b = 0.5$). When $\hat{m}(x) = 0$ (`AVG_GEN`), remaining outputs are
+   averaged as in mainstream LLMs / parallel codebook generation ($p_\text{prior}$); when
+   $\hat{m}(x) = 1$ (`RAW_DECISION`), remaining probabilistic outputs are taken **raw** as
+   explicit probability distributions (full probability vectors, Boolean event-algebra
+   tables, and un-collapsed per-member distributions $\{q_k\}_{k=1}^M$) needed for
+   decision models rather than collapsed by generative decoding.
+5. **Serve — 4-bit normalized ensembles at the RAM of one unquantized model.** The ensemble
+   (or the student) is quantized at a declared bit-width $b\in\{8,4\}$. Because a normalized
+   member's forward map sees only $\widehat W=W/(\lVert W\rVert_F+\epsilon)$, the radial
+   component is a gauge direction: it is discarded by the quantizer and *restored* after
+   dequantization, not stored. Hyperspherical normalization (`nGPT`) also underpins
    [Fishman et al. (2026)](https://arxiv.org/html/2605.06067v1)'s dot-product
    correlation/SNR mechanism (signal accumulates constructively across hidden width $d$
-   while quantization noise stays $O(\sqrt{d})$), tested across `L0–L3` in Stage 34.
-   In `T2-T4`, quantization applies both to the frozen base (`FP16`/`Q4`) and to the
-   $M$ resident adapters (`FP16`/`INT8`/`INT4`/codebook) directly in GPU VRAM, allowing
-   $M=64..100+$ configurations to fit simultaneously inside 16 GB.
-   Ranking, temperature and every gate are computed on the **served** artifact; the fp32
-   (or fp16) number is reported beside it, never instead of it.
+   while quantization noise stays $O(\sqrt{d})$), which specifically favors **4-bit
+   quantization** without outlier collapse. Because a 4-bit normalized model needs only
+   `~0.5 bytes/param`, **an ensemble of full 4-bit normalized models occupies the exact
+   same RAM/VRAM as a single unquantized model**: `M = 4` full `INT4` models equal `1`
+   unquantized `FP16` model (`M = 8` full `INT4` models equal `1` unquantized `FP32`
+   model), and `M = 16..64` compact full `S0`/`S1` models (`5M–20M`) reside simultaneously
+   inside `14.5 GB` T4 VRAM (with `M = 64..256` streamed via Stage 38-GPU double-buffered
+   prefetch). Ranking, temperature and every gate are computed strictly on the **served**
+   artifact; the fp32 (or fp16) number is reported beside it, never instead of it.
 6. **Update.** New labelled data enter through a nonnegative supervised objective plus a
    forward-KL anchor to $S_\text{prior}$. Its exact per-input optimum is a Dirichlet
    posterior mean, not an exponential tilt. A perturbation estimator of the same gradient
@@ -376,21 +439,32 @@ critic for compressing into one single-pass student $S_\text{prior} \to S_\text{
    hypothesis space, and the entropic tilt for the count-reward objective the external
    plan actually derives. The distilled-prior update is none of them; its gap is measured.
 8. **Cross-evaluation & Peer-Only RLCD.** Every member also scores *other* members' answers
-   with a probability of correctness or preference, and reports the probability that two or
-   more answers are correct/agreed. That **peer-only RLCD** lane strictly obeys
-   Invariant 12 (*a model never judges itself, only others*): off-diagonal `PairMask` and
-   `UK-XEVAL-SELF` govern both peer cross-evaluation / Fréchet escalation $J_k$
-   (`Stages 7–19`, `Stage 36`) and optional `D3` ensemble-critic distillation (`§3d`,
-   `Stage 35`, `Stage 37`), where the established ensemble $\mathcal{E}$ stands strictly
-   outside the student ($S_\text{prior} \notin \{1,\dots,M\}$). It never reweights
-   $p_\text{prior}$ or elite-buffer standing; evaluating and proposing remain separate outputs.
+   or parallel codebook slates with a probability of correctness or preference, and **learns
+   to combine probabilistic events consistently over the finite Boolean algebra
+   $\mathcal{F}(E_1,\dots,E_r)$ of peer events** — expressing calibrated confidence in
+   conjunctions ($A \wedge B$), disjunctions ($A \vee B$), negations ($\neg A$),
+   exclusive-or ($A \oplus B$), implications ($A \Rightarrow B$), conditionals
+   ($A \mid B$), and $m$-of-$r$ joint escalation thresholds $J_k$ while respecting
+   Kolmogorov / de Finetti coherence (complementarity, inclusion–exclusion, monotonicity /
+   zero conjunction fallacy, Fréchet–Hoeffding bounds, Bayes chain rule, and De
+   Morgan/symmetry laws, Invariant 14). That **peer-only RLCD** lane strictly obeys
+   Invariant 12 (*a model never judges itself, only others*): off-diagonal `PairMask` /
+   `EventMask` ($k \notin \text{proposers}(\phi)$) and `UK-XEVAL-SELF` govern both peer
+   cross-evaluation / compound event combination (`Stages 7–19`, `Stage 36`, `Stage
+   39-GPU`) and optional `D3` ensemble-critic distillation (`§3d`, `Stage 35`, `Stage 37`,
+   `Stage 39-GPU`), where the established ensemble $\mathcal{E}$ stands strictly outside
+   the student ($S_\text{prior} \notin \{1,\dots,M\}$). It never reweights $p_\text{prior}$
+   or elite-buffer standing; evaluating and proposing remain separate outputs.
 
-Members are indexed `k=1..M`; $\theta_0$ is the frozen base; $p_k(y\mid x)$ is member `k`'s
-calibrated predictive; `p_x` is the prior predictive; `n_{xy}` are the counts of label `y`
-at input `x` in $\mathcal{D}_\text{new}$ with $N_x=\sum_y n_{xy}$; $\kappa>0$ is the
-anchor's pseudo-count. In the prior predictive every member weight is $1/M$ (fixed,
-not a rule to choose); $w_i'$ denotes only the Stage 4 posterior member weights given
-$\mathcal{D}_\text{new}$, which start from that uniform prior.
+Members are indexed `k=1..M`; in the active full-model track (`Stage 39-GPU`), $\theta_k$
+is member `k`'s complete parameter vector and $p_k(y_\ell\mid c,\xi)$ is its calibrated
+predictive at codebook position $\ell \in \{1..L\}$ ($\theta_0$ applies only to the
+historical `T1` / comparator frozen-base tracks); `p_x` is the prior predictive;
+`n_{xy}` are the counts of label `y` at input `x` in $\mathcal{D}_\text{new}$ with
+$N_x=\sum_y n_{xy}$; $\kappa>0$ is the anchor's pseudo-count. In the prior predictive every
+member weight is $1/M$ (fixed, not a rule to choose); $w_i'$ denotes only the Stage 4
+posterior member weights given $\mathcal{D}_\text{new}$, which start from that uniform
+prior.
 
 ---
 
@@ -441,23 +515,37 @@ reference gate and is frozen as recorded.
 
 *(Full verbatim stage logs and gate verdicts sit in Stages `0–30` below and replay to `1e-9` in `tests/log_replay.rs`.)*
 
-**Tier T1g and Tier T2-T4 — Colab T4 GPU (16 GB VRAM, SM 7.5, CUDA 12.8), primary active GPU tier (proposed 2026-12-15b).**
+**Tier T1g and Tier T2-T4 — Colab T4 GPU (16 GB VRAM, SM 7.5, CUDA 12.8), primary active GPU tier (proposed 2026-12-15b / pivoted 2026-12-20b).**
 `T1g` (§3b) replays Stages `0–30` on GPU (`T1g-parity`) and refactors the inner training
-and inference loops to eliminate host roundtrips (`T1g-resident`). `T2-T4` (§3c–§3d,
-Stages `31–37`) runs real open-weight LLM configuration ensembles across the `L0–L3`
-scaling ladder (`0.5B–4B` FP16/Q4 and `8B` Q4 frozen bases) with $M \in \{1..128\}$
-configurations resident on a single 16 GB Tesla T4. `T2-T4` gates (`G31–G37`) are
-predeclared before any GPU run; they cannot re-open a negative `T1` verdict, nor can a
-`T1` proxy verdict satisfy a `T2-T4` LLM gate.
+and inference loops to eliminate host roundtrips (`T1g-resident`). Under the `2026-12-20b`
+pivot, the **active primary `T2-T4` track** (`§3c`, **`Stage 39-GPU`**, gates
+**`G-FM-1..G-FM-6`**) trains ensembles of $M$ independent, maximally diverse **full
+compact models** (`S0–S3`: `~5M–120M` params, primarily hyperspherically normalized
+transformers favoring 4-bit serving so `4–8` full 4-bit models occupy the RAM of `1`
+unquantized model; *all* weights moving, zero frozen base / LoRA) on narrow single-pass
+parallel discrete-codebook tasks (`arXiv:2611.24738v2`-inspired). The earlier
+`2026-12-15b` frozen-base + LoRA specification (`L0–L3`, Stages `31–37` + `Stage 38-GPU`
+`G-MKV-1..3`) is retained strictly as implemented scaffolding / optional matched-RAM
+comparator (`G-FM-2`), not as the active GPU target. As a **deferred long-term extension
+(not a current priority)** once `Stage 39-GPU` closes, **`Stage 40-GPU`** (`G-LOOP-1..3`)
+evaluates **looped compact full models** (weight-tied recurrent passes and
+`HybridLink`-style continuous hidden-state feedback loops inspired by [Zou et al.
+(2026)](https://arxiv.org/html/2610.18861v1)) so many small 4-bit normalized models can
+match larger-model capability inside the same parameter RAM. All `T2-T4` gates are predeclared
+before any GPU run; they cannot re-open a negative `T1` verdict, nor can a `T1` proxy
+verdict satisfy a `T2-T4` gate.
 
-**Tier T2-ext — external >16 GB GPU / multi-GPU, declared, no claim.** Workloads that
+**Tier T2-ext — external >16 GB GPU / multi-GPU / dedicated NVMe, declared, no claim.** Workloads that
 physically exceed a single 16 GB Colab T4: FP16/BF16 `8B+` frozen bases, uncheckpointed
-full-sequence multi-member backprop at large `B×T×M`, and hardware BF16/FP8/NVFP4 formats
-absent on Turing SM 7.5. Its speed and scale claims are hypotheses to be measured there
-with the same accounting as Stage 0 item 4. Low-bit *training* of a large base
-(NVFP4/FP8, or any hardware format) is part of `T2-ext` and is explicitly unclaimed here:
-it needs its own pinned format, hardware and run. `T2-ext` cannot satisfy a `T1` or
-`T2-T4` gate, and `T1`/`T2-T4` results do not license a `T2-ext` claim.
+full-sequence multi-member backprop at large `B×T×M`, hardware BF16/FP8/NVFP4 formats
+absent on Turing SM 7.5, and **GPU-initiated NVMe/RDMA HBM–SSD offloading (`../MFlashKV/`
+`IoLink` + `mflashkv_target.ko` kernel module on `sm_80+` Ampere+, Hopper `sm_90+`
+`PureLRU`, and hardware `FP8`/`FP4` KV/index layouts, `G-MKV-4`)** unavailable inside
+unprivileged Turing `SM 7.5` Colab containers. Its speed and scale claims are hypotheses
+to be measured there with the same accounting as Stage 0 item 4. Low-bit *training* of a
+large base (NVFP4/FP8, or any hardware format) is part of `T2-ext` and is explicitly
+unclaimed here: it needs its own pinned format, hardware and run. `T2-ext` cannot satisfy
+a `T1` or `T2-T4` gate, and `T1`/`T2-T4` results do not license a `T2-ext` claim.
 
 **Excluded, by decision.** The pCNL sampler and every descendant (pCN proposal,
 satisficing hinge, tempered targets, hit-and-run chains, warm entry); the retired
@@ -467,13 +555,22 @@ Wilks, inverse-entropy and any score-weighted variant — **paused** (2026-12-11
 grid, comparator or gate; revival requires an amendment with a predeclared gate), and
 Wilks weighting in particular as a primary claim; "`100` members" as a premise rather
 than a grid point to be measured; the `<latent>` switch, early exit and latent-mode
-learning; any anecdotal or open-ended natural-language competence claim (`T2-T4` gates
+learning (distinct from the `2026-12-20d` ensemble-averaged output-mode bit of Invariant 17
+and `G-FM-4c`, which adds no latent loop or early exit and only dispatches how the final
+output head is read: averaged generative mixture vs. raw decision-model probability
+distributions; bounded internal hidden-state / recurrent depth loops via weight tying and
+`HybridLink`-style feedback per `arXiv:2610.18861v1` remain excluded from active `T1` and
+`Stage 39-GPU` and are isolated strictly in the **deferred long-term `Stage 40-GPU`
+extension** under `G-LOOP-1..3` with honest $R\times$ compute accounting); any anecdotal or open-ended natural-language competence claim (`T2-T4` gates
 measure calibrated log-likelihood, ECE, Brier, preference/cross-evaluation NLL,
 functional disagreement, effective rank, and VRAM/throughput on pinned structured
 benchmarks); hardware quantization *formats* (NVFP4/FP8/BF16 Tensor-Core semantics) as
 opposed to the declared in-crate grid and T4-supported FP16/INT8/Q4 dequantize-to-FP16
-paths; 4-bit *training* of a large base; and any speedup attributed to low bit-width
-without paired wall-clock telemetry.
+paths; 4-bit *training* of a large base; any speedup attributed to low bit-width without paired
+wall-clock telemetry; and (by `2026-12-20b` pivot) **frozen-base + LoRA or analogous
+adapter-only schemes as the active GPU target architecture** (including Jeveration's own
+frozen `Qwen3.5-4B` + LoRA design — retained only in historical `T1` `Stages 0–50` logs and
+as an optional negative baseline inside `G-FM-2`).
 
 **Update naming.** The Stage 3 update is called **SPU** (sequential posterior update). If
 the external name is needed for continuity it appears as `RLCD-ext` in prose only — never
@@ -485,17 +582,21 @@ number measured on it is attributed to that estimator. Its output cannot form or
 $p_\text{prior}$; using an evaluation in the predictive or in the elite-buffer ranking is
 a new arm that needs its own predeclared gate.
 
-**Peer-only RLCD scope (clarified 2026-12-17c, aligned with `../test/unfer/ngpt.md`).** Only
+**Peer-only RLCD scope (clarified 2026-12-17c / extended 2026-12-20c, aligned with `../test/unfer/ngpt.md`).** Only
 the **R9/Edge0 four-path latent estimator** is retired (archived in
 [RESEARCH_PCNL.md](RESEARCH_PCNL.md) and `../test/unfer/ngpt-previous.md`). By contrast,
 **Peer-Only RLCD** — reinforcement or preference learning operating strictly under
 Invariant 12 (*a model never judges itself, only others*) — is active in two declared
-lanes: (1) off-diagonal cross-evaluation / preference judging / Fréchet escalation $J_k$
-(`Stages 7–19`, `Stage 36`, enforced on gradients by `PairMask` and `UK-XEVAL-SELF`), and
-(2) optional `D3` ensemble-critic distillation (`§3d`, `Stage 35`, `Stage 37`) once
-$\mathcal{E}$ is established, where $\mathcal{E}$ stands strictly outside the single
-student ($S_\text{prior} \notin \{1,\dots,M\}$). Neither lane may reweight
-$p_\text{prior}$ (Invariant 11) or elite-buffer ranking (Invariant 3).
+lanes: (1) off-diagonal cross-evaluation, preference judging, and **Boolean event-algebra
+probability combination** ($A \wedge B$, $A \vee B$, $\neg A$, $A \oplus B$,
+$A \Rightarrow B$, $A \mid B$, and Fréchet-bounded $m$-of-$r$ escalation $J_k$;
+`Stages 7–19`, `Stage 36`, `Stage 39-GPU` `G-FM-4b`, enforced on gradients by `PairMask` /
+`EventMask` and `UK-XEVAL-SELF`, Invariant 14), and (2) optional `D3` ensemble-critic
+distillation (`§3d`, `Stage 35`, `Stage 37`, `Stage 39-GPU`) once $\mathcal{E}$ is
+established, where $\mathcal{E}$ stands strictly outside the single student
+($S_\text{prior} \notin \{1,\dots,M\}$) and may also score the student's compound-event
+probability table. Neither lane may reweight $p_\text{prior}$ (Invariant 11) or
+elite-buffer ranking (Invariant 3).
 
 ---
 
@@ -703,11 +804,18 @@ units while idle.
 
 ---
 
-## 3c. GPU tier T2-T4 — ensembles of LLM configurations on Colab T4 (proposed 2026-12-15b)
+## 3c. GPU tier T2-T4 — ensembles on Colab T4 (proposed 2026-12-15b / pivoted 2026-12-20b)
 
-> **Status: proposed (2026-12-15b); no gate is closed by this section.**
-> `G31–G36` are predeclared here (extended by `G37` in `§3d` / Stage 37) before the
-> first LLM run, following the same evidence discipline as Stages `0–30`.
+> **Status: proposed (2026-12-15b / pivoted 2026-12-20b); no gate is closed by this section.**
+>
+> **2026-12-20b Superseding Amendment (Active Primary `T2-T4` Track).** By explicit user
+> directive, **frozen-base + LoRA (and analogous adapter schemes) are superseded as the
+> active GPU target**. The active primary `T2-T4` architecture is defined directly after the
+> shared T4 Hardware Envelope table below (**Maximally Diverse 4-Bit Normalized Full-Model
+> Ensembles `S0–S3`**, **`Stage 39-GPU`**, gates **`G-FM-1..G-FM-6`**). The `L0–L3`
+> frozen-base + LoRA specification (`G31–G37` + `Stage 38-GPU`) retained below stays verbatim
+> as implemented Mode B/A scaffolding and as an optional negative comparator (`G-FM-2`), not
+> as the active deployment target.
 
 **Why `T2-T4` exists (closing both the GPU-utilization gap and T1's corpus ceilings).**
 On T1 (`768`-d UltraBERT CLS embeddings, `240` fit rows, `4` classes), a T4 GPU is
@@ -737,6 +845,114 @@ LLM tasks give the ensemble mechanisms genuine room to register.
 | Memory bandwidth | `320 GB/s` | Exploit shared-base single-pass amortization + 4-bit base reads to stay compute-bound |
 | Compute peaks | **`65 TFLOPS` FP16 Tensor Core**, `130 TOPS` INT8, `8.1 TFLOPS` FP32 | Mandatory **FP16 Tensor Core** forward/backward with **FP32 master weights, Adam moments, and loss/KL reductions** + dynamic loss scaling |
 | Absent hardware modes | **No native BF16** (Ampere SM 8.0+), **no FP8/NVFP4** (Hopper/Blackwell) | **BF16 is forbidden on T4**; FP8/NVFP4 remain in `T2-ext` (§3) |
+
+### Active Primary Track (2026-12-20b): Maximally Diverse 4-Bit Normalized Full-Model Ensembles (`S0–S3`, "System One" Parallel Codebook)
+
+**Why 4-bit normalized full smaller models on a narrow domain replace frozen-base + LoRA.**
+
+1. **Same RAM/VRAM footprint as one unquantized model ([Fishman et al., 2026](https://arxiv.org/html/2605.06067v1)).**
+   Hyperspherically normalized transformer architectures (`nGPT`) bound activation and
+   weight norms on the unit hypersphere, suppressing outlier spikes and maintaining high
+   dot-product SNR under **4-bit quantization** (`~0.5 bytes/param`). Because of that
+   native 4-bit robustness, **a full multi-model ensemble occupies the exact same RAM/VRAM
+   as a single unquantized model**: **`M = 4` full `INT4` normalized models fit in the
+   exact RAM of `1` unquantized `FP16` model** of identical size (`4 × 0.5 = 2 B/param`),
+   **`M = 8` full `INT4` normalized models fit in the exact RAM of `1` unquantized `FP32`
+   model** (`8 × 0.5 = 4 B/param`), and **`M = 16–24` compact `S1` (`20M`) `INT4` models
+   fit inside the RAM of `1` larger unquantized `FP16` `S3` (`80M–120M`) model**. This
+   delivers genuine full-model ensembling at single-model memory cost without frozen bases
+   or LoRA.
+2. **Maximally diverse full models subject to a data-loss ceiling.**
+   Every member $f_{\theta_k}$ is trained with **all parameters $\theta_k$ moving** —
+   primarily across genuinely distinct hyperspherically normalized (`nGPT`) transformer
+   configurations (varied depths, widths, head counts, MLP expansion ratios, rotary vs.
+   learned position embeddings, AdaLN/FiLM vs. cross-attention vs. latent-token
+   $\xi$-injection, disjoint data shards/augmentations, and optimizer schedules) paired
+   with unnormalized/hybrid architectural controls (RMSNorm transformer, ConvNeXt/ResNet-2D
+   + global attention, MLP-Mixer / gated-SSM hybrid) to isolate both functional diversity
+   and the 4-bit advantage of normalized transformers. Member $k$ optimizes:
+   $$\mathcal{L}_k(\theta_k) = \Phi(\theta_k) + \lambda R_\text{func}(f_{\theta_k}, B)
+   \qquad \text{subject to} \qquad \Phi(\theta_k) \le \tau,$$
+   where $\tau = \Phi_\text{ref} + \delta_\tau$ ($\delta_\tau \in \{0.02, 0.05\}$ nats)
+   keeps every admitted member's data loss reasonably small, candidates exceeding $\tau$ are
+   rejected, and the elite buffer $B$ ranks strictly by $\Phi$ alone (Invariant 3). The
+   repulsion term $R_\text{func}$ acts on held-out/unlabelled parallel token predictive
+   distributions and intermediate representations (maximizing pairwise symmetric KL /
+   `js_disagreement` and `1 - CKA`).
+3. **Narrow "System One" parallel discrete-codebook application inspired by [Liu, Li, Zhang & Wang (2026), *Jeveration*](https://arxiv.org/html/2611.24738v2).**
+   - *Task formulation:* Given a narrow-domain conditioning input $c$ and a **shared
+     random state** $\xi \sim \mathcal{N}(0, I_{d_\xi})$ broadcast to every spatial or
+     sequence position, each full model $f_{\theta_k}(c, \xi)$ predicts all $L$ discrete
+     codebook token distributions $\{p_k(y_\ell \mid c, \xi)\}_{\ell=1}^L$ over vocabulary
+     $V$ simultaneously in **one forward pass** ("System One" parallel decision-making —
+     achieving global structural coherence across draws of $\xi$ without slow multi-step
+     diffusion denoising or $L$-step autoregressive decoding).
+   - *Explicit rejection of Jeveration's frozen backbone + LoRA:* Whereas Jeveration froze
+     `Qwen3.5-4B` and trained shared LoRA adapters, every $f_{\theta_k}$ here is a
+     **full-weight compact model** (`~5M–120M` params) trained end-to-end on the narrow
+     domain, using only a tiny pinned external discrete VQ tokenizer/codebook (`~10–40 MB`,
+     SHA-256 locked in `assets.lock.json`) to define the discrete output space $\{1,\dots,V\}^L$.
+   - *Pinned narrow-domain benchmarks (`Task N1` & `Task N2`):*
+     - **Task N1 (Narrow conditional discrete image/patch synthesis):** Pinned ungated
+       public narrow domains (`CIFAR-10` / `ImageNette-128` / `Fashion-MNIST` encoded by a
+       pinned compact VQ tokenizer with $L \in \{16, 64, 128\}$ tokens and
+       $V \in \{256, 512, 1024\}$ codes), partitioned strictly into disjoint
+       `fit / cal / D_new / id_test / ood_holdout` splits.
+     - **Task N2 (Narrow dense structured prediction in one forward pass):**
+       Edge/contour/mask-or-depth-to-codebook parallel prediction (Jeveration-style unified
+       dense prediction) evaluated by exact parallel token NLL, decoded structural coherence
+       (FID/PSNR/mIoU on VQ reconstructions), and $K$-slate peer preference judging (`G-FM-4`).
+
+**Full-Model T4 Scaling Ladder (`S0`–`S3`) & Exact Same-RAM-as-One-Unquantized-Model Budgets.**
+
+| Scale | Params per full model | 1× unquantized RAM (FP16 vs. FP32) | 4-bit normalized model (~0.5 B/p) | Same-RAM ensemble M (vs. 1× FP16 vs. 1× FP32) | Max T4 resident M & role |
+|---|---|---|---|---|---|
+| **S0** (Tiny Full) | `~5M` | `10 MB` / `20 MB` | `~2.5 MB` | `M=4` / `M=8` (exact same RAM as 1× S0) | Up to `128` (`0.32 GB` INT4); dense heterogeneity sweeps & fast single-pass student target |
+| **S1** (Compact Full, **primary**) | `~20M` | `40 MB` / `80 MB` | `~10 MB` | `M=4` / `M=8` (exact same RAM as 1× S1) | Up to `64` (`0.64 GB` INT4 / `2.56 GB` FP16); **primary `T2-T4` evidence tier** (`Stage 39-GPU`) |
+| **S2** (Mid Full) | `~60M` | `120 MB` / `240 MB` | `~30 MB` | `M=4` / `M=8` (exact same RAM as 1× S2) | Up to `32` FP16 / `128` INT4 (`3.84 GB`); same-RAM comparator & cross-scale teacher (`1× S2 FP16 = 12× S1 INT4`) |
+| **S3** (Large Narrow Full) | `~120M` | `240 MB` / `480 MB` | `~60 MB` | `M=4` / `M=8` (exact same RAM as 1× S3) | Up to `16` FP16 / `64+` INT4 or Stage 38-GPU slab prefetch (`1× S3 FP16 = 24× S1 INT4`, `1× S3 FP32 = 48× S1 INT4`) |
+
+**Formal Provenance Tuple of a Full-Model Member ($\mathcal{M}_k$).**
+Every member of $\mathcal{E}$ declares its full-model manifest record (`FullModelMember`
+in `src/full_ensemble.rs`) rather than a frozen-base adapter tuple:
+
+```text
+M_k = (arch_family_k, depth_width_heads_k, norm_mode_k, xi_cond_k,
+       codebook_sha256, data_shard_k, aug_curriculum_k, loss_ceiling_tau,
+       quant_k, theta_k, T_k, T_bk)
+```
+
+**Ensemble-Averaged Output-Mode Bit (Dual-Mode Head, proposed 2026-12-20d).**
+Every full model emits a dual output $f_{\theta_k}(x) = (b_k(x), o_k(x))$ (or
+$f_{\theta_k}(c,\xi) = (b_k(c,\xi), o_k(c,\xi))$ on parallel codebook queries), where
+$b_k(x) = \sigma(u_k(x)/T_{b,k}) \in [0, 1]$ is a calibrated output-mode probability
+($T_{b,k}$ fitted on $\mathcal{D}_\text{cal}$ and pinned in $\mathcal{M}_k$). The
+ensemble averages those mode probabilities equally ($\bar{b}(x) = \frac{1}{M}\sum_{k=1}^M
+b_k(x)$, Invariant 11) to emit the binary dispatch $\hat{m}(x) = \mathbb{1}[\bar{b}(x) \ge
+0.5]$:
+- **`AVG_GEN` ($\hat{m}(x) = 0$):** remaining outputs $o_k$ are averaged across members via
+  Invariant 11 ($p_\text{prior} = \frac{1}{M}\sum_k p_k$) for mainstream generative LLM or
+  parallel-codebook token prediction.
+- **`RAW_DECISION` ($\hat{m}(x) = 1$):** remaining probabilistic outputs are taken **raw**
+  as explicit probability distributions — emitting full probability vectors, Boolean
+  event-algebra tables ($A \wedge B$, $A \vee B$, $\neg A$, $A \oplus B$, $A \Rightarrow B$,
+  $A \mid B$), and un-collapsed per-member distributions $\{q_k\}_{k=1}^M$ needed by
+  decision models, never collapsed by generative token averaging/decoding.
+
+For `U1`–`U7` execution on T4 (`<= 14.5 GB`), same-shape normalized sub-families inside
+$\mathcal{E}$ batch via `bmm` (`U2`), cross-family architectures execute concurrently over
+CUDA streams in `F16` Tensor Cores with `F32` master weights (`U3`), `U4` serves full `nGPT`
+and control models at `INT4/block32` or per-tensor `INT4`, and when large-$M$ `S2`/`S3`
+sweeps exceed VRAM, Stage 38-GPU's `4 KiB`-aligned slab staging + global exact-LRU + split
+`issue`/`finish` copy-stream prefetch (`U5`/`U6`) hides weight-streaming latency cleanly.
+
+---
+
+### Superseded Frozen-Base + LoRA Specification (`L0–L3`, historical / optional negative comparator)
+
+> *Note (2026-12-20b):* The `L0–L3` configuration tuple and `Task A–C` Mode B/A layout
+> below are retained verbatim as implemented scaffolding and as the optional matched-RAM
+> LoRA comparator inside `G-FM-2`; active primary GPU execution moves to `S0–S3` above.
 
 **Formal definition of an LLM Configuration ($\mathcal{C}_k$).**
 In `T2-T4`, ensemble member $k \in \{1..M\}$ is not merely an adapter seed; it is a typed
@@ -812,26 +1028,69 @@ missing or mismatched asset refuses cleanly with `E-ASSET-CUNREFUSED`.
    and freeing `10–12 GB` VRAM for `M=64..100` adapters. Served adapters quantized via
    `src/gpu_quant.rs` (checked to $10^{-6}$ parity against `src/quantize.rs`) stay in
    VRAM during scoring.
-5. **(U5) Shared prompt KV-cache & penultimate hidden-state caching.**
+5. **(U5) Shared prompt KV-cache, global exact-LRU pooling, & `4× Softmax Pool` index compression (extended 2026-12-20).**
    Configurations sharing a prompt prefix reuse the frozen base's KV prefix on GPU.
    For readout-only replay (Stage 3 / `G7`), temperature calibration, SPU updates, and
    fixed-prompt cross-evaluation, frozen penultimate hidden states `[N, d]` are cached
    directly in GPU `F16` VRAM (`10,000 × 2048` FP16 $\approx 40\text{ MB}$), reducing
-   calibration and SPU passes to sub-second GPU matmuls.
-6. **(U6) Activation checkpointing + microbatch/$M$-chunking + static VRAM guard.**
+   calibration and SPU passes to sub-second GPU matmuls. When long-context KV histories
+   outgrow static allocation, (U5) adopts two hardware-portable co-design rules from
+   `../MFlashKV/`: (i) **one global exact-LRU pool** per GPU shared across all layers,
+   prompt prefixes, and member chunks (eliminating isolated-partition `2×–6×`
+   worst-layer miss skew), with cross-member prefix deduplication (`Resolve`) and prefill
+   tail warm-up (`min(L_ext, 512)` Top-$k$ union); and (ii) **gradient-isolated `4×
+   Softmax Pool`** ($\bar{k}_i = \sum_{j=0}^3 w_{ij} k_{4i+j}$, $w_{ij} = \mathrm{softmax}_j(\hat{q}_\ell k_{4i+j}^\top/\sqrt{d})$,
+   using `sg(.)` stop-gradient on frozen-base states to preserve Invariant 1) to compress
+   long-context indices `4×` (`~14×` with `INT4` keys) without `AvgPool` retrieval collapse.
+6. **(U6) Activation checkpointing, `M_chunk`/offload split `issue`/`finish` overlap, & static VRAM guard (extended 2026-12-20).**
    Before starting any cell, a deterministic VRAM estimator checks
    `base + M_chunk_or_full_adapters + optim + activations + kv + safety_margin(1.5 GB) <= 14.5 GB`
    and refuses oversized configurations cleanly. Multi-layer adapter backprop on `L1–L3`
    uses activation checkpointing per transformer block plus configurable microbatching
    and $M$-chunking (`M_chunk ∈ {16, 32, 64}`) to keep peak VRAM bounded without altering
    gradients. Any true runtime OOM aborts immediately with `E-GPU-2` (`G-GPU-3`).
-7. **(U7) Colab session survival & resumable campaigns.**
-   Colab free-tier VMs recycle on idle or time limits. Every `T2-T4` driver streams
-   per-row NDJSON logs (`logs/pcnl_t4_gates/`) and writes adapter-only `safetensors`
-   checkpoints after each seed family / configuration chunk to persistent storage
-   (Google Drive mount or artifact directory), recording `nvidia-smi` GPU name, driver,
-   CUDA version, and SM 7.5 identity in every log header so interrupted campaigns resume
-   deterministically without losing completed cells.
+   Following `../MFlashKV/`'s **split `issue`/`finish` compute–I/O overlap**
+   ($T_\ell^\text{fetch} \le T_{\ell-1}^\text{compute}$) and **`4 KiB` page-aligned
+   payloads**, on `T2-T4` a dedicated CUDA copy stream asynchronously issues chunk $c+1$'s
+   adapter/KV/transfer H2D prefetch via double-buffered `cudaMemcpyAsync` behind chunk $c$'s
+   Tensor-Core compute inside a 2-window ring (`<= 14.5 GB`, zero per-step host sync, no
+   resident polling kernel); on `T2-ext` (`SM 80+`/`90+` + dedicated NVMe), `4 KiB`-aligned
+   KV blocks and adapter slabs stream directly via `../MFlashKV/` `IoBatch` inside CUDA
+   Graphs without a host-DRAM KV tier.
+7. **(U7) Strict GPU-VM isolation, zero-waste 3-phase lifecycle, & resumable campaigns (extended 2026-12-20f).**
+   Colab GPU VMs bill continuously (`~1.1–1.2 CU/h` on T4) while attached — even when
+   idle, compiling, downloading assets, debugging, or analyzing results. Every campaign is
+   therefore split into three non-overlapping phases so the GPU VM stays disconnected
+   except during pure CUDA compute:
+   - **Phase A — Pre-GPU Offline (GPU VM disconnected):** perform all Rust/CUDA container
+     builds (`CUDA_COMPUTE_CAP=75`), local unit/refusal tests (`E-ASSET-CUNREFUSED`,
+     `UK-XEVAL-SELF`, `E-GPU-1`), `--synthetic-selftest` end-to-end checks, dataset
+     download/dedup/disjoint splitting, VQ tokenization into pre-packed `.safetensors`
+     shards, `assets.lock.json` SHA-256 locking, deterministic `<= 14.5 GB` VRAM guard
+     validation (`U6`), pre-caching CUDA 12 `.so.12` wheels/tarball, and assembly of the
+     non-interactive batch manifest (`campaign_manifest.json`) staged to persistent storage.
+     Connecting a GPU VM is forbidden until the offline **`OFFLINE-READY`** preflight
+     passes green.
+   - **Phase B — Bounded Hot GPU Burst (GPU VM connected for CUDA compute ONLY):** run a
+     fast bootstrap (`< 90 s` target: mount pre-staged artifacts + CUDA 12 `.so.12` libs,
+     verify `assets.lock.json`), execute pure CUDA workloads (training, functional
+     repulsion, quantized `INT4` GEMMs, Peer-Only RLCD training, `D1`/`D2`/`D3`
+     distillation, slab prefetch), stream compact raw logits/probabilities/checkpoints
+     (`.safetensors` + NDJSON) to persistent `AVM_LOG_DIR` after each seed/cell so
+     interrupted campaigns resume deterministically, and **immediately disconnect/unassign
+     the GPU runtime** inside a `try/finally` block (`google.colab.runtime.unassign()`) on
+     completion, error, or a hard wall-clock burst cap. Zero compilation, raw dataset
+     downloading, interactive debugging, or CPU-only metric reductions occur while the GPU
+     VM is connected; telemetry logs `vm_connected_s`, `gpu_compute_s`, and
+     `gpu_active_utilization_ratio = gpu_compute_s / vm_connected_s` (operational target
+     `>= 0.85`).
+   - **Phase C — Post-GPU Offline (GPU VM disconnected):** execute all non-GPU work locally
+     on CPU — scalar temperature calibration ($T_k$, $T_{b,k}$), equal-weight mixture
+     (`p_prior`), JS disagreement, ECE/Brier/NLL & family-clustered $\ge 2\,se$ verdict
+     computation, Boolean event-algebra axiom checks (`G-FM-4b`), mode-bit
+     routing/passthrough audits (`G-FM-4c`), CPU reference quantizer parity (`G-GPU-5`),
+     Stage 4 exact analytical references (`q_dir`, `q_exact`, `q_ent`), byte-exact
+     `tests/log_replay.rs`, and status-ledger updates.
 
 **Real LLM Benchmark Tasks (`A`, `B`, `B-distill`, `C`).**
 All tasks use SHA-256-pinned public dataset splits partitioned strictly into disjoint
@@ -952,10 +1211,23 @@ probability mixture $p_\text{prior}(y\mid x) = \frac{1}{M}\sum_{k=1}^M p_k(y\mid
 **Same-Scale vs. Cross-Scale Single Distilled Student Targets.**
 - **Same-scale student:** frozen base $f_{\theta_0}$ + one higher-rank adapter
   ($r_s \in \{16, 32, 64\}$) or Mode B projection/MLP head (`1×` serving cost matching a
-  single `M=1` model).
+  single `M=1` model) — retained for the superseded `L0–L3` comparator.
 - **Cross-scale student:** distilling a larger established ensemble (`L1 1.5B, M=64` →
   single `L0 0.5B` student; or `L2 3B-Q4, M=32` → single `L1 1.5B` student) to measure
   how much ensemble generalization transfers down to a cheaper `1×` serving model.
+- **Active Full-Model Single-Pass Student (`2026-12-20b`, `Stage 39-GPU`):** distilling the
+  established $M$-member maximally diverse 4-bit normalized full-model ensemble
+  $\mathcal{E}$ (`S1`, $M \in \{4..64\}$, all weights moving) into **one single-pass full
+  compact model** $S_\text{prior}$ (`S1` same-scale or `S0` cross-scale, zero LoRA) via
+  `D1`/`D2` per-token parallel forward KL
+  ($\sum_{\ell=1}^L \mathrm{KL}(p_\text{prior}(\cdot\mid c,\xi) \parallel q_\phi(\cdot\mid c,\xi))$)
+  or gated `D3` peer-RLCD (where the independent full-model ensemble $\mathcal{E}$ acts as
+  an external non-self critic over student-generated parallel codebook slates, guarded by
+  $H(q_\phi) \ge H_\text{floor}$). This preserves Jeveration's `1×` single-forward-pass
+  ("System One") serving speed while capturing ensemble diversity in a single full model.
+  The single-pass student also distills the ensemble-averaged output-mode bit $\bar{b}(x)$
+  via binary forward KL so `1×` serving preserves the same `AVG_GEN` vs. `RAW_DECISION`
+  dual-mode output contract (Invariant 17).
 
 ---
 
@@ -963,9 +1235,16 @@ probability mixture $p_\text{prior}(y\mid x) = \frac{1}{M}\sum_{k=1}^M p_k(y\mid
 
 1. **State what moves.** Every arm declares whether the base, the adapter site, the
    interface adapter and the readout move. Replay and exactness claims are conditional on
-   that list (§Stage 3 item 5).
+   that list (§Stage 3 item 5). In the active `2026-12-20b` full-model track (`Stage
+   39-GPU`), **all model parameters $\theta_k$ move** (zero frozen backbone / adapter split;
+   only an optional external discrete VQ tokenizer/codebook is fixed as the data
+   representation).
 2. **Gauge-invariant identity.** Member identity, buffers and distances use the canonical
-   pair and $\Delta W$; raw `(A,B)` factors are never compared.
+   pair and $\Delta W$; raw `(A,B)` factors are never compared. Across heterogeneous full
+   models (`Stage 39-GPU`), where parameter tensors need not share shapes, member identity
+   and diversity use **gauge-free function-space and representation distances** ($d_f$,
+   Jensen–Shannon disagreement, pairwise TV on parallel token marginals, and linear/kernel
+   CKA dissimilarity) rather than `(A,B)` SVD factors.
 3. **Distance may not buy standing.** Admission and ranking use the data objective
    $\Phi$, not the penalised objective.
 4. **The prior student is an approximation.** The exact object is member-retaining; the
@@ -1000,10 +1279,14 @@ probability mixture $p_\text{prior}(y\mid x) = \frac{1}{M}\sum_{k=1}^M p_k(y\mid
 12. **No judge in his own cause.** A member's evaluator is trained and scored only on
     answers proposed by *other* members. A self-pair is refused by name, not silently
     scored, and the pair mask acts on the gradient, not only on the reported metric.
-    The same non-self-judging rule extends to optional `D3` distillation (§3d): when an
-    established ensemble $\mathcal{E}$ serves as an RLCD critic for a single student
-    $S_\text{prior}$, the student must remain strictly disjoint from the critic ensemble
-    ($S_\text{prior} \notin \{1,\dots,M\}$) and never judge its own rollouts.
+    For compound Boolean event queries $\phi(E_1,\dots,E_r)$ (`EventMask`), the same rule
+    forbids judge $k$ from scoring or training on any formula where *any* constituent atomic
+    event $E_i$ involves $k$'s own proposal ($k \in \text{proposers}(\phi)$ triggers
+    `UK-XEVAL-SELF` with zero gradient leakage). The same non-self-judging rule extends to
+    optional `D3` distillation (§3d): when an established ensemble $\mathcal{E}$ serves as
+    an RLCD critic for a single student $S_\text{prior}$, the student must remain strictly
+    disjoint from the critic ensemble ($S_\text{prior} \notin \{1,\dots,M\}$) and never
+    judge its own rollouts.
 13. **Preference, not correctness (amended 2026-12-12x).** A member's evaluator scores
     another member's answer by the **likelihood that the judge would choose that answer as
     its favourite** among the answers on offer — a conditional choice over the candidate
@@ -1015,12 +1298,32 @@ probability mixture $p_\text{prior}(y\mid x) = \frac{1}{M}\sum_{k=1}^M p_k(y\mid
     **Correctness is retained only as a comparison model**: 7a–7j measured it, and their
     recorded failure modes — a shared-prompt component and a labelling that saturates to
     `1.000` on fit rows — are the measured motivation for this amendment.
-14. **Joint means joint.** "Two or more correct" is not a product of marginals. It is
-    estimated from measured pairwise co-correctness and must lie inside its Fréchet
-    interval from the same marginals; the independence product is a declared comparator.
-    Under the preference target of invariant 13 the joint event is "**at least two judges
-    pick the same favourite**", estimated in the same way: measured, inside its Fréchet
-    interval, with independence as the comparator.
+14. **Joint means joint — Boolean event-algebra coherence (extended 2026-12-20c).**
+    "Two or more correct" is not a product of marginals. It is estimated from measured
+    pairwise co-correctness and must lie inside its Fréchet interval from the same
+    marginals; the independence product is a declared comparator. Under the preference
+    target of invariant 13 the joint event is "**at least two judges pick the same
+    favourite**", estimated in the same way: measured, inside its Fréchet interval, with
+    independence as the comparator. More generally, whenever Peer-Only RLCD models combine
+    peer events $\{E_1,\dots,E_r\}$ over the finite Boolean event algebra
+    $\mathcal{F}(E_1,\dots,E_r)$ — expressing probabilities in conjunctions
+    ($A \wedge B$), disjunctions ($A \vee B$), negations ($\neg A$), exclusive-or
+    ($A \oplus B$), implications ($A \Rightarrow B$), conditionals ($A \mid B$), and
+    $m$-of-$r$ thresholds — those probabilities must satisfy Kolmogorov / de Finetti
+    coherence rather than independent marginal multiplication:
+    - *Complementarity:* $q_k(\neg A) = 1 - q_k(A)$;
+    - *Inclusion–Exclusion:* $q_k(A \vee B) = q_k(A) + q_k(B) - q_k(A \wedge B)$ (and full
+      alternating sum for $r \ge 3$);
+    - *Fréchet–Hoeffding / monotonicity bounds (zero conjunction fallacy):*
+      $\max(0, q_k(A)+q_k(B)-1) \le q_k(A \wedge B) \le \min(q_k(A), q_k(B))$ and
+      $\max(q_k(A), q_k(B)) \le q_k(A \vee B) \le \min(1, q_k(A)+q_k(B))$;
+    - *Derived connectives, Bayes chain rule, and De Morgan symmetry:*
+      $q_k(A \oplus B) = q_k(A)+q_k(B)-2q_k(A\wedge B)$,
+      $q_k(A \Rightarrow B) = 1 - q_k(A) + q_k(A\wedge B)$,
+      $q_k(A \wedge B) = q_k(A \mid B)\,q_k(B) = q_k(B \mid A)\,q_k(A)$, and
+      $q_k(\neg(A \wedge B)) = q_k(\neg A \vee \neg B)$, all learned against realized joint
+      peer outcomes (`Stage 39-GPU`, `G-FM-4b`), with the naive independence product
+      retained strictly as a baseline comparator.
 15. **GPU residency and honest device accounting (proposed 2026-12-15b).** Active
     `T1g-resident` and `T2-T4` inner loops must keep parameters, optimizer state, and
     batched ensemble tensors resident on GPU with zero per-step host synchronization
@@ -1028,13 +1331,41 @@ probability mixture $p_\text{prior}(y\mid x) = \frac{1}{M}\sum_{k=1}^M p_k(y\mid
     `Device::new_cuda(0)` (`E-GPU-1` on absence, `E-GPU-2` on OOM — never silent CPU
     fallback); and every GPU log reports wall-clock seconds, peak VRAM bytes, H2D/D2H
     transferred bytes, compute/storage dtype, and throughput alongside its paired control.
-16. **Configuration provenance and base-pass amortization (proposed 2026-12-15b).**
-    Every member of an LLM-configuration ensemble declares its full configuration tuple
-    $\mathcal{C}_k$ (base SHA-256, base/adapter quantization, adapter sites/rank,
-    normalization mode, prompt/prefix id, data shard, seed, calibrated $T_k$) in its
-    manifest identity. Compute and latency reports separate the amortized shared-base
-    pass from per-member adapter work and report both batch-1 and full-$M$ ensemble
-    throughput honestly (Invariant 7).
+16. **Configuration provenance and honest memory/compute accounting (proposed 2026-12-15b / extended 2026-12-20b).**
+    In the active full-model track (`Stage 39-GPU`), every member declares its complete
+    provenance tuple $\mathcal{M}_k$ (`arch_family`, depth/width/heads, `norm_mode`,
+    `xi_conditioning`, pinned `codebook_sha256`, `data_shard`, `aug_curriculum`,
+    `loss_ceiling_tau`, `seed`, `serving_precision`, calibrated $T_k$) in its manifest, and
+    compute/memory telemetry reports exact per-member full-model FLOPs and exact RAM/VRAM
+    byte ratios against one unquantized model (never claiming frozen-base amortization where
+    none exists, Invariant 7). For the superseded frozen-base comparator $\mathcal{C}_k$,
+    reports separate the amortized shared-base pass from per-member adapter work and
+    report both batch-1 and full-$M$ ensemble throughput honestly.
+17. **Averaged output-mode bit — generative mixture vs. raw decision-model probability output (proposed 2026-12-20d).**
+    Every ensemble member emits a calibrated binary output-mode probability
+    $b_k(x) \in [0, 1]$ combined by equal-weight probability averaging
+    ($\bar{b}(x) = \frac{1}{M}\sum_{k=1}^M b_k(x)$, Invariant 11), with binary dispatch
+    $\hat{m}(x) = \mathbb{1}[\bar{b}(x) \ge \tau_b]$ (default $\tau_b = 0.5$) and logged
+    mode-bit disagreement (`mode_bit_js_disagreement`). When $\hat{m}(x) = 0$ (`AVG_GEN`),
+    the remaining outputs are averaged across the ensemble into the calibrated generative
+    mixture $p_\text{prior}$; when $\hat{m}(x) = 1$ (`RAW_DECISION`), the remaining
+    probabilistic outputs are passed **raw** as explicit probability distributions
+    (Boolean event-algebra probability tables and un-collapsed per-member distributions
+    $\{q_k\}_{k=1}^M$ needed for decision models) with zero silent token-decoding
+    collapse. This is strictly a final-head dispatch bit (never a retired `<latent>`
+    reasoning loop or early-exit mechanism), and its ID/OOD routing accuracy, bit ECE,
+    and raw-passthrough fidelity are gated separately (`Stage 39-GPU`, `G-FM-4c`).
+18. **Strict GPU-VM isolation — zero non-GPU work on billed GPU VMs (proposed 2026-12-20f).**
+    A GPU VM may be connected strictly for CUDA-bound execution (`Phase B`) and only after
+    the offline **`OFFLINE-READY`** preflight passes (`Phase A`: builds, tests, synthetic
+    selftest, asset fetch/split/VQ tokenization, SHA-256 locking, static VRAM guard, and
+    non-interactive manifest staging). Every GPU burst runs under a hard wall-clock cap,
+    flushes compact raw outputs to persistent `AVM_LOG_DIR`, logs `vm_connected_s`,
+    `gpu_compute_s`, and `gpu_active_utilization_ratio`, and auto-disconnects (`try/finally`
+    `runtime.unassign()`) immediately on exit or error. All scalar calibration ($T_k$,
+    $T_{b,k}$), proper-score/ECE/JS/Boolean-algebra evaluation, paired family-clustered gate
+    aggregation, exact analytical references, and `tests/log_replay.rs` run strictly offline
+    after the GPU VM is disconnected (`Phase C`).
 
 ---
 
@@ -6491,6 +6822,11 @@ on GPU:
 2. **Joint escalation gate $J_k$ (Invariant 14)**: compute pairwise co-agreement /
    co-correctness inclusion–exclusion $J_k$ inside its Fréchet interval alongside the
    independence product, and evaluate AUC and coverage–failure curves across thresholds.
+3. **Boolean event-algebra probability combination (extended 2026-12-20c)**: on
+   non-self-involving compound peer queries $\phi(E_1,\dots,E_r)$ (`A ∧ B`, `A ∨ B`,
+   `¬A`, `A ⊕ B`, `A ⇒ B`, `A \mid B`) gated by `EventMask` ($k \notin \text{proposers}(\phi)$),
+   run the exact `B-Atom` vs. `B-Free + L_bool` vs. independence comparator protocol defined
+   in `Stage 39-GPU` (`G-FM-4b`).
 
 **Gates.**
 
@@ -6577,6 +6913,910 @@ served ensemble (`Stage 34`) as the primary deployment artifact.
 **Declared fields.** Log `logs/pcnl_t4_gates/t4_llm_distill_frontier.ndjson`, rows
 `T4_DISTILL_ROW`, `T4_DISTILL_VERDICT`.
 
+---
+
+## Stage 38-GPU (T2-T4 / T2-ext) — Model–storage co-design for long-context & offloaded LLM ensembles (MFlashKV, proposed 2026-12-20)
+
+> **Status: proposed (2026-12-20); no gate is closed ahead of the first measured run.**
+
+**Why.** Scaling an $M$-configuration ensemble to long-context or multi-turn agentic inputs
+exposes three coupled storage–compute bottlenecks identified by
+[Xu, Chen et al. (2026), *MFlashKV*](https://github.com/MiniMax-AI/MFlashKV) (`../MFlashKV/`,
+`../MFlashKV/docs/MFlashKV-MiniMax.pdf`):
+1. *Scattered offload stalls & two-pass speculative fixups.* Offloading cold KV (or large-$M$
+   adapter slabs) behind a black-box selector leaves `20%–23.4%` of decode time exposed in
+   corrective reads (`Janus`), and per-block CPU relays saturate cores on `4 KiB` random
+   reads. Moving selection early without retraining drops retrieval (`81.8% → 70.2%` on
+   `RULER-32K MK` at 2-layer lookahead), whereas MFlashKV isolates selection behind a
+   stop-gradient (`sg(.)`) + window KL alignment so early selection is exact and split
+   `issue`/`finish` async fetches finish inside the compute window with zero polling kernels.
+2. *Index scan & HBM footprint explosion.* Even when main KV is offloaded, uncompressed
+   index keys consume `53%–95%` of per-request HBM (`4.78 GiB` at `1M` context) and up to
+   `66%` of layer time; naive `4× AvgPool` collapses retrieval (`81.8% → 28.2%`), whereas
+   learned `4× Softmax Pool` ($\bar{k}_i = \sum_{j=0}^3 w_{ij} k_{4i+j}$,
+   $w_{ij} = \mathrm{softmax}_j(\hat{q}_\ell k_{4i+j}^\top/\sqrt{d})$) combined with 4-bit
+   keys cuts index memory `14.2×` (`4,096 B → 288 B` per 16-token block) while preserving
+   salient keys.
+3. *Isolated per-layer / per-member cache skew.* Partitioned caches suffer `2×–6×`
+   worst-layer miss valleys and cold start spikes (`~12×` step-1 reads), whereas a single
+   global exact-LRU pool (`PureLRU` 256-slot descriptors + $O(1)$ history-generation
+   invalidation) with cross-request prefix deduplication and prefill tail warm-up
+   (`min(L_ext, 512)` Top-$k$ union) lifts step-1 hits (`18%/49% → 84%`) and bounds
+   worst-layer miss bursts without host-DRAM KV storage.
+
+**Recipe (two hardware-separated tracks).**
+
+- **Track 38-T4 (`T2-T4`, Colab T4 `SM 7.5`, unprivileged container — no kernel module or NVMe takeover):**
+  1. *Gradient-isolated `4× Softmax Pool` + `INT4` keys & `nGPT` normalization:* attach
+     per-configuration learnable probes $\hat{q}_k$ (initialized from calibration query
+     means) and lookahead selectors detached via `sg(.)` so zero gradient enters the frozen
+     base (Invariant 1). Compare `4× Softmax Pool + INT4/block32` against `4× AvgPool` and
+     full-token keys across extended-context `Task A`/`Task B`, logging NLL/retrieval,
+     quantized `dot_product_snr`, and whether per-configuration probes $\hat{q}_k$ add
+     genuine `js_disagreement`.
+  2. *Global exact-LRU pool + prefix deduplication + prefill tail warm-up:* evaluate one
+     shared exact-LRU pool across layers, shared-base prefixes (`Resolve`), and $M$-member
+     chunks vs. isolated per-member/per-layer partitions under tight T4 VRAM caps
+     (`<= 14.5 GB`), measuring worst-layer hit rate, deduplicated transfer volume, and
+     prefill tail warm-up (`min(L_ext, 512)` Top-$k$ union) step-1 hit rate.
+  3. *Split `issue`/`finish` pinned-RAM double-buffered chunk prefetch:* on `L2`/`L3`
+     `M_chunk` sweeps (`(U6)`) and heterogeneous multi-base staging, overlap chunk $c+1$
+     H2D transfers on a dedicated CUDA copy stream behind chunk $c$ Tensor-Core compute inside
+     a 2-window ring without resident polling or per-step host sync (`G-GPU-6`), vs. synchronous
+     chunk staging.
+- **Track 38-ext (`T2-ext`, Ampere `sm_80+` / Hopper `sm_90+` + dedicated NVMe SSD / RoCEv2 — explicitly unclaimed on Colab T4):**
+  4. *Direct `../MFlashKV/` `IoLink` (`submit_batches`/`finish_batches`) + `PureLRU`:* stripe
+     `4 KiB`-aligned KV blocks (`16 tokens × 256 B`) and offloaded adapter slabs across NVMe
+     SSDs inside CUDA Graphs without a host-DRAM tier for $M \ge 100$ multi-turn agentic
+     ensembles and TB-scale `Task B-distill` pools.
+
+**Gates.**
+
+- **G-MKV-1 (`T2-T4` — `Softmax Pool` + `INT4` fidelity & gradient isolation).** On
+  extended-context `Task A`/`Task B`, gradient-isolated `4× Softmax Pool + INT4` beats
+  `4× AvgPool` by $\ge 2\,se$ family-clustered, stays within predeclared tolerance
+  (`<= 0.02` NLL) of uncompressed keys, and asserts zero weight drift on the frozen base.
+- **G-MKV-2 (`T2-T4` — global exact-LRU & prefix deduplication).** At matched tight T4
+  VRAM quota (`<= 14.5 GB`), global exact-LRU with shared-base prefix deduplication cuts
+  worst-layer misses and transferred bytes by $\ge 20\%$ vs. isolated per-member/per-layer
+  partitions, and prefill tail warm-up raises step-1 hit rate by $\ge 25$ percentage points.
+- **G-MKV-3 (`T2-T4` — split `issue`/`finish` async prefetch overlap).** Double-buffered
+  copy-stream prefetch hides $\ge 80\%$ of H2D transfer latency (`exposed_io_stall_pct <= 5%`
+  of step time) relative to synchronous chunk staging, with zero per-step host sync
+  (`G-GPU-6`).
+- **G-MKV-4 (`T2-ext` — `MFlashKV` HBM–SSD scaling, `SM 80+`/`90+` + NVMe only).** When
+  ensemble KV + adapter history exceeds HBM on `SM 80+`/`90+` hardware, `MFlashKV`
+  `IoBatch` + `PureLRU` sustains $\ge 90\%$ of all-HBM throughput with `read_stall <= 2%`.
+
+**Void clause & falsifiers.** If `G-MKV-1` fails (`Softmax Pool` drops `> 0.02` NLL or fails
+to beat `AvgPool`), keep uncompressed / final-token Mode B states (`(U5)`) rather than
+pooling sequence keys. If `G-MKV-2` fails, keep static preallocated KV/adapter buffers. If
+`G-MKV-3` fails on Colab T4 PCIe, record the measured `exposed_io_stall_pct` ceiling verbatim
+and keep full VRAM residency (`(U1)`) without host-staging offload. Never claim `G-MKV-4`
+from any Turing `SM 7.5` Colab T4 run.
+
+**Declared fields.** Log `logs/pcnl_t4_gates/t4_llm_codesign.ndjson`, rows `T4_MKV_ROW`,
+`T4_MKV_VERDICT`.
+
+---
+
+## Stage 39-GPU (T2-T4) — Maximally diverse 4-bit normalized full-model ensembles on narrow single-pass parallel codebook tasks (Jeveration-inspired, proposed 2026-12-20b)
+
+> **Status: proposed (2026-12-20b); no gate is closed ahead of the first measured run.**
+
+**Why.** Moving from frozen-base + LoRA to $M$ independent **full smaller models**
+(`S0–S3`, `~5M–120M` params, all weights moving) on a narrow single-forward-pass parallel
+discrete-codebook domain ([Liu, Li, Zhang & Wang (2026), *Jeveration*](https://arxiv.org/html/2611.24738v2))
+joins all three architectural pillars without adapter-sharing bottlenecks:
+1. *Unbounded full-model diversity without hurting accuracy:* Different architectures,
+   normalizations, $\xi$-conditioning paths, data shards, and loss-constrained functional
+   repulsion ($\Phi(\theta_k) \le \tau$) prevent the Stage 19 / Stage 33 agreement collapse
+   imposed by a shared frozen backbone.
+2. *Single-model RAM footprint via 4-bit normalized transformers ([Fishman et al., 2026](https://arxiv.org/html/2605.06067v1)):*
+   Hyperspherically normalized transformers (`nGPT`) resist weight/activation outliers under
+   4-bit quantization (`~0.5 bytes/param`), so **`M = 4` full `INT4` normalized models fit
+   inside the exact RAM of `1` unquantized `FP16` model** of identical size (**`M = 8`
+   full `INT4` models in `1` unquantized `FP32` model**, and **`M = 12–24` compact `S1`
+   `INT4` models in `1` larger unquantized `S2`/`S3` `FP16` model**).
+3. *Single-forward-pass ("System One") parallel discrete generation:* Conditioning all $L$
+   parallel codebook token heads on a shared random state $\xi$ produces globally coherent
+   structured outputs in one forward pass, saturating Colab T4 Tensor Cores while staying
+   fast enough for $M$-member GPU sweeps and optional distillation into one single-pass
+   full student.
+
+**Recipe (6 concrete experimental arms).**
+
+1. *Narrow parallel codebook setup (`Task N1` & `Task N2`, Jeveration-inspired):*
+   Pin a compact external discrete VQ tokenizer/codebook (`SHA-256` locked in
+   `assets.lock.json`, $L \in \{16, 64, 128\}$ spatial/sequence positions,
+   $V \in \{256, 512, 1024\}$ codes) over disjoint `fit / cal / D_new / id_test / ood_holdout`
+   splits. Train full models $f_{\theta_k}(c, \xi)$ conditioned on task input $c$ and shared
+   random state $\xi \sim \mathcal{N}(0, I_{d_\xi})$ to predict all $L$ token distributions
+   in one parallel forward pass, paired against a $\xi$-ablated (independent-marginal)
+   control.
+2. *Maximally diverse full-model ensemble under a data-loss ceiling:*
+   Train $M \in \{1, 4, 8, 16, 32, 64\}$ independent full models across genuine diversity
+   axes — primarily distinct hyperspherically normalized (`nGPT`) configurations (varied
+   depths, widths, head counts, MLP ratios, AdaLN/FiLM vs. cross-attention vs. latent-token
+   $\xi$-injection, data shards/augmentations, and LR/regularization schedules), paired with
+   unnormalized RMSNorm transformer, ConvNeXt/ResNet-2D+Attn, and MLP-Mixer/gated-SSM hybrid
+   architectures — optimizing $\Phi(\theta_k) + \lambda R_\text{func}(f_{\theta_k}, B)$
+   subject to $\Phi(\theta_k) \le \tau$ ($\tau = \Phi_\text{ref} + \delta_\tau$; candidates
+   above $\tau$ rejected; elite buffer $B$ ranked by $\Phi$ alone, Invariant 3). Compare at
+   matched RAM against (i) seed-only homogeneous full models and (ii) the superseded
+   frozen-base + LoRA baseline.
+3. *4-bit normalized serving & exact same-RAM-as-one-unquantized-model contest ([Fishman et al., 2026](https://arxiv.org/html/2605.06067v1)):*
+   Fit per-member calibration temperature $T_k$ on $\mathcal{D}_\text{cal}$ and form the
+   equal-weight probability mixture
+   $p_\text{prior}(y_\ell\mid c,\xi) = \frac{1}{M}\sum_{k=1}^M p_k(y_\ell\mid c,\xi)$
+   (Invariant 11, logging exact `js_disagreement = mean_member_nll - mixture_nll`). Quantize
+   full normalized (`nGPT`) and unnormalized models to `INT8`, `INT4/block32`, and
+   per-tensor `INT4` with mandatory post-quantization $T_k$ refit and Stage 30
+   external-label fidelity verification, then execute **both exact same-RAM contests**:
+   - **(a) Same-size RAM parity:** `M = 4` full `INT4` normalized models vs. `1` unquantized
+     `FP16` full model of identical size (and `M = 8` full `INT4` normalized models vs. `1`
+     unquantized `FP32` full model of identical size);
+   - **(b) Cross-size RAM parity:** `M = 12..24` compact `S1` (`20M`) `INT4` normalized full
+     models vs. `1` larger unquantized `S2`/`S3` (`60M–120M`) `FP16` full model of identical
+     total VRAM bytes.
+4. *Peer-only RLCD & Boolean event-algebra probability learning (extended 2026-12-20c):*
+   On $r \in \{2, 3, 4\}$ atomic peer events $E_1,\dots,E_r$ proposed strictly by *other*
+   full models (`EventMask`: $k \notin \text{proposers}(\phi)$, enforced on gradients by
+   `UK-XEVAL-SELF` with zero self-pair leakage, Invariant 12), each judge $f_{\theta_k}$
+   evaluates both $K$-candidate parallel codebook preferences (`G-FM-4`) and **compound
+   Boolean event probabilities** ($A \wedge B$, $A \vee B$, $\neg A$, $A \oplus B$,
+   $A \Rightarrow B$, $A \mid B$, and $m$-of-$r$ thresholds $J_k$, Invariant 14) across
+   three predeclared arms (`G-FM-4b`):
+   - **`B-Atom` (exact truth-table simplex, primary for $r \le 4$):** judge $k$ outputs a
+     normalized distribution $\pi_k(\omega \mid c, \xi, \text{peers}) \in \Delta^{2^r - 1}$
+     over the $2^r \in \{4, 8, 16\}$ disjoint elementary truth assignments $\omega \in \{0,1\}^r$,
+     and computes every compound probability by exact marginal summation
+     $q_k(\phi) = \sum_{\omega \models \phi} \pi_k(\omega)$ and
+     $q_k(A \mid B) = q_k(A \wedge B) / q_k(B)$ — guaranteeing Kolmogorov / de Finetti
+     Boolean coherence to machine precision ($\le 10^{-6}$) while learning joint
+     peer-event dependence under strictly proper log-loss / Brier scoring.
+   - **`B-Free + L_bool` (direct compound-query head + Boolean coherence regularizer):**
+     judge $k$ takes an encoded compound formula $\phi$ and predicts $q_k(\phi) \in [0, 1]$
+     directly under strictly proper compound log-loss / Brier scoring on realized peer
+     outcomes plus $\lambda_\text{bool}\,\mathcal{L}_\text{bool}(q_k)$ penalizing
+     inclusion–exclusion, complementarity, Fréchet / conjunction-fallacy, Bayes chain-rule,
+     De Morgan, and permutation-symmetry violations (alongside compound-bet arbitrage penalty
+     in RL), evaluated both in-distribution and zero-shot on **unseen compound formulas**
+     (e.g., trained on pairs $(A, B)$, tested on 3-way disjunctions, $A \oplus B$,
+     $A \Rightarrow B$, and De Morgan equivalents).
+   - **Mandatory controls:** unregularized `B-Free` ($\lambda_\text{bool}=0$), naive
+     **independence product** ($q(A \wedge B) = q(A)q(B)$,
+     $q(A \vee B) = q(A) + q(B) - q(A)q(B)$), and constant base rate.
+   - **Output-mode bit dispatch (`AVG_GEN` vs. `RAW_DECISION`, `G-FM-4c`, extended 2026-12-20d):**
+     Every model emits a calibrated binary mode bit $b_k(x) \in [0, 1]$ averaged equally
+     across the ensemble ($\bar{b}(x) = \frac{1}{M}\sum_{k=1}^M b_k(x)$, Invariant 17). On
+     mixed-mode batches interleaving generative codebook queries (`Task N1`/`N2`, target
+     $m^\ast = 0$) and raw decision-model probability / Boolean event-algebra queries
+     (`G-FM-4b`, target $m^\ast = 1$), measure mode-bit routing accuracy, bit ECE,
+     ensembled-vs-single-member bit NLL, raw probability passthrough fidelity, and
+     single-pass student mode-bit distillation parity (`G-FM-5`).
+5. *Ensemble → single-pass full student distillation (`D1`/`D2` vs. gated `D3`):*
+   Distill the established full-model ensemble $\mathcal{E}$ (`S1`, `M = 4..64`) into one
+   single-pass full compact student $S_\text{prior}$ (`S1` same-scale and `S0` cross-scale,
+   zero LoRA), comparing passive forward KL (`D1`/`D2`) vs. external-critic peer-RLCD (`D3`,
+   strictly $S_\text{prior} \notin \mathcal{E}$ and `entropy_student >= H_floor`), audited on
+   ID/OOD NLL, decoded coherence, and `1×` System-One serving latency.
+6. *Large-$M$ full-model weight-slab streaming (`MFlashKV`-style):*
+   When large-$M$ full models (`S2`/`S3` or `M = 64..256`) exceed the `14.5 GB` T4 VRAM cap,
+   pack `4 KiB`-aligned weight slabs into Stage 38-GPU's global exact-LRU pool + split
+   `issue`/`finish` double-buffered CUDA copy-stream prefetch vs. synchronous H2D staging.
+
+**Predeclared Gates (proposed / open / unrun).**
+
+- **G-FM-1 (`T2-T4` — full-model loss ceiling & System-One $\xi$ coherence).** Every admitted
+  member satisfies $\Phi(\theta_k) \le \tau$ on held-out parallel codebook NLL, and
+  $\xi$-conditioned single-forward-pass generation beats the $\xi$-ablated control by
+  $\ge 2\,se$ family-clustered on decoded joint coherence (FID/PSNR/mIoU) at single-pass
+  latency.
+- **G-FM-2 (`T2-T4` — maximal full-model diversity vs. homogeneous & LoRA controls).** At
+  matched RAM and member loss ceiling $\Phi(\theta_k) \le \tau$, the maximally diverse
+  full-model ensemble beats both (a) seed-only homogeneous full models and (b) a
+  matched-RAM frozen-base + LoRA baseline by $\ge 2\,se$ family-clustered on
+  `js_disagreement`, representation dissimilarity (`1 - CKA`), pairwise TV, and held-out
+  ID/OOD NLL.
+- **G-FM-3 (`T2-T4` — 4-bit normalized serving & exact same-RAM-as-one-unquantized-model
+  contest).** (i) Normalized (`nGPT`) full models beat unnormalized full models on `INT4`
+  quantized `dot_product_snr` and post-quantization NLL retention across `S0–S3`
+  ([Fishman et al., 2026](https://arxiv.org/html/2605.06067v1)); (ii) at **exact same RAM
+  as one unquantized model**, `M = 4` `INT4` normalized full models beat `1` unquantized
+  `FP16` model of identical size (and `M = 8` `INT4` beat `1` `FP32` model) by
+  $\ge 2\,se$ on held-out ID and OOD NLL after mandatory post-quantization $T_k$ refit;
+  and (iii) at cross-size RAM parity, `M = 12..24` compact `S1` `INT4` normalized full
+  models beat `1` larger unquantized `S2`/`S3` `FP16` model of equal VRAM bytes by
+  $\ge 2\,se$.
+- **G-FM-4 (`T2-T4` — peer-only RLCD across distinct full models).** Off-diagonal
+  preference judging (`PairMask`, `UK-XEVAL-SELF`) over parallel codebook slates achieves
+  `tie_share < 0.50`, zero self-pair leakage, beats uniform/untrained/shuffled controls at
+  $\ge 2\,se$, and produces Fréchet-valid $J_k$.
+- **G-FM-4b (`T2-T4` — Boolean event-algebra probabilistic consistency in Peer-Only RLCD,
+  proposed `2026-12-20c`, open/unrun).**
+  *(i) Non-self-judging compound mask:* `EventMask` (`UK-XEVAL-SELF`) refuses `100%` of
+  self-involving compound queries ($k \in \text{proposers}(\phi)$) with `0` gradient
+  leakage.
+  *(ii) Exact & learned Boolean coherence:* `B-Atom` satisfies complementarity,
+  inclusion–exclusion, Fréchet/monotonicity bounds, Bayes chain rule, and De Morgan /
+  symmetry laws to $\le 10^{-6}$ on `100%` of evaluated queries; `B-Free + L_bool` reduces
+  inclusion–exclusion MAE and conjunction-fallacy rate ($q(A \wedge B) > \min(q(A), q(B))$)
+  by $\ge 80\%$ vs. unregularized `B-Free` ($\lambda_\text{bool}=0$), achieving `< 0.01`
+  MAE and `< 1%` conjunction-fallacy rate on both seen and held-out unseen compound
+  formulas.
+  *(iii) Joint proper-score gain over independence:* On correlated held-out peer events
+  ($A \wedge B$, $A \vee B$, $A \mid B$, $m$-of-$r$), `B-Atom` and `B-Free + L_bool` beat
+  both the naive independence product and constant base rate on strictly proper compound
+  NLL and Brier score by $\ge 2\,se$ family-clustered.
+- **G-FM-4c (`T2-T4` — ensemble-averaged output-mode bit routing & raw probability
+  preservation, proposed `2026-12-20d`, open/unrun).**
+  *(i) Routing accuracy & calibration:* On mixed-mode held-out ID and OOD batches
+  (`AVG_GEN` generative queries interleaved with `RAW_DECISION` probability-distribution /
+  Boolean-algebra queries), the ensemble-averaged mode bit
+  $\bar{b}(x) = \frac{1}{M}\sum_{k=1}^M b_k(x)$ achieves routing accuracy $\ge 98\%$ ID
+  ($\ge 95\%$ OOD), bit ECE $\le 0.03$, and beats single-member `b_k` on binary bit NLL by
+  $\ge 2\,se$ family-clustered.
+  *(ii) Zero silent collapse & student parity:* When $\hat{m}(x) = 0$, dispatched outputs
+  match `p_prior` to $\le 10^{-6}$; when $\hat{m}(x) = 1$, raw probabilistic outputs
+  (`B-Atom` / `B-Free + L_bool` Boolean event-algebra tables and un-collapsed per-member
+  distributions $\{q_k\}_{k=1}^M$) pass through verbatim (`raw_prob_passthrough_err <= 1e-6`)
+  with zero silent generative averaging/decoding collapse; and the single distilled student
+  $S_\text{prior}$ matches $\hat{m}(x)$ on $\ge 97\%$ of held-out queries.
+- **G-FM-5 (`T2-T4` — full-model ensemble → single-pass full student distillation).** One
+  single-pass full compact student $S_\text{prior}$ beats an `M = 1` full model of
+  identical architecture by $\ge 2\,se$, retains $\ge 70\%$ of the ensemble's NLL gain at
+  `1×` System-One latency, and promotes `D3` over `D1`/`D2` only on a $\ge 2\,se$ win
+  satisfying `entropy_student >= H_floor`.
+- **G-FM-6 (`T2-T4` — large-$M$ full-model weight-slab streaming).** Under tight
+  `<= 14.5 GB` T4 VRAM when $M$ exceeds residency, `4 KiB`-aligned weight-slab staging +
+  global exact-LRU + split `issue`/`finish` async prefetch hides $\ge 80\%$ of H2D latency
+  (`exposed_io_stall_pct <= 5%`) with zero per-step host sync (`G-GPU-6`).
+
+**Void clause & falsifiers.** If `G-FM-1` fails ($\xi$-conditioning yields no coherence
+gain at single-pass latency), pause narrow parallel-codebook framing rather than adding
+multi-step denoising loops outside scope. If `G-FM-2` fails, retire `R_func` repulsion (if
+it failed against seed-only) or report LoRA parity honestly rather than hiding the control.
+If `G-FM-3(i)` fails, withdraw the normalized-transformer 4-bit advantage claim at those
+widths; if `G-FM-3(ii)` or `(iii)` favors the single unquantized model at equal RAM,
+declare the single unquantized model the deployment winner at that scale rather than widening
+the grid. If `G-FM-4` fails, keep peer cross-evaluation strictly out of slate scoring. If
+`G-FM-4b` fails: if `B-Free + L_bool` breaks coherence on unseen compound formulas, retire
+free-form compound heads and mandate exact truth-table `B-Atom` parameterization; if neither
+`B-Atom` nor `B-Free + L_bool` beats the independence product on compound NLL/Brier,
+record that peer-event dependence is negligible on that task and withdraw the
+joint-dependence claim. If `G-FM-4c` fails (routing accuracy below threshold or OOD bit
+confusion), retire learned self-routing via the output bit and require an explicit external
+caller-supplied mode flag rather than silently misrouting decision-model probability
+outputs into generative averaging. If `G-FM-5` fails, deploy the low-bit 4-bit normalized full-model ensemble (`G-FM-3`) directly
+instead of single-student compression. If `G-FM-6` fails on Colab T4 PCIe, keep resident
+$M$ inside `14.5 GB` (`(U1)`) without host-staging offload.
+
+**Declared fields.** Log `logs/pcnl_t4_gates/t4_fullmodel_jeveration.ndjson`, rows
+`T4_FM_ROW`, `T4_FM_VERDICT`.
+
+### Implemented (2026-12-20): Phase A (offline) — no gate is closed
+
+**What now exists locally.** The previously "nothing exists yet" rows of the §7
+module table are implemented and compile-checked in this tree:`src/codebook_task.rs` (pinned `AVM_TASK_N1`/`assets.lock.json` SHA-256 loader,
+deterministic shared-ξ sampler, parallel `L`-token NLL, mixture NLL/`js_disagreement`,
+ξ-ablated control, decoded-embedding coherence), `src/full_ensemble.rs`
+(heterogeneous `S0–S3` **all-weights-moving** members, loss-ceiling admission,
+CKA dissimilarity, 4-bit block-32 serving with radial restore and dot-product
+SNR, dual-mode output bit, provenance hashing, RAM-byte ratio),
+`src/event_algebra.rs` (`EventMask`/`E-UK-XEVAL-SELF`, exact `B-Atom` truth-table
+simplex, `B-Free + L_bool` coordinate fit, independence/base-rate controls and
+the declared compound coherence metrics), and
+`examples/t4_fullmodel_ensemble.rs` (the Stage 39-GPU driver, arms `G-FM-1..6`,
+`T4_FM_ROW`/`T4_FM_VERDICT` into the declared NDJSON log).
+The **Stage 38-GPU** modules `src/gpu_cache_planner.rs`
+(gradient-isolated `4× Softmax Pool`, global exact-LRU with prefix
+dedup/prefill warm-up, split issue/finish overlap) and **Stage 40-GPU**
+modules `src/looped_model.rs` (weight-tied recurrent depth `R ∈ {1,2,4,8}`
+and a `<5%` HybridLink feedback gain) are also implemented and pass their own
+unit tests (4 + 3). `G-MKV-4` is not claimable: `t2_ext_supported()` is
+false off `sm_80+`/NVMe, per the plan's void clause.
+The three-phase
+zero-waste orchestrator is `../../australVM/colab/scripts/gpu_lifecycle.py`
+(`--phase pre|gpu-burst|post`, `--selftest`): it never imports `google.colab`
+outside Phase B and refuses to claim a GPU burst off-Colab. `pcnl --lib` passes
+**385 tests, 0 failures** (378 before the Stage 38/40 modules landed); the driver's `--synthetic-selftest` executes all six
+arms and the real path exits `2` with `E-ASSET-CUNREFUSED` when `AVM_TASK_N1` and
+`AVM_ASSETS_LOCK` are absent. The lifecycle selftest passes 9/9 checks.
+
+**What is not measured.** These are Phase-A implementation/mechanics checks only.
+`G-FM-1..6` remain **proposed / open / unrun** on the declared pinned narrow
+codebook task and LLM-scale assets: no `AVM_TASK_N1`/`N2` codebook or dataset is
+pinned in this tree, and no T4 GPU burst has been executed for Stage 39. The
+synthetic driver's rows carry `SYNTHETIC_SELFTEST_ONLY_NO_LLM_GATE` and every
+verdict field `claim = NOT_CLOSED`; `G-FM-6`'s H2D-stall half is explicitly
+`g_fm6_io_stall_scored = false`. No synthetic number is presented as a gate
+result. The next step is Phase A asset staging (pin the codebook SHA-256 in
+`assets.lock.json`), then a single Phase-B CUDA-only burst via
+`../../australVM/colab/stage39_gpu.py`.
+
+> **Superseded on the asset axis, not on the verdicts.** The `2026-12-22` staging above is a
+> constructed task and keeps every claim `NOT_CLOSED`. Phase C (`2026-12-23`, below) staged a
+> real CIFAR-10 task and ran it on a T4; that section holds the first `GPU_MEASURED` verdicts
+> of `Stage 39-GPU`.
+
+### Phase A asset staging (2026-12-22) — the pinned path now runs
+
+`src/codebook_task.rs` gained `construct()`, `to_safetensors_bytes()` and
+`write_safetensors()`: a deterministic **constructed** narrow VQ task in the
+declared wire format (codes are a fixed structured function of the row input;
+codebook embeddings sit on an ordered closed curve), plus
+`examples/stage_task_n1.rs`, which writes `pcnl/fixtures/task_n1.safetensors`
+(692,880 bytes, sha256 `0b132a3f64c6dde1e2c031055b77d2e9e6283eb190433b008da99bbc2dcff88d`)
+and pins it in `pcnl/fixtures/assets.lock.json`. The staged lock carries
+`synthetic_selftest = true`, and the Stage 39 driver now reads that flag
+(`asset_synthetic`) and refuses to label such a run `FULL_MODEL_GPU`: every
+claim stays `SYNTHETIC_SELFTEST_ONLY_NO_LLM_GATE` / `NOT_CLOSED`.
+
+With `AVM_TASK_N1` and `AVM_ASSETS_LOCK` pointed at those files, the real
+(non-synthetic) path executes all six `G-FM` arms on a Colab Tesla T4
+(`device = gpu`, 18 verdicts, exit `0`, empty stderr); the earlier
+`E-ASSET-CUNREFUSED` refusal is gone. A constructed task is **not** an
+LLM-derived dataset, so `G-FM-1..6` remain **proposed / open / unrun** — what
+changed is that the driver's asset, SHA-256 verification and real code path are
+now exercised end-to-end.
+
+### Phase C predeclaration (2026-12-22b) — real asset, measured fields, declared before any Phase-C run
+
+**Status: predeclared, then executed in this section.** The pinned-asset T4 run of
+`2026-12-22` (`../../australVM/colab/results/2026-12-22-stage39-pinned-asset-t4.tsv`)
+satisfied the plan's Phase-A intent — the real driver path, the SHA-256 lock check and all
+six arms ran on `device = gpu` with exit `0` — but re-reading its own rows found six
+defects that make the rows weaker than they read. They are listed here **before** the
+first Phase-C measurement, with the clause each fix can open. No recorded verdict is
+re-opened: every affected row carried `claim = NOT_CLOSED`, so none of the constants
+below was ever a gate result.
+
+**Defects found in the pinned-asset run.**
+
+1. `dot_snr_db` read exactly `0.0` for the normalized and the unnormalized family, so
+   `g_fm3_normalized_snr_gain_db = 0.0` was a constant, not a measurement:
+   `serve_quantized` passed `sample_x = None`, and `gpu_block_roundtrip` returns `0.0`
+   for the SNR in that case. `G-FM-3(i)` has never been measured.
+2. Neither same-RAM contest of `G-FM-3(ii)`/`(iii)` existed: no unquantized comparator
+   model was scored, and no post-quantization `T_k` refit was applied — both are
+   mandatory in the gate text.
+3. `G-FM-5`'s "student" was trained on plain token NLL over the fit split, not on a
+   forward-KL objective against the ensemble mixture; `g_fm5_retained_fraction` of
+   `1.99`/`4.13` is a ratio between independently trained models, not a distillation
+   retention.
+4. The `G-FM-4b` truth table was `BAtom::correlated(2, 0.6)` — a *synthetic* correlated
+   table, unrelated to any member output — and `mode_bit_routing_acc_id = 1.0` /
+   `raw_prob_passthrough_err = 0.0` were written as literals. Those two literals are
+   deleted; the event table is estimated from realized peer answers.
+5. `G-FM-2` measured architecture heterogeneity only. The `λ R_func(f_k, B)` functional
+   repulsion and the `Φ`-ranked elite buffer that §3c declares were not in the training
+   loop at all, so the diversity arm had no mechanism to test.
+6. The staged asset is `construct`ed, so the header correctly reported
+   `asset_synthetic = true` and no full-model gate was claimable.
+
+**Declared fixes (each is the only change that can open the clause named beside it).**
+
+- **Real asset.** `Task N1` is staged from the published `CIFAR-10` binary release
+  (the task §3c names), not constructed: `L = 16` codes per image are the nearest
+  centroids of a `256`-entry codebook fitted by k-means on the real `8×8` patches of the
+  official train split, `d_in = 64` is the `8×8` grayscale average-pool of the image,
+  and `d_code = 32` is the top-`32` PCA projection of the centroids. Splits are
+  disjoint: `fit =` train `0..35000`, `cal = 35000..40000`, `d_new = 40000..42500`,
+  `id_test = 42500..45000`, `ood_holdout =` the official test split `0..5000`. The lock
+  is written with `synthetic_selftest = false` and a `source` string carrying the
+  CIFAR-10 release name, the archive digest and the staging seed. The driver only
+  leaves `NO_GPU_OR_SYNTHETIC_GATE_CLOSED` when that flag is false — the flag is a
+  provenance statement, so a staged file whose lock says `false` must be exactly the
+  staged file verified by SHA-256.
+- **`G-FM-3(i)`** is measured by passing the real calibration activations as
+  `sample_x`, so `dot_snr_db` is `10 log10(Var(y) / MSE(y, ŷ))` of an actual forward.
+- **`G-FM-3(ii)`** scores the served-`INT4` mixture against `1` unquantized `FP16`
+  member of identical parameter count on `id_test`, after a per-member temperature refit
+  on `cal` **on the served artifact**. Reported as `g_fm3_same_ram_mixture_nll`,
+  `g_fm3_same_ram_single_fp16_nll` and `g_fm3_same_ram_win`.
+- **`G-FM-5`** trains the student on forward KL to the calibrated mixture on the fit
+  rows (`D1`), so `g_fm5_retained_fraction` is `(single_nll − student_nll) / (single_nll
+  − mixture_nll)` against the same mixture. The `≥ 0.70` retention and `≥ 2 se`
+  student-beats-`M=1` clauses are unchanged.
+- **`G-FM-4b`** estimates the `r = 2` peer-event truth table from realized answers on
+  `id_test`: atom `A_ℓ` is "the majority of the members other than judge `k` predicts
+  position `ℓ` correctly". `EventMask` still refuses every self-involving query, and the
+  exact `B-Atom` simplex is scored against the independence product on compound NLL and
+  Brier. `G-FM-4c` stays **unmeasured**: the asset carries no mixed-mode label, so the
+  driver reports `mode_bit_routing_measured = false` and no routing accuracy.
+- **`G-FM-2`** adds the declared mechanism: a `Φ`-ranked elite buffer of finished
+  members, and `λ R_func` with `R_func =` the mean squared difference between the
+  member's token distribution and the buffer's on a fixed probe batch. Three arms run:
+  heterogeneous `λ = 0.05`, heterogeneous `λ = 0` (paired control) and seed-only
+  homogeneous. The gate's `≥ 2 se` on `js_disagreement`/`1 − CKA`/held-out NLL is
+  unchanged; `g_fm2_repulsion_gain` reports `λ > 0` minus `λ = 0`.
+
+**What Phase C does not claim.** A single T4 burst on a small task is one grid point: it
+can open the clauses whose comparator now exists, and every other clause stays open with
+its reason recorded. The corpus is `50 000` real images with `L = 16`, so the decoded
+coherence metric is a patch-lattice smoothness score, not an FID; the plan's
+`FID/PSNR/mIoU` list stays a `T2-ext` item.
+
+### Phase C executed (2026-12-23) — the real CIFAR-10 asset on a T4; three gates fail
+
+**What ran.** One CUDA burst on a Colab Tesla T4 (`15360 MiB`, driver `580.82.07`), fresh
+session, driver `pcnl/examples/t4_fullmodel_ensemble` release build sha256
+`56124e4698e3abac50f8b9a3cfed2a3c9bdc8f44df992290d910289b581801c3`, args `--m 4 --steps
+1000 --families 101,202,303 --arm all --lambda 0.05 --lr 0.02 --tau 5.6`. Exit `0`, stderr
+empty, wall `194.2 s`, `18` `T4_FM_VERDICT` rows, every claim `GPU_MEASURED`, header
+`asset_synthetic=false`, `claim=FULL_MODEL_GPU`, `precision=f16`. Evidence:
+`../australVM/colab/results/2026-12-23-stage39-phase-c-t4.tsv` and `…-stdout.txt` (also on
+Drive under `pcnl-colab/`).
+
+**The asset is real.** `pcnl/fixtures/task_n1_cifar10.safetensors`, `16133200` B, sha256
+`d8362c3da891639c1ffe881812f341f8892da15339517e0b3c6cfb476e5ad381`, staged from the
+published CIFAR-10 binary release (archive sha256
+`c4a38c50a1bc5f3a1c5537f2155ab9d68f9f25eb1ed8d9ddda3db29a59bca1dd`) by
+`examples/stage_task_n1 --cifar10`: k-means `V = 256` on the real `8×8×3` patches
+(distortion `9.842478`), `50 000` rows with disjoint `fit/cal/d_new/id_test` from the train
+split and `ood_holdout` from the test split. The staging step is reproducible: two runs give
+identical bytes (the safetensors metadata block is left empty on purpose, because its map is
+serialized from a `HashMap` and would otherwise change the digest).
+
+**Run mechanics fixed during Phase C** (recorded because they shaped the run, not as results).
+1. `serve_quantized` passed `sample_x = None`, so the dot-product SNR was a constant `0.0`;
+   it now takes the real calibration activations, and a `dot_snr_measured` flag says whether
+   the number is a measurement.
+2. **F16 training saturates its own logits.** At `400` steps the members reach the `1e-12`
+   clamp (`mixture_nll = 27.6310 = −ln 1e-12` in all three families). Training now runs in
+   `F32` with global-norm `1.0` clipping, and `F16` keeps only its declared place as the
+   *serving* precision. The `2026-12-15b` line "F16 Tensor-Core training" is therefore
+   **F32 training + F16 serving** at this scale on T4, measured, not assumed.
+3. The distillation arm crashed with `dtype mismatch in matmul, lhs: F16, rhs: F32` (fixed:
+   the student batch is built in F32 too).
+4. The nix CUDA binary hard-codes a nix glibc interpreter, so Colab cannot start it directly
+   (`FileNotFoundError` on the executable). The burst ships `nixrun.tar.gz` (`1.75 MB`
+   loader + glibc) and runs `ld-linux --library-path … ./t4_fullmodel_ensemble`.
+
+**Verdicts** (family-clustered mean ± se over `101/202/303`).
+
+| Gate | Result | Measured |
+|---|---|---|
+| `G-FM-1` loss ceiling | **passes** | `g_fm1_loss_ceiling = true` in `3/3`; ξ conditioning beats the ablated control by `+0.010808 ± 0.001995` decoded coherence (`+0.014515 / +0.007675 / +0.010233`) |
+| `G-FM-2` diversity | **splits** | repulsion `λ = 0.05` vs its `λ = 0` control: `−0.008003 ± 0.014084` on `js_disagreement` → the mechanism clause **fails**; but the heterogeneous family beats seed-only homogeneous models by `+0.043665 ± 0.005617` (`js`), `+0.027318 ± 0.017352` (`1 − CKA`) and `+0.157480 ± 0.011688` OOD NLL (`4.9–11 se`) |
+| `G-FM-3(i)` normalized 4-bit | **fails** | `dot_snr`: normalized `26.87` dB vs unnormalized `29.59` dB → `−3.673716 ± 0.479862` dB; on this task and width the hyperspherical model is the *worse* 4-bit host, opposite to the Fishman et al. reading |
+| `G-FM-3(ii)` same-RAM | **fails** | at `M = 4` INT4 = `1×` FP16 RAM: served mixture `4.993361 ± 0.003487` vs one unquantized FP16 member `4.979973 ± 0.004540`, win `−0.013388 ± 0.002735`. Void clause invoked: **the single unquantized model is the deployment winner at this scale** |
+| `G-FM-4/4b` | **passes its coherence clauses** | zero self-leakage (`24/24` refusals per family), exact-`B-Atom` max violation `1.39e-17`, compound NLL and Brier beat the independence product in `3/3`. `λ_bool` changes nothing (`bool_ie_mae 6.9e-17` already), so the regularizer clause is uninformative here |
+| `G-FM-4c` | **unmeasured** | no mixed-mode label in the asset; `g_fm4c_routing_measured = false` |
+| `G-FM-5` distillation | **fails** | `g_fm5_student_beats_m1 = false` in `3/3`; the ratio `0.957695 ± 0.368129` is not retention, because the student is worse than `M = 1` |
+| `G-FM-6` streaming | **partial** | static VRAM only; `g_fm6_io_stall_scored = false` |
+
+**The one positive that is not a gate.** The equal-weight mixture does beat its own members:
+`js_disagreement = 0.054543 / 0.067243 / 0.068155` (`0.063314 ± 0.004317`), mixture NLL
+`4.981183 / 5.000826 / 4.997448` against mean member NLL `5.035726 / 5.068069 / 5.065603`.
+So on this narrow task an ensemble of four full compact members is worth `0.055–0.068` nats
+over one member, while its 4-bit serving and its distillation into one student are not worth
+their cost.
+
+**What this does and does not change.** `G-FM-1` closed positive and `G-FM-4/4b` closed its
+coherence clauses on a real asset at one grid point (`M = 4`, `1000` steps, `~100 k` params per
+member). `G-FM-3(i)`, `G-FM-3(ii)` and `G-FM-5` **fail** at that scale and are recorded as
+failures; per their void clauses the deployment answer here is the single unquantized model.
+`G-FM-2`'s repulsion clause fails while its architecture-diversity clause passes. Open and
+named: `G-FM-4c` needs a `mode_u8` tensor in the asset, `G-FM-6` needs H2D stall timing, and
+the whole grid is still one scale — `S1`/`S2` members with `4 000+` steps and `M = 8` are the
+next cell, not a repeat of this one.
+
+### Phase D predeclaration (2026-12-23b) — the scale ladder, declared before the first ladder run
+
+**Status: predeclared, then executed below.** Phase C's three failures (`G-FM-3(i)`,
+`G-FM-3(ii)`, `G-FM-5`) were measured on members of about `10^5` parameters, while the claim
+they test is about models of `5M–120M` parameters. The ladder asks one question: **are those
+failures a property of the mechanism or of the scale?** No new gate is introduced and no
+threshold changes; the same `T4_FM_VERDICT` fields are re-asked at two larger cells.
+
+**Mechanism.** `MemberSpec::ladder_bases` names the width/depth base of a cell: `small` =
+`(24, 1)` reproduces the Phase C cell, `s0` = `(320, 6)` and `s1` = `(768, 8)` are the `S0`
+and `S1` buckets with all weights moving. Per-member structural variation stays proportional
+(width `+25 %·(k mod 3)`, depth `+(k mod 2)`), so the diversity axis is unchanged by the
+ladder and a ladder cell is not a seed-only control.
+
+**Cells.** Both on the pinned real CIFAR-10 asset, `λ = 0.05`, `lr = 0.02`, `τ = 5.6`, F32
+training with F16 serving, families `101/202/303`: (i) `--scale s0 --m 4 --steps 2000`,
+(ii) `--scale s1 --m 8 --steps 2000`. Cost: one T4 burst, two cells.
+
+**Out-of-memory events and what fixed them (2026-12-23c).** The first two attempts at this
+ladder both ended in an **out-of-memory event**, so they produced no row and no gate. The
+cause was measured, not guessed, with an opt-in `--mem-trace 1` resident-set trace:
+
+- **Cause 1 — whole-split evaluation.** Every evaluation ran a complete split through one
+  tensor. The `ood` split is `5000` rows, so at `s0` one `[N, L, W]` activation is `102 MB`
+  and a `depth = 6` member holds about twenty of them. Fix: `member_logits` now evaluates in
+  `EVAL_CHUNK = 256`-row chunks and concatenates the outputs in row order, so the scored rows
+  are the same. Each chunk uses its own deterministic context seed.
+- **Cause 2 — the backprop chain (the large one).** The weights are `Var`s, so `forward`
+  builds a graph. Each chunk's output kept its whole graph alive while it waited in the
+  concatenation list, so one pass cost `O(rows × tape)` instead of `O(chunk × tape)`. Measured
+  at `s0, m = 1, steps = 0`: `+26 MB` resident per `64`-row chunk, `11 GiB` peak for one pass.
+  Fix: chunk outputs are detached (`Tensor::detach`) — nothing downstream of evaluation needs
+  a gradient — and freed heap pages are returned with `malloc_trim` on Linux.
+- **Effect of the two fixes, measured on this host.** `small, m = 2, 3` steps, all arms:
+  peak resident `4038 MB` before, `1517 MB` after. `s0, m = 1, 1` step, coherence arm:
+  `11164 MB` and an aborted run before, `1066 MB` and a completed run after. Both cells print
+their `T4_FM_VERDICT` rows.
+
+Two guards now stand in front of a cell, and both refuse **before** an allocator is reached:
+
+- `E-GPU-2-VRAM-BUDGET` (exit `3`) — the estimated device need is above `--vram-budget-mb`
+  (default `12000` on a `15360 MiB` T4). The estimate sums three terms: the tensor terms
+  (parameter + gradient + two Adam moments at the training dtype for the three live grids,
+  `3.2·P_sum·16 B`; the served F16 copy, `P_sum·2 B`; two full-split logits tensors per
+  member, `M·5000·L·V·4 B`; and the chunk tape), the **measured** zero-step peak of the arm
+  that runs, and the **measured** per-step growth. The last two come from the T4 burst
+  recorded in the next section, because the tensor terms alone under-predicted by `10×`.
+  Every term is printed in the refusal row, so a reader sees the number the guard used.
+- `E-GPU-3-CPU-MEM` (exit `4`) — a cell above the `small` base is refused on a non-CUDA
+  device, because the CPU backend still retains memory per evaluation chunk. `--allow-cpu-scale 1`
+  is the explicit override for a deliberate local experiment.
+
+Host builds also run with `CARGO_BUILD_JOBS=2`, because the ladder's wider members made the
+local `cargo` build a second memory hazard. **The ladder itself is not run yet**: the next
+section is written after its burst, not before.
+
+### Executed (2026-12-23d): the first ladder burst on a T4 — the cell is refused, not run
+
+**What ran.** The driver was rebuilt with the CUDA 13 nix toolchain (binary sha256
+`ee738edd…`) and run on a fresh Colab **Tesla T4 (15360 MiB, driver 580.82.07)** against
+the pinned CIFAR-10 asset (`d8362c3d…`) and the same loader bundle as Phase C. The
+`small`-cell result is reproduced by the guard arithmetic below; the ladder cells are not.
+
+- **Smoke, `s0, m = 4, steps = 20, family 101, --arm all`**: exit `0`, wall `28.2 s`, all
+  six `T4_FM_VERDICT` rows emitted. That is the rebuilt binary working on a T4 and the
+  Phase C verdict fields still being produced at the `s0` base.
+- **The declared cell (i), `s0, m = 4, steps = 2000, families 101/202/303`**: the device
+  ran out of memory. `Error: DriverError(CUDA_ERROR_OUT_OF_MEMORY, "out of memory")`,
+  exit `1`, after the header and the preflight row only, so it produced **no verdict and
+  no gate**. Runtime deleted immediately after the burst.
+
+**Why, measured rather than guessed** (peak device memory sampled from `nvidia-smi`
+once a second while the driver ran):
+
+| probe | peak VRAM | exit |
+|---|---|---|
+| `--arm coherence`, `steps = 0` | `1413 MB` | 0 |
+| `--arm diversity`, `steps = 0` | `2117 MB` | 0 |
+| `--arm distill`, `steps = 0` | `1509 MB` | 0 |
+| `--arm peer` / `--arm streaming`, `steps = 0` | `1413 MB` | 0 |
+| `--arm serving`, `steps = 0` | `6693 MB` | 0 |
+| `--arm all`, `steps = 0` | `10053 MB` | 0 |
+| `--arm all`, `steps = 20` | `10021 MB` | 0 |
+| `--arm all`, `steps = 100` | `12517 MB` | 0 |
+| `--arm all`, `steps = 400` | — | 1, out of memory |
+
+Every probe is a fresh process on a clean GPU, at `s0, m = 4, family 101`.
+
+So the preflight model was wrong in two ways. It predicted `979 MB` while a **zero-step**
+`--arm all` run already takes `10053 MB`: most of the cost is per-arm setup — building the
+members and running each arm's evaluation — and the `serving` arm alone is `6693 MB`. On
+top of that the process grows with training steps: `10021 MB` at 20 steps against
+`12517 MB` at 100, i.e. `+31 MB` per step at `p_sum = 4.61·10^6`, about `6.7 B` per
+parameter per step. A `2000`-step `s0` cell therefore needs about `73 GB`, which is what
+the device reported.
+
+**What changed in the code.** `E-GPU-2` now charges the measured per-arm setup plus the
+step growth plus the tensor terms, and prints all of them (`tensor_mb`, `growth_mb`,
+`device_base_mb`, `steps`, `serving_arm_charged`). The arm table is the zero-step column
+above; a `small` cell is charged the smallest measured peak (`1413 MB`) instead, because
+that table is measured at the ladder base and charging it to `small` would refuse the
+Phase C cell that has run. The arithmetic is conservative on every measurement it was
+fitted on (checked locally, `--vram-budget-mb 1` to read the row without starting a cell):
+
+| cell | estimate | measured | verdict |
+|---|---|---|---|
+| `s0, m = 4`, `all`, `steps = 0` | `11032 MB` | `10053 MB` | admitted under `12000` |
+| `s0, m = 4`, `all`, `steps = 20` | `11650 MB` | `10021 MB` | admitted under `12000` |
+| `s0, m = 4`, `all`, `steps = 100` | `14120 MB` | `12517 MB` | **refused** (`E-GPU-2`, exit 3) |
+| `s0, m = 4`, `all`, `steps = 2000` | `72786 MB` | — | **refused** (`E-GPU-2`, exit 3) |
+| `s0, m = 4`, `coherence`, `steps = 0` | `2392 MB` | `1413 MB` | admitted |
+| `s0, m = 4`, `serving`, `steps = 0` | `7672 MB` | `6693 MB` | admitted |
+| `small, m = 4`, `all`, `steps = 1000` | `2388 MB` | Phase C ran | admitted |
+
+No gate is closed or reopened by this change: the guard only decides whether a cell may
+start.
+
+**Second burst, 2026-12-23e: the peak is the training ramp, not the arm.** A rebuilt binary
+with a per-step `T4_FM_MEM` row (`--mem-trace 1`) ran one arm at three step counts on a
+fresh T4. The in-process `nvidia-smi` readout returned `null`, so device memory was sampled
+externally at `0.2 s`:
+
+| cell (`s0, m = 4`) | peak VRAM | exit |
+|---|---|---|
+| `--arm coherence`, `steps = 100` | `12517 MB` | 0 |
+| `--arm coherence`, `steps = 400` | `14565 MB` | 1, out of memory at `2.7 s` |
+| `--arm coherence`, `steps = 800` | — | 3, refused by `E-GPU-2` (`27094 MB`) |
+| `--arm all`, `steps = 100` | `12517 MB` | 0 |
+
+The two `100`-step rows are the same number, so the peak does **not** depend on which arm
+runs: `coherence` alone costs as much as `all`. The time series shows why the earlier
+"setup plus growth" reading was incomplete: the ramp happens in the first seconds
+(`117 → 14565 MB` in `2.7 s`), then the `100`-step run holds exactly `12517 MB` for the
+remaining `15 s`. So the cost is the training ramp and the split evaluations, and the
+zero-step table (`coherence 1413`, `all 10053`) measures only the build, not the cell.
+
+**Guard change from that burst.** `E-GPU-2` now charges `max(train_base, arm_setup)` where
+`train_base` is the measured training peak (`10021 MB` at `s0`, `1413 MB` at `small`) and
+`arm_setup` is the zero-step table, kept only to show which arm dominates a refusal. The
+step term stays `6.7 B` per parameter per step. Rows (`--vram-budget-mb 1`):
+
+| cell | estimate | measured | verdict |
+|---|---|---|---|
+| `s0, m = 4`, `all`, `steps = 20` | `11650 MB` | `10021 MB` | admitted under `12000` |
+| `s0, m = 4`, `all`, `steps = 100` | `14120 MB` | `12517 MB` | **refused** |
+| `s0, m = 4`, `coherence`, `steps = 100` | `14088 MB` | `12517 MB` | **refused** |
+| `s0, m = 4`, `coherence`, `steps = 400` | `23351 MB` | out of memory | **refused** |
+| `s0, m = 4`, `all`, `steps = 2000` | `72786 MB` | — | **refused** |
+| `small, m = 4`, `all`, `steps = 1000` | `2388 MB` | Phase C ran | admitted |
+
+The guard now refuses every cell that has failed on the device, including the single-arm
+`400`-step one, and still admits the `20`-step smoke and the Phase C `small` cell.
+
+**What the ladder still needed (superseded by 2026-12-23f).** The `2000`-step `s0` and
+`s1` cells needed about `73 GB` under a two-point fit of `6.7 B` per parameter per step
+and were refused. That fit was the modelling artefact; the ramp itself was real and is
+fixed in the next section.
+
+### Executed (2026-12-23f): the ramp was the Adam moment history — fixed, and cell (i) runs
+
+**Cause, found in the source and then measured.** `GpuAdam::step` rebuilt each moment from
+itself (`m ← β₁m + (1−β₁)g`, `v ← β₂v + (1−β₂)g²`). Candle attaches an op to every tensor,
+so rebuilding a moment from its own previous value kept the **whole chain** of old moment
+tensors alive: the optimizer state grew by one full parameter copy per variable per step,
+and never shrank. That is the ramp, and it matches every probe: `s0, m = 4` peaked at
+`2693 MB` at 20 steps, `12517 MB` at 100, and ran out of memory at 200 (peak `14661 MB` at
+about `7 s`); the `small` base, whose members are tiny, peaked at `2437 MB` at 200 steps.
+
+**Fix (`pcnl/src/gpu_optim.rs`).** Both moments are `detach()`ed after each update, and the
+update tensor is detached before `var.set`. `detach()` keeps the new storage and drops its
+history, so the state is one copy again. The arithmetic is unchanged.
+
+**Measured after the fix** (fresh T4, `s0, m = 4, families 101`, one arm, sampled at
+`0.2 s`, binary sha256 `12c12212…`):
+
+| cell | peak VRAM | exit | wall |
+|---|---|---|---|
+| `coherence`, 200 steps | `1413 MB` | 0 | `54.2 s` |
+| `coherence`, 2000 steps, old guard | `117 MB` | 3 (refused on the old `72754 MB` estimate) | `0.5 s` |
+
+The `200`-step cell was an out-of-memory event before the fix (`14661 MB`) and is a
+`1413 MB` pass after it. Memory is now flat in the step count: the trace reaches `1253 MB`
+and stays there, and the per-step resident set is `343 → 425 MB` over the whole run.
+
+**Guard change.** `STEP_GROWTH_B_PER_PARAM` is gone (`growth_mb` is now printed as `0.0`),
+and `train_base_mb` is the post-fix training peak (`1413 MB` at both bases). A cell is
+admitted on `tensor_mb + max(train_base_mb, arm_setup_mb)`. Rows, read locally with
+`--vram-budget-mb 1` (`--allow-cpu-scale 1` only lets the row print on a CPU host):
+
+| cell | estimate | verdict |
+|---|---|---|
+| `s0, m = 4`, `all`, `steps = 2000` | `11032 MB` | admitted under `12000` |
+| `s0, m = 4`, `coherence`, `steps = 2000` | `2392 MB` | admitted |
+| `s0, m = 8`, `all`, `steps = 2000` | `12043 MB` | refused |
+| `s1, m = 8`, `all`, `steps = 2000` | `15390 MB` | refused (over budget *and* over the T4's `15360 MB`) |
+| `small, m = 4`, `all`, `steps = 2000` | `2074 MB` | admitted |
+
+**Declared cell (i), executed.** `s0, m = 4, steps = 2000, families 101/202/303, --arm all`
+on a fresh Tesla T4 (binary sha256 `12c12212…`, pinned CIFAR-10 asset `d8362c3d…`):
+**exit 0, wall `583.8 s`, peak VRAM `9989 MB`** against a `11032 MB` estimate — the guard is
+conservative on the only cell it has admitted at this scale. All `18` verdict rows were
+emitted (`claim = FULL_MODEL_GPU`, precision `f16`) and the sampler never saw more than
+`9989 MB`, so no out-of-memory event occurred.
+
+**What those rows say** (three families; the Phase C values are the `small` cell):
+
+| gate | reading at `s0`, `2000` steps |
+|---|---|
+| `G-FM-1` | loss ceiling `true` in all three families; the shared-`xi` coherence gain is `-1.05e-4`, `+1.10e-4`, `-7.5e-5` — sign-mixed and negligible |
+| `G-FM-2` | repulsion JS gain `-8.6e-4`, `-6.5e-5`, `+5.7e-4`; CKA gain vs homogeneous `-1.5e-3`, `5.4e-8`, `null` — repulsion does not beat its controls |
+| `G-FM-3` | quantized dot-SNR measured `true`; normalized-over-unnormalized gain `+1.19`, `+1.32`, `+2.20 dB`; same-RAM win `-1.7e-5`, `+7.7e-6`, `+1.9e-4` nats — a tie, as in Phase C |
+| `G-FM-4/4b/4c` | zero self-leakage `true`; beats-independence and Brier `true`; `reg_reduces_ie` `false`; `bit_in_unit_interval` `false`; `routing_measured` `false` (the `mode_u8` field is still absent) |
+| `G-FM-5` | student beats `m = 1` in `2` of `3` families (`false` at `101`); retained fraction `2.66`, `1.10`, `1.71` |
+| `G-FM-6` | static-within-VRAM `true`; the H2D stall half is still not scored (`PARTIAL_STATIC_ONLY`) |
+
+**Declared reading.** The Phase C negatives reproduce at `2.7M` parameters per member:
+`G-FM-2` shows no gain over either control, `G-FM-3`'s same-RAM contest is a tie, and
+`G-FM-5` is family-dependent. So those three Phase C rows are **not** a small-member
+artefact at the `s0` cell. `G-FM-4c` is still unmeasured.
+
+**What is still open.** Cell (ii), `s1, m = 8, steps = 2000`, is refused: its estimate is
+`15390 MB`, above the T4's `15360 MB`, and no `s1` cell has ever run on this device. Raising
+the budget to admit it would be a guard override, not a measurement, so it stays open. The
+next step there is to measure the `s1` zero-step build and its per-arm peak, so the estimate
+stops being extrapolated from `s0` — done in `2026-12-23g`, where the `s1` `all` arm turned
+out not to build at all.
+
+**Declared reading.** If `G-FM-3(i)`, `G-FM-3(ii)` and `G-FM-5` fail again at `2.7M` and
+`10M` parameters, the Phase C negative is not a small-member artefact and the plan's void
+clauses stand. If any of them flips, the Phase C row is re-read as scale-limited and the
+flip is recorded with its own cell, not as a re-run of Phase C. `G-FM-1`, `G-FM-2` and
+`G-FM-4b` are re-asked for the same reason: a larger member changes the coherence, diversity
+and compound-score numbers too, and a silent change there would make the comparison wrong.
+
+### Executed (2026-12-23g): `s1` setup probe — cell (ii) is refused by measurement
+
+**Why.** Cell (ii), `s1, m = 8, steps = 2000`, was refused on a `15390 MB` estimate whose
+setup term was extrapolated from `s0`. The question was whether the `s1` build really costs
+that much. It does — and one arm does not even build.
+
+**Method.** Fresh Colab Tesla T4 (`15360 MiB`), binary `sha256 12c12212…` (the same one
+cell (i) ran), pinned CIFAR-10 asset, `--families 101`, `--steps 0`, device memory sampled
+externally at `0.2 s`, and a kill above `14200 MB` so a spike shows up as exit `137` rather
+than as an out-of-memory event. These are **probes**: the budget is raised to `40000` only
+so that a build can start and be measured. No gate is read from them, and no verdict row
+below is gate evidence.
+
+| probe at `s1` | peak VRAM | exit |
+|---|---|---|
+| `--arm coherence`, `steps = 0` | `2757 MB` | 0 |
+| `--arm streaming`, `steps = 0` | `2757 MB` | 0 |
+| `--arm distill`, `steps = 0` | `2917 MB` | 0 |
+| `--arm diversity`, `steps = 0` | `3877 MB` | 0 |
+| `--arm peer`, `steps = 0` | `7685 MB` | 0 |
+| `--arm serving`, `steps = 0` | — | 1, `CUDA_ERROR_OUT_OF_MEMORY` |
+| `--arm all`, `steps = 0` | — | 1, `CUDA_ERROR_OUT_OF_MEMORY` |
+| `--arm all`, `m = 4`, `steps = 0` | — | 1, `CUDA_ERROR_OUT_OF_MEMORY` |
+
+The three failures are the reported error (`Error: DriverError(CUDA_ERROR_OUT_OF_MEMORY,
+"out of memory")` after the preflight row), not the sampler: the sampler saw `7205 MB` and
+`3973 MB` before the allocator refused. So at `s1` the `serving` and `all` arms cannot be
+built on a T4 at `steps = 0`, at `m = 8` and at `m = 4`.
+
+**Guard change.** `s1` now has its own measured zero-step table (`coherence`/`streaming`
+`2757`, `distill` `2917`, `diversity` `3877`, `peer` `7685`), and `serving`/`all` at `s1` are
+refused by name — `reason: "ARM_ZERO_STEP_OOM_AT_S1"`, exit `3`, no estimate printed — because
+no arithmetic over an estimate can admit an arm whose zero-step build runs out of memory.
+Rows, read locally with `--vram-budget-mb 1 --allow-cpu-scale 1`:
+
+| cell | estimate / reason | verdict |
+|---|---|---|
+| `s0, m = 4`, `all`, `steps = 2000` | `11032 MB` | unchanged, admitted under `12000` |
+| `small, m = 4`, `all`, `steps = 2000` | `2074 MB` | unchanged, admitted |
+| `s1, m = 8`, `all`, `steps = 2000` | `ARM_ZERO_STEP_OOM_AT_S1` | refused (measured) |
+| `s1, m = 4`, `all`, `steps = 2000` | `ARM_ZERO_STEP_OOM_AT_S1` | refused (measured) |
+| `s1, m = 8`, `serving`, `steps = 2000` | `ARM_ZERO_STEP_OOM_AT_S1` | refused (measured) |
+| `s1, m = 8`, `peer`, `steps = 2000` | `13022 MB` | refused (budget) |
+| `s1, m = 8`, `coherence`, `steps = 2000` | `8094 MB` | admitted under `12000` |
+
+**Declared reading.** Cell (ii) is not merely over budget: its `all` arm cannot be built at
+`s1` on this device, so the extrapolated `15390 MB` was not the whole problem. Cell (ii)
+stays refused, now on a measurement. The last row shows that a single-arm `s1` cell is
+estimable at `8094 MB`, but the ladder declares no such cell, so none is run and no gate is
+read. The `s1, m = 8, peer` probe also emitted `g_fm4c_bit_in_unit_interval: true` with
+`g_fm4c_routing_measured: false`; that is a zero-step build, so it says only that the flag
+can now be true — `G-FM-4c` stays unmeasured until a trained cell sets both.
+
+### Predeclared (2026-12-23h): cell (iii), the `s1` coherence arm — declared before it runs
+
+**Why.** Cell (ii) cannot run: its `all` arm does not build at `s1` (`2026-12-23g`). The
+ladder still needs its second scale point, so this cell asks the one question that fits a
+T4: does `G-FM-1` — the loss ceiling and the `ξ`-conditioned coherence gain — hold at
+`s1`? No threshold changes, no new gate.
+
+**Declared cell.** `--scale s1 --m 8 --arm coherence --steps 2000 --families 101,202,303
+--lambda 0.05 --lr 0.02 --tau 5.6`, one process per arm, sampled externally at `0.2 s` and
+killed above `14200 MB`. Estimate under the tree's guard: `8094 MB` (tensor `5337` +
+measured `s1` setup `2757`), admitted under `12000`. The published binary
+(`sha256 12c12212…`) admits the same cell at `6749 MB`, because its `s1` setup term was
+still the extrapolated `s0` number; the decision is the same and both are under budget.
+
+**What it can read.** `G-FM-1` only: `g_fm1_loss_ceiling` and the shared-`ξ` coherence gain
+against the ablated control, at `s1`, `m = 8`, `2000` steps. It cannot read `G-FM-2` (needs
+the repulsion and control arms), `G-FM-3` (serving), `G-FM-5` (distillation) or `G-FM-6`
+(streaming). A single-arm row is a partial scale point, not a ladder result.
+
+**Declared reading.** If `g_fm1_loss_ceiling` is `false` or the coherence gain drops below
+`2 se` at `s1`, the `s0` positive is scale-limited and is recorded as such with its own
+cell. If it holds, the Phase C `G-FM-1` positive survives a `7×` larger member and nothing
+else about the ladder follows from it.
+
+### Executed (2026-12-20): Phase B T4 burst — mechanics only, no gate closed
+
+**What ran.** A single CUDA-only burst on a Colab Tesla T4 (bundle `ec3696b`,
+CUDA 12.8.1 build, CUDA 12 runtime libs beside Colab's CUDA 13 image) confirmed
+`cuda_probe: OK` and ran the Stage 39 driver's `--synthetic-selftest`
+(`--m 4 --steps 8 --families 101,202,303 --arm all`) with exit `0`: all six
+arms emitted `T4_FM_VERDICT` rows for all three families (18 verdicts), every
+one carrying `claim = NOT_CLOSED` and `SYNTHETIC_SELFTEST_ONLY_NO_LLM_GATE`.
+The real pinned path exited `2` with `E-ASSET-CUNREFUSED`. Two CUDA-specific
+F16 defects were found and fixed during the burst: proper scores were computed
+from F16 logits — candle's `to_scalar::<f32>`/`to_vec0::<f32>` on an F16 CUDA
+storage refuses with `unexpected dtype` — so `token_nll`/`mixture_nll`, the CKA
+gram readouts and the mode-bit mean now cast to F32 before host extraction. The
+runtime was disconnected and deleted immediately after the burst. Recorded in
+`../../australVM/colab/results/2026-12-20-stage39-phase-b-t4.tsv` (the cell's
+log-count line had a relative-path bug, corrected in the cell afterwards; the
+captured stdout verdicts are this run's evidence).
+
+**What did not close.** `G-FM-1..6` remain **proposed / open / unrun** on the
+declared pinned codebook task: the 18 verdicts are synthetic-mechanics rows,
+not LLM/codebook measurements. `G-FM-6`'s H2D-stall half was not timed
+(`g_fm6_io_stall_scored = false`). No gate status changed.
+
+---
+
+## Stage 40-GPU (T2-T4 / Long-Term Deferred) — Looped compact full-model ensembles for high effective depth at small parameter RAM (arXiv:2610.18861v1, proposed 2026-12-20e)
+
+> **Status: proposed — LONG-TERM / DEFERRED (2026-12-20e); NOT a current priority. No gate
+> is closed ahead of the first measured run, and `Stage 39-GPU` (`G-FM-1..G-FM-6`) remains
+> the primary active execution track.**
+
+**Why (parameter-RAM multiplier for many small models).**
+A compact full model (`S0` `~5M` or `S1` `~20M` params, `~2.5–10 MB` at 4-bit `nGPT`) can
+achieve the effective representational depth and reasoning power of a much larger model by
+recycling its weights across $R \in \{1, 2, 4, 8\}$ internal computation iterations:
+1. *Weight-tied recurrent depth & `HybridLink` continuous feedback loops ([Zou et al., 2026](https://arxiv.org/html/2610.18861v1)):*
+   Rather than paying parameter memory for deeper or wider backbones, either each block
+   runs $R$ weight-tied recurrent iterations (effective depth $R \times L_\text{phys}$ at
+   `1×` parameter RAM) or a lightweight `HybridLink`-style projection bridge (`< 5%` of
+   member params) feeds continuous latent hidden states back into the model over a
+   persistent KV working-memory loop (with bounded SFT + RL termination control deciding
+   when to iterate internally vs. emit the final output).
+2. *Bounded 4-bit loop stability under `nGPT` normalization ([Fishman et al., 2026](https://arxiv.org/html/2605.06067v1)):*
+   Unit-hypersphere re-projection inside `nGPT` keeps hidden-state norms strictly bounded
+   on the sphere across all $R$ loop iterations, preventing activation explosion under
+   `INT4` quantization. Combining looping with 4-bit `nGPT` lets **`M = 4..64` looped small
+   models** fit inside the RAM of **one larger unquantized model** while adding
+   heterogeneous loop depth $R_k$ and feedback wiring as new structural diversity axes.
+3. *Honest compute trade-off (Invariant 7):*
+   Looping trades **wall-clock compute ($R\times$ FLOPs)** for **parameter RAM
+   compression**. Every `Stage 40-GPU` comparison reports both exact matched-RAM parity
+   and honest $R\times$ FLOPs / batch-1 & batch-64 latency, plus optional distillation
+   into a fast `1×` single-pass student (`G-FM-5`).
+
+**Recipe (long-term deferred arms — runs only after `Stage 39-GPU` closes).**
+
+1. *Weight-tied recurrent depth loops (`R in {1, 2, 4, 8}`):*
+   Train compact `S0`/`S1` `nGPT` full models for $R \in \{2, 4, 8\}$ tied iterations vs.
+   the unlooped `R = 1` `Stage 39-GPU` baseline, comparing an `M`-member looped `S0`/`S1`
+   `INT4` ensemble against (i) an unlooped `R = 1` ensemble at matched RAM and (ii) a
+   single larger unlooped `FP16` model (`S2`/`S3`) matching parameter RAM and effective depth.
+2. *`HybridLink`-style continuous hidden-state feedback loops (`arXiv:2610.18861v1`):*
+   Attach a lightweight projection bridge (`< 5%` of member params) feeding continuous hidden
+   states back through a persistent working-memory loop across $R \le R_\text{max}$ steps
+   before emitting the dual-mode head output (`AVG_GEN` / `RAW_DECISION`, Invariant 17),
+   trained with fixed-budget SFT and bounded RL loop-termination control (`HybridSFT`/`HybridRL`
+   inspired, reporting loop count and latency vs. fixed-depth baselines).
+3. *4-bit loop stability & heterogeneous-loop diversity:*
+   Serve looped `nGPT` vs. unnormalized looped controls at `INT4/block32` and per-tensor
+   `INT4` across $R \in \{2, 4, 8\}$ with mandatory post-quantization $T_k$ refit, and
+   test whether mixing distinct loop depths ($R_k \in \{1, 2, 4\}$) and `HybridLink`
+   feedback paths increases `js_disagreement` under $\Phi(\theta_k) \le \tau$ (Invariant 3).
+
+**Predeclared Gates (proposed / long-term deferred / open / unrun).**
+
+- **G-LOOP-1 (`T2-T4` deferred — looped small-model capacity & 4-bit norm stability).** At
+  $R \in \{2, 4\}$, a looped compact `nGPT` full model (`S0`/`S1`, `INT4`) beats its
+  unlooped `R = 1` counterpart by $\ge 2\,se$ family-clustered on held-out NLL / coherence,
+  keeps hidden norms bounded across all $R$ loops with zero `INT4` divergence (beating
+  unnormalized looped controls on quantized `dot_product_snr`), and narrows or closes the
+  gap to an unlooped larger `FP16` model (`S2`/`S3`) of $R\times$ parameter count.
+- **G-LOOP-2 (`T2-T4` deferred — many looped small 4-bit models vs. one big unquantized
+  model at matched RAM).** An ensemble of $M$ diverse looped compact `INT4` normalized
+  models (occupying the exact same RAM as `1` larger unquantized `FP16` model) beats both
+  (a) that single larger unquantized model and (b) an unlooped `R = 1` ensemble at matched
+  RAM by $\ge 2\,se$ on held-out ID and OOD NLL, with exact $R\times$ FLOPs and wall-clock
+  latency reported honestly (`Invariant 7`).
+- **G-LOOP-3 (`T2-T4` deferred — `HybridLink` continuous loop efficiency).** Under bounded
+  loop budget $R_\text{max}$, `HybridLink`-style continuous hidden-state looping improves
+  held-out task NLL/accuracy over fixed-depth `R = 1` models without violating Invariant 17
+  (`AVG_GEN` vs. `RAW_DECISION` routing) or causing compute blowup
+  (`mean_loops <= R_max / 2` on easy inputs, wall-clock overhead strictly accounted).
+
+**Void clause & falsifiers.** If `G-LOOP-1` fails (4-bit errors compound across loops or
+$R > 1$ adds no NLL gain over $R = 1$), stay permanently on unlooped `Stage 39-GPU`
+single-pass models. If `G-LOOP-2` wins only at prohibitive latency (`> 4×` slower than a
+single-pass model for marginal NLL gain) and fails to distill into a fast `1×` student,
+restrict looping to offline teacher generation rather than live serving. If `G-LOOP-3`
+fails, retire `HybridLink` adaptive loops and keep fixed-depth `Stage 39-GPU`.
+
+**Declared fields.** Log `logs/pcnl_t4_gates/t4_looped_ensemble.ndjson`, rows `T4_LOOP_ROW`,
+`T4_LOOP_VERDICT`.
+
 ## 5. Campaign: grid, data, comparators, metrics
 
 **Grid (fixed before the first log).**
@@ -6640,7 +7880,25 @@ predeclared minimum detectable effect; a point gain inside one `se` is a null.
 | Execution modes | **Mode B** (SHA-256 cached `F16` frozen-base states/logits); **Mode A** (full-depth `candle-transformers` LoRA) | Mode B unblocks real `d=896..3584` T4 runs immediately; Mode A adds multi-layer LoRA |
 | Distillation engines | `D1` (cached soft forward-KL), `D2` (online batched KL), `D3` (peer-RLCD gated comparator); `N_transfer ∈ {8192, 16384, 32768}`; student rank `r_s ∈ {16, 32, 64}`; cross-scale `L1→L0`, `L2→L1` | `D1`/`D2` primary; `D3` promoted only on $\ge 2\,se$ win without entropy collapse |
 | Tasks | Task A (`cais/mmlu` + `allenai/ai2_arc`), Task B ($K\in\{4,8\}$ candidate slates + `truthful_qa`), Task B-distill (`N_transfer` unlabelled prompts), Task C (4-round `MMLU` domain-shift SPU stream) | All assets resolved via `assets.lock.json` SHA-256; disjoint splits (`fit / cal / D_new / id_test / ood_holdout`) |
+| Model–storage co-design (`Stage 38-GPU`) | `4× Softmax Pool` + `INT4/block32` (`sg(.)` isolated), global exact-LRU + prefix dedup + prefill tail warm-up (`<= 512` tokens), split `issue`/`finish` double-buffered prefetch (`T2-T4`), `MFlashKV` `4 KiB` `IoBatch` + `PureLRU` (`T2-ext` only) | `4× AvgPool`, full-token control, isolated per-member/per-layer LRU, synchronous chunk staging |
 | Seeds | `101/202/303` across all `T2-T4` stages | Paired, family-clustered, $\ge 2\,se$ |
+
+### Active Primary Grid: `Stage 39-GPU` Full-Model Narrow-Domain Track (proposed 2026-12-20b)
+
+| Quantity | Values | Control / reason |
+|---|---|---|
+| Full-model scale cells (`all weights moving`) | `S0` (`~5M`), `S1` (`~20M`, primary), `S2` (`~60M`), `S3` (`~120M`) | Zero frozen base or LoRA in active track; `S2`/`S3` unquantized `FP16` serve as same-RAM comparators |
+| Ensemble size $M$ & same-RAM parity | `M in {1, 4, 8, 16, 32, 64, 128}` (`M=4 INT4` matches `1× FP16` RAM; `M=8 INT4` matches `1× FP32` RAM; `M=12..24 S1 INT4` matches `1× S2/S3 FP16`) | `M=1` single full model and exact same-RAM unquantized `FP16`/`FP32` single models (`G-FM-3`) |
+| Architecture & diversity axes | Primary: hyperspherically normalized `nGPT` variants (depth/width/heads/MLP ratio, AdaLN vs. cross-attn vs. latent $\xi$, data shards, LR schedules); comparators: RMSNorm transformer, Conv+Attn, MLP-Mixer/SSM | Seed-only homogeneous full models and superseded frozen-base + LoRA baseline at matched RAM (`G-FM-2`) |
+| Loss ceiling & functional repulsion | $\Phi(\theta_k) \le \tau$ ($\delta_\tau \in \{0.02, 0.05\}$ nats), $\lambda R_\text{func}(f_{\theta_k}, B)$ on token distributions + `1 - CKA` | Elite buffer $B$ ranked strictly by $\Phi$ alone (Invariant 3); $\lambda=0$ paired control |
+| Narrow parallel codebook tasks (`Jeveration`-inspired) | `Task N1` (conditional VQ synthesis: `CIFAR-10` / `ImageNette-128` / `Fashion-MNIST`), `Task N2` (dense edge/mask-to-codebook parallel prediction); $L \in \{16, 64, 128\}$, $V \in \{256, 512, 1024\}$ | Disjoint `fit / cal / D_new / id_test / ood_holdout`; $\xi$-ablated control for System-One structural coherence (`G-FM-1`) |
+| 4-bit serving & calibration | `FP16` control, `INT8/block32`, `INT4/block32`, per-tensor `INT4` (`nGPT` vs. unnormalized, Fishman et al. 2026) + mandatory post-quant $T_k$ refit | Gate closed strictly on served 4-bit weights (Invariant 9); unnormalized 4-bit comparator (`G-FM-3`) |
+| Peer-only RLCD & single-pass full student | `PairMask` + `UK-XEVAL-SELF` over parallel codebook slates (`G-FM-4`); `D1`/`D2` vs. gated `D3` into one single-pass full student (`S1` or `S0`, `1×` latency) | Strict `judge != proposer` and `S_prior` disjoint from critic $\mathcal{E}$ with `entropy_student >= H_floor` (`G-FM-5`) |
+| Boolean event-algebra RLCD (`G-FM-4b`) | Compound queries $A \wedge B$, $A \vee B$, $\neg A$, $A \oplus B$, $A \Rightarrow B$, $A \mid B$, $m$-of-$r$ for $r \in \{2,3,4\}$ under `EventMask` ($k \notin \text{proposers}(\phi)$); `B-Atom` ($2^r$ simplex) vs. `B-Free + L_bool` | Unregularized `B-Free` ($\lambda_\text{bool}=0$), naive independence product, constant base rate; zero-shot unseen formulas |
+| Averaged output-mode bit (`G-FM-4c`) | Calibrated per-member bit $b_k \in [0, 1]$, ensemble mean $\bar{b} = \frac{1}{M}\sum_k b_k$; $\hat{m}=0$ (`AVG_GEN` averaged generative mixture) vs. $\hat{m}=1$ (`RAW_DECISION` raw probability distributions) | Mixed-mode ID/OOD batches; single-member bit $b_k$ and external-flag oracle controls |
+| Large-$M$ slab streaming (`G-FM-6`) | `4 KiB`-aligned full-model weight slabs + global exact-LRU + split `issue`/`finish` copy-stream prefetch (`<= 14.5 GB` T4) | Synchronous H2D staging vs. full VRAM residency (`(U1)`) |
+| Long-term looped extension (`Stage 40-GPU`, deferred, non-priority) | Weight-tied recurrent depth $R \in \{1, 2, 4, 8\}$ and `HybridLink` continuous hidden-state loops (`arXiv:2610.18861v1`) on 4-bit `nGPT` `S0`/`S1` models | Unlooped `R=1` ensemble and single larger `FP16` model at matched RAM; honest $R\times$ FLOPs accounting (`G-LOOP-1..3`) |
+| Seeds | `101/202/303` across all `Stage 39-GPU` arms | Paired, family-clustered, $\ge 2\,se$ |
 
 **Mandatory T2-T4 comparators.** Single `M=1` configuration at matched base; seed-only
 `M`-member control at matched `M` and activated FLOPs; **single larger `FP16` model at
@@ -6649,7 +7907,9 @@ matched T4 VRAM bytes** (e.g., `L2 3B–4B FP16` vs `L1 1.5B Q4 + 64×INT4` adap
 $\lambda=0$ paired diversity control (`Stage 33`); `swap` / `int2` / `int8` / `fp16`
 external-label fidelity ladder (`Stage 34`); frozen $S_\text{prior}$ and $q_\text{dir}$/$q_\text{exact}$
 references (`Stage 35`); uniform, untrained, shuffled-target, and independence-product
-comparators (`Stage 36`).
+comparators (`Stage 36`); unregularized `B-Free` ($\lambda_\text{bool}=0$) and naive
+independence product on compound Boolean queries (`Stage 39-GPU` `G-FM-4b`); `4× AvgPool`,
+isolated per-member/per-layer LRU, and synchronous chunk staging (`Stage 38-GPU`).
 
 **Additional T2-T4 metrics.** Peak VRAM bytes (vs `14.5 GB` T4 ceiling), H2D/D2H bytes
 transferred (asserting zero per-step host sync), tokens/sec and wall-clock at batch `1`
@@ -6657,8 +7917,10 @@ and `64` separating shared-base pass from batched-$[M]$ adapter GEMMs, dynamic l
 overflow skips, served adapter bytes, `F16`-vs-`F32` NLL drift, scaling knee $M^\ast$,
 `mean_member_nll`, `js_disagreement = mean_member_nll - mixture_nll`, student
 `js_retained`, quantized dot-product SNR (normalized vs. standard across `L0–L3`),
-per-tensor vs. `block-32 INT4` $\Delta$NLL, and `D3` entropy-guard telemetry
-(`reward_mean`, `kappa_dist`, `entropy_student` vs. `H_floor`).
+per-tensor vs. `block-32 INT4` $\Delta$NLL, `D3` entropy-guard telemetry
+(`reward_mean`, `kappa_dist`, `entropy_student` vs. `H_floor`), and Stage 38-GPU co-design
+telemetry (`exposed_io_stall_pct`, `worst_layer_hit_rate`, `prefix_dedup_ratio`,
+`softmax_pool_compression_ratio`, `step1_warmup_hit_rate`).
 
 ## 6. Gates and falsifiers, consolidated
 
@@ -7138,7 +8400,30 @@ arms (7b, 7c) are void because their training rows contained no wrong answers.
   independence score). `G37a–G37e` gate the end-to-end ensemble-to-single-student
   frontier (`S_prior` beating `M=1` at `1×` cost, $\ge 70\%$ gain retention, `D3`
   peer-RLCD vs. passive `D1`/`D2` KL with `entropy_student >= H_floor`, `INT4` student
-  fidelity, and cross-scale `L1→L0`/`L2→L1` transfer).
+  fidelity, and cross-scale `L1→L0`/`L2→L1` transfer). `G-MKV-1..G-MKV-4`
+  (Stage 38-GPU, proposed 2026-12-20, open/unrun) gate gradient-isolated `4× Softmax Pool`
+  + `INT4` vs. `4× AvgPool` (`G-MKV-1`), global exact-LRU + prefix deduplication + prefill
+  tail warm-up (`G-MKV-2`), split `issue`/`finish` async chunk prefetch (`G-MKV-3`), and
+  `MFlashKV` `IoBatch` + `PureLRU` HBM–SSD scaling on `SM 80+`/`90+` + NVMe (`G-MKV-4`,
+  `T2-ext` only). Under the `2026-12-20b` pivot, **`G-FM-1..G-FM-6` (`Stage 39-GPU`,
+  proposed `2026-12-20b`, open/unrun)** govern the **active primary `T2-T4` track** (demoting
+  frozen-base + LoRA `G32–G37` to optional/historical comparator): full-model loss ceiling
+  and $\xi$-conditioned single-pass coherence (`G-FM-1`), maximally diverse full models vs.
+  homogeneous and matched-RAM LoRA controls (`G-FM-2`), 4-bit normalized (`nGPT`) full-model
+  serving and exact same-RAM-as-one-unquantized-model contests (`M = 4 INT4` vs. `1× FP16`,
+  `M = 8 INT4` vs. `1× FP32`, and `M = 12..24 S1 INT4` vs. `1× S2/S3 FP16`, `G-FM-3`),
+  peer-only RLCD over parallel codebook slates (`G-FM-4`), Boolean event-algebra
+  probabilistic consistency across $A \wedge B$, $A \vee B$, $\neg A$, $A \oplus B$,
+  $A \Rightarrow B$, $A \mid B$ under `EventMask` (`G-FM-4b`, proposed `2026-12-20c`,
+  open/unrun: `B-Atom` vs. `B-Free + L_bool` vs. independence), ensemble-averaged
+  output-mode bit dispatch (`G-FM-4c`, proposed `2026-12-20d`, open/unrun: `AVG_GEN` vs.
+  `RAW_DECISION` raw probability passthrough), single-pass full student
+  distillation (`G-FM-5`), and `4 KiB`-aligned large-$M$ slab streaming (`G-FM-6`).
+  As a **deferred long-term extension (non-priority)** once `Stage 39-GPU` closes,
+  **`G-LOOP-1..G-LOOP-3` (`Stage 40-GPU`, proposed `2026-12-20e`, open/unrun)** test
+  whether weight-tied recurrent loops ($R \in \{2,4,8\}$) and `HybridLink`-style continuous
+  hidden-state feedback (`arXiv:2610.18861v1`) let many small 4-bit `nGPT` models match
+  larger models at equal RAM without 4-bit loop-error compounding.
 - **GPU & T2-T4 falsifiers and stop rules.**
   - `E-GPU-1` / `E-GPU-2` (missing CUDA or OOM) → immediate refusal with no verdict row;
     never fall back silently to CPU (`G-GPU-3`).
@@ -7160,8 +8445,37 @@ arms (7b, 7c) are void because their training rows contained no wrong answers.
   - `G37c` fails (`D3` peer-RLCD does not beat passive `D1`/`D2` forward-KL at $\ge 2\,se$,
     or violates `entropy_student >= H_floor`) → keep passive forward-KL distillation and
     withdraw the RLCD distillation claim.
-  - `T2-ext` claims (FP16 `8B+`, BF16, FP8/NVFP4) remain out of scope for Colab T4 and
-    require their own pinned hardware run.
+  - `G-MKV-1` fails → keep uncompressed / final-token Mode B states rather than pooling
+    sequence keys.
+  - `G-MKV-2` fails → keep static preallocated KV/adapter buffers.
+  - `G-MKV-3` fails → record the Colab T4 PCIe stall ceiling verbatim and keep full VRAM
+    residency (`(U1)`) without host-staging offload.
+  - `G-MKV-4` (`MFlashKV` `IoLink`/`PureLRU` on `SM 80+`/`90+` + NVMe) and `T2-ext` claims
+    (FP16 `8B+`, BF16, FP8/NVFP4) remain out of scope for Colab T4 and require their own
+    pinned hardware run.
+  - `G-FM-1` fails ($\xi$-conditioning yields no single-pass coherence gain) → pause the
+    parallel-codebook framing rather than adding out-of-scope multi-step denoising loops.
+  - `G-FM-2` fails → retire `R_func` repulsion (if trailing seed-only full models) or
+    report LoRA parity honestly rather than hiding the comparator.
+  - `G-FM-3` fails → if `(i)` fails, withdraw the normalized-transformer 4-bit advantage
+    claim at those widths; if `(ii)` or `(iii)` favors a single unquantized model at equal
+    RAM, declare that single unquantized model the deployment winner at that scale.
+  - `G-FM-4` fails → keep peer cross-evaluation strictly out of parallel codebook slate
+    scoring.
+  - `G-FM-4b` fails → if `B-Free + L_bool` breaks coherence on unseen formulas, retire
+    free-form compound heads and require exact `B-Atom` truth-table parameterization; if
+    neither beats independence on compound NLL/Brier, withdraw the joint-dependence claim.
+  - `G-FM-4c` fails → retire learned self-routing via the averaged mode bit and require
+    an explicit external caller-supplied mode flag rather than misrouting raw decision
+    probabilities into generative averaging.
+  - `G-FM-5` fails → serve the low-bit 4-bit normalized full-model ensemble (`G-FM-3`)
+    directly instead of single-student compression.
+  - `G-FM-6` fails on T4 PCIe → keep resident $M$ inside `14.5 GB` (`(U1)`) without host-RAM
+    slab streaming.
+  - `G-LOOP-1..3` fail (deferred `Stage 40-GPU`) → stay on unlooped `Stage 39-GPU`
+    single-pass models (if 4-bit loop error compounds or $R>1$ adds no NLL gain), or
+    restrict looping to offline teachers and retire `HybridLink` adaptive loops (if
+    latency $> 4\times$ or loop count blows up).
 
 ---
 
@@ -7208,16 +8522,41 @@ arms (7b, 7c) are void because their training rows contained no wrong answers.
     (`Mode B` or `Mode A`), distillation engine (`D1`/`D2`/`D3`), static VRAM budget,
     measured peak VRAM bytes, and H2D/D2H transfer byte counts; campaign NDJSON rows
     additionally record `mean_member_nll`, `js_disagreement`, `js_retained` (Stages
-    32/35/37), `dot_product_snr` (Stage 34), and `D3` `kappa_dist` / `entropy_student` /
-    `reward_mean`.
-  - Every `LlmConfigMember` configuration tuple $\mathcal{C}_k$ (sites, rank, norm mode,
-    prompt/prefix id, data shard, serving precision, calibrated $T_k$) is hashed into the
+    32/35/37), `dot_product_snr` (Stage 34), `D3` `kappa_dist` / `entropy_student` /
+    `reward_mean`, Stage 38-GPU co-design metrics (`exposed_io_stall_pct`,
+    `worst_layer_hit_rate`, `prefix_dedup_ratio`, `step1_warmup_hit_rate`), and Stage
+    39-GPU full-model metrics (`arch_family`, `param_count_total`, `all_weights_moving`,
+    `ram_bytes_ratio_vs_1x_fp16`, `loss_ceiling_tau`, `codebook_sha256`, `xi_dim`,
+    `cka_dissimilarity`, `decoded_coherence_score`, `bool_ie_mae`,
+    `conjunction_fallacy_rate`, `frechet_violation_rate`, `bayes_chain_mae`,
+    `compound_nll`, `compound_brier`, `compound_gain_vs_indep`, `mode_bit_mean`,
+    `mode_bit_ece`, `mode_bit_routing_acc_id`, `mode_bit_routing_acc_ood`,
+    `mode_bit_js_disagreement`, `raw_prob_passthrough_err`, and deferred `Stage 40-GPU`
+    loop metrics `loop_count_r`, `effective_depth`, `hybridlink_params`,
+    `loop_flops_multiplier`, `loop_int4_drift`, plus GPU-VM isolation telemetry
+    `vm_connected_s`, `gpu_compute_s`, `gpu_active_utilization_ratio`,
+    `offline_preflight_sha256`, `auto_unassign_status`).
+  - Every `FullModelMember` provenance tuple $\mathcal{M}_k$ (`Stage 39-GPU`, active) and
+    comparator `LlmConfigMember` configuration tuple $\mathcal{C}_k$ is hashed into the
     manifest identity.
   - Activation checkpointing and `M_chunk` chunking must preserve deterministic per-member
     RNG seeding and identical gradient accumulation regardless of chunk size.
-  - **Credit-budget policy:** T4 costs `~1.1–1.2 CU/h` (~170 h from a 200 CU/month budget);
-    run campaigns as scripted non-interactive batches, persist logs/checkpoints, and
-    immediately switch to CPU / disconnect the runtime when idle.
+  - **Three-phase zero-waste GPU-VM budget & lifecycle policy (2026-12-20f):** T4 costs
+    `~1.1–1.2 CU/h` (~170 h from a 200 CU/month budget); strictly forbid any non-GPU work
+    while a GPU VM is connected (Invariant 18, `§3c (U7)`):
+    - *Pre-GPU (`Phase A`, VM disconnected):* compile CUDA `12.8.1` binaries, pass local
+      `cargo test` + `--synthetic-selftest`, fetch/dedup/split/VQ-tokenize datasets into
+      pre-packed `.safetensors`, stage CUDA 12 `.so.12` wheels + `assets.lock.json` on
+      Drive or transfer branch, pass static `<= 14.5 GB` VRAM check, and sign
+      `OFFLINE-READY`.
+    - *During GPU (`Phase B`, VM connected, CUDA only):* mount pre-staged assets (`< 90 s`
+      bootstrap), execute one non-interactive batch burst under a hard wall-clock cap,
+      flush raw outputs/checkpoints to `AVM_LOG_DIR`, never compile/download/debug on GPU,
+      and execute `try/finally` flush + `google.colab.runtime.unassign()` immediately on
+      exit or error.
+    - *Post-GPU (`Phase C`, VM disconnected):* run scalar calibration ($T_k$, $T_{b,k}$),
+      mixture & JS metrics, Boolean event-algebra & mode-bit audits, paired family-clustered
+      verdicts, exact analytical references, and `tests/log_replay.rs` locally on CPU.
 
 ---
 
@@ -7270,7 +8609,15 @@ row |
 | `examples/t4_llm_update.rs` | Stage 35 driver: Mode B transfer-pool distillation ($S_\text{prior}$ via `D1`/`D2`/`D3`), Task C 4-round domain-shift SPU ($S_\text{post}$), ES parity, and $q_\text{dir}$/$q_\text{exact}$ gaps | **Mode B wired (2026-12-17d)** — refuses (`E-ASSET-CUNREFUSED`) when assets absent; Stage 35 pipeline verified on selftest; real Colab T4 LLM run (`G35`) pending |
 | `examples/t4_llm_xeval.rs` | Stage 36 driver: Peer-Only RLCD preference slates, `PairMask` (`UK-XEVAL-SELF`), Fréchet bounds, and joint escalation gate $J_k$ | **Mode B wired (2026-12-17d)** — refuses (`E-ASSET-CUNREFUSED`) when assets absent; Stage 36 pipeline verified on selftest; real Colab T4 LLM run (`G36`) pending |
 | `examples/t4_llm_distill.rs` | Stage 37 driver: Mode B four-way compression frontier (`M=1`, `M`-member `FP16`, `M`-member `INT4`, single distilled $S_\text{prior}$ across `D1`/`D2`/`D3` & `INT4` check) | **Mode B wired (2026-12-17d)** — refuses (`E-ASSET-CUNREFUSED`) when assets absent; Stage 37 frontier verified on selftest; real Colab T4 LLM run (`G37`) pending |
+| `src/gpu_cache_planner.rs` | Portable global exact-LRU descriptor planner, cross-member prefix deduplication (`Resolve`), split `issue`/`finish` async prefetch scheduler, gradient-isolated `4× Softmax Pool`, and optional `T2-ext` FFI seam to `../MFlashKV/` (`IoBatch` / `PureLRU`) | **implemented (2026-12-20, Phase A)** — gradient-isolated `4× Softmax Pool`, global exact-LRU (LRU eviction, prefix dedup, prefill warm-up), split issue/finish overlap model, `t2_ext_supported()` false off `sm_80+`; 4 unit tests pass. `G-MKV-4` is not claimable (`t2_ext_supported()` false) (§3c `U5`/`U6`, Stage 38-GPU) |
+| `examples/t4_llm_codesign.rs` | Stage 38-GPU driver: `4× Softmax Pool` vs. `4× AvgPool`, global exact-LRU + prefill tail warm-up, split `issue`/`finish` double-buffered prefetch (`G-MKV-1..3`), and `T2-ext` `MFlashKV` seam (`G-MKV-4`) | **proposed (2026-12-20)** — nothing exists yet (Stage 38-GPU) |
+| `src/codebook_task.rs` | Pinned compact discrete VQ tokenizer/codebook loader (`Task N1`/`Task N2`), SHA-256 verification, shared random state $\xi$ sampler, and parallel $L$-token NLL + decoded structural coherence evaluator (`Stage 39-GPU`) | **implemented (2026-12-20, Phase A)** — `AVM_TASK_N1` + `assets.lock.json` SHA-256 loader, deterministic shared ξ, parallel NLL/coherence; 4 unit tests pass (§3c, Stage 39-GPU) |
+| `src/full_ensemble.rs` | Heterogeneous full-weight compact model zoo (`S0–S3`: hyperspherically normalized `nGPT` variants, RMSNorm transformer, Conv+Attn, MLP-Mixer/SSM hybrid; all weights moving), loss-ceiling admission ($\Phi(\theta_k) \le \tau$), function-space/CKA repulsion, $\mathcal{M}_k$ provenance hashing, 4-bit full-model serving matching `1×` unquantized RAM, and calibrated dual-mode output bit `b_k` / ensemble dispatcher $\bar{b}$ (`AVG_GEN` vs. `RAW_DECISION`) (`Stage 39-GPU`, `G-FM-4c`) | **implemented (2026-12-20, Phase A)** — heterogeneous all-weights-moving S0–S3, ceiling admission, CKA, 4-bit serving, mode bit; 4 unit tests pass. `AVG_GEN`/`RAW_DECISION` dispatch is measured, not yet a closed gate (§3c, §4 Inv. 17, Stage 39-GPU) |
+| `examples/t4_fullmodel_ensemble.rs` | Stage 39-GPU driver executing `G-FM-1..G-FM-6` (narrow single-pass parallel codebook ensemble, maximal diversity vs. homogeneous/LoRA controls, same-RAM 4-bit normalized contest, peer-only RLCD, Boolean event algebra, dual-mode output bit dispatch, single-pass full student distillation, and large-$M$ slab streaming) | **implemented (2026-12-20, Phase A)** — `G-FM-1..6` arms emit `T4_FM_ROW`/`T4_FM_VERDICT`; `--synthetic-selftest` runs all six and the real path exits 2 `E-ASSET-CUNREFUSED` without pinned assets; **no gate closed** (Stage 39-GPU) |
+| `src/event_algebra.rs` | Finite Boolean event-algebra evaluator ($r \in \{2,3,4\}$), `EventMask` non-self-judging guard (`UK-XEVAL-SELF`), exact truth-table simplex head (`B-Atom`), free-form compound head + coherence regularizer (`B-Free + L_bool`), raw probability passthrough when `RAW_DECISION` (`m_hat=1`), and Kolmogorov / Fréchet / inclusion–exclusion / Bayes violation metrics (`Stage 39-GPU`, `G-FM-4b`, `G-FM-4c`) | **implemented (2026-12-20, Phase A)** — `EventMask`, `B-Atom` exact coherence, `B-Free + L_bool`, controls and metrics; 4 unit tests pass. `raw_prob_passthrough_err` is a mechanics check, not a closed `G-FM-4c` (§4 Inv. 14 & 17, Stage 39-GPU) |
+| `src/looped_model.rs` | Weight-tied recurrent depth wrapper ($R \in \{1, 2, 4, 8\}$), `HybridLink`-style continuous hidden-state feedback bridge (`arXiv:2610.18861v1`), and per-loop 4-bit norm-stability telemetry (`Stage 40-GPU`, `G-LOOP-1..3`) | **implemented (2026-12-20, Phase A)** — weight-tied recurrent depth (`R in {1,2,4,8}`), `HybridLink` gain (1 param, <5% budget), hidden-trace telemetry with honest `R x` FLOPs; 3 unit tests pass. `G-LOOP-1..3` remain open/unrun (§3, Stage 40-GPU) |
 | `colab/scripts/fetch_t4_assets.py` | Ungated Apache-2.0 `Qwen2.5` + `MMLU`/`ARC`/`TruthfulQA`/transfer-pool fetcher, SHA-256 `assets.lock.json` writer/verifier, Mode B `F16` extractor, and zero-dep `--synthetic-selftest` | **done (2026-12-17d)** — `--synthetic-selftest` & `--verify-only` verified; paired with `colab/gpu_mode_b_campaign.py` for Colab T4 execution |
+| `colab/scripts/gpu_lifecycle.py` | Strict 3-phase GPU-VM zero-waste orchestrator: `--phase pre` (offline build check, dataset fetch/split/VQ tokenize, `assets.lock.json`, static VRAM check, `OFFLINE-READY` gate), `--phase gpu-burst` (thin CUDA-only runner with `AVM_LOG_DIR` flush, hard wall-clock cap, `vm_connected_s`/`gpu_compute_s` telemetry, and `try/finally` `runtime.unassign()`), and `--phase post` (offline CPU calibration `T_k`/`T_bk`, ECE/JS/Boolean/mode-bit metrics, paired verdicts, and `log_replay`) | **implemented (2026-12-20, Phase A)** — at `../../australVM/colab/scripts/gpu_lifecycle.py`; 9/9 selftests pass, refuses a GPU burst off-Colab and never fakes `unassign()` (§3c `U7`, §4 Inv. 18, §7) |
 | `tests/gpu_parity.rs` | Unit/integration checks for `G-GPU-1..7`: strict `E-GPU-1` refusal, `F16`/`F32` parity, `src/gpu_quant.rs` vs `src/quantize.rs` parity, zero per-step H2D/D2H sync assertion, and batched-vs-serial adapter equivalence | **proposed (2026-12-15b)** — nothing exists yet (§3b, §3c) |
 | `australVM/colab/gpu-build/` (updated) | CUDA `12.8.1` (`CUDA_COMPUTE_CAP=75`, SM 7.5) Colab tarball build updated to include side-by-side CUDA 12 `.so.12` libs, `t4_llm_distill`, `Mode B`/`Mode A` binaries, and `fetch_t4_assets.py` | **updated for Stage 31 (2026-12-17); Mode B/A & Stage 37 entries pending (2026-12-17b)** |
 
@@ -7563,17 +8910,54 @@ until then.
     beats same-scale single-model training (`M=1`) at matched `1×` serving latency and
     VRAM, and whether `D3` (peer-RLCD-assisted distillation) improves over passive
     forward-KL (`D1`/`D2`). Tested in Stage 37 (`G37a–G37e`).
+16. **Proposed (2026-12-20):** Whether per-configuration `4× Softmax Pool` probes combined
+    with global exact-LRU pooling and `MFlashKV` HBM–SSD offloading scale long-context,
+    multi-turn agentic LLM ensembles ($M \ge 100$) past HBM/DRAM limits while preserving
+    calibration and useful `js_disagreement`. Tested across `T2-T4` and `T2-ext` in Stage
+    38-GPU (`G-MKV-1..G-MKV-4`).
+17. **Proposed (2026-12-20b):** Whether an ensemble of $M$ maximally diverse 4-bit
+    hyperspherically normalized full compact models (`S0–S3`, all weights moving, constrained
+    by $\Phi(\theta_k) \le \tau$ and occupying the exact same RAM as `1` unquantized model
+    per [Fishman et al. (2026)](https://arxiv.org/html/2605.06067v1)) on narrow
+    single-forward-pass parallel discrete-codebook tasks ([Liu et al. (2026),
+    *Jeveration*](https://arxiv.org/html/2611.24738v2)) beats both a single unquantized
+    model at exact matched RAM and a matched-RAM frozen-base + LoRA ensemble, and how much
+    of that gain transfers into one single-pass full student (`Stage 39-GPU`,
+    `G-FM-1..G-FM-6`).
+18. **Proposed (2026-12-20c):** Whether Peer-Only RLCD models trained with `B-Free + L_bool`
+    genuinely generalize Boolean probability axioms (complementarity, inclusion–exclusion,
+    zero conjunction fallacy, Fréchet bounds, Bayes chain rule, and De Morgan symmetry)
+    zero-shot to unseen compound peer-event queries ($A \wedge B$, $A \vee B$, $\neg A$,
+    $A \oplus B$, $A \Rightarrow B$, $A \mid B$), or whether exact truth-table simplex
+    parameterization (`B-Atom`) is required for reliable compound-event reasoning
+    (`Stage 39-GPU`, `G-FM-4b`).
+19. **Proposed (2026-12-20d):** Whether an ensemble-averaged binary output-mode bit
+    $\bar{b}(x) = \frac{1}{M}\sum_{k=1}^M b_k(x)$ reliably dispatches mixed-mode ID and
+    OOD queries between generative averaging (`AVG_GEN`) and raw decision-model
+    probability outputs (`RAW_DECISION`), and whether high `mode_bit_js_disagreement` flags
+    ambiguous queries cleanly rather than silently collapsing decision distributions
+    (`Stage 39-GPU`, `G-FM-4c`).
+20. **Proposed (2026-12-20e, long-term / deferred):** Whether recycling compact 4-bit
+    hyperspherically normalized full models across $R \in \{2, 4, 8\}$ weight-tied loops
+    or `HybridLink`-style continuous hidden-state feedback loops ([Zou et al.,
+    2026](https://arxiv.org/html/2610.18861v1)) lets an ensemble of many small models
+    match or beat a single larger unquantized model at equal RAM without 4-bit loop-error
+    compounding (`Stage 40-GPU`, `G-LOOP-1..G-LOOP-3`).
 
 ---
 
 ## 11. References
 
 - [Loshchilov et al., *nGPT: Normalized Transformer with Representation Learning on the Hypersphere*](https://arxiv.org/abs/2410.01131): hyperspherical geometry and radial invariance motivation.
-- [Fishman, Chmiel, Banner, Soudry & Ginsburg (2026), *Normalized Architectures are Natively 4-Bit*](https://arxiv.org/html/2605.06067v1): dot-product correlation/SNR theory and native 4-bit (`NVFP4`) robustness of hyperspherically normalized architectures (`1.2B` dense and `3B/30B` Mamba-Transformer MoE) without randomized Hadamard transforms or complex scaling.
+- [Fishman, Chmiel, Banner, Soudry & Ginsburg (2026), *Normalized Architectures are Natively 4-Bit*](https://arxiv.org/html/2605.06067v1): dot-product correlation/SNR theory and native 4-bit (`NVFP4`) robustness of hyperspherically normalized architectures (`1.2B` dense and `3B/30B` Mamba-Transformer MoE) without randomized Hadamard transforms or complex scaling, enabling `M = 4` (`FP16`-equivalent) or `M = 8` (`FP32`-equivalent) full 4-bit normalized models to occupy the exact RAM of one unquantized model.
+- [Liu, Li, Zhang & Wang (2026), *Jeveration: System One Models Now Generate*](https://arxiv.org/html/2611.24738v2): single-forward-pass ("System One") parallel discrete codebook generation conditioned on a shared random state $\xi$ for unified visual synthesis and dense structured prediction; adopted here as the narrow-domain single-pass parallel discrete-codebook task formulation, while explicitly replacing its frozen `Qwen3.5-4B` + LoRA recipe with an ensemble of maximally diverse 4-bit normalized full-weight smaller models (`Stage 39-GPU`).
+- [Zou, Qi, Chen, Bianchi, Zhu, Lu, He & Zou (2026), *Hybrid Reasoning Agents*](https://arxiv.org/html/2610.18861v1): unified generation loop with the lightweight `HybridLink` bridge for continuous latent-space hidden-state feedback over persistent working memory (`HybridSFT`/`HybridRL`), inspiring the deferred long-term looped compact full-model extension (`Stage 40-GPU`, `G-LOOP-1..G-LOOP-3`).
+- [Xu, Chen et al. (2026), *MFlashKV: LLM Model and Storage Infrastructure Co-Design for High-Performance Sparse Attention Serving*](https://github.com/MiniMax-AI/MFlashKV) (local checkout `` `../MFlashKV/` ``, paper `` `../MFlashKV/docs/MFlashKV-MiniMax.pdf` ``): 2-layer gradient-isolated lookahead selection, learned `4× Softmax Pool` with 4-bit index compression (`14.2×`), `4 KiB` page-aligned shared KV, prefill-warmed global exact-LRU (`PureLRU`), and GPU-initiated split `issue`/`finish` NVMe/RDMA `IoBatch` offloading.
 - [Hu et al., *LoRA: Low-Rank Adaptation of Large Language Models*](https://arxiv.org/abs/2106.09685) & [Sheng et al., *S-LoRA*](https://arxiv.org/abs/2311.03285): low-rank adapters and batched multi-adapter serving over a shared frozen base.
 - [Dettmers et al., *QLoRA*](https://arxiv.org/abs/2305.14314): 4-bit frozen base weights with higher-precision adapter training.
 - [Guo et al., *On Calibration of Modern Neural Networks*](https://proceedings.mlr.press/v70/guo17a.html): temperature scaling and ECE.
 - [Gneiting & Raftery, *Strictly Proper Scoring Rules, Prediction, and Estimation*](https://doi.org/10.1198/016214506000001437): NLL and Brier as proper evaluation criteria.
+- [de Finetti (1937/1974), *Theory of Probability*](https://doi.org/10.1002/9781119286387) & [Hailperin (1965), *Best Possible Inequalities for the Probability of a Logical Function of Events*](https://doi.org/10.2307/2313491): Dutch-book / coherent probability assignments over finite Boolean algebras and Boole–Fréchet linear-programming coherence bounds underlying Invariant 14 and `G-FM-4b`.
 - [Hinton et al., *Distilling the Knowledge in a Neural Network*](https://arxiv.org/abs/1503.02531): forward-KL dark-knowledge transfer.
 - Local and companion documents: [RESEARCH_PCNL.md](RESEARCH_PCNL.md) (archived pCNL/R15 execution record), `` `../test/unfer/ngpt.md` `` (pedagogical and theoretical companion for the present strategy), and `` `../test/unfer/ngpt-previous.md` `` (archived SG-pCNL/R0–R14 record).
 
@@ -7582,6 +8966,8 @@ until then.
 ## 12. Operational appendix — Google Colab execution notes (measured 2026-12-15–17)
 
 This appendix records *how to run* the GPU tiers. It is operational evidence, not a scientific claim; no gate is closed by it.
+
+**RULE — disconnect the VM whenever it is not in active use.** A connected Colab accelerator VM bills every second, including while an agent reads output, edits code, rebuilds a bundle, or waits for the next instruction. **When the GPU is not executing a CUDA workload, switch the runtime to CPU; when the run is finished or paused, use Runtime → Disconnect and delete runtime immediately.** Never leave a T4/L4/A100 connected "for the next cell" — reconnecting is cheap, idle credit spend is not. This is Invariant 18 (§7 `U7`) and it applies to every phase of this plan, including implementation and analysis work done between GPU bursts.
 
 **Runtime and cost.** Measured/reported Colab rates (compute units per hour, check the account's Resources panel because Google does not publish them and they have risen): CPU `~0.07`, T4 `~1.1–1.2` (16 GB, free tier when available; with Google AI Pro's 200 CU/month ≈ 170 h), L4 `~1.5–1.7` (24 GB, ≈ 120 h), A100 40/80 GB `~5.3`/`6.8–7.5`, H100 `~18` (Pro+ only). TPU `v5e-1`/`v6e-1` appear in the dialog (`~2.9`/`4.1` CU/h) but are **not usable for this plan**: `candle-core` has CPU/CUDA/Metal backends and no TPU/XLA backend. The accelerator VM bills while idle, so switch the runtime to CPU between GPU runs and use **Runtime → Disconnect and delete runtime** when finished. Scratchpad is ephemeral: use **Copy to Drive** or a Drive notebook when the notebook itself must survive, and echo or download the declared NDJSON logs before deleting the runtime (`/content` is lost).
 
@@ -7594,3 +8980,9 @@ This appendix records *how to run* the GPU tiers. It is operational evidence, no
 **CUDA/toolchain.** Colab's Dec-2026 T4 runtime ships CUDA 13 (`.so.13` only, `nvcc 13.0`) while `cudarc 0.13.9`, pinned by `candle-core 0.8.4`, panics on `Unsupported cuda toolkit version: 13.0`. Build release binaries in `nvidia/cuda:12.8.1-devel-ubuntu24.04` (glibc 2.39 matches Colab; a NixOS glibc 2.42 binary would not start), with `CUDA_COMPUTE_CAP=75` so `bindgen_cuda` never needs `nvidia-smi`. In the runtime, pip-install `nvidia-cuda-runtime-cu12==12.8.*`, `nvidia-cublas-cu12==12.8.*` and `nvidia-cuda-nvrtc-cu12==12.8.*`, and **append** their `lib` directories to the existing `LD_LIBRARY_PATH` (replacing it hides `libnvidia-ml.so` and breaks `nvidia-smi`). Launcher symlinks must point at the executable examples, not at `.d` dep-info files. Call `Device::synchronize()` before reading a wall-clock timer, and cast F16 targets explicitly: `F16` matmuls with an `F32` target fail with a dtype mismatch.
 
 **Evidence produced with this setup.** `../../australVM/colab/results/2026-12-17-gpu-paired.tsv` (paired T1 parity, 18 runs, 1.38× total) and `../../australVM/colab/results/2026-12-17-stage31-36-t4.tsv` (Stage 31 T1-proxy cells and the three `E-ASSET-CUNREFUSED` verdicts). Both runs ended with the runtime deleted.
+
+**Zero-waste GPU-VM checklist (added 2026-12-20f, Invariant 18 / `§3c U7`).** **Disconnect the VM whenever it is not in active use** — between cells, while reading output, while rebuilding a bundle or while waiting for the next instruction, switch to CPU or delete the runtime. Connect only for the hot burst below, and disconnect again the instant it ends. Follow this four-step sequence for every future Colab GPU run so zero compute units are burned outside active CUDA kernels:
+1. *Pre-stage completely offline (`Phase A`, no GPU attached):* build the CUDA `12.8.1` tarball, run all CPU tests + `--synthetic-selftest` + static `<= 14.5 GB` VRAM check locally, cache the `nvidia-cuda-*-cu12==12.8.*` wheelhouse + pre-tokenized `.safetensors` datasets + `assets.lock.json` onto Google Drive (or the temporary bundle branch), and verify `OFFLINE-READY`.
+2. *Connect GPU strictly for the hot burst (`Phase B`):* mount the pre-staged artifacts (`< 90 s`), execute one pre-validated non-interactive batch driver wrapped in `try: ... finally: flush_logs_and_checkpoints(AVM_LOG_DIR); from google.colab import runtime; runtime.unassign()` under a hard wall-clock ceiling — never edit code, compile Cargo, download raw corpora, or run metric analysis while connected.
+3. *Confirm runtime deletion and inspect utilization:* verify `auto_unassign_status=unassigned` and check `gpu_active_utilization_ratio = gpu_compute_s / vm_connected_s` in the flushed log header.
+4. *Post-process completely offline (`Phase C`, no GPU attached):* run scalar calibration ($T_k$, $T_{b,k}$), equal-weight mixture evaluation, JS disagreement, Boolean event-algebra axiom checks (`G-FM-4b`), mode-bit routing/passthrough audits (`G-FM-4c`), paired $\ge 2\,se$ verdicts, exact references (`q_dir`, `q_exact`, `q_ent`), and `tests/log_replay.rs` locally on CPU.

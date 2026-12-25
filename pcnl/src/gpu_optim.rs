@@ -35,18 +35,27 @@ impl GpuAdam {
     }
 
     /// One Adam step entirely in VRAM. `grad` must already be on `dev`.
+    ///
+    /// The two moments are **detached** after each update. Candle records an
+    /// op for every tensor, so a moment rebuilt from itself (`m <- a*m + b*g`)
+    /// keeps the whole per-step chain alive: the state grows by one full
+    /// parameter copy per variable per step and never shrinks. That was the
+    /// measured device ramp (`2026-12-23f`): `s0, m = 4` went from `2693 MB`
+    /// at 20 steps to an out-of-memory failure at 200. `detach()` shares the
+    /// storage of the new tensor and drops its history, so the state is one
+    /// copy again. The update itself is unchanged.
     pub fn step(&mut self, var: &Var, grad: &Tensor) -> Result<()> {
         self.t += 1;
         let g = grad.to_dtype(DType::F32)?;
-        self.m = (&self.m * self.b1 + g.affine(1.0 - self.b1, 0.0)?)?;
-        self.v = (&self.v * self.b2 + (&g * &g)?.affine(1.0 - self.b2, 0.0)?)?;
+        self.m = (&self.m * self.b1 + g.affine(1.0 - self.b1, 0.0)?)?.detach();
+        self.v = (&self.v * self.b2 + (&g * &g)?.affine(1.0 - self.b2, 0.0)?)?.detach();
         let bc1 = 1.0 - self.b1.powi(self.t as i32);
         let bc2 = 1.0 - self.b2.powi(self.t as i32);
         let mhat = (&self.m * (1.0 / bc1))?;
         let vhat = (&self.v * (1.0 / bc2))?;
         let denom = (vhat.sqrt()? + self.eps)?;
         let update = (&mhat / &denom)?;
-        let next = (var.as_tensor() - update.affine(self.lr, 0.0)?)?;
+        let next = (var.as_tensor() - update.affine(self.lr, 0.0)?)?.detach();
         var.set(&next)
     }
 

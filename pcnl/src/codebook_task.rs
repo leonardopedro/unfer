@@ -471,6 +471,156 @@ pub fn mixture_nll(member_logits: &[Tensor], codes: &Tensor) -> CandleResult<(f6
     Ok((mix_mean, member_mean, member_mean - mix_mean))
 }
 
+/// Build a task from parts without an on-disk round trip (the Phase C
+/// real-dataset stager). Shapes are validated exactly as the file loader does.
+pub fn task_from_parts(
+    spec: CodebookSpec,
+    codes: Vec<u32>,
+    embeddings: Vec<f32>,
+    inputs: Vec<f32>,
+    splits: Vec<u8>,
+    domains: Vec<u8>,
+) -> Result<CodebookTask, AssetError> {
+    spec.validate()?;
+    let n = splits.len();
+    if n == 0 || domains.len() != n {
+        return Err(AssetError::new("task_from_parts: empty or mismatched splits"));
+    }
+    if codes.len() != n * spec.l {
+        return Err(AssetError::new("task_from_parts: codes length mismatch"));
+    }
+    if embeddings.len() != spec.v * spec.d_code {
+        return Err(AssetError::new("task_from_parts: embeddings length mismatch"));
+    }
+    if inputs.len() != n * spec.d_in {
+        return Err(AssetError::new("task_from_parts: inputs length mismatch"));
+    }
+    if codes.iter().any(|&c| c as usize >= spec.v) {
+        return Err(AssetError::new("task_from_parts: code id out of range"));
+    }
+    Ok(CodebookTask {
+        spec,
+        codes,
+        embeddings,
+        inputs,
+        splits,
+        domains,
+        codebook_sha256: String::new(),
+        synthetic: false,
+    })
+}
+
+fn probs_at(logits: &Tensor, temperature: f64) -> CandleResult<Tensor> {
+    let scaled = logits.to_dtype(DType::F32)?;
+    let scaled = if (temperature - 1.0).abs() < 1e-9 {
+        scaled
+    } else {
+        scaled.affine(1.0 / temperature, 0.0)?
+    };
+    softmax(&scaled, 2)
+}
+
+/// Per-token NLL at a member temperature `T` (no refit, no smoothing).
+pub fn token_nll_at(logits: &Tensor, codes: &Tensor, temperature: f64) -> CandleResult<Tensor> {
+    let probs = probs_at(logits, temperature)?;
+    let idx = codes.to_dtype(DType::I64)?.unsqueeze(2)?;
+    let picked = probs.gather(&idx, 2)?.squeeze(2)?;
+    picked.clamp(1e-12, 1.0)?.log()?.affine(-1.0, 0.0)
+}
+
+/// Equal-weight probability mixture with one temperature per member, returned
+/// as `(mixture_nll, mean_member_nll, js_disagreement)`.
+pub fn mixture_nll_at(
+    member_logits: &[Tensor],
+    codes: &Tensor,
+    temps: &[f64],
+) -> CandleResult<(f64, f64, f64)> {
+    if member_logits.is_empty() || temps.len() != member_logits.len() {
+        candle_core::bail!("mixture_nll_at needs one temperature per member");
+    }
+    let m = member_logits.len() as f64;
+    let mut sum = probs_at(&member_logits[0], temps[0])?;
+    for (lg, t) in member_logits[1..].iter().zip(&temps[1..]) {
+        sum = (sum + probs_at(lg, *t)?)?;
+    }
+    let mix = sum.affine(1.0 / m, 0.0)?;
+    let idx = codes.to_dtype(DType::I64)?.unsqueeze(2)?;
+    let mix_nll = mix.gather(&idx, 2)?.squeeze(2)?.clamp(1e-12, 1.0)?.log()?.affine(-1.0, 0.0)?;
+    let mut member_sum = 0.0f64;
+    for (lg, t) in member_logits.iter().zip(temps) {
+        let v: f32 = token_nll_at(lg, codes, *t)?.sum_all()?.to_vec0()?;
+        member_sum += v as f64;
+    }
+    let per_elem = (codes.dims()[0] * codes.dims()[1]) as f64;
+    let mix_v: f32 = mix_nll.sum_all()?.to_vec0()?;
+    let mix_mean = mix_v as f64 / per_elem;
+    let member_mean = member_sum / m / per_elem;
+    Ok((mix_mean, member_mean, member_mean - mix_mean))
+}
+
+/// Calibrated equal-weight mixture probabilities `[B, L, V]` — the teacher of
+/// the Stage 39-GPU distillation arm (`G-FM-5`).
+pub fn mixture_probs(member_logits: &[Tensor], temps: &[f64]) -> CandleResult<Tensor> {
+    if member_logits.is_empty() || temps.len() != member_logits.len() {
+        candle_core::bail!("mixture_probs needs one temperature per member");
+    }
+    let m = member_logits.len() as f64;
+    let mut sum = probs_at(&member_logits[0], temps[0])?;
+    for (lg, t) in member_logits[1..].iter().zip(&temps[1..]) {
+        sum = (sum + probs_at(lg, *t)?)?;
+    }
+    sum.affine(1.0 / m, 0.0)
+}
+
+/// Mean forward KL `KL(teacher || student)` over every element, in nats:
+/// `sum(t log t - t log s) / N`. This is the `D1` distillation objective;
+/// unlike a bare cross-entropy it is `0` when the student reproduces the
+/// teacher and cannot be made negative by a sharper student.
+pub fn forward_kl(student_logits: &Tensor, teacher_probs: &Tensor) -> CandleResult<Tensor> {
+    let lp = candle_nn::ops::log_softmax(&student_logits.to_dtype(DType::F32)?, 2)?;
+    let t = teacher_probs.to_dtype(DType::F32)?;
+    let log_t = t.clamp(1e-12, 1.0)?.log()?;
+    let entropy = (&t * &log_t)?;
+    let cross = (&t * &lp)?;
+    (entropy - cross)?
+        .sum_all()?
+        .affine(1.0 / student_logits.elem_count() as f64, 0.0)
+}
+
+/// Expected calibration error of the mixture over `bins` confidence bins.
+pub fn mixture_ece(
+    member_logits: &[Tensor],
+    codes: &Tensor,
+    temps: &[f64],
+    bins: usize,
+) -> CandleResult<f64> {
+    let probs = mixture_probs(member_logits, temps)?;
+    let (b, l, _v) = probs.dims3()?;
+    let conf = probs.max_keepdim(2)?.squeeze(2)?.reshape(b * l)?.to_vec1::<f32>()?;
+    let pred = probs.argmax(2)?.reshape(b * l)?.to_dtype(DType::I64)?.to_vec1::<i64>()?;
+    let truth = codes.reshape(b * l)?.to_dtype(DType::I64)?.to_vec1::<i64>()?;
+    let mut bin_conf = vec![0.0f64; bins];
+    let mut bin_acc = vec![0.0f64; bins];
+    let mut bin_n = vec![0.0f64; bins];
+    for i in 0..conf.len() {
+        let idx = ((conf[i] as f64 * bins as f64) as usize).min(bins - 1);
+        bin_conf[idx] += conf[i] as f64;
+        bin_acc[idx] += (pred[i] == truth[i]) as i64 as f64;
+        bin_n[idx] += 1.0;
+    }
+    let total: f64 = bin_n.iter().sum();
+    if total <= 0.0 {
+        return Ok(0.0);
+    }
+    let mut ece = 0.0;
+    for i in 0..bins {
+        if bin_n[i] > 0.0 {
+            ece += (bin_n[i] / total) * (bin_conf[i] / bin_n[i] - bin_acc[i] / bin_n[i]).abs();
+        }
+    }
+    Ok(ece)
+}
+
 /// Decoded structural coherence: mean cosine similarity between consecutive
 /// decoded codebook embeddings, averaged over the batch. Higher is more
 /// globally coherent; a shared-`xi` model should beat the ablated control.
@@ -631,6 +781,30 @@ mod tests {
         let (mix, mm, js) = mixture_nll(&[a, b], &codes).unwrap();
         assert!(mix.is_finite() && mm.is_finite());
         assert!(js.is_finite());
+    }
+
+    #[test]
+    fn temperature_mixture_and_kl_behave() {
+        let dev = Device::Cpu;
+        let codes = Tensor::from_vec(vec![0u32, 1, 2, 3], (2, 2), &dev).unwrap();
+        let a = Tensor::from_vec((0..16).map(|i| (i % 4) as f32 * 0.5).collect(), (2, 2, 4), &dev)
+            .unwrap();
+        let b = Tensor::from_vec(
+            (0..16).map(|i| ((i + 1) % 4) as f32 * -0.3).collect(),
+            (2, 2, 4),
+            &dev,
+        )
+        .unwrap();
+        let (mix1, _, _) = mixture_nll_at(&[a.clone(), b.clone()], &codes, &[1.0, 1.0]).unwrap();
+        let (mix2, _, _) = mixture_nll_at(&[a.clone(), b.clone()], &codes, &[0.5, 2.0]).unwrap();
+        assert!(mix1.is_finite() && mix2.is_finite());
+        let teacher = mixture_probs(&[a.clone(), b.clone()], &[1.0, 1.0]).unwrap();
+        // A student identical to the teacher has KL 0.
+        let logits = teacher.clamp(1e-12, 1.0).unwrap().log().unwrap();
+        let kl = forward_kl(&logits, &teacher).unwrap().to_scalar::<f32>().unwrap();
+        assert!(kl.abs() < 1e-4, "KL={kl}");
+        let ece = mixture_ece(&[a, b], &codes, &[1.0, 1.0], 10).unwrap();
+        assert!((0.0..=1.0).contains(&ece));
     }
 
     #[test]
