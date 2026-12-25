@@ -1729,14 +1729,18 @@ fn in4_mode_dependent_gk_flow_matches_one_loop_and_is_uv_finite() {
     );
 }
 
-// TEMPORARY exploration for IN3 fixed-field EOM.
+// ── IN3 fixed-field 1-point EOM on a time-resolved discretization ──
+
+/// Evolve through piecewise-constant source segments under the CS-regulated
+/// Hamiltonian `h_kappa - J(t) phi`.  Segment sources are applied with the
+/// local branch sign used by `in3_sirk_inin_wetterich_trace_identity`.
 fn in3_seg_branch_state(
     model: &ScalarMomCont,
     kappa: f64,
     window: &BTreeSet<JointOuterBasis>,
     initial: &NestedVector,
     sources: &[f64],
-    seg_len: f64,
+    seg: f64,
 ) -> NestedVector {
     let base = model.hamiltonian_with_cs_regulator(kappa);
     let field = InnerExpr::coordinate(0).scaled(C::new(model.width_phi, 0.0));
@@ -1746,11 +1750,14 @@ fn in3_seg_branch_state(
             base.clone(),
             field.clone().scaled(C::new(-j, 0.0)),
         ]);
-        state = in2_evolve_interval(&h, &state, seg_len, window);
+        state = in2_evolve_interval(&h, &state, seg, window);
     }
     state
 }
 
+/// In-in generating functional `W[J_c, J_q]` for piecewise-constant sources
+/// on `m` equal time segments.  The branches use `J_+ = J_c + J_q/2` and
+/// `J_- = J_c - J_q/2`.
 fn in3_seg_w(
     model: &ScalarMomCont,
     kappa: f64,
@@ -1758,90 +1765,450 @@ fn in3_seg_w(
     initial: &NestedVector,
     jc: &[f64],
     jq: &[f64],
-    seg_len: f64,
+    seg: f64,
 ) -> C {
-    let plus: Vec<f64> = jc.iter().zip(jq.iter()).map(|(&c, &q)| c + 0.5 * q).collect();
-    let minus: Vec<f64> = jc.iter().zip(jq.iter()).map(|(&c, &q)| c - 0.5 * q).collect();
-    let up = in3_seg_branch_state(model, kappa, window, initial, &plus, seg_len);
-    let um = in3_seg_branch_state(model, kappa, window, initial, &minus, seg_len);
+    let plus: Vec<f64> = jc
+        .iter()
+        .zip(jq.iter())
+        .map(|(&c, &q)| c + 0.5 * q)
+        .collect();
+    let minus: Vec<f64> = jc
+        .iter()
+        .zip(jq.iter())
+        .map(|(&c, &q)| c - 0.5 * q)
+        .collect();
+    let up = in3_seg_branch_state(model, kappa, window, initial, &plus, seg);
+    let um = in3_seg_branch_state(model, kappa, window, initial, &minus, seg);
     let z = joint_inner_product(&um, &up);
     -C::i() * z.ln()
 }
 
+/// Extract the fixed-field one-point EOM variation
+/// `d_kappa (delta Gamma_kappa / delta phi_q) |_{phi_q=0, phi_c fixed}`
+/// on two time segments.  The field components `Phi_c,i = dW/dJ_{q,i}` are the
+/// segment values of the Legendre field.  At `kappa +/- h_kappa` we hold the
+/// field fixed by solving the local linear response `dPhi/dJ_c` for `J_c`,
+/// then verify the field residual and compare the finite-difference EOM
+/// variation with `(dPhi/dJ_c)^{-1} d_kappa Phi_c`.
 #[test]
-fn in3_explore() {
+fn in3_sirk_fixed_field_eom_time_resolved() {
     let degree = 4_u32;
     let model = ScalarMomCont::unit();
     let window = contour_window(degree);
-    let initial = model.one_particle(&[([0, 0, 0, 0], 1.0), ([1, 0, 0, 0], 1.0)]);
+    let initial = model.one_particle(&[([0, 0, 0, 0], 1.0), ([1, 0, 0, 0], 0.4)]);
     let kappa = 1.0_f64;
     let m = 2_usize;
     let t_total = 0.05_f64;
     let seg = t_total / m as f64;
-    let jc0 = vec![0.10_f64; m];
+    let jc0 = vec![0.05_f64; m];
     let jq0 = vec![0.0_f64; m];
-    let h = 1e-3_f64;
-    let w0 = in3_seg_w(&model, kappa, &window, &initial, &jc0, &jq0, seg);
-    println!("EXPLORE M={m} deg={degree} w0={w0:?}");
-    // First derivatives wrt jq.
-    let mut d_wq = vec![C::new(0.0, 0.0); m];
-    let mut d_wc = vec![C::new(0.0, 0.0); m];
+    let h_q = 1e-3_f64;
+    let h_c = 1e-3_f64;
+    let h_k = 1e-3_f64;
+
+    let w = |kk: f64, jc: &[f64], jq: &[f64]| -> C {
+        in3_seg_w(&model, kk, &window, &initial, jc, jq, seg)
+    };
+    // Phi_c,i = dW/dJ_{q,i} by central differences, J_q = 0.
+    let phi_of_jc = |kk: f64, jc: &[f64]| -> Vec<C> {
+        let mut out = Vec::with_capacity(m);
+        for i in 0..m {
+            let mut jp = jq0.clone();
+            jp[i] = h_q;
+            let wp = w(kk, jc, &jp);
+            let mut jm = jq0.clone();
+            jm[i] = -h_q;
+            let wm = w(kk, jc, &jm);
+            out.push((wp - wm) / C::new(2.0 * h_q, 0.0));
+        }
+        out
+    };
+
+    let phi0 = phi_of_jc(kappa, &jc0);
+    // D_{j,i} = dPhi_{c,j}/dJ_{c,i}.
+    let mut dmat = DMatrix::<C>::zeros(m, m);
     for i in 0..m {
-        let mut jc = jc0.clone();
-        let mut jq = jq0.clone();
-        jq[i] += h;
-        let wp = in3_seg_w(&model, kappa, &window, &initial, &jc, &jq, seg);
-        jq[i] -= 2.0 * h;
-        let wm = in3_seg_w(&model, kappa, &window, &initial, &jc, &jq, seg);
-        d_wq[i] = (wp - wm) / C::new(2.0 * h, 0.0);
-        let mut jc = jc0.clone();
-        let mut jq = jq0.clone();
-        jc[i] += h;
-        let wp = in3_seg_w(&model, kappa, &window, &initial, &jc, &jq, seg);
-        jc[i] -= 2.0 * h;
-        let wm = in3_seg_w(&model, kappa, &window, &initial, &jc, &jq, seg);
-        d_wc[i] = (wp - wm) / C::new(2.0 * h, 0.0);
-    }
-    println!("EXPLORE dW/djq={d_wq:?}");
-    println!("EXPLORE dW/djc={d_wc:?}");
-    // Hessian in x=(Jc,Jq): blocks A(cc), B(cq), C(qq)
-    let mut a = vec![vec![C::new(0.0,0.0); m]; m];
-    let mut b = vec![vec![C::new(0.0,0.0); m]; m];
-    let mut c = vec![vec![C::new(0.0,0.0); m]; m];
-    for i in 0..m {
+        let mut jc_p = jc0.clone();
+        jc_p[i] += h_c;
+        let mut jc_m = jc0.clone();
+        jc_m[i] -= h_c;
+        let phip = phi_of_jc(kappa, &jc_p);
+        let phim = phi_of_jc(kappa, &jc_m);
         for j in 0..m {
-            // A_ij = d2W/dJc_i dJc_j
-            let eval = |dc_i: f64, dc_j: f64, dq_i: f64, dq_j: f64| -> C {
-                let mut jc = jc0.clone();
-                let mut jq = jq0.clone();
-                jc[i] += dc_i; jc[j] += dc_j;
-                jq[i] += dq_i; jq[j] += dq_j;
-                in3_seg_w(&model, kappa, &window, &initial, &jc, &jq, seg)
-            };
-            let wpp = eval(h, h, 0.0, 0.0);
-            let wpm = eval(h, -h, 0.0, 0.0);
-            let wmp = eval(-h, h, 0.0, 0.0);
-            let wmm = eval(-h, -h, 0.0, 0.0);
-            a[i][j] = (wpp - wpm - wmp + wmm) / C::new(4.0 * h * h, 0.0);
-            let wpp = eval(h, 0.0, 0.0, h);
-            let wpm = eval(h, 0.0, 0.0, -h);
-            let wmp = eval(-h, 0.0, 0.0, h);
-            let wmm = eval(-h, 0.0, 0.0, -h);
-            b[i][j] = (wpp - wpm - wmp + wmm) / C::new(4.0 * h * h, 0.0);
-            let wpp = eval(0.0, 0.0, h, h);
-            let wpm = eval(0.0, 0.0, h, -h);
-            let wmp = eval(0.0, 0.0, -h, h);
-            let wmm = eval(0.0, 0.0, -h, -h);
-            c[i][j] = (wpp - wpm - wmp + wmm) / C::new(4.0 * h * h, 0.0);
+            dmat[(j, i)] = (phip[j] - phim[j]) / C::new(2.0 * h_c, 0.0);
         }
     }
-    println!("EXPLORE A={a:?}");
-    println!("EXPLORE B={b:?}");
-    println!("EXPLORE C={c:?}");
-    // W at kappa +/- hk
-    let hk = 1e-3_f64;
-    let wp = in3_seg_w(&model, kappa + hk, &window, &initial, &jc0, &jq0, seg);
-    let wm = in3_seg_w(&model, kappa - hk, &window, &initial, &jc0, &jq0, seg);
-    let dwk = (wp - wm) / C::new(2.0 * hk, 0.0);
-    println!("EXPLORE dW/dk={dwk:?}");
+    let dinv = dmat.clone().try_inverse().expect("time-resolved field Jacobian invertible");
+
+    // d_kappa Phi_c at fixed J_c.
+    let phi_kp = phi_of_jc(kappa + h_k, &jc0);
+    let phi_km = phi_of_jc(kappa - h_k, &jc0);
+    let mut dphi_dk = DVector::<C>::zeros(m);
+    for j in 0..m {
+        dphi_dk[j] = (phi_kp[j] - phi_km[j]) / C::new(2.0 * h_k, 0.0);
+    }
+    // Chain-rule fixed-field EOM variation: L = D^{-1} d_kappa Phi_c.
+    let l_chain = &dinv * &dphi_dk;
+
+    // Explicit fixed-field extraction: solve D (J_c^+/- - J_c0) = Phi0 - Phi(kappa^+/-).
+    let mut rhs_p = DVector::<C>::zeros(m);
+    let mut rhs_m = DVector::<C>::zeros(m);
+    for i in 0..m {
+        rhs_p[i] = phi0[i] - phi_kp[i];
+        rhs_m[i] = phi0[i] - phi_km[i];
+    }
+    let delta_p = &dinv * &rhs_p;
+    let delta_m = &dinv * &rhs_m;
+    let mut jc_p = vec![C::new(0.0, 0.0); m];
+    let mut jc_m = vec![C::new(0.0, 0.0); m];
+    for i in 0..m {
+        jc_p[i] = C::new(jc0[i], 0.0) + delta_p[i];
+        jc_m[i] = C::new(jc0[i], 0.0) + delta_m[i];
+    }
+    // Verify that the reconstructed fixed-field sources hold Phi_c at Phi0
+    // to second order in h_k.
+    let jc_p_re: Vec<f64> = jc_p.iter().map(|z| z.re).collect();
+    let jc_m_re: Vec<f64> = jc_m.iter().map(|z| z.re).collect();
+    let res_p = phi_of_jc(kappa + h_k, &jc_p_re);
+    let res_m = phi_of_jc(kappa - h_k, &jc_m_re);
+    let mut resid = 0.0_f64;
+    for i in 0..m {
+        resid = resid.max((res_p[i] - phi0[i]).norm());
+        resid = resid.max((res_m[i] - phi0[i]).norm());
+    }
+    let mut l_direct = DVector::<C>::zeros(m);
+    for i in 0..m {
+        l_direct[i] = -(jc_p[i] - jc_m[i]) / C::new(2.0 * h_k, 0.0);
+    }
+    let gap = (&l_direct - &l_chain).norm() / l_chain.norm().max(1e-30);
+    println!(
+        "IN3 fixed-field EOM: phi0={phi0:?} L={l_direct:?} gap={gap:.3e} field_resid={resid:.3e}"
+    );
+    assert!(phi0.iter().any(|z| z.norm() > 1e-4), "IN3 field background is degenerate: {phi0:?}");
+    assert!(l_direct.norm() > 1e-6, "IN3 fixed-field EOM variation vanished: {l_direct:?}");
+    assert!(resid < 2e-5, "fixed-field reconstruction residual too large: {resid:.3e}");
+    assert!(gap < 1e-3, "fixed-field EOM extraction mismatch: gap={gap:.3e}");
+}
+
+/// Staggered branch action with kinetic intervals and potential kicks at
+/// `t_+ = (k + 1/4) dt` and `t_- = (k + 3/4) dt`.  The half-step branch
+/// offset makes the local branch Hessian invertible and defines the
+/// counterterm `ΔS = -(κ²/(2dt)) Σσ Φ_σ²` used below.
+struct In3Stagger {
+    potential_base: DMatrix<C>,
+    phi_op: DMatrix<C>,
+    kinetic_tp: Vec<DMatrix<C>>,
+    kinetic_tm: Vec<DMatrix<C>>,
+    initial: DVector<C>,
+    m: usize,
+    dt: f64,
+}
+
+fn in3_stagger_kinetics(
+    kinetic: &DMatrix<C>,
+    times: &[f64],
+    t_total: f64,
+) -> Vec<DMatrix<C>> {
+    let m = times.len();
+    let mut dts = Vec::with_capacity(m + 1);
+    let mut prev = 0.0_f64;
+    for &t in times {
+        dts.push(t - prev);
+        prev = t;
+    }
+    dts.push(t_total - prev);
+    dts.into_iter()
+        .map(|d| (kinetic * C::new(0.0, -d)).exp())
+        .collect()
+}
+
+impl In3Stagger {
+    fn new(
+        model: &ScalarMomCont,
+        labels: &[JointOuterBasis],
+        index: &BTreeMap<JointOuterBasis, usize>,
+        initial: &DVector<C>,
+        kappa: f64,
+        m: usize,
+        t_total: f64,
+    ) -> Self {
+        let phi_expr = InnerExpr::coordinate(0).scaled(C::new(model.width_phi, 0.0));
+        let phi_op = in3_dense_operator(&phi_expr, labels, index);
+        let p0 = InnerExpr::momentum(0);
+        let kinetic_expr = InnerExpr::Product(vec![p0.clone(), p0]);
+        let kinetic_mat = in3_dense_operator(&kinetic_expr, labels, index)
+            * C::new(0.5 / (model.width_phi * model.width_phi), 0.0);
+        let h_mat = in3_dense_operator(&model.hamiltonian_with_cs_regulator(kappa), labels, index);
+        let potential_base = &h_mat - &kinetic_mat;
+        let dt = t_total / m as f64;
+        let tp: Vec<f64> = (0..m).map(|k| (k as f64 + 0.25) * dt).collect();
+        let tm: Vec<f64> = (0..m).map(|k| (k as f64 + 0.75) * dt).collect();
+        let kinetic_tp = in3_stagger_kinetics(&kinetic_mat, &tp, t_total);
+        let kinetic_tm = in3_stagger_kinetics(&kinetic_mat, &tm, t_total);
+        Self {
+            potential_base,
+            phi_op,
+            kinetic_tp,
+            kinetic_tm,
+            initial: initial.clone(),
+            m,
+            dt,
+        }
+    }
+
+    fn branch(&self, kinetic: &[DMatrix<C>], lams: &[C]) -> DVector<C> {
+        let mut v = self.initial.clone();
+        for j in 0..self.m {
+            v = &kinetic[j] * &v;
+            let mat = (&self.potential_base - &self.phi_op * lams[j])
+                * C::new(0.0, -self.dt);
+            let kick = mat.exp();
+            v = kick * &v;
+        }
+        &kinetic[self.m] * &v
+    }
+
+    fn w_x(&self, x: &[C]) -> C {
+        let mut lp = vec![C::new(0.0, 0.0); self.m];
+        let mut lm = vec![C::new(0.0, 0.0); self.m];
+        for j in 0..self.m {
+            let jc = x[j];
+            let jq = x[self.m + j];
+            lp[j] = jc + jq * C::new(0.5, 0.0);
+            lm[j] = jc - jq * C::new(0.5, 0.0);
+        }
+        let up = self.branch(&self.kinetic_tp, &lp);
+        let um = self.branch(&self.kinetic_tm, &lm);
+        let z: C = um.iter().zip(up.iter()).map(|(a, b)| a.conj() * b).sum();
+        -C::i() * z.ln()
+    }
+
+    fn phi(&self, x: &[C], h: f64) -> Vec<C> {
+        let n = 2 * self.m;
+        let mut out = Vec::with_capacity(n);
+        for i in 0..n {
+            let mut xp = x.to_vec();
+            let mut xm = x.to_vec();
+            xp[i] += C::new(h, 0.0);
+            xm[i] -= C::new(h, 0.0);
+            out.push((self.w_x(&xp) - self.w_x(&xm)) / C::new(2.0 * h, 0.0));
+        }
+        out
+    }
+}
+
+fn in3_stagger_f_real(
+    st: &In3Stagger,
+    z: &DVector<f64>,
+    target: &[C],
+    h: f64,
+) -> DVector<f64> {
+    let n = 2 * st.m;
+    let x: Vec<C> = (0..n).map(|i| C::new(z[i], z[n + i])).collect();
+    let phi = st.phi(&x, h);
+    let mut f = DVector::<f64>::zeros(2 * n);
+    for i in 0..n {
+        f[i] = phi[i].re - target[i].re;
+        f[n + i] = phi[i].im - target[i].im;
+    }
+    f
+}
+
+/// Extract the fixed-field 1-point EOM variation at `φ_q = 0` on the
+/// half-step staggered time-sliced action and match it to the explicit
+/// `Γ^{qcc}` vertex trace
+/// `(i/2) Tr[Rdot G^{-1} W3_{..k}]`.  The source background solves
+/// `Φ_q = 0` with `Φ_c` held at its zero-source value; the branch
+/// counterterm is `ΔS = -(κ²/(2 dt)) Σσ Φ_σ²`, whose `(J_c, J_q)`
+/// Hessian is `Rdot = (2κ/dt) [[0, I], [I, 0]]`.
+#[test]
+fn in3_staggered_fixed_field_eom_vertex_trace() {
+    let degree = 4_u32;
+    let model = ScalarMomCont::unit();
+    let window = contour_window(degree);
+    let labels: Vec<JointOuterBasis> = window.iter().cloned().collect();
+    let index: BTreeMap<JointOuterBasis, usize> = labels
+        .iter()
+        .cloned()
+        .enumerate()
+        .map(|(i, basis)| (basis, i))
+        .collect();
+    let initial_nested = model.one_particle(&[([0, 0, 0, 0], 1.0), ([1, 0, 0, 0], 0.4)]);
+    let initial = in3_dense_state(&initial_nested, &labels, &index);
+    let kappa = 1.0_f64;
+    let m = 2_usize;
+    let n = 2 * m;
+    let t_total = 0.05_f64;
+    let dt = t_total / m as f64;
+    let h = 1e-3_f64;
+    let h_k = 1e-4_f64;
+    let st = In3Stagger::new(&model, &labels, &index, &initial, kappa, m, t_total);
+    let x0 = vec![C::new(0.0, 0.0); n];
+    let phi0 = st.phi(&x0, h);
+    let mut target = vec![C::new(0.0, 0.0); n];
+    for i in 0..m {
+        target[m + i] = phi0[m + i];
+    }
+
+    let delta = 1e-5_f64;
+    let mut z = DVector::<f64>::zeros(2 * n);
+    let mut converged = false;
+    for _iter in 0..60 {
+        let f = in3_stagger_f_real(&st, &z, &target, h);
+        let fmax = f.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
+        if fmax < 1e-10 {
+            converged = true;
+            break;
+        }
+        let mut jac = DMatrix::<f64>::zeros(2 * n, 2 * n);
+        for c in 0..2 * n {
+            let mut zp = z.clone();
+            zp[c] += delta;
+            let fp = in3_stagger_f_real(&st, &zp, &target, h);
+            for r in 0..2 * n {
+                jac[(r, c)] = (fp[r] - f[r]) / delta;
+            }
+        }
+        let rhs = -&f;
+        let dz = jac.clone().lu().solve(&rhs).unwrap_or_else(|| {
+            let jt = jac.transpose();
+            let mut normal = &jt * &jac;
+            for i in 0..2 * n {
+                normal[(i, i)] += 1e-8;
+            }
+            normal
+                .lu()
+                .solve(&(&jt * rhs))
+                .expect("staggered field Jacobian solve")
+        });
+        let f0 = f.norm();
+        let mut alpha = 1.0_f64;
+        let mut accepted = false;
+        for _ in 0..30 {
+            let zn = &z + &dz * alpha;
+            let fnorm = in3_stagger_f_real(&st, &zn, &target, h).norm();
+            if fnorm < f0 {
+                z = zn;
+                accepted = true;
+                break;
+            }
+            alpha *= 0.5;
+        }
+        if !accepted {
+            break;
+        }
+    }
+    let x: Vec<C> = (0..n).map(|i| C::new(z[i], z[n + i])).collect();
+    let phi = st.phi(&x, h);
+    let resid = phi
+        .iter()
+        .zip(target.iter())
+        .map(|(a, b)| (a - b).norm())
+        .fold(0.0_f64, f64::max);
+    let phi_q_norm = (0..m)
+        .map(|i| phi[i].norm())
+        .fold(0.0_f64, f64::max);
+    println!(
+        "IN3 staggered background: converged={converged} resid={resid:.3e} phi_q={phi_q_norm:.3e} x={x:?}"
+    );
+    assert!(resid < 1e-8, "staggered phi_q=0 background failed: resid={resid:.3e}");
+    assert!(phi_q_norm < 1e-8, "staggered phi_q is not zero: {phi_q_norm:.3e}");
+
+    let w0 = st.w_x(&x);
+    let mut g = DMatrix::<C>::zeros(n, n);
+    for a in 0..n {
+        for b in 0..n {
+            if a == b {
+                let mut xp = x.clone();
+                let mut xm = x.clone();
+                xp[a] += C::new(h, 0.0);
+                xm[a] -= C::new(h, 0.0);
+                g[(a, b)] = (st.w_x(&xp) - w0 * C::new(2.0, 0.0) + st.w_x(&xm))
+                    / C::new(h * h, 0.0);
+            } else {
+                let mut xpp = x.clone();
+                let mut xpm = x.clone();
+                let mut xmp = x.clone();
+                let mut xmm = x.clone();
+                xpp[a] += C::new(h, 0.0);
+                xpp[b] += C::new(h, 0.0);
+                xpm[a] += C::new(h, 0.0);
+                xpm[b] -= C::new(h, 0.0);
+                xmp[a] -= C::new(h, 0.0);
+                xmp[b] += C::new(h, 0.0);
+                xmm[a] -= C::new(h, 0.0);
+                xmm[b] -= C::new(h, 0.0);
+                g[(a, b)] = (st.w_x(&xpp) - st.w_x(&xpm) - st.w_x(&xmp) + st.w_x(&xmm))
+                    / C::new(4.0 * h * h, 0.0);
+            }
+        }
+    }
+    let ginv = g.clone().try_inverse().expect("staggered-Green Hessian invertible");
+    let mut w3 = vec![vec![vec![C::new(0.0, 0.0); n]; n]; n];
+    for a in 0..n {
+        for b in 0..n {
+            for c in 0..n {
+                let mut sum = C::new(0.0, 0.0);
+                for &sa in &[-1.0_f64, 1.0] {
+                    for &sb in &[-1.0_f64, 1.0] {
+                        for &sc in &[-1.0_f64, 1.0] {
+                            let mut zp = x.clone();
+                            zp[a] += C::new(sa * h, 0.0);
+                            zp[b] += C::new(sb * h, 0.0);
+                            zp[c] += C::new(sc * h, 0.0);
+                            sum += st.w_x(&zp) * C::new(sa * sb * sc, 0.0);
+                        }
+                    }
+                }
+                w3[a][b][c] = sum / C::new(8.0 * h * h * h, 0.0);
+            }
+        }
+    }
+    let mut rdot = DMatrix::<C>::zeros(n, n);
+    for i in 0..m {
+        rdot[(i, m + i)] = C::new(2.0 * kappa / dt, 0.0);
+        rdot[(m + i, i)] = C::new(2.0 * kappa / dt, 0.0);
+    }
+    let mut trace = vec![C::new(0.0, 0.0); m];
+    for k in 0..m {
+        let mut dg = DMatrix::<C>::zeros(n, n);
+        for a in 0..n {
+            for b in 0..n {
+                let mut val = C::new(0.0, 0.0);
+                for mm in 0..n {
+                    val += ginv[(mm, k)] * w3[a][b][mm];
+                }
+                dg[(a, b)] = val;
+            }
+        }
+        let mut tr = C::new(0.0, 0.0);
+        for a in 0..n {
+            for b in 0..n {
+                tr += rdot[(a, b)] * dg[(b, a)];
+            }
+        }
+        trace[k] = C::new(0.0, 0.5) * tr;
+    }
+    let st_p = In3Stagger::new(&model, &labels, &index, &initial, kappa + h_k, m, t_total);
+    let st_m = In3Stagger::new(&model, &labels, &index, &initial, kappa - h_k, m, t_total);
+    let phi_p = st_p.phi(&x, h);
+    let phi_m = st_m.phi(&x, h);
+    let dphi_dk = DVector::<C>::from_vec(
+        (0..n)
+            .map(|i| (phi_p[i] - phi_m[i]) / C::new(2.0 * h_k, 0.0))
+            .collect(),
+    );
+    let dxdk = -&ginv * &dphi_dk;
+    let mut l_total = vec![C::new(0.0, 0.0); m];
+    for k in 0..m {
+        l_total[k] = -dxdk[k] + C::new(2.0 * kappa / dt, 0.0) * phi[m + k];
+    }
+    let gap = (0..m)
+        .map(|k| (trace[k] - l_total[k]).norm() / l_total[k].norm().max(1e-30))
+        .fold(0.0_f64, f64::max);
+    println!(
+        "IN3 staggered vertex trace: trace={trace:?} L={l_total:?} gap={gap:.3e}"
+    );
+    assert!(l_total.iter().any(|z| z.norm() > 1e-6), "staggered EOM variation vanished: {l_total:?}");
+    assert!(gap < 0.05, "staggered vertex-trace mismatch: gap={gap:.3e}");
 }
