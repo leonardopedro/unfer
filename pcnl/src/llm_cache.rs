@@ -146,7 +146,9 @@ pub fn sha256_file(path: &Path) -> Result<String, AssetError> {
     Ok(state.finalize_hex())
 }
 
-struct Sha256 {
+/// Streaming SHA-256. Public so a staging tool can digest several input files
+/// into one provenance string (the `Stage 39-GPU` Phase C asset).
+pub struct Sha256 {
     h: [u32; 8],
     len_bits: u64,
     block: [u8; 64],
@@ -167,7 +169,7 @@ impl Sha256 {
         0xc67178f2,
     ];
 
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             h: [
                 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
@@ -179,7 +181,7 @@ impl Sha256 {
         }
     }
 
-    fn update(&mut self, mut data: &[u8]) {
+    pub fn update(&mut self, mut data: &[u8]) {
         self.len_bits = self.len_bits.wrapping_add((data.len() as u64) * 8);
         while !data.is_empty() {
             let take = (64 - self.pos).min(data.len());
@@ -194,7 +196,7 @@ impl Sha256 {
         }
     }
 
-    fn finalize_hex(mut self) -> String {
+    pub fn finalize_hex(mut self) -> String {
         let len_bits = self.len_bits;
         self.block[self.pos] = 0x80;
         self.pos += 1;

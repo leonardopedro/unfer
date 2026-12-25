@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "base_id": "pcnl-vq-task-n1",
+  "base_revision": "1",
+  "scale": "narrow",
+  "hidden_dim": 32,
+  "num_classes": 256,
+  "synthetic_selftest": true,
+  "files": {
+    "task_n1": {
+      "path": "pcnl/fixtures/task_n1.safetensors",
+      "sha256": "0b132a3f64c6dde1e2c031055b77d2e9e6283eb190433b008da99bbc2dcff88d",
+      "bytes": 692880,
+      "rows": 2048,
+      "source": "constructed (deterministic structured VQ task)"
+    }
+  }
+}

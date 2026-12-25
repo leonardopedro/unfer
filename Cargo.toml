@@ -17,8 +17,8 @@ anyhow = "1.0.102"
 rustc-hash = "2.1.2"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.150"
-candle-core = { version = "0.8.4", default-features = false }
-candle-nn = { version = "0.8.4", default-features = false }
+candle-core = { version = "0.11.1", default-features = false }
+candle-nn = { version = "0.11.1", default-features = false }
 rand = { version = "0.9.5" }
 safetensors = "0.4.5"
 rand_distr = { version = "0.5.1" }
