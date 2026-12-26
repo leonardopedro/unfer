@@ -2489,3 +2489,196 @@ qym_y8cd_zero(
     "qym-y8a-u4-zero-floor-control",
     sp.simplify(qym_y8a2_tail.subs(qym_y8a2_mu, 0) - 1 / qym_y8a2_k),
 )
+
+# ======================================================================
+# QYM analytic plan YA10(b) symbolic support: true unitary complex-shift
+# symbol S = exp(t gamma - i t / x) versus the damped-Euclidean exp(t/x),
+# Taylor remainder derivatives for the geometric residual factor, and the
+# .T bilinear two-seed polarization identity.
+# ======================================================================
+qym_y10b_t, qym_y10b_gam, qym_y10b_x = sp.symbols(
+    "qym_y10b_t qym_y10b_gam qym_y10b_x", positive=True)
+qym_y10b_S = sp.exp(qym_y10b_t * qym_y10b_gam
+                    - sp.I * qym_y10b_t / qym_y10b_x)
+qym_y8cd_zero(
+    "qym-y10b-unitary-symbol-modulus",
+    sp.simplify(sp.conjugate(qym_y10b_S) * qym_y10b_S
+                - sp.exp(2 * qym_y10b_t * qym_y10b_gam)),
+)
+qym_y8cd_zero(
+    "qym-y10b-unitary-unit-modulus",
+    sp.simplify(
+        sp.conjugate(qym_y10b_S.subs(qym_y10b_gam, 0))
+        * qym_y10b_S.subs(qym_y10b_gam, 0) - 1
+    ),
+)
+qym_y10b_E = sp.exp(qym_y10b_t / qym_y10b_x)
+qym_y8cd_zero(
+    "qym-y10b-euclidean-symbol-modulus",
+    sp.simplify(sp.conjugate(qym_y10b_E) * qym_y10b_E
+                - sp.exp(2 * qym_y10b_t / qym_y10b_x)),
+)
+qym_y8cd_nonzero(
+    "qym-y10b-euclidean-unit-modulus-mutation",
+    sp.simplify(sp.exp(2) - 1),
+)
+qym_y10b_u = sp.symbols("qym_y10b_u")
+qym_y8cd_zero(
+    "qym-y10b-taylor-remainder-m2",
+    sp.simplify(sp.diff(sp.exp(qym_y10b_u) - 1 - qym_y10b_u,
+                        qym_y10b_u, 2) - sp.exp(qym_y10b_u)),
+)
+qym_y8cd_zero(
+    "qym-y10b-taylor-remainder-m3",
+    sp.simplify(sp.diff(sp.exp(qym_y10b_u) - 1 - qym_y10b_u
+                        - qym_y10b_u**2 / 2,
+                        qym_y10b_u, 3) - sp.exp(qym_y10b_u)),
+)
+qym_y10b_a1, qym_y10b_a2, qym_y10b_b1, qym_y10b_b2 = sp.symbols(
+    "qym_y10b_a1 qym_y10b_a2 qym_y10b_b1 qym_y10b_b2", real=True)
+qym_y10b_m11, qym_y10b_m12, qym_y10b_m22 = sp.symbols(
+    "qym_y10b_m11 qym_y10b_m12 qym_y10b_m22", real=True)
+qym_y10b_M = sp.Matrix([[qym_y10b_m11, qym_y10b_m12],
+                        [qym_y10b_m12, qym_y10b_m22]])
+qym_y10b_va = sp.Matrix([qym_y10b_a1 + sp.I * qym_y10b_a2,
+                         qym_y10b_a2 - 2 * sp.I * qym_y10b_a1])
+qym_y10b_vb = sp.Matrix([qym_y10b_b1 - sp.I * qym_y10b_b2,
+                         qym_y10b_b2 + 3 * sp.I * qym_y10b_b1])
+qym_y10b_B = lambda x, y: (x.T * qym_y10b_M * y)[0]
+qym_y8cd_zero(
+    "qym-y10b-bilinear-polarization-identity",
+    sp.simplify(qym_y10b_B(qym_y10b_va, qym_y10b_vb)
+                - (qym_y10b_B(qym_y10b_va + qym_y10b_vb,
+                              qym_y10b_va + qym_y10b_vb)
+                   - qym_y10b_B(qym_y10b_va - qym_y10b_vb,
+                                qym_y10b_va - qym_y10b_vb)) / 4),
+)
+qym_y10b_uc = sp.Matrix([1, sp.I])
+qym_y10b_vc = sp.Matrix([2, 1])
+qym_y8cd_nonzero(
+    "qym-y10b-t-and-h-pairing-mutation",
+    sp.simplify((qym_y10b_uc.T * qym_y10b_vc)[0]
+                - (qym_y10b_uc.H * qym_y10b_vc)[0]),
+)
+
+# Explicit geometric degree-m remainder factor (r/R)^m / (1 - r/R).
+qym_y10b_q, qym_y10b_m = sp.symbols(
+    "qym_y10b_q qym_y10b_m", positive=True)
+qym_y10b_geom3 = sum(qym_y10b_q**k for k in range(3))
+qym_y8cd_zero(
+    "qym-y10b-geometric-partial-sum-m3",
+    sp.simplify((1 - qym_y10b_q) * qym_y10b_geom3
+                - (1 - qym_y10b_q**3)),
+)
+qym_y10b_tail = qym_y10b_q**qym_y10b_m / (1 - qym_y10b_q)
+qym_y8cd_zero(
+    "qym-y10b-geometric-tail-recurrence",
+    sp.simplify(qym_y10b_tail - qym_y10b_q**qym_y10b_m
+                - qym_y10b_q * qym_y10b_tail),
+)
+qym_y8cd_zero(
+    "qym-y10b-geometric-tail-monomial-factor",
+    sp.simplify(qym_y10b_tail / qym_y10b_q**qym_y10b_m
+                - 1 / (1 - qym_y10b_q)),
+)
+qym_y8cd_zero(
+    "qym-y10b-geometric-rational-tail",
+    sp.simplify(qym_y10b_tail.subs({
+        qym_y10b_q: sp.Rational(1, 2),
+        qym_y10b_m: 4,
+    }) - sp.Rational(1, 8)),
+)
+
+# ======================================================================
+# QYM analytic plan YA6(b) symbolic support: one-loop pure-YM running
+# coupling beta(g) = -(11 N_c / 48 pi^2) g^3, the CS and Gaussian
+# center-of-mass regulators, and the finite-weight translation mixture.
+# Mirrors the Rust helpers in nested_fock_algebra/src/qym_inin_frg.rs.
+# ======================================================================
+qym_y6b_g, qym_y6b_n = sp.symbols(
+    "qym_y6b_g qym_y6b_n", positive=True)
+qym_y6b_c = 11 * qym_y6b_n / (24 * sp.pi**2)
+qym_y6b_beta = -qym_y6b_c * qym_y6b_g**3 / 2
+qym_y8cd_zero(
+    "qym-y6b-beta-flow-identity",
+    sp.simplify(-2 / qym_y6b_g**3 * qym_y6b_beta - qym_y6b_c),
+)
+qym_y8cd_zero(
+    "qym-y6b-beta-su2-sign",
+    sp.simplify(qym_y6b_beta.subs({qym_y6b_g: 1,
+                                   qym_y6b_n: 3})
+                + sp.Rational(11, 16) / sp.pi**2),
+)
+qym_y8cd_zero(
+    "qym-y6b-beta-colour-ratio",
+    sp.simplify(qym_y6b_beta.subs(qym_y6b_n, 8)
+                / qym_y6b_beta.subs(qym_y6b_n, 3)
+                - sp.Rational(8, 3)),
+)
+qym_y6b_mu, qym_y6b_mu0, qym_y6b_inv0 = sp.symbols(
+    "qym_y6b_mu qym_y6b_mu0 qym_y6b_inv0", positive=True)
+qym_y6b_gsol = (
+    qym_y6b_inv0
+    + qym_y6b_c * sp.log(qym_y6b_mu / qym_y6b_mu0)
+)**(-sp.Rational(1, 2))
+qym_y8cd_zero(
+    "qym-y6b-running-coupling-beta",
+    sp.simplify(qym_y6b_mu * sp.diff(qym_y6b_gsol, qym_y6b_mu)
+                - qym_y6b_beta.subs(qym_y6b_g, qym_y6b_gsol)),
+)
+qym_y8cd_zero(
+    "qym-y6b-running-coupling-inverse-slope",
+    sp.simplify(qym_y6b_mu * sp.diff(1 / qym_y6b_gsol**2, qym_y6b_mu)
+                - qym_y6b_c),
+)
+qym_y8cd_zero(
+    "qym-y6b-wetterich-pure-imaginary",
+    sp.simplify(sp.re(sp.I / 2)),
+)
+qym_y8cd_nonzero(
+    "qym-y6b-wetterich-euclidean-mutation",
+    sp.simplify(sp.I / 2 - sp.Rational(1, 2)),
+)
+qym_y6b_kap, qym_y6b_wk, qym_y6b_wa = sp.symbols(
+    "qym_y6b_kap qym_y6b_wk qym_y6b_wa", positive=True)
+qym_y6b_cs = sp.Rational(1, 2) * qym_y6b_kap**2 * qym_y6b_wa**2 * 3 * qym_y6b_n
+qym_y8cd_zero(
+    "qym-y6b-cs-regulator-su2-vacuum",
+    sp.simplify(qym_y6b_cs.subs(qym_y6b_n, 3)
+                - sp.Rational(9, 2) * qym_y6b_kap**2 * qym_y6b_wa**2),
+)
+qym_y6b_alpha = qym_y6b_wk**2 / qym_y6b_kap**2
+qym_y6b_rho = 1 / (1 + 2 * qym_y6b_alpha)
+qym_y6b_gshift = qym_y6b_cs * qym_y6b_rho**sp.Rational(3, 2)
+qym_y8cd_zero(
+    "qym-y6b-gaussian-regulator-rho-identity",
+    sp.simplify(
+        qym_y6b_gshift
+        - qym_y6b_cs
+        * (qym_y6b_kap**2 / (qym_y6b_kap**2 + 2 * qym_y6b_wk**2))**sp.Rational(3, 2)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y6b-gaussian-zero-width-cs-limit",
+    sp.simplify(qym_y6b_gshift.subs(qym_y6b_wk, 0) - qym_y6b_cs),
+)
+qym_y6b_w1, qym_y6b_w2, qym_y6b_obs = sp.symbols(
+    "qym_y6b_w1 qym_y6b_w2 qym_y6b_obs", positive=True)
+qym_y8cd_zero(
+    "qym-y6b-translation-mixture-expectation",
+    sp.simplify(qym_y6b_w1 * qym_y6b_obs
+                + qym_y6b_w2 * qym_y6b_obs
+                + (1 - qym_y6b_w1 - qym_y6b_w2) * qym_y6b_obs
+                - qym_y6b_obs),
+)
+qym_y8cd_nonzero(
+    "qym-y6b-translation-mixture-mutation",
+    sp.simplify((qym_y6b_w1 * qym_y6b_obs
+                 + qym_y6b_w2 * qym_y6b_obs
+                 + qym_y6b_w1 * qym_y6b_obs
+                 - qym_y6b_obs).subs({
+        qym_y6b_w1: sp.Rational(1, 4),
+        qym_y6b_w2: sp.Rational(1, 4),
+        qym_y6b_obs: 1,
+    })),
+)
