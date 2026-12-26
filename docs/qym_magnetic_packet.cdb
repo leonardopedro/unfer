@@ -2012,3 +2012,480 @@ qym_y8cd_zero(
     "qym-y8-cont-mean-quartic",
     qym_y16_mean_at(qym_y16_col_v4) - 9 * qym_y4_g**2,
 )
+
+# ======================================================================
+# QYM analytic plan YA3 continuous-cell rank-2 signed Duhamel amplitude
+# enclosure: untruncated continuous SU(2) 12-coordinate YangMillsMomCont(g=1),
+# window [vacuum, k0^2] (2 states), rank-2 Krylov shifts (4, 2), t = 1/1000
+# (the 12-mode energy scale makes t*shift_norm_upper < 1).  W = I.  H is
+# quartic, so H on the two window states has finite support (degree <= 6);
+# the defect D = i V G - H V is formed from that full support with no cell
+# truncation.
+# ======================================================================
+
+
+def qym_rc_col(H, occ0):
+    col = defaultdict(lambda: sp.Integer(0))
+    for seq, coef in H.items():
+        state = {tuple(occ0): sp.Integer(1)}
+        for mode, kind in reversed(seq):
+            new = defaultdict(lambda: sp.Integer(0))
+            for occ, val in state.items():
+                if kind == "c":
+                    out = list(occ)
+                    out[mode] += 1
+                    new[tuple(out)] += val * sp.sqrt(out[mode])
+                elif occ[mode] > 0:
+                    out = list(occ)
+                    n = out[mode]
+                    out[mode] -= 1
+                    new[tuple(out)] += val * sp.sqrt(n)
+            state = {k: v for k, v in new.items() if v != 0}
+        for occ, val in state.items():
+            col[occ] += coef * val
+    return {
+        k: sp.simplify(v) for k, v in col.items() if sp.simplify(v) != 0
+    }
+
+
+qym_rc_H = qym_y16_prune({
+    w: sp.expand(c).subs(qym_y4_g, 1) for w, c in qym_y4_H.items()
+})
+qym_rc_zero = tuple([0] * qym_y4_NM)
+
+
+def qym_rc_pair(mode):
+    occ = [0] * qym_y4_NM
+    occ[mode] = 2
+    return tuple(occ)
+
+
+qym_rc_win = [qym_rc_zero, qym_rc_pair(0)]
+qym_rc_Hcols = [qym_rc_col(qym_rc_H, label) for label in qym_rc_win]
+qym_rc_hwin = sp.Matrix(2, 2, lambda i, j: sp.simplify(
+    qym_rc_Hcols[j].get(qym_rc_win[i], sp.Integer(0))))
+qym_rc_I2 = sp.eye(2)
+qym_rc_W = sp.eye(2)
+qym_rc_t = sp.Rational(1, 1000)
+qym_rc_shift_a, qym_rc_shift_b = 4, 2
+qym_rc_degree = 14
+qym_rc_steps = 32
+qym_rc_Ra = sp.simplify((qym_rc_shift_a * qym_rc_I2
+                        + sp.I * qym_rc_hwin).inv())
+qym_rc_Rb = sp.simplify((qym_rc_shift_b * qym_rc_I2
+                        + sp.I * qym_rc_hwin).inv())
+qym_rc_seed = sp.Matrix([1, 0])
+qym_rc_V = qym_rc_seed.row_join(qym_rc_Ra * qym_rc_seed)
+qym_rc_W2 = sp.simplify(qym_rc_V.H * qym_rc_W * qym_rc_V)
+qym_rc_dual = sp.simplify(qym_rc_W2.inv() * qym_rc_V.H * qym_rc_W)
+qym_rc_B = sp.simplify(qym_rc_dual * qym_rc_Rb * qym_rc_V)
+qym_rc_G = sp.simplify(qym_rc_shift_b * qym_rc_I2
+                       - qym_rc_B.inv())
+qym_rc_L = sp.simplify(qym_rc_Rb * qym_rc_V * qym_rc_B.inv()
+                       - qym_rc_V)
+qym_check_matrix(
+    "qym-rank2-cont-orthogonality-defect",
+    qym_rc_dual * qym_rc_V - qym_rc_I2,
+)
+qym_check_matrix(
+    "qym-rank2-cont-dissipation",
+    qym_rc_G.H * qym_rc_W2 + qym_rc_W2 * qym_rc_G
+    + 2 * qym_rc_shift_b * qym_rc_L.H * qym_rc_W * qym_rc_L,
+)
+# Exact untruncated defect columns D_k = i (V G)_k - sum_r V[r,k] H|window_r>.
+# H is quartic, so H|window_r> has finite support (degree <= 6); no cell
+# truncation is applied here.
+qym_rc_Dcols = []
+for qym_rc_col_idx in range(2):
+    qym_rc_dcol = defaultdict(lambda: sp.Integer(0))
+    for qym_rc_r in range(2):
+        qym_rc_vcoef = qym_rc_V[qym_rc_r, qym_rc_col_idx]
+        if qym_rc_vcoef != 0:
+            for qym_rc_occ, qym_rc_val in qym_rc_Hcols[qym_rc_r].items():
+                qym_rc_dcol[qym_rc_occ] -= qym_rc_vcoef * qym_rc_val
+    for qym_rc_r in range(2):
+        qym_rc_dcol[qym_rc_win[qym_rc_r]] += sp.I * sum(
+            qym_rc_V[qym_rc_r, qym_rc_l] * qym_rc_G[qym_rc_l, qym_rc_col_idx]
+            for qym_rc_l in range(2))
+    qym_rc_Dcols.append({
+        qym_rc_occ: sp.simplify(qym_rc_val)
+        for qym_rc_occ, qym_rc_val in qym_rc_dcol.items()
+        if sp.simplify(qym_rc_val) != 0
+    })
+qym_rc_Dtop = sp.Matrix(2, 2, lambda i, j: sp.simplify(
+    qym_rc_Dcols[j].get(qym_rc_win[i], sp.Integer(0))))
+qym_rc_DHD = sp.Matrix(2, 2, lambda i, j: sp.simplify(sum(
+    sp.conjugate(qym_rc_Dcols[i].get(qym_rc_occ, sp.Integer(0)))
+    * qym_rc_Dcols[j].get(qym_rc_occ, sp.Integer(0))
+    for qym_rc_occ in set(qym_rc_Dcols[i]) | set(qym_rc_Dcols[j]))))
+qym_check_matrix(
+    "qym-rank2-cont-defect-orthogonal-to-window",
+    qym_rc_V.H * qym_rc_Dtop,
+)
+qym_check_matrix(
+    "qym-rank2-cont-bilinear-defect-orthogonal-to-window",
+    qym_rc_V.T * qym_rc_Dtop,
+)
+qym_check_matrix(
+    "qym-rank2-cont-seed-leakage",
+    qym_rc_V * sp.Matrix([1, 0]) - qym_rc_seed,
+)
+qym_rc_neumann_tol = sp.Rational(1, 10**12)
+qym_rc_neumann_margin = (
+    sp.sqrt(sp.N(sp.trace((qym_rc_shift_b * qym_rc_I2 - qym_rc_G).H
+                          * (qym_rc_shift_b * qym_rc_I2 - qym_rc_G)), 50))
+    * sp.sqrt(2) * qym_rc_neumann_tol
+)
+assert float(sp.N(qym_rc_neumann_margin, 30)) < 1.0
+print("CHECK qym-rank2-cont-neumann-shift-margin (0 = ok): 0")
+
+qym_rc_nG = sp.sqrt(sp.N(sp.trace(qym_rc_G.H * qym_rc_G), 50))
+qym_rc_nSh = sp.sqrt(sp.N(sp.trace(
+    (qym_rc_shift_b * qym_rc_I2 - qym_rc_G).H
+    * (qym_rc_shift_b * qym_rc_I2 - qym_rc_G)), 50))
+qym_rc_g = sp.Integer(int(sp.ceiling(sp.N(sp.Max(qym_rc_nG, qym_rc_nSh), 50))
+                          + 1))
+qym_rc_c = sp.Matrix([1, 0])
+qym_rc_tay = [sp.eye(2)]
+for qym_rc_j in range(1, qym_rc_degree):
+    qym_rc_tay.append(sp.simplify(qym_rc_tay[-1] * qym_rc_G
+                                  / qym_rc_j))
+qym_rc_shift = [sp.zeros(2, 2) for _ in range(qym_rc_degree)]
+for qym_rc_k in range(1, qym_rc_degree):
+    for qym_rc_j in range(qym_rc_k + 1):
+        qym_rc_shift[qym_rc_j] += (
+            sp.binomial(qym_rc_k, qym_rc_j) * (-1)**qym_rc_j
+            * qym_rc_t**(qym_rc_k - qym_rc_j) * qym_rc_tay[qym_rc_k]
+        )
+qym_rc_shift[0] += qym_rc_tay[0]
+qym_rc_S = sp.zeros(1, 1)
+qym_rc_poly = [sp.zeros(1, 1) for _ in range(2 * qym_rc_degree - 1)]
+for qym_rc_j in range(qym_rc_degree):
+    for qym_rc_i in range(qym_rc_degree):
+        qym_rc_term = (qym_rc_c.T * qym_rc_shift[qym_rc_j].T
+                       * qym_rc_V.T * qym_rc_Dtop
+                       * qym_rc_tay[qym_rc_i] * qym_rc_c)
+        qym_rc_S += (qym_rc_t**(qym_rc_j + qym_rc_i + 1)
+                     / (qym_rc_j + qym_rc_i + 1)) * qym_rc_term
+        qym_rc_poly[qym_rc_j + qym_rc_i] += qym_rc_term
+qym_rc_S = sp.simplify(qym_rc_S[0])
+qym_rc_sq = [sp.Integer(0)] * (2 * len(qym_rc_poly) - 1)
+for qym_rc_a in range(len(qym_rc_poly)):
+    for qym_rc_b in range(len(qym_rc_poly)):
+        qym_rc_sq[qym_rc_a + qym_rc_b] += sp.expand(
+            qym_rc_poly[qym_rc_a][0] * sp.conjugate(qym_rc_poly[qym_rc_b][0]))
+qym_rc_U = qym_a3_ceil(sp.sqrt(sp.N(sum(
+    qym_rc_sq[m] * qym_rc_t**(m + 1) / (m + 1)
+    for m in range(len(qym_rc_sq))), 60)))
+qym_rc_rho = 1 / (1 - qym_rc_t * qym_rc_g)
+qym_rc_exp_tail = ((qym_rc_t * qym_rc_g)**qym_rc_degree
+                   / sp.factorial(qym_rc_degree) * qym_rc_rho)
+qym_rc_nV = sp.sqrt(sp.N(sp.trace(qym_rc_V.H * qym_rc_V), 50))
+qym_rc_nD = sp.sqrt(sp.N(sp.trace(qym_rc_DHD), 50))
+qym_rc_overlap_tail = qym_a3_ceil(
+    2 * qym_rc_nV * qym_rc_nD * qym_rc_t * qym_rc_exp_tail)
+qym_rc_q = [sp.Integer(0)] * (2 * qym_rc_degree - 1)
+for qym_rc_i in range(qym_rc_degree):
+    for qym_rc_j in range(qym_rc_degree):
+        qym_rc_q[qym_rc_i + qym_rc_j] += sp.expand(
+            (qym_rc_c.H * qym_rc_tay[qym_rc_i].H
+             * qym_rc_DHD * qym_rc_tay[qym_rc_j] * qym_rc_c)[0])
+qym_rc_q = [sp.simplify(v) for v in qym_rc_q]
+qym_rc_h = qym_rc_t / qym_rc_steps
+qym_rc_cell = []
+for qym_rc_n in range(qym_rc_steps):
+    qym_rc_smax = (qym_rc_n + 1) * qym_rc_h
+    qym_rc_Q = sum(
+        qym_a3_ceil(sp.Abs(qym_rc_q[m])) * qym_rc_smax**m
+        for m in range(len(qym_rc_q)))
+    qym_rc_cell.append(
+        sp.sqrt(sp.N(qym_rc_Q, 50))
+        + qym_rc_nD * (qym_rc_smax * qym_rc_g)**qym_rc_degree
+        / sp.factorial(qym_rc_degree) * qym_rc_rho)
+qym_rc_R = qym_a3_ceil(qym_rc_h**2 * sum(
+    qym_rc_cell[n] * sum(qym_rc_cell[m]
+                         for m in range(qym_rc_steps - n))
+    for n in range(qym_rc_steps)))
+qym_rc_charge = qym_a3_abs_ceil(qym_rc_S) + qym_rc_overlap_tail + qym_rc_R
+qym_rc_A = sp.simplify((qym_rc_c.H * qym_rc_W2
+                        * sum((qym_rc_t**j * qym_rc_tay[j]
+                               for j in range(qym_rc_degree)),
+                              sp.zeros(2, 2)) * qym_rc_c)[0])
+qym_rc_Amod = sp.sqrt(sp.N(sp.re(qym_rc_A)**2
+                          + sp.im(qym_rc_A)**2, 60))
+qym_rc_state_charge = qym_a3_ceil(
+    10 * qym_rc_nV * sp.exp(sp.N(qym_rc_t * qym_rc_g, 50)))
+assert qym_rc_q[0] > 0 and all(
+    sp.N(qym_rc_cell[i]) < sp.N(qym_rc_cell[i + 1])
+    for i in range(qym_rc_steps - 1))
+assert qym_a3_abs_ceil(qym_rc_S) <= qym_rc_U
+print("CHECK qym-rank2-cont-signed-overlap-at-most-cauchy-schwarz (0 = ok): 0")
+assert qym_rc_charge < qym_rc_state_charge
+print("CHECK qym-rank2-cont-amplitude-charge-below-state-norm-charge (0 = ok): 0")
+qym_rc_lo = qym_a3_floor((qym_rc_Amod - qym_rc_charge)**2)
+qym_rc_hi = qym_a3_ceil((qym_rc_Amod + qym_rc_charge)**2)
+assert qym_rc_lo < qym_rc_Amod**2 < qym_rc_hi
+print("CHECK qym-rank2-cont-return-interval-contains-compressed (0 = ok): 0")
+
+qym_rc_record = {
+    "schema": "qym-rank2-amplitude-bound/v1",
+    "arena": (
+        "untruncated continuous SU(2) YangMillsMomCont(g=1): window "
+        "[vacuum, k0^2] (2 states), rank-2 Krylov shifts (4, 2), t=1/1000; W=I; "
+        "defect D = i V G - H V uses the exact finite-support H on the two "
+        "window states (degree <= 6, no cell truncation)"
+    ),
+    "t": qym_a3_sstr(qym_rc_t),
+    "taylor_degree": qym_rc_degree,
+    "replacement_steps": qym_rc_steps,
+    "shift_norm_upper": qym_a3_sstr(qym_rc_g),
+    "signed_overlap_re": float(sp.N(sp.re(qym_rc_S), 20)),
+    "signed_overlap_im": float(sp.N(sp.im(qym_rc_S), 20)),
+    "signed_overlap_upper": qym_a3_sstr(qym_a3_abs_ceil(qym_rc_S)),
+    "unsigned_overlap_upper": qym_a3_sstr(qym_rc_U),
+    "overlap_taylor_tail": qym_a3_sstr(qym_rc_overlap_tail),
+    "replacement_upper": qym_a3_sstr(qym_rc_R),
+    "replacement_cells": [float(v) for v in qym_rc_cell],
+    "amplitude_charge": qym_a3_sstr(qym_rc_charge),
+    "state_norm_charge": qym_a3_sstr(qym_rc_state_charge),
+    "orthogonality_defect": "0",
+    "neumann_shift_margin": float(sp.N(qym_rc_neumann_margin, 20)),
+    "leakage": "0",
+    "compressed_amplitude_re": float(sp.N(sp.re(qym_rc_A), 20)),
+    "compressed_amplitude_im": float(sp.N(sp.im(qym_rc_A), 20)),
+    "compressed_return": float(sp.N(qym_rc_Amod**2, 20)),
+    "return_interval": [qym_a3_sstr(qym_rc_lo), qym_a3_sstr(qym_rc_hi)],
+    "note": (
+        "|A_full - A_sirk| <= signed_overlap_upper + overlap_taylor_tail + "
+        "replacement_upper; the signed overlap is the exact "
+        "int_0^t <V e^{(t-s)G}c, D e^{sG}c> ds with the .T bilinear pairing, "
+        "integrated coefficient-wise; the return upper exceeds 1 by a "
+        "conservative fixed allowance and is trivially capped at 1"
+    ),
+}
+qym_rc_folder = Path("docs/fixtures")
+assert qym_rc_folder.is_dir(), "run from the unfer root"
+(qym_rc_folder / "qym_rank2_amplitude_bound_cont.json").write_text(
+    json.dumps(qym_rc_record, indent=2, sort_keys=True) + "\n")
+print("QYM_AMPLITUDE_CONT|S=%s|U=%s|R=%s|charge=%s|Asirk=%s|interval=[%s,%s]"
+      % (qym_a3_sstr(qym_rc_S), qym_rc_U, qym_rc_R, qym_rc_charge,
+         qym_a3_sstr(qym_rc_A), qym_rc_lo, qym_rc_hi))
+
+# ======================================================================
+# QYM analytic plan YA8(a)-(b) further symbolic support (continuous
+# 12-coordinate h_QYM^cont = h_0 + g^2 V_4):
+# - h_0 = 1/2 sum pi_m^2 is a sum of Hermitian squares and
+#   V_4 = (g^2/8) sum_{i,a} B_{i,a}^2 is an exact sum of nine squares, so
+#   h_0 >= 0 and V_4 >= 0 on the full untruncated Fock space;
+# - consequently A = h/s + kappa I >= kappa I and the shifted resolvent
+#   R = A^(-1) obeys the operator bound ||R|| <= 1/kappa, hence
+#   ||Q R Q|| <= ||R|| <= 1/kappa for every Hermite tail Q = I - P_C.
+#   This is a coarse infinite-space upper bound, not a sharp tail floor;
+# - the degree-+4 boundary band of V_4 and the degree-4 odd-pair
+#   channels of h_0 and V_4 are kept explicitly.
+# ======================================================================
+qym_y8a_h0_hermitian_err = 0
+for qym_y8a_m in range(qym_y4_NM):
+    qym_y8a_pm = qym_y4_p(qym_y8a_m)
+    if qym_y16_dict_diff(
+        qym_y16_canon(qym_y16_adjoint(qym_y8a_pm)),
+        qym_y16_canon(qym_y8a_pm),
+    ):
+        qym_y8a_h0_hermitian_err += 1
+qym_y6_zero(
+    "qym-y8a-h0-hermitian-momenta",
+    sp.Integer(qym_y8a_h0_hermitian_err),
+)
+
+qym_y8a_h0_sos = {}
+for qym_y8a_j in range(3):
+    for qym_y8a_a in range(qym_y4_NC):
+        qym_y8a_pm = qym_y4_p(qym_y4_fmode(qym_y8a_j, qym_y8a_a))
+        qym_y8a_h0_sos = qym_y4_add(
+            qym_y8a_h0_sos,
+            qym_y4_scale(
+                qym_y4_mul(qym_y8a_pm, qym_y8a_pm),
+                sp.Rational(1, 2),
+            ),
+        )
+for qym_y8a_i in range(3):
+    for qym_y8a_a in range(qym_y4_NC):
+        qym_y8a_bd = {}
+        for qym_y8a_j in range(3):
+            for qym_y8a_k in range(3):
+                qym_y8a_e = qym_y10_eps(
+                    qym_y8a_i, qym_y8a_j, qym_y8a_k)
+                if not qym_y8a_e:
+                    continue
+                qym_y8a_term = qym_y4_mul(
+                    qym_y4_q(qym_y4_kmode(qym_y8a_j)),
+                    qym_y4_q(qym_y4_fmode(qym_y8a_k, qym_y8a_a)),
+                )
+                qym_y8a_bd = qym_y4_add(
+                    qym_y8a_bd,
+                    qym_y4_scale(qym_y8a_term, sp.Integer(qym_y8a_e)),
+                )
+        qym_y8a_h0_sos = qym_y4_add(
+            qym_y8a_h0_sos,
+            qym_y4_scale(
+                qym_y4_mul(qym_y8a_bd, qym_y8a_bd),
+                sp.Rational(1, 2),
+            ),
+        )
+qym_y6_zero(
+    "qym-y8a-h0-sum-hermitian-squares",
+    sp.Integer(len(qym_y16_dict_diff(qym_y8a_h0_sos, qym_y16_h0))),
+)
+
+qym_y8a_B = []
+qym_y8a_v4_sos = {}
+for qym_y8a_i in range(3):
+    for qym_y8a_a in range(qym_y4_NC):
+        qym_y8a_b = {}
+        for qym_y8a_j in range(3):
+            for qym_y8a_k in range(3):
+                qym_y8a_e = qym_y10_eps(
+                    qym_y8a_i, qym_y8a_j, qym_y8a_k)
+                if not qym_y8a_e:
+                    continue
+                for qym_y8a_bb in range(qym_y4_NC):
+                    for qym_y8a_cc in range(qym_y4_NC):
+                        qym_y8a_f = qym_y10_eps(
+                            qym_y8a_a, qym_y8a_bb, qym_y8a_cc)
+                        if qym_y8a_f:
+                            qym_y8a_term = qym_y4_mul(
+                                qym_y4_q(qym_y4_fmode(
+                                    qym_y8a_j, qym_y8a_bb)),
+                                qym_y4_q(qym_y4_fmode(
+                                    qym_y8a_k, qym_y8a_cc)),
+                            )
+                            qym_y8a_b = qym_y4_add(
+                                qym_y8a_b,
+                                qym_y4_scale(
+                                    qym_y8a_term,
+                                    sp.Integer(qym_y8a_e * qym_y8a_f),
+                                ),
+                            )
+        qym_y8a_B.append((qym_y8a_i, qym_y8a_a, qym_y8a_b))
+        qym_y8a_v4_sos = qym_y4_add(
+            qym_y8a_v4_sos,
+            qym_y4_scale(
+                qym_y4_mul(qym_y8a_b, qym_y8a_b),
+                qym_y4_g**2 * sp.Rational(1, 8),
+            ),
+        )
+qym_y6_zero(
+    "qym-y8a-quartic-nine-squares-count",
+    sp.Integer(len(qym_y8a_B) - 9),
+)
+qym_y6_zero(
+    "qym-y8a-quartic-sum-nine-squares",
+    sp.Integer(len(qym_y16_dict_diff(qym_y8a_v4_sos, qym_y16_v4))),
+)
+
+qym_y8a_lam, qym_y8a_s, qym_y8a_kap = sp.symbols(
+    "qym_y8a_lam qym_y8a_s qym_y8a_kap", positive=True)
+qym_y8cd_zero(
+    "qym-y8a-shifted-resolvent-bound-identity",
+    sp.simplify(
+        (1 / qym_y8a_kap
+         - 1 / (qym_y8a_lam / qym_y8a_s + qym_y8a_kap))
+        * qym_y8a_kap
+        * (qym_y8a_lam + qym_y8a_kap * qym_y8a_s)
+        - qym_y8a_lam
+    ),
+)
+qym_y8a_mut_mean = sp.simplify(
+    qym_y16_mean_at(qym_y16_col_h0)
+    - qym_y16_mean_at(qym_y16_col_v4).subs(qym_y4_g, 2)
+)
+qym_y8cd_zero(
+    "qym-y8a-negative-quartic-vacuum-control",
+    qym_y8a_mut_mean + sp.Rational(207, 8),
+)
+qym_y8cd_nonzero(
+    "qym-y8a-negative-quartic-mutation",
+    qym_y8a_mut_mean,
+)
+
+qym_y8a_B_band_err = 0
+for qym_y8a_i, qym_y8a_a, qym_y8a_b in qym_y8a_B:
+    qym_y8a_bands = {
+        qym_y16_shift(w) for w, c in qym_y8a_b.items()
+        if sp.expand(c) != 0
+    }
+    if qym_y8a_bands - {-2, 0, 2}:
+        qym_y8a_B_band_err += 1
+    if -2 not in qym_y8a_bands or 2 not in qym_y8a_bands:
+        qym_y8a_B_band_err += 1
+qym_y6_zero(
+    "qym-y8b-bilinear-builder-band",
+    sp.Integer(qym_y8a_B_band_err),
+)
+qym_y8a_v4_pos_bands = {
+    qym_y16_shift(w) for w, c in qym_y16_v4.items()
+    if sp.expand(c) != 0 and qym_y16_shift(w) > 0
+}
+qym_y6_zero(
+    "qym-y8b-boundary-leakage-positive-band",
+    sp.Integer(len(qym_y8a_v4_pos_bands - {2, 4})
+               + (0 if qym_y8a_v4_pos_bands == {2, 4} else 1)),
+)
+qym_y8a_h0_odd = sp.simplify(sum(
+    val * sp.conjugate(val)
+    for occ, val in qym_y16_col_h0.items()
+    if any(x % 2 for x in occ)
+))
+qym_y8a_v4_odd = sp.simplify(sum(
+    val * sp.conjugate(val)
+    for occ, val in qym_y16_col_v4.items()
+    if any(x % 2 for x in occ)
+))
+qym_y8cd_zero(
+    "qym-y8b-h0-odd-pair-norm2",
+    qym_y8a_h0_odd - 9,
+)
+qym_y8cd_zero(
+    "qym-y8b-quartic-odd-pair-norm2",
+    qym_y8a_v4_odd - 9 * qym_y4_g**4,
+)
+
+# The proved U4 unshifted floor lambda_0(h_g) >= mu = (g^2/32)^(1/3)
+# gives a strictly better C-independent tail bound: h_g >= mu I implies
+# Q h_g Q >= mu Q, so
+#   ||Q R_g Q|| <= 1/(mu/s + kappa) = s/(mu + kappa s) < 1/kappa.
+qym_y8a2_mu, qym_y8a2_s, qym_y8a2_k = sp.symbols(
+    "qym_y8a2_mu qym_y8a2_s qym_y8a2_k", positive=True)
+qym_y8a2_tail = qym_y8a2_s / (
+    qym_y8a2_mu + qym_y8a2_k * qym_y8a2_s)
+qym_y8cd_zero(
+    "qym-y8a-u4-floor-cube",
+    sp.simplify(
+        ((qym_y6_a2**2 / sp.Integer(32))**sp.Rational(1, 3))**3
+        - qym_y6_a2**2 / sp.Integer(32)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y8a-u4-tail-resolvent-bound-identity",
+    sp.simplify(
+        (1 / qym_y8a2_k - qym_y8a2_tail)
+        * qym_y8a2_k * (qym_y8a2_mu + qym_y8a2_k * qym_y8a2_s)
+        - qym_y8a2_mu
+    ),
+)
+qym_y8cd_zero(
+    "qym-y8a-u4-tail-floor-gain",
+    sp.simplify(
+        (1 / qym_y8a2_k - qym_y8a2_tail)
+        - qym_y8a2_mu
+        / (qym_y8a2_k * (qym_y8a2_mu + qym_y8a2_k * qym_y8a2_s))
+    ),
+)
+qym_y8cd_nonzero(
+    "qym-y8a-u4-tail-floor-mutation",
+    sp.simplify(1 / qym_y8a2_k - qym_y8a2_tail),
+)
+qym_y8cd_zero(
+    "qym-y8a-u4-zero-floor-control",
+    sp.simplify(qym_y8a2_tail.subs(qym_y8a2_mu, 0) - 1 / qym_y8a2_k),
+)

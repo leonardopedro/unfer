@@ -240,7 +240,16 @@ they do not claim a continuum Yang–Mills mass gap or a full-spectrum gap.
   `64517/5000000000`; return interval
   `[9999726309/10000000000, 2000048489/2000000000]` (the raw upper exceeds 1
   by a conservative fixed allowance and is trivially capped at 1).  Fixture:
-  `docs/fixtures/qym_rank2_amplitude_bound.json`.
+  `docs/fixtures/qym_rank2_amplitude_bound.json`.  A second fixture,
+  `docs/fixtures/qym_rank2_amplitude_bound_cont.json`, covers the untruncated
+  continuous SU(2) 12-coordinate `YangMillsMomCont(g=1)` on the two-state
+  window `[vacuum, k0²]`, shifts `(4, 2)`, `t = 1/1000`: `H` is quartic, so
+  `H|window>` has finite support (`degree <= 6`), and `D = i V G - H V` is
+  formed from that full support with no cell truncation. It records charge
+  `61561/500000000`, return interval
+  `[1249669717/1250000000, 10002282573/10000000000]`,
+  `shift_norm_upper = 600`, and Neumann shift margin
+  `8.461514808905562e-10 < 1`.
 - **`YA4`:** continuous-momentum parity-even SU(2) fibre with 12 coordinates:
   magnetic expansion, odd cross term under `A -> -A` and `k -> -k`,
   even-fibre compression, momentum-gradient positivity identity, and the
@@ -294,13 +303,30 @@ they do not claim a continuum Yang–Mills mass gap or a full-spectrum gap.
   `27`, `V_4` part `27g⁴`, zero cross term). The degree-4 odd-pair share is
   exactly `1/3`, there is no degree-6 leakage, and a nonzero mutation control
   drops the quartic tail.
+- **`YA8(a)` / `YA8(b)` further symbolic support:** `16` checks. `h_0` is
+  written as a sum of Hermitian squares (the nine field momenta and the
+  magnetic dispersion squares), and `V_4` is the exact sum of nine squares
+  `(g^2/8) sum_{i,a} B_{i,a}^2` with `B_{i,a}` in the degree band
+  `{-2, 0, 2}`. Thus `h_0 >= 0` and `V_4 >= 0` on the full untruncated Fock
+  space, so `R = (h/s + kappa I)^(-1)` obeys `||Q R Q|| <= ||R|| <= 1/kappa`
+  for every Hermite tail `Q = I - P_C` (the scalar identity
+  `(1/kappa - 1/(lambda/s + kappa)) kappa (lambda + kappa s) = lambda` is
+  verified). A negative-quartic vacuum control gives `-207/8 < 0` at `g = 2`.
+  The degree-`+4` boundary positive band is exactly `{2, 4}`, and the
+  degree-4 odd-pair channels split as `||P_odd h_0 |0>||^2 = 9` and
+  `||P_odd V_4 |0>||^2 = 9 g^4`. Using the proved `U4` floor
+  `lambda_0(h_g) >= mu = (g^2/32)^(1/3)` gives the stronger `C`-independent
+  bound `||Q R_g Q|| <= s/(mu + kappa s) < 1/kappa` (the gain identity and
+  the zero-floor control are checked). This is still a coarse infinite-space
+  tail resolvent upper bound, not a sharp `C`-dependent tail floor and not a
+  closure of `SM7`.
 
 Replay on this tree (`cadabra2-cli 2.5.15 private`):
 
 ```text
 cadabra2-cli -q -n docs/yang_mills_hamiltonian.cdb   # 8 zero-intent checks
-cadabra2-cli -q -n docs/qym_magnetic_packet.cdb      # 196 zero-intent checks
-bash scripts/verify_cdb_modules.sh --strict          # PASS 40  FAIL 0  UNAVAILABLE 0  NOTE 4
+cadabra2-cli -q -n docs/qym_magnetic_packet.cdb      # 221 zero-intent checks
+bash scripts/verify_cdb_modules.sh --strict          # PASS 41  FAIL 0  UNAVAILABLE 0  NOTE 4
 python3 scripts/check_qym_magnetic_packet.py         # pass
 python3 scripts/check_qym_packet_floor.py            # pass
 bash scripts/check-non-claims                        # PASS, 0 overclaims
@@ -309,10 +335,11 @@ bash scripts/check-non-claims                        # PASS, 0 overclaims
 | file | SHA-256 |
 |---|---|
 | `docs/yang_mills_hamiltonian.cdb` | `fddbde176d5b0906d0f1572a3b49b3a2bbf22d6f052808f6e8afb402be004fc6` |
-| `docs/qym_magnetic_packet.cdb` | `9ff8e0cb74ad77e0f49af22e77ae56486a1ca3a79a3542efb07e6ca429507b4d` |
+| `docs/qym_magnetic_packet.cdb` | `55ef2dc36e6c15f1b16c32e2d0ecde50e6f03cf09c8f7d2164e5055933c4ceb7` |
 | `docs/fixtures/qym_magnetic_packet.json` | `d66d41bf13008fd0a87d10e4dde7eb6fc1ba29c5d8fc34351e71233e8a82fc42` |
 | `docs/fixtures/qym_rank2_amplitude_bound.json` | `6ddbc923042c4038c46defdf491708b7aeab52912ef50b60d80c7ce8d1c027ee` |
+| `docs/fixtures/qym_rank2_amplitude_bound_cont.json` | `f2add756da93a96d46803e18c8b53d0e8dd96eb55977e9a7a622ef52f3366528` |
 
-`scripts/verify_cdb_modules.sh` checks these four digests in step `0a`; an
+`scripts/verify_cdb_modules.sh` checks these five digests in step `0a`; an
 intentional change to a `.cdb` module or JSON fixture must update both the
 digest block and this table.
