@@ -86,3 +86,19 @@ which is the two-seed enclosure exported by
 Formalizing the exact symbol and remainder in Lean (`Y16a`) and the
 infinite-space version of the two-seed bound (`Y16d`) remains the open
 `YA10(b)` item.
+
+## 3. Coarse infinite-space tail resolvent bound (`YA8(a)`)
+
+On the full untruncated 12-coordinate Fock space the `h_0` kinetic and
+magnetic-dispersion terms are sums of Hermitian squares, and
+`V_4 = (g^2/8) sum_{i,a} B_{i,a}^2`.  Thus `h_0 >= 0`, `V_4 >= 0`, so
+`h = h_0 + g^2 V_4 >= 0`.  For `s > 0`, `kappa > 0`,
+`R = (h/s + kappa I)^(-1)` is bounded with `||R|| <= 1/kappa`; hence every
+Hermite tail `Q = I - P_C` obeys `||Q R Q|| <= 1/kappa`.  The symbolic
+sum-of-squares, scalar bound identity, boundary degree band, and odd-pair
+channel checks are in `docs/qym_magnetic_packet.cdb` (`qym-y8a-*`,
+`qym-y8b-*`).  The proved `U4` floor `lambda_0(h_g) >= mu = (g^2/32)^(1/3)`
+upgrades this to `||Q R_g Q|| <= s/(mu + kappa s) < 1/kappa`.  Both bounds
+are coarse and `C`-independent; neither is the sharp `C`-dependent tail
+floor needed to close `SM7` / `YN13`, and the infinite-space quantitative
+problem remains open.

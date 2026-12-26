@@ -1090,3 +1090,351 @@ fn qym_rank2_amplitude_bound_fixture_binds_live_weyl_cell() {
         a_val.re, a_val.im
     );
 }
+
+fn qym_occ_label(occ: &[u32; 12]) -> JointOuterBasis {
+    let inner = JointInnerBasis::new(
+        occ.iter()
+            .enumerate()
+            .map(|(mode, &n)| (mode as u32, n)),
+        [],
+    )
+    .expect("valid 12-mode occupation label");
+    JointOuterBasis::bosonic([(inner, 1)]).expect("bosonic outer label")
+}
+
+fn qym_pair_occ(mode: usize) -> [u32; 12] {
+    let mut occ = [0u32; 12];
+    occ[mode] = 2;
+    occ
+}
+
+#[test]
+fn qym_rank2_amplitude_bound_fixture_binds_live_continuous_cell() {
+    let record: serde_json::Value = serde_json::from_str(include_str!(
+        "../../docs/fixtures/qym_rank2_amplitude_bound_cont.json"
+    ))
+    .expect("QYM continuous rank2 fixture is valid JSON");
+    assert_eq!(
+        record["schema"].as_str(),
+        Some("qym-rank2-amplitude-bound/v1")
+    );
+    assert_eq!(record["orthogonality_defect"].as_str(), Some("0"));
+    assert_eq!(record["leakage"].as_str(), Some("0"));
+
+    // Live untruncated continuous SU(2) 12-coordinate YangMillsMomCont(g=1)
+    // on the two-state window [vacuum, k0^2].  H is quartic, so H|window>
+    // has finite support (degree <= 6); its full columns are kept with no
+    // cell truncation.
+    let win = [
+        qym_occ_label(&[0u32; 12]),
+        qym_occ_label(&qym_pair_occ(0)),
+    ];
+    let model = YangMillsMomCont::with_coupling(1.0);
+    let h = model.hamiltonian();
+    let limits = ActionLimits::default();
+    let hcols = [
+        h.d_gamma(&seed(win[0].clone()), limits).expect("H|vacuum>"),
+        h.d_gamma(&seed(win[1].clone()), limits).expect("H|k0^2>"),
+    ];
+    let hwin = DMatrix::from_fn(2, 2, |i, j| {
+        hcols[j].get(&win[i]).copied().unwrap_or_default()
+    });
+
+    let t = qym_parse_rat(record["t"].as_str().expect("t string"));
+    qym_close("t", t, 0.001, 1e-15);
+    let degree = record["taylor_degree"].as_u64().expect("degree") as usize;
+    let steps = record["replacement_steps"].as_u64().expect("steps") as usize;
+    assert_eq!(degree, 14);
+    assert_eq!(steps, 32);
+    let shift_b = 2.0_f64;
+    let shift_a = 4.0_f64;
+    let g_shift = qym_parse_rat(
+        record["shift_norm_upper"]
+            .as_str()
+            .expect("shift norm upper"),
+    );
+
+    let eye2 = DMatrix::<C>::identity(2, 2);
+    let i_scalar = C::new(0.0, 1.0);
+    let ra = (hwin.clone() * i_scalar + eye2.clone() * C::new(shift_a, 0.0))
+        .try_inverse()
+        .expect("Ra invertible");
+    let rb = (hwin.clone() * i_scalar + eye2.clone() * C::new(shift_b, 0.0))
+        .try_inverse()
+        .expect("Rb invertible");
+    let mut seed2 = DMatrix::<C>::zeros(2, 1);
+    seed2[(0, 0)] = C::new(1.0, 0.0);
+    let v1 = &ra * &seed2;
+    let mut vmat = DMatrix::<C>::zeros(2, 2);
+    vmat[(0, 0)] = C::new(1.0, 0.0);
+    for r in 0..2 {
+        vmat[(r, 1)] = v1[r];
+    }
+    let w2 = vmat.adjoint() * vmat.clone();
+    let dual = w2.clone().try_inverse().expect("W2 invertible") * vmat.adjoint();
+    let orthogonality = (&dual * &vmat - &eye2).norm();
+    assert!(
+        orthogonality < 1e-12,
+        "live orthogonality defect {orthogonality:e}"
+    );
+    let cvec = DMatrix::<C>::from_column_slice(2, 1, &[C::new(1.0, 0.0), C::new(0.0, 0.0)]);
+    let leakage = (&vmat * &cvec - &seed2).norm();
+    assert!(leakage < 1e-12, "live seed leakage {leakage:e}");
+    let b = dual * rb.clone() * vmat.clone();
+    let b_inv = b.try_inverse().expect("B invertible");
+    let g = eye2.clone() * C::new(shift_b, 0.0) - b_inv.clone();
+    let l = rb * vmat.clone() * b_inv - vmat.clone();
+    let dissipation = (g.adjoint() * &w2 + &w2 * &g
+        + (&l.adjoint() * &l) * C::new(2.0 * shift_b, 0.0))
+        .norm();
+    assert!(dissipation < 1e-10, "live dissipation {dissipation:e}");
+    // Exact untruncated defect columns D_k = i (V G)_k - sum_r V[r,k] H|window_r>.
+    let mut dcols: [BTreeMap<JointOuterBasis, C>; 2] = [BTreeMap::new(), BTreeMap::new()];
+    for col in 0..2 {
+        for r in 0..2 {
+            let vcoef = vmat[(r, col)];
+            if vcoef.norm() == 0.0 {
+                continue;
+            }
+            for (occ, val) in &hcols[r] {
+                *dcols[col].entry(occ.clone()).or_insert(C::new(0.0, 0.0)) -= vcoef * val;
+            }
+        }
+        for r in 0..2 {
+            let mut vg = C::new(0.0, 0.0);
+            for l in 0..2 {
+                vg += vmat[(r, l)] * g[(l, col)];
+            }
+            *dcols[col].entry(win[r].clone()).or_insert(C::new(0.0, 0.0)) +=
+                i_scalar * vg;
+        }
+    }
+    let dtop = DMatrix::from_fn(2, 2, |i, j| {
+        dcols[j].get(&win[i]).copied().unwrap_or_default()
+    });
+    let defect_h = (vmat.adjoint() * dtop.clone()).norm();
+    let defect_t = (vmat.transpose() * dtop.clone()).norm();
+    assert!(
+        defect_h < 1e-10 && defect_t < 1e-10,
+        "live defect orthogonality {defect_h:e} {defect_t:e}"
+    );
+    let m = vmat.transpose() * dtop;
+    let dhd = DMatrix::from_fn(2, 2, |i, j| {
+        let mut sum = C::new(0.0, 0.0);
+        for (occ, val) in &dcols[i] {
+            if let Some(other) = dcols[j].get(occ) {
+                sum += val.conj() * other;
+            }
+        }
+        sum
+    });
+
+    let n_g = (g.adjoint() * g.clone()).trace().re.max(0.0).sqrt();
+    let shifted = eye2.clone() * C::new(shift_b, 0.0) - g.clone();
+    let n_sh = (shifted.adjoint() * shifted).trace().re.max(0.0).sqrt();
+    let expected_shift_bound = n_g.max(n_sh).ceil() + 1.0;
+    qym_close(
+        "shift_norm_upper",
+        g_shift,
+        expected_shift_bound,
+        1e-12,
+    );
+    assert!(t * g_shift < 1.0, "t*shift_norm_upper must be below 1");
+
+    let mut tay = vec![eye2.clone()];
+    for j in 1..degree {
+        let next = tay[j - 1].clone() * g.clone() * C::new(1.0 / j as f64, 0.0);
+        tay.push(next);
+    }
+    let mut shift = vec![DMatrix::<C>::zeros(2, 2); degree];
+    for kk in 0..degree {
+        let mut binom = 1.0_f64;
+        for j in 0..=kk {
+            if j > 0 {
+                binom = binom * (kk - j + 1) as f64 / j as f64;
+            }
+            let coeff = binom * (-1.0_f64).powi(j as i32) * t.powi((kk - j) as i32);
+            shift[j] = shift[j].clone() + tay[kk].clone() * C::new(coeff, 0.0);
+        }
+    }
+    let mut s_val = C::new(0.0, 0.0);
+    let mut poly = vec![C::new(0.0, 0.0); 2 * degree - 1];
+    for j in 0..degree {
+        let left = (shift[j].clone() * cvec.clone()).transpose();
+        for i in 0..degree {
+            let right = tay[i].clone() * cvec.clone();
+            let scalar = (left.clone() * m.clone() * right)[(0, 0)];
+            let weight = t.powi((j + i + 1) as i32) / (j + i + 1) as f64;
+            s_val += scalar * weight;
+            poly[j + i] += scalar;
+        }
+    }
+    let mut sq = vec![C::new(0.0, 0.0); 2 * poly.len() - 1];
+    for a in 0..poly.len() {
+        for b in 0..poly.len() {
+            sq[a + b] += poly[a] * poly[b].conj();
+        }
+    }
+    let u_sum: f64 = sq
+        .iter()
+        .enumerate()
+        .map(|(mm, z)| z.re * t.powi((mm + 1) as i32) / (mm + 1) as f64)
+        .sum();
+    let u_bound = qym_ceil10(u_sum.max(0.0).sqrt());
+    let mut factorial = 1.0_f64;
+    for k in 2..=degree {
+        factorial *= k as f64;
+    }
+    let rho = 1.0 / (1.0 - t * g_shift);
+    let exp_tail = (t * g_shift).powi(degree as i32) / factorial * rho;
+    let nv = (&vmat.adjoint() * &vmat).trace().re.max(0.0).sqrt();
+    let dh_d = dhd.clone();
+    let nd = dh_d.trace().re.max(0.0).sqrt();
+    let overlap_tail = qym_ceil10(2.0 * nv * nd * t * exp_tail);
+    let mut q = vec![C::new(0.0, 0.0); 2 * degree - 1];
+    for i in 0..degree {
+        let ci = tay[i].clone() * cvec.clone();
+        for j in 0..degree {
+            let cj = tay[j].clone() * cvec.clone();
+            q[i + j] += (ci.adjoint() * dh_d.clone() * cj)[(0, 0)];
+        }
+    }
+    let hstep = t / steps as f64;
+    let mut cells = Vec::new();
+    for nn in 0..steps {
+        let smax = (nn + 1) as f64 * hstep;
+        let q_bound: f64 = q
+            .iter()
+            .enumerate()
+            .map(|(mm, z)| qym_ceil10((z.re * z.re + z.im * z.im).sqrt()) * smax.powi(mm as i32))
+            .sum();
+        let cell_val =
+            q_bound.max(0.0).sqrt() + nd * (smax * g_shift).powi(degree as i32) / factorial * rho;
+        cells.push(cell_val);
+    }
+    let mut r_sum = 0.0_f64;
+    for nn in 0..steps {
+        let tail_sum: f64 = cells[0..(steps - nn)].iter().sum();
+        r_sum += cells[nn] * tail_sum;
+    }
+    let r_bound = qym_ceil10(hstep * hstep * r_sum);
+    let charge = qym_abs_ceil10(s_val) + overlap_tail + r_bound;
+    let mut a_mat = DMatrix::<C>::zeros(2, 2);
+    for j in 0..degree {
+        a_mat += tay[j].clone() * C::new(t.powi(j as i32), 0.0);
+    }
+    let a_val = (cvec.adjoint() * w2.clone() * a_mat * cvec.clone())[(0, 0)];
+    let amod = (a_val.re * a_val.re + a_val.im * a_val.im).sqrt();
+    let state_charge = qym_ceil10(10.0 * nv * (t * g_shift).exp());
+    let lo = qym_floor10((amod - charge).powi(2));
+    let hi = qym_ceil10((amod + charge).powi(2));
+    let neumann_margin = ((eye2.clone() * C::new(shift_b, 0.0) - g.clone()).adjoint()
+        * (eye2 * C::new(shift_b, 0.0) - g))
+        .trace()
+        .re
+        .max(0.0)
+        .sqrt()
+        * 2.0_f64.sqrt()
+        * 1.0e-12;
+    let _ = &l;
+
+    // Bind every rational and floating field of the record to the live cell.
+    qym_close(
+        "signed_overlap_re",
+        s_val.re,
+        record["signed_overlap_re"].as_f64().unwrap(),
+        1e-12,
+    );
+    qym_close(
+        "signed_overlap_im",
+        s_val.im,
+        record["signed_overlap_im"].as_f64().unwrap(),
+        1e-12,
+    );
+    qym_close(
+        "signed_overlap_upper",
+        qym_abs_ceil10(s_val),
+        qym_parse_rat(record["signed_overlap_upper"].as_str().unwrap()),
+        2e-8,
+    );
+    qym_close(
+        "unsigned_overlap_upper",
+        u_bound,
+        qym_parse_rat(record["unsigned_overlap_upper"].as_str().unwrap()),
+        2e-8,
+    );
+    qym_close(
+        "overlap_taylor_tail",
+        overlap_tail,
+        qym_parse_rat(record["overlap_taylor_tail"].as_str().unwrap()),
+        2e-8,
+    );
+    qym_close(
+        "replacement_upper",
+        r_bound,
+        qym_parse_rat(record["replacement_upper"].as_str().unwrap()),
+        2e-8,
+    );
+    qym_close(
+        "amplitude_charge",
+        charge,
+        qym_parse_rat(record["amplitude_charge"].as_str().unwrap()),
+        2e-8,
+    );
+    qym_close(
+        "state_norm_charge",
+        state_charge,
+        qym_parse_rat(record["state_norm_charge"].as_str().unwrap()),
+        2e-8,
+    );
+    qym_close(
+        "neumann_shift_margin",
+        neumann_margin,
+        record["neumann_shift_margin"].as_f64().unwrap(),
+        1e-18,
+    );
+    qym_close(
+        "compressed_amplitude_re",
+        a_val.re,
+        record["compressed_amplitude_re"].as_f64().unwrap(),
+        1e-12,
+    );
+    qym_close(
+        "compressed_amplitude_im",
+        a_val.im,
+        record["compressed_amplitude_im"].as_f64().unwrap(),
+        1e-12,
+    );
+    qym_close(
+        "compressed_return",
+        amod * amod,
+        record["compressed_return"].as_f64().unwrap(),
+        1e-12,
+    );
+    let interval = record["return_interval"].as_array().unwrap();
+    assert_eq!(interval.len(), 2);
+    let lo_fix = qym_parse_rat(interval[0].as_str().unwrap());
+    let hi_fix = qym_parse_rat(interval[1].as_str().unwrap());
+    qym_close("return_interval_lo", lo, lo_fix, 2e-8);
+    qym_close("return_interval_hi", hi, hi_fix, 2e-8);
+    assert!(
+        lo_fix < amod * amod && amod * amod < hi_fix,
+        "compressed return {} outside fixture interval [{lo_fix}, {hi_fix}]",
+        amod * amod
+    );
+    let fixed_cells = record["replacement_cells"].as_array().unwrap();
+    assert_eq!(fixed_cells.len(), steps);
+    for (n, (got, fixed)) in cells.iter().zip(fixed_cells).enumerate() {
+        qym_close(
+            &format!("replacement_cells[{n}]"),
+            *got,
+            fixed.as_f64().unwrap(),
+            5e-8,
+        );
+    }
+    eprintln!(
+        "QYM_RANK2_CONT_BIND: charge={charge:.12e} interval=[{lo_fix}, {hi_fix}] \
+         bound=[{lo}, {hi}] A=({:.9},{:.9})",
+        a_val.re, a_val.im
+    );
+}
