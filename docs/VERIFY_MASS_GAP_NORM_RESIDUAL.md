@@ -320,12 +320,35 @@ they do not claim a continuum Yang–Mills mass gap or a full-spectrum gap.
   the zero-floor control are checked). This is still a coarse infinite-space
   tail resolvent upper bound, not a sharp `C`-dependent tail floor and not a
   closure of `SM7`.
+- **`YA10(b)` symbolic support:** `12` checks. The true complex-shift symbol
+  `S = exp(t gamma - i t / x)` satisfies `conj(S) S = exp(2 t gamma)` and
+  `|S| = 1` at `gamma = 0`; the Euclidean symbol `exp(t/x)` gives
+  `conj(E) E = exp(2 t/x)` and a nonzero `e^2 - 1` mutation at `t = x = 1`.
+  The degree-2 and degree-3 Taylor remainders of `exp(u)` have their exact
+  derivative recurrences, the `.T` symmetric bilinear polarization identity
+  holds symbolically, and a `.T` versus `.H` pairing mismatch is nonzero.
+  The geometric degree-`m` remainder factor is also checked: the degree-2
+  partial-sum identity, the tail recurrence `T = q^m + q T`, the monomial
+  factor `T/q^m = 1/(1-q)`, and the rational tail `q = 1/2, m = 4 -> 1/8`.
+  This is symbolic support only; the Lean-side `Y16a` / `Y16d`
+  formalizations remain in the sibling `timepiece` tree.
+- **`YA6(b)` symbolic support:** `12` checks. The one-loop pure-YM beta
+  `beta(g) = -(11 N_c / 48 pi^2) g^3` satisfies the flow identity
+  `-2/g^3 beta = 11 N_c/(24 pi^2)`, is negative for `SU(2)` at `g = 1`,
+  and has the colour ratio `beta(8)/beta(3) = 8/3`. The running coupling
+  `g(mu) = (1/g0^2 + (11 N_c/(24 pi^2)) ln(mu/mu0))^(-1/2)` has the
+  correct `mu dg/dmu = beta(g)` and inverse-coupling slope. The real-time
+  Wetterich factor is pure imaginary (`Re(i/2) = 0`) with a nonzero
+  Euclidean mutation; the CS vacuum shift at `SU(2)` is `(9/2) kappa^2 w_A^2`;
+  the Gaussian regulator obeys the `rho^(3/2)` identity and reduces to CS
+  at zero width; and the finite-weight translation-mixture expectation is
+  invariant with a nonzero non-normalized-weight mutation.
 
 Replay on this tree (`cadabra2-cli 2.5.15 private`):
 
 ```text
 cadabra2-cli -q -n docs/yang_mills_hamiltonian.cdb   # 8 zero-intent checks
-cadabra2-cli -q -n docs/qym_magnetic_packet.cdb      # 221 zero-intent checks
+cadabra2-cli -q -n docs/qym_magnetic_packet.cdb      # 245 zero-intent checks
 bash scripts/verify_cdb_modules.sh --strict          # PASS 41  FAIL 0  UNAVAILABLE 0  NOTE 4
 python3 scripts/check_qym_magnetic_packet.py         # pass
 python3 scripts/check_qym_packet_floor.py            # pass
@@ -335,7 +358,7 @@ bash scripts/check-non-claims                        # PASS, 0 overclaims
 | file | SHA-256 |
 |---|---|
 | `docs/yang_mills_hamiltonian.cdb` | `fddbde176d5b0906d0f1572a3b49b3a2bbf22d6f052808f6e8afb402be004fc6` |
-| `docs/qym_magnetic_packet.cdb` | `55ef2dc36e6c15f1b16c32e2d0ecde50e6f03cf09c8f7d2164e5055933c4ceb7` |
+| `docs/qym_magnetic_packet.cdb` | `b685d9b95c6051d40ead7e5262a5eecc51031ffefeca6759dc32a512e97016be` |
 | `docs/fixtures/qym_magnetic_packet.json` | `d66d41bf13008fd0a87d10e4dde7eb6fc1ba29c5d8fc34351e71233e8a82fc42` |
 | `docs/fixtures/qym_rank2_amplitude_bound.json` | `6ddbc923042c4038c46defdf491708b7aeab52912ef50b60d80c7ce8d1c027ee` |
 | `docs/fixtures/qym_rank2_amplitude_bound_cont.json` | `f2add756da93a96d46803e18c8b53d0e8dd96eb55977e9a7a622ef52f3366528` |

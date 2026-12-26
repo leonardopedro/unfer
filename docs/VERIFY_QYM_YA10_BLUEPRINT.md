@@ -83,7 +83,10 @@ Cauchy–Schwarz give the four-term bound
 
 which is the two-seed enclosure exported by
 `qym_transition_certificate` in `fock_sirk/src/qym_certificate.rs` (`YN15`).
-Formalizing the exact symbol and remainder in Lean (`Y16a`) and the
+Symbolic support for this item is in `docs/qym_magnetic_packet.cdb`
+(`qym-y10b-*`: unit-modulus complex-shift symbol, Euclidean mutation,
+degree-2/3 remainder recurrences, `.T` polarization identity, `.T`/`.H`
+mismatch, and the geometric degree-`m` remainder factor). Formalizing the exact symbol and remainder in Lean (`Y16a`) and the
 infinite-space version of the two-seed bound (`Y16d`) remains the open
 `YA10(b)` item.
 
