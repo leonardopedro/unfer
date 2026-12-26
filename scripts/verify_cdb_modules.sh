@@ -132,7 +132,7 @@ while read -r dpath dexpected; do
     fi
 done <<'EOF'
 docs/yang_mills_hamiltonian.cdb fddbde176d5b0906d0f1572a3b49b3a2bbf22d6f052808f6e8afb402be004fc6
-docs/qym_magnetic_packet.cdb 493998c1275ca238a6ed3d915690cbb54126e88cbef86b3a6ff35b32a5e0ac15
+docs/qym_magnetic_packet.cdb 9ff8e0cb74ad77e0f49af22e77ae56486a1ca3a79a3542efb07e6ca429507b4d
 docs/fixtures/qym_magnetic_packet.json d66d41bf13008fd0a87d10e4dde7eb6fc1ba29c5d8fc34351e71233e8a82fc42
 docs/fixtures/qym_rank2_amplitude_bound.json 6ddbc923042c4038c46defdf491708b7aeab52912ef50b60d80c7ce8d1c027ee
 EOF

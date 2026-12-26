@@ -2987,7 +2987,7 @@ pub fn f64_to_dyadic(x: f64) -> Option<DyadicRat> {
     })
 }
 
-fn dyadic_matrix_json(mat: &DMatrix<nalgebra::Complex<f64>>) -> Result<Value, DefectError> {
+pub(crate) fn dyadic_matrix_json(mat: &DMatrix<nalgebra::Complex<f64>>) -> Result<Value, DefectError> {
     let mut rows = Vec::with_capacity(mat.nrows());
     for i in 0..mat.nrows() {
         let mut row = Vec::with_capacity(mat.ncols());
@@ -3002,7 +3002,7 @@ fn dyadic_matrix_json(mat: &DMatrix<nalgebra::Complex<f64>>) -> Result<Value, De
     Ok(Value::Array(rows))
 }
 
-fn dyadic_vector_json(vec: &DVector<nalgebra::Complex<f64>>) -> Result<Value, DefectError> {
+pub(crate) fn dyadic_vector_json(vec: &DVector<nalgebra::Complex<f64>>) -> Result<Value, DefectError> {
     let mut out = Vec::with_capacity(vec.len());
     for i in 0..vec.len() {
         let z = vec[i];

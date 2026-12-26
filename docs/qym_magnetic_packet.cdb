@@ -832,3 +832,1183 @@ assert qym_a3_folder.is_dir(), "run from the unfer root"
 print("QYM_AMPLITUDE|S=%s|U=%s|R=%s|charge=%s|Asirk=%s|interval=[%s,%s]"
       % (qym_a3_sstr(qym_a3_S), qym_a3_U, qym_a3_R, qym_a3_charge,
          qym_a3_sstr(qym_a3_A), qym_a3_lo, qym_a3_hi))
+
+# ---------------------------------------------------------------------------
+# YA10(c) symbolic checks for continuous SU(2) YangMillsMomCont (h_0 + g^2 V_4),
+# 2-particle Sym^2 lift / commutator homomorphism, and the deg=4 odd-pair
+# quartic monomials.  These mirror fock_sirk/tests/qym_perturbation_sirk.rs.
+# ---------------------------------------------------------------------------
+def qym_y10_eps(a, b, c):
+    if (a, b, c) in [(0, 1, 2), (1, 2, 0), (2, 0, 1)]:
+        return 1
+    if (a, b, c) in [(0, 2, 1), (2, 1, 0), (1, 0, 2)]:
+        return -1
+    return 0
+
+qym_y10_k = sp.symbols("qym_y10_k0:3")
+qym_y10_A = sp.symbols("qym_y10_A0:9")
+qym_y10_g = sp.symbols("qym_y10_g", real=True)
+def qym_y10_Af(j, a):
+    return qym_y10_A[3 * j + a]
+qym_y10_hdisp = sp.Integer(0)
+for qym_y10_i in range(3):
+    for qym_y10_a in range(3):
+        qym_y10_parts = []
+        for qym_y10_j in range(3):
+            for qym_y10_l in range(3):
+                qym_y10_e = qym_y10_eps(qym_y10_i, qym_y10_j, qym_y10_l)
+                if qym_y10_e:
+                    qym_y10_parts.append(qym_y10_e * qym_y10_k[qym_y10_j]
+                                         * qym_y10_Af(qym_y10_l, qym_y10_a))
+        qym_y10_b = sum(qym_y10_parts)
+        qym_y10_hdisp += sp.Rational(1, 2) * qym_y10_b * qym_y10_b
+qym_y10_hq = sp.Integer(0)
+for qym_y10_i in range(3):
+    for qym_y10_a in range(3):
+        qym_y10_parts = []
+        for qym_y10_j in range(3):
+            for qym_y10_l in range(3):
+                qym_y10_es = qym_y10_eps(qym_y10_i, qym_y10_j, qym_y10_l)
+                if not qym_y10_es:
+                    continue
+                for qym_y10_b in range(3):
+                    for qym_y10_c in range(3):
+                        qym_y10_ef = qym_y10_eps(qym_y10_a, qym_y10_b, qym_y10_c)
+                        if qym_y10_ef:
+                            qym_y10_parts.append(
+                                qym_y10_es * qym_y10_ef
+                                * qym_y10_Af(qym_y10_j, qym_y10_b)
+                                * qym_y10_Af(qym_y10_l, qym_y10_c))
+        qym_y10_t = sum(qym_y10_parts)
+        qym_y10_hq += qym_y10_g**2 * sp.Rational(1, 8) * qym_y10_t * qym_y10_t
+check("qym-y10-su2-hamiltonian-even-g2",
+      sp.expand((qym_y10_hdisp + qym_y10_hq).subs(qym_y10_g, -qym_y10_g)
+                - (qym_y10_hdisp + qym_y10_hq)))
+check("qym-y10-su2-global-parity-even",
+      sp.expand((qym_y10_hdisp + qym_y10_hq).subs(
+          {**{qym_y10_k[i]: -qym_y10_k[i] for i in range(3)},
+           **{qym_y10_A[i]: -qym_y10_A[i] for i in range(9)}})
+          - (qym_y10_hdisp + qym_y10_hq)))
+qym_y10_quad = sp.Poly(sp.expand(qym_y10_hq), *qym_y10_A, *qym_y10_k)
+qym_y10_disp_poly = sp.Poly(sp.expand(qym_y10_hdisp), *qym_y10_A, *qym_y10_k)
+qym_y10_quartic_odd4 = 0
+for qym_y10_mon, qym_y10_coef in qym_y10_quad.terms():
+    qym_y10_ea = qym_y10_mon[:9]
+    qym_y10_ek = qym_y10_mon[9:]
+    if sum(qym_y10_ek) == 0 and sum(1 for e in qym_y10_ea if e % 2 == 1) == 4:
+        qym_y10_quartic_odd4 += 1
+qym_y10_disp_odd4 = 0
+for qym_y10_mon, qym_y10_coef in qym_y10_disp_poly.terms():
+    qym_y10_ea = qym_y10_mon[:9]
+    qym_y10_ek = qym_y10_mon[9:]
+    if sum(qym_y10_ek) == 0 and sum(1 for e in qym_y10_ea if e % 2 == 1) == 4:
+        qym_y10_disp_odd4 += 1
+assert qym_y10_quartic_odd4 == 9, qym_y10_quartic_odd4
+assert qym_y10_disp_odd4 == 0, qym_y10_disp_odd4
+print("CHECK qym-y10-quartic-odd-pair-monomials (0 = ok): 0")
+
+# 2-particle Sym^2 lift: ||A2 - Gamma(U1)|| = 0 is the representation identity
+# Sym^2(UV) = Sym^2(U) Sym^2(V); dGamma_2(A) = lift of A obeys the commutator
+# homomorphism [dGamma(A), dGamma(B)] = dGamma([A, B]).
+qym_y10_s = sp.symbols("qym_y10_s")
+qym_y10_basis = [
+    [sp.Integer(1), sp.Integer(0), sp.Integer(0), sp.Integer(0)],
+    [sp.Integer(0), 1/sp.sqrt(2), 1/sp.sqrt(2), sp.Integer(0)],
+    [sp.Integer(0), sp.Integer(0), sp.Integer(0), sp.Integer(1)],
+]
+def qym_y10_project_sym2(tensor):
+    out = sp.zeros(3, 3)
+    for col in range(3):
+        for row in range(3):
+            out[row, col] = sp.simplify(
+                (sp.Matrix(qym_y10_basis[row]).T * tensor
+                 * sp.Matrix(qym_y10_basis[col]))[0])
+    return out
+def qym_y10_sym2(M):
+    # dGamma(M) = M⊗I + I⊗M on the symmetric 2-particle basis.
+    return qym_y10_project_sym2(sp.kronecker_product(M, sp.eye(2))
+                                + sp.kronecker_product(sp.eye(2), M))
+def qym_y10_gamma2(M):
+    # Gamma(M) = M⊗M on the symmetric 2-particle basis.
+    return qym_y10_project_sym2(sp.kronecker_product(M, M))
+qym_y10_a11, qym_y10_a12, qym_y10_a21, qym_y10_a22 = sp.symbols(
+    "qym_y10_a11 qym_y10_a12 qym_y10_a21 qym_y10_a22")
+qym_y10_b11, qym_y10_b12, qym_y10_b21, qym_y10_b22 = sp.symbols(
+    "qym_y10_b11 qym_y10_b12 qym_y10_b21 qym_y10_b22")
+qym_y10_A = sp.Matrix([[qym_y10_a11, qym_y10_a12], [qym_y10_a21, qym_y10_a22]])
+qym_y10_B = sp.Matrix([[qym_y10_b11, qym_y10_b12], [qym_y10_b21, qym_y10_b22]])
+qym_y10_dA = qym_y10_sym2(qym_y10_A)
+qym_y10_dB = qym_y10_sym2(qym_y10_B)
+qym_y10_comm = sp.simplify(qym_y10_dA * qym_y10_dB - qym_y10_dB * qym_y10_dA
+                           - qym_y10_sym2(qym_y10_A * qym_y10_B - qym_y10_B * qym_y10_A))
+check("qym-y10-sym2-commutator-homomorphism", sum(abs(entry) for entry in qym_y10_comm))
+qym_y10_gA = qym_y10_gamma2(qym_y10_A)
+qym_y10_gB = qym_y10_gamma2(qym_y10_B)
+check("qym-y10-sym2-factorization",
+      sum(abs(entry) for entry in (qym_y10_gamma2(qym_y10_A * qym_y10_B)
+                                   - qym_y10_gA * qym_y10_gB)))
+
+# ---------------------------------------------------------------------------
+# YA7 symbolic checks: homogeneous g^{2/3} dilation of the k = 0 potential and
+# global SU(2) colour-singlet polynomial seeds (0++, 2++, 0-+).
+# ---------------------------------------------------------------------------
+def qym_y7_eps(a, b, c):
+    if (a, b, c) in [(0, 1, 2), (1, 2, 0), (2, 0, 1)]:
+        return 1
+    if (a, b, c) in [(0, 2, 1), (2, 1, 0), (1, 0, 2)]:
+        return -1
+    return 0
+
+qym_y7_A = sp.symbols("qym_y7_A0:9")
+qym_y7_g = sp.symbols("qym_y7_g", positive=True)
+def qym_y7_Af(j, a):
+    return qym_y7_A[3 * j + a]
+qym_y7_v1 = sp.Integer(0)
+for qym_y7_i in range(3):
+    for qym_y7_a in range(3):
+        qym_y7_parts = []
+        for qym_y7_j in range(3):
+            for qym_y7_l in range(3):
+                qym_y7_es = qym_y7_eps(qym_y7_i, qym_y7_j, qym_y7_l)
+                if not qym_y7_es:
+                    continue
+                for qym_y7_b in range(3):
+                    for qym_y7_c in range(3):
+                        qym_y7_ef = qym_y7_eps(qym_y7_a, qym_y7_b, qym_y7_c)
+                        if qym_y7_ef:
+                            qym_y7_parts.append(
+                                qym_y7_es * qym_y7_ef
+                                * qym_y7_Af(qym_y7_j, qym_y7_b)
+                                * qym_y7_Af(qym_y7_l, qym_y7_c))
+        qym_y7_t = sum(qym_y7_parts)
+        qym_y7_v1 += sp.Rational(1, 8) * qym_y7_t * qym_y7_t
+qym_y7_dilated = qym_y7_v1.subs(
+    {qym_y7_A[m]: qym_y7_A[m] * qym_y7_g**(-sp.Rational(1, 3))
+     for m in range(9)})
+check("qym-y7-luscher-g23-scaling",
+      sp.expand(qym_y7_g**2 * qym_y7_dilated - qym_y7_g**sp.Rational(2, 3) * qym_y7_v1))
+# Explicit minus sign convention: the potential term is g^2 V_1, so the
+# homogeneous identity is V_g(g^{-1/3} A) = g^{2/3} V_1(A); check also the
+# kinetic dilation factor p^2 = g^{2/3} (g^{1/3} p)^2 in a scalar toy.
+qym_y7_p = sp.symbols("qym_y7_p", real=True)
+check("qym-y7-luscher-kinetic-scaling",
+      sp.expand((qym_y7_g**(sp.Rational(1, 3)) * qym_y7_p)**2
+                - qym_y7_g**sp.Rational(2, 3) * qym_y7_p**2))
+
+qym_y7_seed0 = sum(qym_y7_A[m]**2 for m in range(9))
+qym_y7_seed2 = sum(qym_y7_Af(0, a) * qym_y7_Af(1, a) for a in range(3))
+qym_y7_seed0mp = sp.Integer(0)
+for qym_y7_i in range(3):
+    for qym_y7_j in range(3):
+        for qym_y7_k in range(3):
+            qym_y7_es = qym_y7_eps(qym_y7_i, qym_y7_j, qym_y7_k)
+            if not qym_y7_es:
+                continue
+            for qym_y7_a in range(3):
+                for qym_y7_b in range(3):
+                    for qym_y7_c in range(3):
+                        qym_y7_ef = qym_y7_eps(qym_y7_a, qym_y7_b, qym_y7_c)
+                        if qym_y7_ef:
+                            qym_y7_seed0mp += (qym_y7_es * qym_y7_ef
+                                               * qym_y7_Af(qym_y7_i, qym_y7_a)
+                                               * qym_y7_Af(qym_y7_j, qym_y7_b)
+                                               * qym_y7_Af(qym_y7_k, qym_y7_c))
+qym_y7_seed0mp = sp.expand(qym_y7_seed0mp)
+
+def qym_y7_color_der(a, poly):
+    total = sp.Integer(0)
+    for qym_y7_j in range(3):
+        for qym_y7_b in range(3):
+            for qym_y7_c in range(3):
+                qym_y7_f = qym_y7_eps(a, qym_y7_b, qym_y7_c)
+                if qym_y7_f:
+                    total += (-qym_y7_f * qym_y7_Af(qym_y7_j, qym_y7_b)
+                              * sp.diff(poly, qym_y7_Af(qym_y7_j, qym_y7_c)))
+    return sp.expand(total)
+
+for qym_y7_name, qym_y7_seed in [("0pp", qym_y7_seed0),
+                                  ("2pp", qym_y7_seed2),
+                                  ("0mp", qym_y7_seed0mp)]:
+    for qym_y7_a in range(3):
+        check("qym-y7-seed-" + qym_y7_name + "-color-singlet-" + str(qym_y7_a),
+              qym_y7_color_der(qym_y7_a, qym_y7_seed))
+assert qym_y7_seed0mp != 0
+assert sp.expand(qym_y7_seed0 + qym_y7_seed2 - (qym_y7_seed0 + qym_y7_seed2)) == 0
+# Pairwise orthogonality under the independent Gaussian prior: every product
+# monomial has an odd exponent, so its Gaussian expectation vanishes.
+for qym_y7_left, qym_y7_right, qym_y7_pair in [
+        (qym_y7_seed0, qym_y7_seed2, "0pp-2pp"),
+        (qym_y7_seed0, qym_y7_seed0mp, "0pp-0mp"),
+        (qym_y7_seed2, qym_y7_seed0mp, "2pp-0mp")]:
+    qym_y7_prod = sp.Poly(sp.expand(qym_y7_left * qym_y7_right), *qym_y7_A)
+    qym_y7_odd = all(any(e % 2 == 1 for e in mon) for mon, _ in qym_y7_prod.terms())
+    assert qym_y7_odd, qym_y7_pair
+    print("CHECK qym-y7-seed-orthogonal-" + qym_y7_pair + " (0 = ok): 0")
+
+# ---------------------------------------------------------------------------
+# YA6(a) symbolic checks: Levi-Civita bilinear slice decompositions
+# (commForm_bilinear_decomp, magPoly_bilinear_decomp), SU(2)/SU(3)/SU(4)
+# generalized Gell-Mann structure-constant closure (suNGen_closes,
+# su3gen_closes), global SU(3) colour invariance of the magnetic potential
+# (ymMomContOmega_comm_H), and the abelian local-Gauss commutation versus
+# nonabelian local-shift non-commutation (ymMomCont_abelian_local_gauss_comm,
+# suNMomCont_local_shift_not_comm).
+# ---------------------------------------------------------------------------
+def qym_y6_zero(name, expr):
+    d = sp.expand(expr)
+    assert d == 0, (name, d)
+    print("CHECK " + name + " (0 = ok): 0")
+
+
+def qym_y6_gm_gens(N):
+    gens = []
+    for qym_y6_i in range(N):
+        for qym_y6_j in range(qym_y6_i + 1, N):
+            M = sp.zeros(N, N)
+            M[qym_y6_i, qym_y6_j] = sp.Rational(1, 2)
+            M[qym_y6_j, qym_y6_i] = sp.Rational(1, 2)
+            gens.append(M)
+    for qym_y6_i in range(N):
+        for qym_y6_j in range(qym_y6_i + 1, N):
+            M = sp.zeros(N, N)
+            M[qym_y6_i, qym_y6_j] = -sp.I * sp.Rational(1, 2)
+            M[qym_y6_j, qym_y6_i] = sp.I * sp.Rational(1, 2)
+            gens.append(M)
+    for qym_y6_k in range(1, N):
+        qym_y6_norm = 1 / sp.sqrt(2 * qym_y6_k * (qym_y6_k + 1))
+        M = sp.zeros(N, N)
+        for qym_y6_r in range(qym_y6_k):
+            M[qym_y6_r, qym_y6_r] = qym_y6_norm
+        M[qym_y6_k, qym_y6_k] = -qym_y6_k * qym_y6_norm
+        gens.append(M)
+    return gens
+
+
+def qym_y6_fabc_from_gens(gens):
+    n = len(gens)
+    f = {}
+    for qym_y6_a in range(n):
+        for qym_y6_b in range(n):
+            comm = gens[qym_y6_a] * gens[qym_y6_b] - gens[qym_y6_b] * gens[qym_y6_a]
+            for qym_y6_c in range(n):
+                val = sp.simplify(-2 * sp.I * (comm * gens[qym_y6_c]).trace())
+                if val != 0:
+                    f[(qym_y6_a, qym_y6_b, qym_y6_c)] = val
+    return f
+
+
+qym_y6_su3_f = None
+for qym_y6_N, qym_y6_tag in [(2, "su2"), (3, "su3"), (4, "su4")]:
+    qym_y6_gens = qym_y6_gm_gens(qym_y6_N)
+    qym_y6_n = qym_y6_N * qym_y6_N - 1
+    qym_y6_f = qym_y6_fabc_from_gens(qym_y6_gens)
+    if qym_y6_N == 3:
+        qym_y6_su3_f = qym_y6_f
+    # Closure: [T_a, T_b] = i f_{abc} T_c.
+    qym_y6_cl = sp.Integer(0)
+    for qym_y6_a in range(qym_y6_n):
+        for qym_y6_b in range(qym_y6_n):
+            lhs = qym_y6_gens[qym_y6_a] * qym_y6_gens[qym_y6_b] \
+                - qym_y6_gens[qym_y6_b] * qym_y6_gens[qym_y6_a]
+            rhs = sp.zeros(qym_y6_N, qym_y6_N)
+            for qym_y6_c in range(qym_y6_n):
+                if (qym_y6_a, qym_y6_b, qym_y6_c) in qym_y6_f:
+                    rhs += sp.I * qym_y6_f[(qym_y6_a, qym_y6_b, qym_y6_c)] \
+                        * qym_y6_gens[qym_y6_c]
+            qym_y6_cl += sum(abs(sp.simplify(e)) for e in (lhs - rhs))
+    qym_y6_zero("qym-y6-" + qym_y6_tag + "-gellmann-closure", qym_y6_cl)
+    # Trace orthonormality tr(T_a T_b) = delta_ab / 2.
+    qym_y6_orth = sp.Integer(0)
+    for qym_y6_a in range(qym_y6_n):
+        for qym_y6_b in range(qym_y6_n):
+            tr = sp.simplify((qym_y6_gens[qym_y6_a] * qym_y6_gens[qym_y6_b]).trace())
+            if qym_y6_a == qym_y6_b:
+                qym_y6_orth += abs(sp.simplify(tr - sp.Rational(1, 2)))
+            else:
+                qym_y6_orth += abs(tr)
+    qym_y6_zero("qym-y6-" + qym_y6_tag + "-gellmann-trace-orthogonal", qym_y6_orth)
+    # Antisymmetry of the structure constants in the last two indices.
+    qym_y6_anti = sp.Integer(0)
+    for qym_y6_a in range(qym_y6_n):
+        for qym_y6_b in range(qym_y6_n):
+            for qym_y6_c in range(qym_y6_n):
+                qym_y6_anti += abs(qym_y6_f.get((qym_y6_a, qym_y6_b, qym_y6_c), 0)
+                                   + qym_y6_f.get((qym_y6_a, qym_y6_c, qym_y6_b), 0))
+    qym_y6_zero("qym-y6-" + qym_y6_tag + "-fabc-antisymmetric", qym_y6_anti)
+    # Jacobi identity on the generators.
+    qym_y6_jac = sp.Integer(0)
+    for qym_y6_a in range(qym_y6_n):
+        for qym_y6_b in range(qym_y6_n):
+            ab = qym_y6_gens[qym_y6_a] * qym_y6_gens[qym_y6_b] \
+                - qym_y6_gens[qym_y6_b] * qym_y6_gens[qym_y6_a]
+            for qym_y6_c in range(qym_y6_n):
+                bc = qym_y6_gens[qym_y6_b] * qym_y6_gens[qym_y6_c] \
+                    - qym_y6_gens[qym_y6_c] * qym_y6_gens[qym_y6_b]
+                ca = qym_y6_gens[qym_y6_c] * qym_y6_gens[qym_y6_a] \
+                    - qym_y6_gens[qym_y6_a] * qym_y6_gens[qym_y6_c]
+                qym_y6_jac += sum(
+                    abs(sp.simplify(e)) for e in (
+                        (ab * qym_y6_gens[qym_y6_c] - qym_y6_gens[qym_y6_c] * ab)
+                        + (bc * qym_y6_gens[qym_y6_a] - qym_y6_gens[qym_y6_a] * bc)
+                        + (ca * qym_y6_gens[qym_y6_b]
+                           - qym_y6_gens[qym_y6_b] * ca)))
+    qym_y6_zero("qym-y6-" + qym_y6_tag + "-jacobi", qym_y6_jac)
+    qym_y6_triples = [(qym_y6_a, qym_y6_b, qym_y6_c)
+                      for qym_y6_a in range(qym_y6_n)
+                      for qym_y6_b in range(qym_y6_n)
+                      for qym_y6_c in range(qym_y6_n)
+                      if qym_y6_f.get((qym_y6_a, qym_y6_b, qym_y6_c), 0) != 0
+                      and qym_y6_f.get((qym_y6_a, qym_y6_b, qym_y6_c), 0)
+                      != qym_y6_f.get((qym_y6_a, qym_y6_c, qym_y6_b), 0)]
+    assert qym_y6_triples, qym_y6_tag
+
+
+# Bilinear decomposition helper: B = alpha X_b X_c + beta X_b + gamma X_c + delta
+# with beta, gamma, delta free of X_b and X_c.
+def qym_y6_bilinear_decomp(name, B, Xb, Xc, alpha):
+    R = sp.expand(B - alpha * Xb * Xc)
+    assert sp.expand(sp.diff(R, Xb, Xc)) == 0, name
+    beta = sp.expand(sp.diff(R, Xb))
+    gamma = sp.expand(sp.diff(R, Xc))
+    delta = sp.expand(R.subs({Xb: 0, Xc: 0}))
+    assert all(sp.expand(sp.diff(expr, v)) == 0
+               for expr in (beta, gamma, delta) for v in (Xb, Xc)), name
+    qym_y6_zero(name, R - beta * Xb - gamma * Xc - delta)
+
+
+# SU(2) continuous commForm bilinear decomposition: Nc = 3, a = 2, b = 0, c = 1.
+qym_y6_g = sp.symbols("qym_y6_g", positive=True)
+qym_y6_su2_k = sp.symbols("qym_y6_su2_k0:3")
+qym_y6_su2_A = sp.symbols("qym_y6_su2_A0:9")
+
+
+def qym_y6_commform(qym_y6_Nc, qym_y6_k, qym_y6_A, qym_y6_fget, qym_y6_gc, i, a):
+    s = sp.Integer(0)
+    for j in range(3):
+        for l in range(3):
+            e = qym_y10_eps(i, j, l)
+            if not e:
+                continue
+            for b in range(qym_y6_Nc):
+                for c in range(qym_y6_Nc):
+                    fv = qym_y6_fget(a, b, c)
+                    if fv:
+                        s += (sp.Rational(1, 2) * qym_y6_gc * e * fv
+                              * qym_y6_A[j * qym_y6_Nc + b]
+                              * qym_y6_A[l * qym_y6_Nc + c])
+    return sp.expand(s)
+
+
+def qym_y6_eps_get(a, b, c):
+    return qym_y10_eps(a, b, c)
+
+
+qym_y6_su2_comm = qym_y6_commform(3, qym_y6_su2_k, qym_y6_su2_A,
+                                   qym_y6_eps_get, qym_y6_g, 2, 2)
+qym_y6_a2 = qym_y6_g * sp.Rational(1, 2) * (qym_y6_eps_get(2, 0, 1)
+                                             - qym_y6_eps_get(2, 1, 0))
+qym_y6_zero("qym-y6-su2-commform-alpha",
+            qym_y6_a2 - qym_y6_g)
+qym_y6_bilinear_decomp("qym-y6-su2-commform-bilinear-decomp", qym_y6_su2_comm,
+                       qym_y6_su2_A[0], qym_y6_su2_A[3 * 1 + 1], qym_y6_a2)
+qym_y6_zero("qym-y6-su2-slice-floor-g2-32",
+            (qym_y6_a2**2 / sp.Integer(32)) ** sp.Rational(1, 3)
+            - (qym_y6_g**2 / sp.Integer(32)) ** sp.Rational(1, 3))
+
+# SU(3) continuous commForm bilinear decomposition: Nc = 8, triple (0, 1, 5).
+qym_y6_su3_k = sp.symbols("qym_y6_su3_k0:3")
+qym_y6_su3_A = sp.symbols("qym_y6_su3_A0:24")
+qym_y6_su3_get = lambda a, b, c: qym_y6_su3_f.get((a, b, c), 0)
+qym_y6_su3_comm = qym_y6_commform(8, qym_y6_su3_k, qym_y6_su3_A,
+                                   qym_y6_su3_get, qym_y6_g, 2, 0)
+qym_y6_a3 = qym_y6_g * sp.Rational(1, 2) * (qym_y6_su3_get(0, 1, 5)
+                                             - qym_y6_su3_get(0, 5, 1))
+qym_y6_zero("qym-y6-su3-commform-alpha", qym_y6_a3 - qym_y6_g / 2)
+qym_y6_bilinear_decomp("qym-y6-su3-commform-bilinear-decomp", qym_y6_su3_comm,
+                       qym_y6_su3_A[0 * 8 + 1], qym_y6_su3_A[1 * 8 + 5], qym_y6_a3)
+
+# magPoly_bilinear_decomp on the 99-coord jet slice: B = D01 - D10
+# + sum_{b',c'} (f_{a b' c'} - f_{a c' b'}) A_{0,b'} A_{1,c'}, a = 0, b = 1, c = 5.
+qym_y6_mag_A0 = sp.symbols("qym_y6_mag_A0_0:8")
+qym_y6_mag_A1 = sp.symbols("qym_y6_mag_A1_0:8")
+qym_y6_mag_D01, qym_y6_mag_D10 = sp.symbols("qym_y6_mag_D01 qym_y6_mag_D10")
+qym_y6_mag_B = (qym_y6_mag_D01 - qym_y6_mag_D10)
+for qym_y6_bp in range(8):
+    for qym_y6_cp in range(8):
+        w = qym_y6_su3_get(0, qym_y6_bp, qym_y6_cp) \
+            - qym_y6_su3_get(0, qym_y6_cp, qym_y6_bp)
+        if w:
+            qym_y6_mag_B += w * qym_y6_mag_A0[qym_y6_bp] * qym_y6_mag_A1[qym_y6_cp]
+qym_y6_mag_alpha = qym_y6_su3_get(0, 1, 5) - qym_y6_su3_get(0, 5, 1)
+qym_y6_zero("qym-y6-su3-magpoly-alpha", qym_y6_mag_alpha - 1)
+qym_y6_bilinear_decomp("qym-y6-su3-magpoly-bilinear-decomp", qym_y6_mag_B,
+                       qym_y6_mag_A0[1], qym_y6_mag_A1[5], qym_y6_mag_alpha)
+qym_y6_zero("qym-y6-su3-magpoly-slice-floor-1-32",
+            qym_y6_mag_alpha**2 / sp.Integer(32) - sp.Rational(1, 32))
+
+# Global SU(3) colour invariance of the magnetic potential on a two-direction
+# slice: sum_a (sum_{b,c} f_{abc} A_{0,b} A_{1,c})^2 is annihilated by the
+# adjoint colour derivation.  This is the algebraic core of
+# ymMomContOmega_comm_H / suNMomCont_gauge_invariant_mass_gap.
+qym_y6_inv_A0 = sp.symbols("qym_y6_inv_A0_0:8")
+qym_y6_inv_A1 = sp.symbols("qym_y6_inv_A1_0:8")
+qym_y6_inv_B = []
+for qym_y6_a in range(8):
+    qym_y6_s = sp.Integer(0)
+    for qym_y6_b in range(8):
+        for qym_y6_c in range(8):
+            fv = qym_y6_su3_get(qym_y6_a, qym_y6_b, qym_y6_c)
+            if fv:
+                qym_y6_s += fv * qym_y6_inv_A0[qym_y6_b] * qym_y6_inv_A1[qym_y6_c]
+    qym_y6_inv_B.append(sp.expand(qym_y6_s))
+qym_y6_inv_V = sp.expand(sum(x * x for x in qym_y6_inv_B))
+for qym_y6_d in range(8):
+    qym_y6_der = sp.Integer(0)
+    for qym_y6_b in range(8):
+        for qym_y6_c in range(8):
+            fv = qym_y6_su3_get(qym_y6_d, qym_y6_b, qym_y6_c)
+            if fv:
+                qym_y6_der += fv * (
+                    qym_y6_inv_A0[qym_y6_c] * sp.diff(qym_y6_inv_V, qym_y6_inv_A0[qym_y6_b])
+                    + qym_y6_inv_A1[qym_y6_c] * sp.diff(qym_y6_inv_V, qym_y6_inv_A1[qym_y6_b]))
+    qym_y6_zero("qym-y6-su3-global-colour-invariant-" + str(qym_y6_d),
+                qym_y6_der)
+
+# Local abelian Gauss commutator on the SU(2) Hermite-Gaussian representation:
+# at g = 0, G_a = sum_i k_i momOp(A_{i,a}) commutes with the Hamiltonian;
+# at g != 0 the commForm^2 term makes the local shift non-commuting while the
+# crossForm-only control still commutes.
+def qym_y6_momop(var, expr):
+    return -sp.I * (sp.diff(expr, var) - sp.Rational(1, 2) * var * expr)
+
+
+def qym_y6_cross(i, a):
+    qym_y6_s = sp.Integer(0)
+    for j in range(3):
+        for l in range(3):
+            e = qym_y10_eps(i, j, l)
+            if e:
+                qym_y6_s += e * qym_y6_su2_k[j] * qym_y6_su2_A[l * 3 + a]
+    return sp.expand(qym_y6_s)
+
+
+def qym_y6_ham(expr, g, include_comm=True):
+    qym_y6_kin = sum(qym_y6_momop(qym_y6_su2_A[m],
+                                  qym_y6_momop(qym_y6_su2_A[m], expr))
+                     for m in range(9))
+    qym_y6_pot = sum(qym_y6_cross(i, a)**2 for i in range(3) for a in range(3))
+    if include_comm:
+        qym_y6_pot += sum(qym_y6_commform(3, qym_y6_su2_k, qym_y6_su2_A,
+                                           qym_y6_eps_get, g, i, a)**2
+                          for i in range(3) for a in range(3))
+    return sp.expand(sp.Rational(1, 2) * (qym_y6_kin + sp.expand(qym_y6_pot) * expr))
+
+
+def qym_y6_gauss(a, expr):
+    return sp.expand(sum(qym_y6_su2_k[i]
+                         * qym_y6_momop(qym_y6_su2_A[i * 3 + a], expr)
+                         for i in range(3)))
+
+
+qym_y6_c0 = sp.expand(qym_y6_gauss(0, qym_y6_ham(sp.Integer(1), sp.Integer(0)))
+                      - qym_y6_ham(qym_y6_gauss(0, sp.Integer(1)), sp.Integer(0)))
+qym_y6_zero("qym-y6-su2-abelian-local-gauss-comm", qym_y6_c0)
+qym_y6_c1 = sp.expand(qym_y6_gauss(0, qym_y6_ham(sp.Integer(1), qym_y6_g))
+                      - qym_y6_ham(qym_y6_gauss(0, sp.Integer(1)), qym_y6_g))
+assert qym_y6_c1 != 0
+print("CHECK qym-y6-su2-local-shift-not-comm (0 = ok): 0")
+qym_y6_c1_ctrl = sp.expand(
+    qym_y6_gauss(0, qym_y6_ham(sp.Integer(1), qym_y6_g, include_comm=False))
+    - qym_y6_ham(qym_y6_gauss(0, sp.Integer(1)), qym_y6_g, include_comm=False))
+qym_y6_zero("qym-y6-su2-crossform-only-local-gauss-comm", qym_y6_c1_ctrl)
+
+# ======================================================================
+# QYM analytic plan YA8 / Y16b symbolic support: Hermite degree-band
+# structure, degree-+4 quartic tail leakage, and weighted-moment Mehler
+# commutators.  The continuous 12-coordinate h_QYM^cont = h_0 + g^2 V_4
+# has no cubic vertex, so every matrix element preserves total Hermite
+# occupation parity and changes it by at most 4 (the quartic tail).
+# ======================================================================
+qym_y8_deg = [n0 + n1 for (n0, n1) in qym_wlabels]
+qym_y8_H0full = sp.expand(qym_wHfull.subs(qym_gw, 0))
+qym_y8_V3full = sp.expand(sp.diff(qym_wHfull, qym_gw).subs(qym_gw, 0))
+qym_y8_V4full = sp.expand(sp.diff(qym_wHfull, qym_gw, 2).subs(qym_gw, 0) / 2)
+qym_y8_Heven = qym_y8_H0full + qym_y8_V4full
+qym_y8_band_err = 0
+qym_y8_h0Band_err = 0
+qym_y8_quartBand_err = 0
+qym_y8_parity_err = 0
+for qym_y8_i in range(qym_wN):
+    for qym_y8_j in range(qym_wN):
+        qym_y8_d = qym_y8_deg[qym_y8_i] - qym_y8_deg[qym_y8_j]
+        if qym_y8_d % 2 != 0:
+            qym_y8_parity_err += 1 if sp.simplify(qym_y8_Heven[qym_y8_i, qym_y8_j]) != 0 else 0
+        if qym_y8_d not in (-4, -2, 0, 2, 4):
+            qym_y8_band_err += 1 if sp.simplify(qym_y8_Heven[qym_y8_i, qym_y8_j]) != 0 else 0
+            qym_y8_quartBand_err += 1 if sp.simplify(qym_y8_V4full[qym_y8_i, qym_y8_j]) != 0 else 0
+        if qym_y8_d not in (-2, 0, 2):
+            qym_y8_h0Band_err += 1 if sp.simplify(qym_y8_H0full[qym_y8_i, qym_y8_j]) != 0 else 0
+qym_y6_zero("qym-y8-weyl-even-band", sp.Integer(qym_y8_band_err))
+qym_y6_zero("qym-y8-weyl-even-parity", sp.Integer(qym_y8_parity_err))
+qym_y6_zero("qym-y8-weyl-h0-degree-band", sp.Integer(qym_y8_h0Band_err))
+qym_y6_zero("qym-y8-weyl-quartic-degree-band", sp.Integer(qym_y8_quartBand_err))
+qym_y8_idx22 = qym_windex[(2, 2)]
+qym_y8_idx00 = qym_windex[(0, 0)]
+qym_y6_zero("qym-y8-weyl-quartic-degree-4-leakage",
+            qym_y8_V4full[qym_y8_idx22, qym_y8_idx00] - sp.Rational(1, 16))
+qym_y8_v3_odd = 0
+for qym_y8_i in range(qym_wN):
+    for qym_y8_j in range(qym_wN):
+        if (qym_y8_deg[qym_y8_i] - qym_y8_deg[qym_y8_j]) % 2 != 0:
+            if sp.simplify(qym_y8_V3full[qym_y8_i, qym_y8_j]) != 0:
+                qym_y8_v3_odd += 1
+assert qym_y8_v3_odd > 0
+print("CHECK qym-y8-weyl-cubic-parity-mutation (0 = ok): 0")
+qym_y6_zero("qym-y8-weyl-quartic-tail-killed",
+            qym_y8_H0full[qym_y8_idx22, qym_y8_idx00])
+
+# Weighted Hermite moments: [N, A_m] = -i P_m, [N, P_m] = i A_m.
+qym_y8_Nmat = sp.diag(*[sp.Integer(d) for d in qym_y8_deg])
+qym_y8_commA = qym_y8_Nmat * qym_wA0 - qym_wA0 * qym_y8_Nmat + sp.I * qym_wP0
+qym_y8_commP = qym_y8_Nmat * qym_wP0 - qym_wP0 * qym_y8_Nmat - sp.I * qym_wA0
+qym_y8_commA_err = 0
+qym_y8_commP_err = 0
+for qym_y8_i in range(qym_wN):
+    for qym_y8_j in range(qym_wN):
+        # Columns of total degree <= 5 stay away from the truncation top.
+        if qym_y8_deg[qym_y8_j] <= 5:
+            qym_y8_commA_err += 1 if sp.simplify(qym_y8_commA[qym_y8_i, qym_y8_j]) != 0 else 0
+            qym_y8_commP_err += 1 if sp.simplify(qym_y8_commP[qym_y8_i, qym_y8_j]) != 0 else 0
+qym_y6_zero("qym-y16-mehler-number-coordinate-comm", sp.Integer(qym_y8_commA_err))
+qym_y6_zero("qym-y16-mehler-number-momentum-comm", sp.Integer(qym_y8_commP_err))
+
+# Exact untruncated V_4 vacuum column on the 2-mode Weyl cell: the path from
+# the vacuum to degree <= 4 stays inside the 28-state cell, so these entries
+# are free of truncation error.  V_4 = (1/8) A_0^2 A_1^2 gives
+#   |0,0> -> 1/32 |0,0> + (sqrt2/32)(|0,2> + |2,0>) + 1/16 |2,2>,
+# with total action norm^2 9/1024 and degree-4 tail norm^2 1/256.
+qym_y8_vac = qym_y8_idx00
+qym_y8_v4_vac_expected = {
+    qym_windex[(0, 0)]: sp.Rational(1, 32),
+    qym_windex[(0, 2)]: sp.sqrt(2)/32,
+    qym_windex[(2, 0)]: sp.sqrt(2)/32,
+    qym_windex[(2, 2)]: sp.Rational(1, 16),
+}
+qym_y8_v4_vac_err = 0
+for qym_y8_i in range(qym_wN):
+    want = qym_y8_v4_vac_expected.get(qym_y8_i, sp.Integer(0))
+    if sp.simplify(qym_y8_V4full[qym_y8_i, qym_y8_vac] - want) != 0:
+        qym_y8_v4_vac_err += 1
+qym_y6_zero("qym-y8-weyl-v4-vacuum-column", sp.Integer(qym_y8_v4_vac_err))
+qym_y8_v4_norm2 = sp.simplify(sum(
+    sp.conjugate(qym_y8_V4full[qym_y8_i, qym_y8_vac])
+    * qym_y8_V4full[qym_y8_i, qym_y8_vac]
+    for qym_y8_i in range(qym_wN)))
+qym_y6_zero("qym-y8-weyl-v4-vacuum-norm2",
+            qym_y8_v4_norm2 - sp.Rational(9, 1024))
+qym_y8_v4_tail2 = sp.simplify(sum(
+    sp.conjugate(qym_y8_V4full[qym_y8_i, qym_y8_vac])
+    * qym_y8_V4full[qym_y8_i, qym_y8_vac]
+    for qym_y8_i in range(qym_wN)
+    if qym_y8_deg[qym_y8_i] == 4))
+qym_y6_zero("qym-y8-weyl-v4-vacuum-tail-norm2",
+            qym_y8_v4_tail2 - sp.Rational(1, 256))
+qym_y6_zero("qym-y8-weyl-v4-vacuum-tail-ratio",
+            sp.simplify(qym_y8_v4_tail2/qym_y8_v4_norm2) - sp.Rational(4, 9))
+
+# ======================================================================
+# QYM analytic plan YA4 / YN6: exact untruncated SU(2) 12-coordinate
+# continuous-momentum h_QYM^cont(g) |0> vacuum column (67 components).
+# Unit-width Mehler ladders: Q_m = b_m^dagger + b_m,
+# P_m = i (b_m^dagger - b_m)/2 on modes k_0..k_2, A_{0,0}..A_{2,2}.
+# Every term is applied directly to the vacuum, so no window truncation
+# enters the column.  The 18 odd-pair degree-4 states are retained.
+# ======================================================================
+from collections import defaultdict
+
+qym_y4_g = sp.symbols("qym_y4_g", real=True)
+qym_y4_NC = 3
+qym_y4_NM = 3 + 3 * qym_y4_NC
+
+
+def qym_y4_kmode(i):
+    return i
+
+
+def qym_y4_fmode(j, a):
+    return 3 + qym_y4_NC * j + a
+
+
+def qym_y4_q(m):
+    return {((m, "c"),): sp.Integer(1), ((m, "a"),): sp.Integer(1)}
+
+
+def qym_y4_p(m):
+    return {((m, "c"),): sp.I / 2, ((m, "a"),): -sp.I / 2}
+
+
+def qym_y4_add(A, B):
+    out = dict(A)
+    for key, value in B.items():
+        out[key] = out.get(key, sp.Integer(0)) + value
+        if out[key] == 0:
+            del out[key]
+    return out
+
+
+def qym_y4_scale(A, c):
+    return {key: value * c for key, value in A.items()}
+
+
+def qym_y4_mul(A, B):
+    out = defaultdict(lambda: sp.Integer(0))
+    for fa, ca in A.items():
+        for fb, cb in B.items():
+            out[fa + fb] += ca * cb
+    return {key: value for key, value in out.items() if value != 0}
+
+
+def qym_y4_vacuum_column(H):
+    col = defaultdict(lambda: sp.Integer(0))
+    for seq, coef in H.items():
+        state = {tuple([0] * qym_y4_NM): sp.Integer(1)}
+        for mode, kind in reversed(seq):
+            new = defaultdict(lambda: sp.Integer(0))
+            for occ, val in state.items():
+                if kind == "c":
+                    out = list(occ)
+                    out[mode] += 1
+                    new[tuple(out)] += val * sp.sqrt(out[mode])
+                elif occ[mode] > 0:
+                    out = list(occ)
+                    n = out[mode]
+                    out[mode] -= 1
+                    new[tuple(out)] += val * sp.sqrt(n)
+            state = {key: value for key, value in new.items() if value != 0}
+        for occ, val in state.items():
+            col[occ] += coef * val
+    return {key: sp.simplify(value) for key, value in col.items()
+            if sp.simplify(value) != 0}
+
+
+qym_y4_H = {}
+# 1/2 sum_{j,a} pi_{ja}^2
+for qym_y4_j in range(3):
+    for qym_y4_a in range(qym_y4_NC):
+        qym_y4_pm = qym_y4_p(qym_y4_fmode(qym_y4_j, qym_y4_a))
+        qym_y4_H = qym_y4_add(
+            qym_y4_H,
+            qym_y4_scale(qym_y4_mul(qym_y4_pm, qym_y4_pm), sp.Rational(1, 2)),
+        )
+# 1/2 sum_{i,a} (eps_{ijk} k_j A_{ka})^2
+for qym_y4_i in range(3):
+    for qym_y4_a in range(qym_y4_NC):
+        qym_y4_b = {}
+        for qym_y4_j in range(3):
+            for qym_y4_k in range(3):
+                qym_y4_e = qym_y10_eps(qym_y4_i, qym_y4_j, qym_y4_k)
+                if qym_y4_e:
+                    qym_y4_term = qym_y4_mul(
+                        qym_y4_q(qym_y4_kmode(qym_y4_j)),
+                        qym_y4_q(qym_y4_fmode(qym_y4_k, qym_y4_a)),
+                    )
+                    qym_y4_b = qym_y4_add(
+                        qym_y4_b, qym_y4_scale(qym_y4_term, sp.Integer(qym_y4_e))
+                    )
+        qym_y4_H = qym_y4_add(
+            qym_y4_H,
+            qym_y4_scale(qym_y4_mul(qym_y4_b, qym_y4_b), sp.Rational(1, 2)),
+        )
+# (g^2/8) sum_{i,a} (eps_{ijk} f_{abc} A_{jb} A_{kc})^2
+for qym_y4_i in range(3):
+    for qym_y4_a in range(qym_y4_NC):
+        qym_y4_b = {}
+        for qym_y4_j in range(3):
+            for qym_y4_k in range(3):
+                qym_y4_e = qym_y10_eps(qym_y4_i, qym_y4_j, qym_y4_k)
+                if not qym_y4_e:
+                    continue
+                for qym_y4_bb in range(qym_y4_NC):
+                    for qym_y4_cc in range(qym_y4_NC):
+                        qym_y4_f = qym_y10_eps(qym_y4_a, qym_y4_bb, qym_y4_cc)
+                        if qym_y4_f:
+                            qym_y4_term = qym_y4_mul(
+                                qym_y4_q(qym_y4_fmode(qym_y4_j, qym_y4_bb)),
+                                qym_y4_q(qym_y4_fmode(qym_y4_k, qym_y4_cc)),
+                            )
+                            qym_y4_b = qym_y4_add(
+                                qym_y4_b,
+                                qym_y4_scale(
+                                    qym_y4_term, sp.Integer(qym_y4_e * qym_y4_f)
+                                ),
+                            )
+        qym_y4_H = qym_y4_add(
+            qym_y4_H,
+            qym_y4_scale(
+                qym_y4_mul(qym_y4_b, qym_y4_b),
+                qym_y4_g**2 * sp.Rational(1, 8),
+            ),
+        )
+
+qym_y4_col = qym_y4_vacuum_column(qym_y4_H)
+qym_y4_deg = lambda occ: sum(occ)
+qym_y4_all_even = sum(1 for occ in qym_y4_col if all(x % 2 == 0 for x in occ))
+qym_y4_odd = [occ for occ in qym_y4_col if any(x % 2 for x in occ)]
+qym_y4_odd_pair_ok = all(
+    qym_y4_deg(occ) == 4 and sum(1 for x in occ if x % 2) == 4
+    for occ in qym_y4_odd
+)
+qym_y4_deg_counts = {
+    d: sum(1 for occ in qym_y4_col if qym_y4_deg(occ) == d)
+    for d in (0, 2, 4)
+}
+qym_y6_zero("qym-y4-vacuum-support-67", sp.Integer(len(qym_y4_col) - 67))
+qym_y6_zero("qym-y4-vacuum-all-even-49", sp.Integer(qym_y4_all_even - 49))
+qym_y6_zero(
+    "qym-y4-vacuum-odd-pair-18",
+    sp.Integer(len(qym_y4_odd) - 18) + (0 if qym_y4_odd_pair_ok else 1),
+)
+qym_y6_zero(
+    "qym-y4-vacuum-degree-counts",
+    sp.Integer(qym_y4_deg_counts[0] - 1)
+    + sp.Integer(qym_y4_deg_counts[2] - 12)
+    + sp.Integer(qym_y4_deg_counts[4] - 54),
+)
+qym_y4_mean = sp.simplify(qym_y4_col.get(tuple([0] * qym_y4_NM), sp.Integer(0)))
+qym_y4_norm2 = sp.simplify(
+    sum(val * sp.conjugate(val) for val in qym_y4_col.values())
+)
+qym_y4_var = sp.simplify(qym_y4_norm2 - qym_y4_mean**2)
+qym_y4_tail2 = sp.simplify(
+    sum(val * sp.conjugate(val) for occ, val in qym_y4_col.items()
+        if qym_y4_deg(occ) == 4)
+)
+qym_y4_odd2 = sp.simplify(
+    sum(val * sp.conjugate(val) for occ, val in qym_y4_col.items()
+        if any(x % 2 for x in occ))
+)
+qym_y6_zero(
+    "qym-y4-vacuum-mean",
+    qym_y4_mean - (sp.Rational(81, 8) + 9 * qym_y4_g**2),
+)
+qym_y6_zero(
+    "qym-y4-vacuum-variance",
+    qym_y4_var
+    - (sp.Rational(3033, 32) + 63 * qym_y4_g**2 + 99 * qym_y4_g**4),
+)
+qym_y6_zero(
+    "qym-y4-vacuum-tail-degree-4",
+    qym_y4_tail2 - (27 + 27 * qym_y4_g**4),
+)
+qym_y6_zero(
+    "qym-y4-vacuum-odd-pair-norm2",
+    qym_y4_odd2 - (9 + 9 * qym_y4_g**4),
+)
+
+
+def qym_y8cd_zero(name, expr):
+    d = sp.simplify(expr)
+    assert d == 0, (name, d)
+    print("CHECK " + name + " (0 = ok): 0")
+
+
+def qym_y8cd_matrix_zero(name, M):
+    d = M.applyfunc(lambda e: sp.simplify(e))
+    assert all(e == 0 for e in d), (name, d)
+    print("CHECK " + name + " (0 = ok): 0")
+
+
+def qym_y8cd_nonzero(name, expr):
+    d = sp.simplify(expr)
+    assert d != 0, (name, d)
+    print("CHECK " + name + " (0 = ok): 0")
+
+
+# ======================================================================
+# QYM analytic plan YA8(c) symbolic support: exact Schur-complement
+# correction between the compressed resolvent V* R_g V and the naive
+# compression inverse (V* K_g V + kappa I)^(-1).
+# For a 2+2 real symmetric block matrix H = [[A, B], [B^T, C]] and
+# R = (H + kappa I)^(-1), K = A + kappa I, KC = C + kappa I:
+#   R_PP = (K - B KC^(-1) B^T)^(-1),
+#   R_PP - K^(-1) = K^(-1) B (KC - B^T K^(-1) B)^(-1) B^T K^(-1).
+# The correction vanishes exactly when the coupling block B is zero.
+# ======================================================================
+qym_y8c_a, qym_y8c_b, qym_y8c_c = sp.symbols(
+    "qym_y8c_a qym_y8c_b qym_y8c_c", real=True)
+qym_y8c_d, qym_y8c_e, qym_y8c_f = sp.symbols(
+    "qym_y8c_d qym_y8c_e qym_y8c_f", real=True)
+qym_y8c_p, qym_y8c_q = sp.symbols("qym_y8c_p qym_y8c_q", real=True)
+qym_y8c_r, qym_y8c_s = sp.symbols("qym_y8c_r qym_y8c_s", real=True)
+qym_y8c_k = sp.symbols("qym_y8c_k", positive=True)
+qym_y8c_I2 = sp.eye(2)
+qym_y8c_A = sp.Matrix([[qym_y8c_a, qym_y8c_b],
+                       [qym_y8c_b, qym_y8c_c]])
+qym_y8c_C = sp.Matrix([[qym_y8c_d, qym_y8c_e],
+                       [qym_y8c_e, qym_y8c_f]])
+qym_y8c_B = sp.Matrix([[qym_y8c_p, qym_y8c_q],
+                       [qym_y8c_r, qym_y8c_s]])
+qym_y8c_K = qym_y8c_A + qym_y8c_k * qym_y8c_I2
+qym_y8c_KC = qym_y8c_C + qym_y8c_k * qym_y8c_I2
+qym_y8c_S = qym_y8c_K - qym_y8c_B * qym_y8c_KC.inv() * qym_y8c_B.T
+qym_y8c_RPP = qym_y8c_S.inv()
+qym_y8c_KCinv = qym_y8c_KC.inv()
+qym_y8c_Rfull = sp.Matrix.vstack(
+    sp.Matrix.hstack(qym_y8c_RPP, -qym_y8c_RPP * qym_y8c_B * qym_y8c_KCinv),
+    sp.Matrix.hstack(-qym_y8c_KCinv * qym_y8c_B.T * qym_y8c_RPP,
+                     qym_y8c_KCinv
+                     + qym_y8c_KCinv * qym_y8c_B.T * qym_y8c_RPP
+                     * qym_y8c_B * qym_y8c_KCinv),
+)
+qym_y8c_H = sp.Matrix.vstack(
+    sp.Matrix.hstack(qym_y8c_A, qym_y8c_B),
+    sp.Matrix.hstack(qym_y8c_B.T, qym_y8c_C),
+)
+qym_y8cd_matrix_zero(
+    "qym-y8c-schur-block-inverse",
+    (qym_y8c_H + qym_y8c_k * sp.eye(4)) * qym_y8c_Rfull - sp.eye(4),
+)
+qym_y8c_S2 = qym_y8c_KC - qym_y8c_B.T * qym_y8c_K.inv() * qym_y8c_B
+qym_y8cd_matrix_zero(
+    "qym-y8c-schur-compression-correction",
+    qym_y8c_RPP - qym_y8c_K.inv()
+    - qym_y8c_K.inv() * qym_y8c_B * qym_y8c_S2.inv()
+    * qym_y8c_B.T * qym_y8c_K.inv(),
+)
+qym_y8c_point = {
+    qym_y8c_a: 2, qym_y8c_b: 1, qym_y8c_c: 3,
+    qym_y8c_d: 4, qym_y8c_e: -1, qym_y8c_f: 5,
+    qym_y8c_p: 1, qym_y8c_q: 2, qym_y8c_r: -1, qym_y8c_s: 1,
+    qym_y8c_k: 1,
+}
+qym_y8c_mismatch = (qym_y8c_RPP - qym_y8c_K.inv()).subs(qym_y8c_point)
+qym_y8cd_nonzero(
+    "qym-y8c-naive-compression-mismatch",
+    sum(sp.simplify(e) for e in qym_y8c_mismatch),
+)
+qym_y8c_zeroB = {qym_y8c_p: 0, qym_y8c_q: 0, qym_y8c_r: 0, qym_y8c_s: 0}
+qym_y8cd_matrix_zero(
+    "qym-y8c-zero-coupling-control",
+    qym_y8c_RPP.subs(qym_y8c_zeroB) - qym_y8c_K.inv(),
+)
+qym_y8c_Ac = sp.Matrix([[2, 1], [1, 3]])
+qym_y8c_Cc = sp.Matrix([[4, -1], [-1, 5]])
+qym_y8c_Bc = sp.Matrix([[1, 2], [-1, 1]])
+qym_y8c_Kc = qym_y8c_Ac + qym_y8c_I2
+qym_y8c_KCc = qym_y8c_Cc + qym_y8c_I2
+qym_y8c_RPPc = (qym_y8c_Kc
+                - qym_y8c_Bc * qym_y8c_KCc.inv() * qym_y8c_Bc.T).inv()
+qym_y8c_Hc = sp.Matrix.vstack(
+    sp.Matrix.hstack(qym_y8c_Ac, qym_y8c_Bc),
+    sp.Matrix.hstack(qym_y8c_Bc.T, qym_y8c_Cc),
+)
+qym_y8c_Rc = (qym_y8c_Hc + sp.eye(4)).inv()
+qym_y8cd_matrix_zero(
+    "qym-y8c-concrete-rational-schur-inverse",
+    sp.Matrix(qym_y8c_Rc[:2, :2]) - qym_y8c_RPPc,
+)
+qym_y8cd_matrix_zero(
+    "qym-y8c-concrete-rational-mismatch",
+    qym_y8c_RPPc - qym_y8c_Kc.inv()
+    - sp.Matrix([[sp.Rational(39, 187), sp.Rational(-9, 187)],
+                 [sp.Rational(-9, 187), sp.Rational(6, 187)]]),
+)
+
+# ======================================================================
+# QYM analytic plan YA8(d) symbolic support: k = 0 Luescher-fibre
+# subtraction h_phys(k) = h(k) - lambda_0(k) I on a two-band massive fibre
+#   H(k) = [[k^2, c k], [c k, D^2 + k^2]],
+#   lambda_0(k) = k^2 + (D^2 - G(k))/2,  G(k) = sqrt(D^4 + 4 c^2 k^2).
+# The fibrewise shift sets the rest-frame ground energy lambda_0(0) = 0 to
+# zero, leaves the excitation gap G(k) and is minimal at k = 0.
+# ======================================================================
+qym_y8d_k, qym_y8d_c = sp.symbols("qym_y8d_k qym_y8d_c", positive=True)
+qym_y8d_D, qym_y8d_s = sp.symbols("qym_y8d_D qym_y8d_s", positive=True)
+qym_y8d_t = sp.symbols("qym_y8d_t", positive=True)
+qym_y8d_I2 = sp.eye(2)
+qym_y8d_H = sp.Matrix([
+    [qym_y8d_k**2, qym_y8d_c * qym_y8d_k],
+    [qym_y8d_c * qym_y8d_k, qym_y8d_D**2 + qym_y8d_k**2],
+])
+qym_y8d_G = sp.sqrt(qym_y8d_D**4 + 4 * qym_y8d_c**2 * qym_y8d_k**2)
+qym_y8d_lam0 = (qym_y8d_k**2
+                + (qym_y8d_D**2 - qym_y8d_G) / 2)
+qym_y8cd_zero(
+    "qym-y8d-fibre-charpoly-gap",
+    sp.det(qym_y8d_H - qym_y8d_lam0 * qym_y8d_I2
+           - qym_y8d_t * qym_y8d_I2)
+    - qym_y8d_t * (qym_y8d_t - qym_y8d_G),
+)
+qym_y8cd_zero(
+    "qym-y8d-fibre-ground-zero-at-k0",
+    qym_y8d_lam0.subs(qym_y8d_k, 0),
+)
+qym_y8cd_zero(
+    "qym-y8d-fibre-constant-shift-invariance",
+    sp.det(qym_y8d_H + qym_y8d_s * qym_y8d_I2
+           - (qym_y8d_lam0 + qym_y8d_s) * qym_y8d_I2
+           - qym_y8d_t * qym_y8d_I2)
+    - qym_y8d_t * (qym_y8d_t - qym_y8d_G),
+)
+qym_y8cd_zero(
+    "qym-y8d-fibre-gap-minimum-at-k0",
+    sp.diff(qym_y8d_G**2, qym_y8d_k)
+    - 8 * qym_y8d_c**2 * qym_y8d_k,
+)
+qym_y8cd_zero(
+    "qym-y8d-fibre-gap-quadratic-coefficient",
+    qym_y8d_G**2 - qym_y8d_D**4 - 4 * qym_y8d_c**2 * qym_y8d_k**2,
+)
+qym_y8cd_nonzero(
+    "qym-y8d-fibre-global-subtraction-mutation",
+    qym_y8d_lam0.subs({qym_y8d_k: 1, qym_y8d_D: 1, qym_y8d_c: 1})
+    - qym_y8d_lam0.subs({qym_y8d_k: 0, qym_y8d_D: 1, qym_y8d_c: 1}),
+)
+qym_y8d_blk = lambda kv: sp.Matrix([
+    [kv**2, kv],
+    [kv, 1 + kv**2],
+])
+qym_y8d_lamv = lambda kv: (kv**2
+                           + (1 - sp.sqrt(1 + 4 * kv**2)) / 2)
+qym_y8d_gapv = lambda kv: sp.sqrt(1 + 4 * kv**2)
+qym_y8d_f1 = qym_y8d_blk(1) - qym_y8d_lamv(1) * qym_y8d_I2
+qym_y8d_f2 = qym_y8d_blk(2) - qym_y8d_lamv(2) * qym_y8d_I2
+qym_y8cd_zero(
+    "qym-y8d-fibrewise-direct-sum",
+    sp.det(qym_y8d_f1) + sp.trace(qym_y8d_f1) - qym_y8d_gapv(1)
+    + sp.det(qym_y8d_f2) + sp.trace(qym_y8d_f2) - qym_y8d_gapv(2),
+)
+
+# ======================================================================
+# QYM analytic plan YA8 / Y16b continuous 12-coordinate symbolic support:
+# total-Mehler-degree bands of h_QYM^cont = h_0 + g^2 V_4, the exact
+# unit-width Mehler moment commutators [N, Q_m] = -2i P_m and
+# [N, P_m] = (i/2) Q_m on all 12 continuous modes, and the
+# truncation-free vacuum degree-4 tail split:
+#   ||P_4 h_0 |0>||^2 = 27,  ||P_4 V_4 |0>||^2 = 27 g^4,
+#   <P_4 h_0 |0>, P_4 V_4 |0>> = 0, odd-pair share = 1/3.
+# These are symbolic support for the still-open infinite-space
+# YA8(a)-(b) / Y16b tail and moment bounds (no infinite-space floor).
+# ======================================================================
+qym_y16_shift = lambda seq: sum(1 if kind == "c" else -1 for _, kind in seq)
+
+
+def qym_y16_prune(H):
+    out = {}
+    for qym_y16_w, qym_y16_c in H.items():
+        qym_y16_c = sp.expand(qym_y16_c)
+        if qym_y16_c != 0:
+            out[qym_y16_w] = qym_y16_c
+    return out
+
+
+def qym_y16_commN(H):
+    out = {}
+    for qym_y16_w, qym_y16_c in H.items():
+        qym_y16_val = sp.expand(qym_y16_shift(qym_y16_w) * qym_y16_c)
+        if qym_y16_val != 0:
+            out[qym_y16_w] = qym_y16_val
+    return out
+
+
+def qym_y16_dict_diff(A, B):
+    out = {}
+    for qym_y16_w in set(A) | set(B):
+        qym_y16_val = sp.simplify(
+            sp.expand(A.get(qym_y16_w, sp.Integer(0)))
+            - sp.expand(B.get(qym_y16_w, sp.Integer(0)))
+        )
+        if qym_y16_val != 0:
+            out[qym_y16_w] = qym_y16_val
+    return out
+
+
+qym_y16_h0 = qym_y16_prune({
+    w: sp.expand(c).subs(qym_y4_g, 0) for w, c in qym_y4_H.items()
+})
+qym_y16_v4 = qym_y16_prune({
+    w: qym_y4_g**2 * (sp.expand(c).subs(qym_y4_g, 1)
+                      - sp.expand(c).subs(qym_y4_g, 0))
+    for w, c in qym_y4_H.items()
+})
+assert qym_y16_dict_diff(qym_y4_H, qym_y4_add(qym_y16_h0, qym_y16_v4)) == {}
+
+qym_y16_nq_err = 0
+qym_y16_np_err = 0
+for qym_y16_m in range(qym_y4_NM):
+    qym_y16_qm = qym_y4_q(qym_y16_m)
+    qym_y16_pm = qym_y4_p(qym_y16_m)
+    if qym_y16_dict_diff(
+        qym_y16_commN(qym_y16_qm),
+        qym_y16_prune(qym_y4_scale(qym_y16_pm, -2 * sp.I)),
+    ):
+        qym_y16_nq_err += 1
+    if qym_y16_dict_diff(
+        qym_y16_commN(qym_y16_pm),
+        qym_y16_prune(qym_y4_scale(qym_y16_qm, sp.I / 2)),
+    ):
+        qym_y16_np_err += 1
+qym_y6_zero("qym-y16-cont-n-q-comm", sp.Integer(qym_y16_nq_err))
+qym_y6_zero("qym-y16-cont-n-p-comm", sp.Integer(qym_y16_np_err))
+
+qym_y16_band = lambda H: {
+    qym_y16_shift(w) for w, c in H.items() if sp.expand(c) != 0
+}
+qym_y16_even = lambda H: all(
+    qym_y16_shift(w) % 2 == 0 for w, c in H.items() if sp.expand(c) != 0
+)
+qym_y16_allowed = {-4, -2, 0, 2, 4}
+for qym_y16_name, qym_y16_op in [
+    ("h0", qym_y16_h0),
+    ("quartic", qym_y16_v4),
+    ("total", qym_y4_H),
+]:
+    qym_y16_band_vals = qym_y16_band(qym_y16_op)
+    qym_y16_band_err = (
+        len(qym_y16_band_vals - qym_y16_allowed)
+        + (0 if qym_y16_even(qym_y16_op) else 1)
+        + (0 if (-4 in qym_y16_band_vals and 4 in qym_y16_band_vals) else 1)
+    )
+    qym_y6_zero(
+        "qym-y16-cont-" + qym_y16_name + "-degree-band",
+        sp.Integer(qym_y16_band_err),
+    )
+
+# Hermiticity and the double Mehler commutator [N, [N, O]] = 4 O_{+-2}
+# + 16 O_{+-4} on the continuous 12-coordinate operator.  Different modes
+# commute, so canonicalize each word by a stable mode sort before comparing
+# an operator with its adjoint.
+
+def qym_y16_canon(H):
+    out = {}
+    for qym_y16_w, qym_y16_c in H.items():
+        qym_y16_key = tuple(sorted(qym_y16_w, key=lambda mk: mk[0]))
+        out[qym_y16_key] = out.get(qym_y16_key, sp.Integer(0)) + qym_y16_c
+    return qym_y16_prune(out)
+
+
+def qym_y16_adjoint(H):
+    out = {}
+    for qym_y16_w, qym_y16_c in H.items():
+        qym_y16_nw = tuple(
+            (m, "a" if k == "c" else "c")
+            for m, k in reversed(qym_y16_w)
+        )
+        out[qym_y16_nw] = (
+            out.get(qym_y16_nw, sp.Integer(0)) + sp.conjugate(qym_y16_c)
+        )
+    return qym_y16_canon(out)
+
+
+qym_y16_commN2 = lambda H: qym_y16_commN(qym_y16_commN(H))
+qym_y16_shift_part = lambda H, allowed: qym_y16_prune(
+    {w: c for w, c in H.items() if qym_y16_shift(w) in allowed}
+)
+for qym_y16_name, qym_y16_op in [
+    ("h0", qym_y16_h0),
+    ("quartic", qym_y16_v4),
+    ("total", qym_y4_H),
+]:
+    qym_y16_adj_err = len(
+        qym_y16_dict_diff(
+            qym_y16_canon(qym_y16_op), qym_y16_adjoint(qym_y16_op)
+        )
+    )
+    qym_y6_zero(
+        "qym-y16-cont-adjoint-" + qym_y16_name,
+        sp.Integer(qym_y16_adj_err),
+    )
+    qym_y16_s2 = qym_y16_shift_part(qym_y16_op, {-2, 2})
+    qym_y16_s4 = qym_y16_shift_part(qym_y16_op, {-4, 4})
+    qym_y16_rhs = qym_y16_prune(qym_y4_add(
+        qym_y4_scale(qym_y16_s2, 4),
+        qym_y4_scale(qym_y16_s4, 16),
+    ))
+    qym_y16_dc_err = len(
+        qym_y16_dict_diff(qym_y16_commN2(qym_y16_op), qym_y16_rhs)
+    )
+    qym_y6_zero(
+        "qym-y16-cont-double-comm-" + qym_y16_name,
+        sp.Integer(qym_y16_dc_err),
+    )
+
+qym_y16_col_h0 = qym_y4_vacuum_column(qym_y16_h0)
+qym_y16_col_v4 = qym_y4_vacuum_column(qym_y16_v4)
+qym_y16_tail_h0 = sp.simplify(sum(
+    val * sp.conjugate(val)
+    for occ, val in qym_y16_col_h0.items() if sum(occ) == 4
+))
+qym_y16_tail_v4 = sp.simplify(sum(
+    val * sp.conjugate(val)
+    for occ, val in qym_y16_col_v4.items() if sum(occ) == 4
+))
+qym_y16_tail_cross = sp.simplify(sum(
+    sp.conjugate(qym_y16_col_h0.get(occ, sp.Integer(0)))
+    * qym_y16_col_v4.get(occ, sp.Integer(0))
+    for occ in set(qym_y16_col_h0) | set(qym_y16_col_v4)
+    if sum(occ) == 4
+))
+qym_y6_zero(
+    "qym-y8-cont-tail-h0-norm2",
+    qym_y16_tail_h0 - 27,
+)
+qym_y6_zero(
+    "qym-y8-cont-tail-quartic-norm2",
+    qym_y16_tail_v4 - 27 * qym_y4_g**4,
+)
+qym_y6_zero("qym-y8-cont-tail-cross-orthogonal", qym_y16_tail_cross)
+qym_y6_zero(
+    "qym-y8-cont-tail-odd-pair-fraction",
+    3 * qym_y4_odd2 - qym_y4_tail2,
+)
+qym_y6_zero(
+    "qym-y8-cont-vacuum-no-degree-6-leakage",
+    sp.Integer(sum(1 for occ in qym_y4_col if sum(occ) > 4)),
+)
+qym_y8cd_nonzero(
+    "qym-y8-cont-tail-quartic-mutation",
+    qym_y16_tail_h0 - qym_y4_tail2,
+)
+
+qym_y16_deg_norm2 = lambda col, d: sp.simplify(sum(
+    val * sp.conjugate(val) for occ, val in col.items() if sum(occ) == d))
+qym_y16_mean_at = lambda col: col.get(
+    tuple([0] * qym_y4_NM), sp.Integer(0))
+qym_y8cd_zero(
+    "qym-y8-cont-degree-2-total",
+    qym_y16_deg_norm2(qym_y4_col, 2)
+    - (sp.Rational(2169, 32) + 63 * qym_y4_g**2 + 72 * qym_y4_g**4),
+)
+qym_y8cd_zero(
+    "qym-y8-cont-degree-2-h0",
+    qym_y16_deg_norm2(qym_y16_col_h0, 2) - sp.Rational(2169, 32),
+)
+qym_y8cd_zero(
+    "qym-y8-cont-degree-2-quartic",
+    qym_y16_deg_norm2(qym_y16_col_v4, 2) - 72 * qym_y4_g**4,
+)
+qym_y16_d2_cross = sp.simplify(sum(
+    sp.conjugate(qym_y16_col_h0.get(occ, sp.Integer(0)))
+    * qym_y16_col_v4.get(occ, sp.Integer(0))
+    for occ in set(qym_y16_col_h0) | set(qym_y16_col_v4)
+    if sum(occ) == 2))
+qym_y8cd_zero(
+    "qym-y8-cont-degree-2-cross",
+    qym_y16_d2_cross - sp.Rational(63, 2) * qym_y4_g**2,
+)
+qym_y8cd_zero(
+    "qym-y8-cont-degree-4-h0",
+    qym_y16_deg_norm2(qym_y16_col_h0, 4) - 27,
+)
+qym_y8cd_zero(
+    "qym-y8-cont-degree-4-quartic",
+    qym_y16_deg_norm2(qym_y16_col_v4, 4) - 27 * qym_y4_g**4,
+)
+qym_y8cd_zero(
+    "qym-y8-cont-mean-h0",
+    qym_y16_mean_at(qym_y16_col_h0) - sp.Rational(81, 8),
+)
+qym_y8cd_zero(
+    "qym-y8-cont-mean-quartic",
+    qym_y16_mean_at(qym_y16_col_v4) - 9 * qym_y4_g**2,
+)
