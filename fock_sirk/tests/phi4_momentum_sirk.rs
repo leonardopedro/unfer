@@ -56,7 +56,7 @@ use fock_sirk::joint_sirk::{
 };
 use fock_sirk::sm_defect::{
     AmplitudeBound, AmplitudeIntervalTerms, DefectTerms, amplitude_interval_terms, amplitude_terms,
-    defect_terms, phi4_dyadic_certificate_json, reduced_growth,
+    defect_terms, f64_to_dyadic, phi4_dyadic_certificate_json, reduced_growth,
     transition_amplitude_interval_terms,
 };
 use fock_sirk::{Certificate, GapCertificate, emit_gap_certificate_ndjson};
@@ -3072,6 +3072,130 @@ fn export_live_certificate_cells() {
     };
     export("c2m2", 0.01, 2, vec![C::new(0.0, 10.0), C::new(0.0, 5.0)]);
     export("c8m4", 0.05, 8, physical_shifts(0.05, 14.0, 3.0, 4));
+}
+
+/// `X3c` paired-response exporter: writes the `C = 12, m = 6` response-cell
+/// Krylov data (`basis_V`, `action_HV`, `generator_G`, `seed_c`) and dyadic
+/// return-probability intervals for `lambda: 1 -> 1.1` and
+/// `width_k: 1 -> 1.5` under `target/phi4_paired_response_cells.json`.
+#[test]
+fn export_paired_response_cells() {
+    let t = 0.05_f64;
+    let window = ScalarMomCont::window_labels(12);
+    let shifts = physical_shifts(t, 600.0, 50.0, 6);
+    let dyadic_json = |x: f64| f64_to_dyadic(x).expect("finite").to_json();
+    let export = |name: &str, lam: f64, width_k: f64| {
+        let model = ScalarMomCont::with_parameters(lam, 1.0, 1.0, width_k);
+        let h = model.hamiltonian();
+        let initial = seed(&model, &vacuum_support());
+        let result = solve(&h, &initial, &shifts, window.clone(), shift_invert());
+        let mut label_set: BTreeSet<JointOuterBasis> = BTreeSet::new();
+        for vec in result
+            .orthonormal_basis
+            .iter()
+            .chain(result.orthonormal_images.iter())
+        {
+            for k in vec.keys() {
+                label_set.insert(k.clone());
+            }
+        }
+        let labels: Vec<JointOuterBasis> = label_set.into_iter().collect();
+        let n_rows = labels.len();
+        let r = result.orthonormal_basis.len();
+        let mut v_mat = DMatrix::<C>::zeros(n_rows, r);
+        let mut hv_mat = DMatrix::<C>::zeros(n_rows, r);
+        for (col, (b_vec, i_vec)) in result
+            .orthonormal_basis
+            .iter()
+            .zip(result.orthonormal_images.iter())
+            .enumerate()
+        {
+            for (row, lbl) in labels.iter().enumerate() {
+                if let Some(&val) = b_vec.get(lbl) {
+                    v_mat[(row, col)] = val;
+                }
+                if let Some(&val) = i_vec.get(lbl) {
+                    hv_mat[(row, col)] = val;
+                }
+            }
+        }
+        let c_vec = DVector::<C>::from_iterator(
+            r,
+            result
+                .orthonormal_basis
+                .iter()
+                .map(|b| joint_inner_product(b, &initial)),
+        );
+        let coeffs = result.time_evolve(t).expect("finite time");
+        let state = result.reconstruct(&coeffs).expect("reconstruct");
+        let amp = joint_inner_product(&initial, &state);
+        let live = amplitude_interval_terms(
+            &result.orthonormal_basis,
+            &result.orthonormal_images,
+            &result.function_generator,
+            &initial,
+            t,
+            &result.shift_solve_error_bounds,
+            result.neumann_shift_margin,
+        );
+        let margin = result.neumann_shift_margin.max(1e-16);
+        let mut payload = phi4_dyadic_certificate_json(
+            &v_mat,
+            &hv_mat,
+            &result.function_generator,
+            &c_vec,
+            margin,
+            amp.re,
+            amp.im,
+            live.amplitude_bound.hi,
+        )
+        .expect("dyadic certificate export");
+        payload["name"] = serde_json::json!(name);
+        payload["lambda"] = serde_json::json!(lam);
+        payload["width_k"] = serde_json::json!(width_k);
+        payload["time"] = serde_json::json!(t);
+        payload["hermite_cutoff"] = serde_json::json!(12);
+        payload["requested_rank"] = serde_json::json!(6);
+        payload["rank"] = serde_json::json!(r);
+        payload["label_occupations"] = serde_json::json!(labels
+            .iter()
+            .map(|lbl| occupations_of(lbl.inner_occupations()[0].0).to_vec())
+            .collect::<Vec<_>>());
+        let prob = payload["return_probability_interval"]
+            .as_array()
+            .expect("probability interval");
+        payload["probability_interval_dyadic"] = serde_json::json!(prob
+            .iter()
+            .map(|v| dyadic_json(v.as_f64().expect("probability interval entry")))
+            .collect::<Vec<_>>());
+        payload["amplitude_norm_sq_dyadic"] =
+            serde_json::json!(dyadic_json(amp.norm_sqr()));
+        eprintln!(
+            "paired response {name}: lambda={lam}, width_k={width_k}, rank={r}, rows={n_rows}"
+        );
+        payload
+    };
+    let base = export("base", 1.0, 1.0);
+    let coupled = export("coupled", 1.1, 1.0);
+    let spread = export("spread", 1.0, 1.5);
+    let root = serde_json::json!({
+        "schema": "phi4-paired-response-cells/v1",
+        "time": t,
+        "hermite_cutoff": 12,
+        "requested_rank": 6,
+        "lambda_coupled": 1.1,
+        "width_k_spread": 1.5,
+        "base": base,
+        "coupled": coupled,
+        "spread": spread,
+    });
+    let path = "../target/phi4_paired_response_cells.json";
+    std::fs::write(
+        path,
+        format!("{}\n", serde_json::to_string_pretty(&root).unwrap()),
+    )
+    .expect("write paired response cells");
+    eprintln!("wrote {path}");
 }
 
 /// `W5b`: low-λ Dyson perturbation against non-perturbative SIRK, plus the
