@@ -1,0 +1,8 @@
+{
+  "dyson_lambda1_coeff": "3*a0s**2*a1s",
+  "dyson_lambda2_coeff": "3*a0s*(a0s*a2s + a1s**2)",
+  "schema": "phi4-three-particle-dyson/v1",
+  "u3_first_order_t5": "-131769*sqrt(6)*I/4096",
+  "vertex_004_000": "3*sqrt(2)/2",
+  "vertex_444_000": "0"
+}

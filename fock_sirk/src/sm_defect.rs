@@ -1527,10 +1527,13 @@ struct PathEnclosure {
     degree: usize,
     steps: usize,
     h: f64,
+    labels: Vec<JointOuterBasis>,
     initial_leakage: Interval,
     generator_norm: f64,
+    action_scale: f64,
+    adjoint_scale: f64,
+    tail_plain: f64,
     action_tail: Interval,
-    path_tail: f64,
     action_coefficients: Vec<Vec<Interval>>,
     step_action: Vec<Interval>,
     action_poly: Vec<Vec<Vec<ComplexInterval>>>,
@@ -1602,6 +1605,30 @@ fn path_action_on(
     total
 }
 
+fn path_generator_norm(
+    basis: &[NestedVector],
+    full_images: &[NestedVector],
+    generator: &DMatrix<C>,
+    solve_residuals: &[f64],
+) -> f64 {
+    let rank = basis.len();
+    assert_eq!(full_images.len(), rank);
+    assert_eq!(generator.nrows(), rank);
+    assert_eq!(generator.ncols(), rank);
+    let basis_norm = nested_frobenius_upper(basis);
+    let mut generator_square = 0.0_f64;
+    for row in 0..rank {
+        for column in 0..rank {
+            let value = generator[(row, column)];
+            generator_square = add_up(generator_square, value.norm_sqr());
+        }
+    }
+    let generator_norm = up(generator_square.sqrt());
+    let solve_error = solve_residuals.iter().copied().fold(0.0_f64, f64::max);
+    let generator_inflation = mul_up(generator_norm, mul_up(basis_norm, solve_error));
+    add_up(generator_norm, generator_inflation)
+}
+
 impl PathEnclosure {
     fn build(
         basis: &[NestedVector],
@@ -1611,6 +1638,7 @@ impl PathEnclosure {
         time: f64,
         solve_residuals: &[f64],
         neumann_shift_margin: f64,
+        forced_steps: Option<usize>,
     ) -> Self {
         let rank = basis.len();
         assert_eq!(full_images.len(), rank);
@@ -1694,7 +1722,8 @@ impl PathEnclosure {
         let g_time = generator_norm * time;
 
         let degree = 24usize;
-        let steps = ((2.0 * g_time).ceil() as usize).max(1);
+        let steps = forced_steps.unwrap_or(((2.0 * g_time).ceil() as usize).max(1));
+        assert!(steps >= 1, "path enclosure needs at least one Taylor step");
         let h = time / steps as f64;
         let h_m = h * generator_norm;
         let scale = ComplexInterval::point(C::new(
@@ -1880,12 +1909,11 @@ impl PathEnclosure {
             steps_f * step_tail / (1.0 - (h_m / (degree as f64 + 1.0)).min(0.5)),
         );
         let action_scale = mul_up(mul_up(defect_norm, seed), flow);
+        let adjoint_scale = mul_up(mul_up(basis_norm, seed), flow);
         let action_tail = Interval::point(mul_up(
             2.0 * time,
             mul_up(action_scale, mul_up(action_scale, tail_plain)),
         ));
-        let path_tail = mul_up(mul_up(basis_norm, seed), tail_plain);
-
         let cells = steps;
         let cell_width = time / cells as f64;
         let mut cumulative = Vec::with_capacity(cells + 1);
@@ -1907,10 +1935,13 @@ impl PathEnclosure {
             degree,
             steps,
             h,
+            labels,
             initial_leakage,
             generator_norm,
+            action_scale,
+            adjoint_scale,
+            tail_plain,
             action_tail,
-            path_tail,
             action_coefficients,
             step_action,
             action_poly,
@@ -1944,10 +1975,6 @@ impl PathEnclosure {
 
     fn sup_norm_on(&self, lower: f64, upper: f64) -> f64 {
         self.sup_vector_poly_on(&self.action_poly, lower, upper)
-    }
-
-    fn sup_path_norm_on(&self, lower: f64, upper: f64) -> f64 {
-        self.sup_vector_poly_on(&self.path_poly, lower, upper)
     }
 
     fn sup_vector_poly_on(
@@ -2031,6 +2058,21 @@ pub fn transition_amplitude_interval_terms(
         time.is_finite() && time > 0.0,
         "transition enclosure needs finite positive time, got {time:e}"
     );
+    let initial_norm = path_generator_norm(
+        initial_basis,
+        initial_images,
+        initial_generator,
+        initial_solve_residuals,
+    );
+    let final_norm = path_generator_norm(
+        final_basis,
+        final_images,
+        final_generator,
+        final_solve_residuals,
+    );
+    let steps_i = ((2.0 * initial_norm * time).ceil() as usize).max(1);
+    let steps_f = ((2.0 * final_norm * time).ceil() as usize).max(1);
+    let common_steps = steps_i.max(steps_f);
     let initial = PathEnclosure::build(
         initial_basis,
         initial_images,
@@ -2039,6 +2081,7 @@ pub fn transition_amplitude_interval_terms(
         time,
         initial_solve_residuals,
         initial_neumann_shift_margin,
+        Some(common_steps),
     );
     let final_path = PathEnclosure::build(
         final_basis,
@@ -2048,6 +2091,7 @@ pub fn transition_amplitude_interval_terms(
         time,
         final_solve_residuals,
         final_neumann_shift_margin,
+        Some(common_steps),
     );
 
     let final_seed_norm_hi = nested_frobenius_upper(std::slice::from_ref(final_state));
@@ -2060,15 +2104,86 @@ pub fn transition_amplitude_interval_terms(
     let initial_residual_integral = Interval::point(initial.norm_integral(time));
     let final_residual_integral_only = Interval::point(final_path.norm_integral(time));
 
-    let sup_wf = add_up(
-        final_path.sup_path_norm_on(0.0, time),
-        final_path.path_tail,
-    );
-    let coherent_upper = mul_up(sup_wf, initial_residual_integral.hi.max(0.0));
-    let coherent_integral = Interval {
-        lo: 0.0,
-        hi: coherent_upper,
-    };
+    // Coherent term: exact bilinear overlap polynomial integration on the
+    // common Taylor step grid (`wf` path against the initial defect residual).
+    let mut union_labels: BTreeSet<JointOuterBasis> = BTreeSet::new();
+    union_labels.extend(initial.labels.iter().cloned());
+    union_labels.extend(final_path.labels.iter().cloned());
+    let common_pairs: Vec<(usize, usize)> = union_labels
+        .iter()
+        .filter_map(|label| {
+            let ri = initial.labels.binary_search(label).ok()?;
+            let rf = final_path.labels.binary_search(label).ok()?;
+            Some((ri, rf))
+        })
+        .collect();
+    let polynomial_width = 2 * initial.degree - 1;
+    let mut overlap_signed = zero_interval();
+    for step in 0..common_steps {
+        let r_poly = &initial.action_poly[step];
+        let u_poly = &final_path.path_poly[step];
+        let mut overlap_re = vec![Interval::point(0.0); polynomial_width];
+        let mut overlap_im = vec![Interval::point(0.0); polynomial_width];
+        for &(ri, rf) in &common_pairs {
+            let r_re: Vec<Interval> =
+                (0..initial.degree).map(|k| r_poly[k][ri].re).collect();
+            let r_im: Vec<Interval> =
+                (0..initial.degree).map(|k| r_poly[k][ri].im).collect();
+            let u_re: Vec<Interval> =
+                (0..final_path.degree).map(|m| u_poly[m][rf].re).collect();
+            let u_im: Vec<Interval> =
+                (0..final_path.degree).map(|m| u_poly[m][rf].im).collect();
+            for (slot, value) in overlap_re
+                .iter_mut()
+                .zip(polynomial_product(&u_re, &r_re).iter())
+            {
+                *slot = slot.add(*value);
+            }
+            for (slot, value) in overlap_re
+                .iter_mut()
+                .zip(polynomial_product(&u_im, &r_im).iter())
+            {
+                *slot = slot.sub(*value);
+            }
+            for term in [
+                polynomial_product(&u_re, &r_im),
+                polynomial_product(&u_im, &r_re),
+            ] {
+                for (slot, value) in overlap_im.iter_mut().zip(term.iter()) {
+                    *slot = slot.add(*value);
+                }
+            }
+        }
+        let step_scale = Interval::point(initial.h);
+        overlap_signed = overlap_signed.add(ComplexInterval {
+            re: integrate_unit(&overlap_re).mul(step_scale),
+            im: integrate_unit(&overlap_im).mul(step_scale),
+        });
+    }
+    let tail_plain_comb = add_up(initial.tail_plain, final_path.tail_plain);
+    let overlap_tail = Interval::point(mul_up(
+        time,
+        mul_up(
+            2.0,
+            mul_up(
+                mul_up(initial.action_scale, final_path.adjoint_scale),
+                add_up(
+                    mul_up(
+                        final_path.adjoint_scale,
+                        mul_up(initial.action_scale, tail_plain_comb),
+                    ),
+                    mul_up(
+                        initial.action_scale,
+                        mul_up(final_path.adjoint_scale, tail_plain_comb),
+                    ),
+                ),
+            ),
+        ),
+    ));
+    let abs_re = overlap_signed.re.lo.abs().max(overlap_signed.re.hi.abs());
+    let abs_im = overlap_signed.im.lo.abs().max(overlap_signed.im.hi.abs());
+    let overlap_magnitude = up(add_up(mul_up(abs_re, abs_re), mul_up(abs_im, abs_im)).sqrt());
+    let coherent_integral = Interval::point(add_up(overlap_magnitude, overlap_tail.hi));
 
     let leakage_f_times = final_path.initial_leakage.mul(initial_residual_integral);
     let sup_per_cell = 4usize;
