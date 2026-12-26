@@ -132,7 +132,7 @@ while read -r dpath dexpected; do
     fi
 done <<'EOF'
 docs/yang_mills_hamiltonian.cdb fddbde176d5b0906d0f1572a3b49b3a2bbf22d6f052808f6e8afb402be004fc6
-docs/qym_magnetic_packet.cdb 493998c1275ca238a6ed3d915690cbb54126e88cbef86b3a6ff35b32a5e0ac15
+docs/qym_magnetic_packet.cdb 9ff8e0cb74ad77e0f49af22e77ae56486a1ca3a79a3542efb07e6ca429507b4d
 docs/fixtures/qym_magnetic_packet.json d66d41bf13008fd0a87d10e4dde7eb6fc1ba29c5d8fc34351e71233e8a82fc42
 docs/fixtures/qym_rank2_amplitude_bound.json 6ddbc923042c4038c46defdf491708b7aeab52912ef50b60d80c7ce8d1c027ee
 EOF
@@ -287,7 +287,11 @@ PY
     fi
 
     # Run the module (probe copy if any). Capture combined output; preserve exit.
-    if ! timeout 240 "$CDB" -q -n "$runfile" >"$out" 2>&1; then
+    # The per-module wall clock is host- and module-size-dependent: the
+    # phi4_momentum_nested module reached 89 checks and takes ~257 s on a
+    # slower host, so a fixed 240 s budget reported it as a crash.  The
+    # budget is now overridable; a real crash is still a non-zero exit.
+    if ! timeout "${CDB_MODULE_TIMEOUT:-900}" "$CDB" -q -n "$runfile" >"$out" 2>&1; then
         no "$base — module exited non-zero (crash). First error line:"
         grep -iE 'error|traceback|exception|does not exist' "$out" | head -1 | sed 's/^/             /'
         continue

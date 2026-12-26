@@ -244,14 +244,63 @@ they do not claim a continuum Yang–Mills mass gap or a full-spectrum gap.
 - **`YA4`:** continuous-momentum parity-even SU(2) fibre with 12 coordinates:
   magnetic expansion, odd cross term under `A -> -A` and `k -> -k`,
   even-fibre compression, momentum-gradient positivity identity, and the
-  diagonal quartic valley completion and zero point.
+  diagonal quartic valley completion and zero point. The exact untruncated
+  quantum vacuum column `h_QYM^cont(g)|0>` on the 12-mode unit-width Mehler
+  space has `67` nonzero components (`49` all-even per coordinate plus `18`
+  odd-pair degree-4 states), degree counts `1/12/54`, mean `81/8 + 9g²`,
+  variance `3033/32 + 63g² + 99g⁴`, degree-4 tail norm² `27 + 27g⁴`, and
+  odd-pair norm² `9 + 9g⁴`.
+- **`YA6(a)`:** `31` symbolic checks (3 × 4 `SU(N)` Gell-Mann closure,
+  trace orthogonality, antisymmetry and Jacobi for `N = 2, 3, 4`; SU(2)/SU(3)
+  `commForm` and 99-coordinate `magPoly` bilinear slice decompositions with
+  derivative-free remainders and `(g²/32)^{1/3}` SU(2) floor coefficient;
+  `SU(3)` global colour invariance of the two-direction magnetic potential for
+  all 8 colour charges; abelian local-Gauss commutation versus nonabelian
+  local-shift non-commutation with a crossForm-only mutation control).
+- **`YA8` / `Y16b` symbolic support:** `13` checks on the 2-mode Weyl cell for
+  the Hermite degree-band structure of the even `h_0 + g² V_4` operator
+  (entries outside total-degree shifts `{-4,-2,0,2,4}` vanish, odd shifts
+  vanish), `h_0` degree band `{-2,0,2}`, the vacuum `→ (2,2)` degree-`+4`
+  quartic tail `1/16`, the zero quartic-tail control without `V_4`, a cubic
+  `V_3` parity-breaking mutation control, the weighted-moment Mehler
+  commutators `[N, A_0] = -i P_0`, `[N, P_0] = i A_0` away from the truncation
+  top, and the exact untruncated `V_4` vacuum column
+  `1/32 |0,0> + (√2/32)(|0,2> + |2,0>) + 1/16 |2,2>` with total action norm²
+  `9/1024`, degree-4 tail norm² `1/256`, and tail ratio `4/9`.
+- **`YA8(c)` / `YA8(d)` symbolic support:** `13` checks. `YA8(c)` verifies the
+  exact Schur-complement block inverse and the compression correction
+  `R_PP - K⁻¹ = K⁻¹ B (KC - Bᵀ K⁻¹ B)⁻¹ Bᵀ K⁻¹` on a generic `2+2`
+  symmetric block matrix, a nonzero mutation control showing the naive
+  compression `(V* K_g V + κI)⁻¹` fails when the coupling block `B` is
+  nonzero, a zero-coupling control, and the concrete rational `4×4` block
+  instance with mismatch `[[39/187,-9/187],[-9/187,6/187]]` (mirrors the
+  `ChapterYangMillsResolventBudget` identity). `YA8(d)` verifies on the
+  positive two-band fibre `H(k) = [[k², ck], [ck, Δ² + k²]]` that the
+  fibrewise shift `h_phys(k) = h(k) - λ₀(k) I` has characteristic polynomial
+  `t(t - G(k))` with `G(k) = √(Δ⁴ + 4c²k²)`, `λ₀(0) = 0`, constant-shift
+  invariance, the gap minimum at `k = 0` (`∂G²/∂k = 8c²k`), a global
+  subtraction mutation control, and the fibre-wise direct-sum shift.
+- **`YA8` / `Y16b` continuous 12-coordinate symbolic support:** `25` checks.
+  On the full 12-mode unit-width Mehler algebra of `h_QYM^cont = h_0 + g² V_4`,
+  the exact moment commutators `[N, Q_m] = -2i P_m` and `[N, P_m] = (i/2) Q_m`
+  hold for all 12 modes; `h_0`, the quartic `V_4`, and the total operator have
+  only even total-degree shifts inside `{-4,-2,0,2,4}` with nonzero `±4`
+  shifts; all three are Hermitian (after canonically sorting commuting modes),
+  and satisfy the exact double-commutator degree identity
+  `[N, [N, O]] = 4 O_{±2} + 16 O_{±4}`. The truncation-free vacuum column splits exactly by degree:
+  mean `81/8 + 9g²` with `h_0` part `81/8` and `V_4` part `9g²`, degree-2
+  norm² `2169/32 + 63g² + 72g⁴` (`h_0` part `2169/32`, `V_4` part `72g⁴`,
+  cross term `(63/2)g²`), and degree-4 tail norm² `27 + 27g⁴` (`h_0` part
+  `27`, `V_4` part `27g⁴`, zero cross term). The degree-4 odd-pair share is
+  exactly `1/3`, there is no degree-6 leakage, and a nonzero mutation control
+  drops the quartic tail.
 
 Replay on this tree (`cadabra2-cli 2.5.15 private`):
 
 ```text
 cadabra2-cli -q -n docs/yang_mills_hamiltonian.cdb   # 8 zero-intent checks
-cadabra2-cli -q -n docs/qym_magnetic_packet.cdb      # 87 zero-intent checks
-bash scripts/verify_cdb_modules.sh --strict          # PASS 32  FAIL 0  UNAVAILABLE 0  NOTE 4
+cadabra2-cli -q -n docs/qym_magnetic_packet.cdb      # 196 zero-intent checks
+bash scripts/verify_cdb_modules.sh --strict          # PASS 40  FAIL 0  UNAVAILABLE 0  NOTE 4
 python3 scripts/check_qym_magnetic_packet.py         # pass
 python3 scripts/check_qym_packet_floor.py            # pass
 bash scripts/check-non-claims                        # PASS, 0 overclaims
@@ -260,7 +309,7 @@ bash scripts/check-non-claims                        # PASS, 0 overclaims
 | file | SHA-256 |
 |---|---|
 | `docs/yang_mills_hamiltonian.cdb` | `fddbde176d5b0906d0f1572a3b49b3a2bbf22d6f052808f6e8afb402be004fc6` |
-| `docs/qym_magnetic_packet.cdb` | `493998c1275ca238a6ed3d915690cbb54126e88cbef86b3a6ff35b32a5e0ac15` |
+| `docs/qym_magnetic_packet.cdb` | `9ff8e0cb74ad77e0f49af22e77ae56486a1ca3a79a3542efb07e6ca429507b4d` |
 | `docs/fixtures/qym_magnetic_packet.json` | `d66d41bf13008fd0a87d10e4dde7eb6fc1ba29c5d8fc34351e71233e8a82fc42` |
 | `docs/fixtures/qym_rank2_amplitude_bound.json` | `6ddbc923042c4038c46defdf491708b7aeab52912ef50b60d80c7ce8d1c027ee` |
 

@@ -12,7 +12,8 @@ use fock_sirk::joint_sirk::{
 };
 use fock_sirk::qym_certificate::{
     emit_qym_matrix_bound_json, qym_dynamic_certificate, qym_dynamic_certificate_json,
-    qym_matrix_bound_cell, weyl_expression, weyl_matrix, weyl_occupation_window,
+    qym_matrix_bound_cell, qym_transition_certificate, weyl_expression, weyl_matrix,
+    weyl_occupation_window,
 };
 use fock_sirk::sm_defect::DyadicRat;
 use nalgebra::DMatrix;
@@ -447,4 +448,83 @@ fn qym_dynamic_yang_mills_certificate_is_exact_and_transcribable() {
         result.rank(),
         window.len()
     );
+}
+
+#[test]
+fn qym_transition_yang_mills_off_diagonal_is_exact_and_transcribable() {
+    let t = 0.05;
+    let model = YangMillsMomCont::with_coupling(1.0);
+    let h = model.hamiltonian();
+    let window = YangMillsMomCont::window_labels(2);
+    assert_eq!(window.len(), 52);
+    let vac_occ = [0u32; 12];
+    let initial = NestedVector::from([(
+        model.one_particle_basis(&vac_occ),
+        C::from(1.0),
+    )]);
+    let mut kpair = vac_occ;
+    kpair[0] = 2;
+    let mut apair = vac_occ;
+    apair[3] = 2;
+    let channels = [
+        ("0->k0^2", NestedVector::from([(model.one_particle_basis(&kpair), C::from(1.0))])),
+        ("0->A00^2", NestedVector::from([(model.one_particle_basis(&apair), C::from(1.0))])),
+    ];
+    let res_i = solve_dynamic_cell(&h, &initial, &window, t, 6);
+    let reference = WindowReference::build(&h, &window);
+    let evolved = (reference.matrix.clone() * C::new(0.0, -t)).exp();
+    let i_idx = reference.index[initial.keys().next().unwrap()];
+    let state_i = res_i
+        .reconstruct(&res_i.time_evolve(t).expect("time_evolve"))
+        .expect("reconstruct");
+    for (name, final_ket) in &channels {
+        let res_f = solve_dynamic_cell(&h, final_ket, &window, t, 6);
+        let payload = qym_transition_certificate(&res_i, &initial, &res_f, final_ket, t)
+            .expect("transition certificate");
+        let repeat = qym_transition_certificate(&res_i, &initial, &res_f, final_ket, t)
+            .expect("repeat transition certificate");
+        assert_eq!(payload, repeat, "transition exporter must be deterministic");
+        assert_eq!(payload["schema"], "qym-transition-dyadic-certificate/v1");
+        assert_eq!(
+            payload["target_module"],
+            "BookProof.Qym.ChapterYangMillsDynamicLiveCert"
+        );
+        assert_eq!(payload["crt_system"], "crtSystem_47");
+        for path in ["initial", "final"] {
+            let block = &payload[path];
+            let rows = block["basis_V"].as_array().unwrap().len();
+            assert!(rows >= res_i.rank(), "{path} block spans the Krylov rank");
+            assert_eq!(block["action_HV"].as_array().unwrap().len(), rows);
+            assert_eq!(block["basis_V"][0].as_array().unwrap().len(), block["rank"].as_u64().unwrap() as usize);
+            assert_eq!(block["seed_c"].as_array().unwrap().len(), block["rank"].as_u64().unwrap() as usize);
+        }
+        for forbidden in ["hw_dom", "hr_eq", "hrem"] {
+            assert!(
+                payload.get(forbidden).is_none(),
+                "zero-hypothesis payload must not carry {forbidden}"
+            );
+        }
+        let bound_hi = dyadic_f64(&payload["initial_interval"]["amplitude_bound"]["hi"]);
+        let f_idx = reference.index[final_ket.keys().next().unwrap()];
+        let exact = evolved[(f_idx, i_idx)];
+        let sirk_amp = joint_inner_product(final_ket, &state_i);
+        let gap = (exact - sirk_amp).norm();
+        eprintln!(
+            "QYM_TRANSITION_{name}: |A_exact|={:.4e} gap={gap:.3e} hi={bound_hi:.3e}",
+            exact.norm()
+        );
+        assert!(bound_hi.is_finite() && bound_hi >= 0.0);
+        assert!(
+            gap <= bound_hi + 1e-13,
+            "{name}: gap {gap:e} exceeds exported transition bound {bound_hi:e}"
+        );
+        let text = serde_json::to_string_pretty(&payload).unwrap();
+        std::fs::write(
+            "../target/qym_dynamic_transition_cert_yang_mills.json",
+            format!("{text}\n"),
+        )
+        .expect("write YangMills transition certificate");
+        let roundtrip: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(&roundtrip, &payload, "payload must round-trip exactly");
+    }
 }

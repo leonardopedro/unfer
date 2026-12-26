@@ -14,11 +14,11 @@
 //! mass gap is claimed.
 
 use fock_sirk::joint_sirk::{
-    JointKrylovMethod, JointSirkOptions, solve_joint_sirk,
+    JointKrylovMethod, JointSirkOptions, joint_inner_product, solve_joint_sirk,
 };
 use fock_sirk::qym_certificate::dyadic_decimal;
 use fock_sirk::sm_defect::DyadicRat;
-use nalgebra::DMatrix;
+use nalgebra::{DMatrix, DVector};
 use nested_fock_algebra::exact_inner::{
     ActionLimits, InnerExpr, JointOuterBasis, NestedVector,
 };
@@ -398,4 +398,288 @@ fn su3_k0_finite_core_certifies_stopping_rule() {
     std::fs::write("../target/qym_excitation_gap_cert_su3.json", format!("{line}\n"))
         .expect("write SU(3) witness");
     eprintln!("QYM_EXCITATION_GAP_SU3_JSON: {line}");
+}
+
+// ---------------------------------------------------------------------------
+// YN16 (`YA8(a)-(b)` / `Y16b` diagnostics): empirical Hermite-tail norm,
+// non-diagonal Hermite-window leakage and uniform-in-time weighted moments.
+// ---------------------------------------------------------------------------
+
+fn label_degree(label: &JointOuterBasis) -> u32 {
+    let occupied = label.inner_occupations();
+    if let Some((inner, _)) = occupied.first() {
+        inner.bosons().values().copied().sum()
+    } else {
+        0
+    }
+}
+
+fn cap_state(state: &NestedVector, max_degree: u32) -> NestedVector {
+    state
+        .iter()
+        .filter(|(label, _)| label_degree(label) <= max_degree)
+        .map(|(label, value)| (label.clone(), *value))
+        .collect()
+}
+
+fn state_l2(state: &NestedVector) -> f64 {
+    state
+        .values()
+        .map(|value| value.norm_sqr())
+        .sum::<f64>()
+        .sqrt()
+}
+
+fn add_scaled(acc: &mut NestedVector, source: &NestedVector, scale: C) {
+    if scale == C::new(0.0, 0.0) {
+        return;
+    }
+    for (label, value) in source {
+        *acc.entry(label.clone()).or_default() += *value * scale;
+    }
+}
+
+fn apply_capped(expr: &InnerExpr, state: &NestedVector, max_degree: u32) -> NestedVector {
+    let image = expr.d_gamma(state, limits()).expect("finite capped action");
+    cap_state(&image, max_degree)
+}
+
+fn probe_label(model: &YangMillsMomCont, mode: usize, occupation: u32) -> JointOuterBasis {
+    let mut occ = vec![0u32; model.num_coordinates()];
+    occ[mode] = occupation;
+    model.one_particle_basis(&occ)
+}
+
+fn krylov_basis(
+    h: &InnerExpr,
+    probe: &NestedVector,
+    max_degree: u32,
+    dim: usize,
+) -> Vec<NestedVector> {
+    let norm = state_l2(probe);
+    assert!(norm > 0.0, "probe must be nonzero");
+    let mut basis: Vec<NestedVector> = vec![probe
+        .iter()
+        .map(|(label, value)| (label.clone(), *value / norm))
+        .collect()];
+    while basis.len() < dim {
+        let last = basis.last().unwrap().clone();
+        let mut candidate = apply_capped(h, &last, max_degree);
+        for q in &basis {
+            let overlap = joint_inner_product(q, &candidate);
+            add_scaled(&mut candidate, q, -overlap);
+        }
+        let norm = state_l2(&candidate);
+        if norm < 1e-12 {
+            break;
+        }
+        basis.push(
+            candidate
+                .into_iter()
+                .map(|(label, value)| (label, value / norm))
+                .collect(),
+        );
+    }
+    basis
+}
+
+fn projected_matrix(
+    h: &InnerExpr,
+    basis: &[NestedVector],
+    max_degree: u32,
+) -> DMatrix<C> {
+    let d = basis.len();
+    let images: Vec<NestedVector> = basis
+        .iter()
+        .map(|q| apply_capped(h, q, max_degree))
+        .collect();
+    let mut matrix = DMatrix::<C>::zeros(d, d);
+    for (col, image) in images.iter().enumerate() {
+        for (row, q) in basis.iter().enumerate() {
+            matrix[(row, col)] = joint_inner_product(q, image);
+        }
+    }
+    matrix
+}
+
+fn coefficients_in_basis(basis: &[NestedVector], state: &NestedVector) -> DVector<C> {
+    DVector::from_iterator(
+        basis.len(),
+        basis.iter().map(|q| joint_inner_product(q, state)),
+    )
+}
+
+fn reconstruct(basis: &[NestedVector], coefficients: &DVector<C>) -> NestedVector {
+    let mut out = NestedVector::new();
+    for (q, &coefficient) in basis.iter().zip(coefficients.iter()) {
+        add_scaled(&mut out, q, coefficient);
+    }
+    out
+}
+
+fn resolvent_on_krylov(
+    h: &InnerExpr,
+    probe: &NestedVector,
+    max_degree: u32,
+    dim: usize,
+    s: f64,
+    kappa: f64,
+) -> NestedVector {
+    let basis = krylov_basis(h, probe, max_degree, dim);
+    let hmat = projected_matrix(h, &basis, max_degree);
+    let d = basis.len();
+    let mut shifted = hmat.map(|z| z / s);
+    for i in 0..d {
+        shifted[(i, i)] += C::from(kappa);
+    }
+    let c = coefficients_in_basis(&basis, probe);
+    let x = shifted
+        .lu()
+        .solve(&c)
+        .expect("Krylov resolvent system must be nonsingular");
+    reconstruct(&basis, &x)
+}
+
+fn unitary_on_krylov(
+    h: &InnerExpr,
+    probe: &NestedVector,
+    max_degree: u32,
+    dim: usize,
+    time: f64,
+) -> NestedVector {
+    let basis = krylov_basis(h, probe, max_degree, dim);
+    let hmat = projected_matrix(h, &basis, max_degree);
+    let c = coefficients_in_basis(&basis, probe);
+    let evolved = (hmat * C::new(0.0, -time)).exp() * c;
+    reconstruct(&basis, &evolved)
+}
+
+fn weighted_moment(state: &NestedVector, power: u32) -> f64 {
+    state
+        .iter()
+        .map(|(label, value)| {
+            let degree = label_degree(label) as f64 + 1.0;
+            value.norm_sqr() * degree.powi(2 * power as i32)
+        })
+        .sum::<f64>()
+        .sqrt()
+}
+
+fn q_part(state: &NestedVector, cutoff: u32) -> NestedVector {
+    state
+        .iter()
+        .filter(|(label, _)| label_degree(label) > cutoff)
+        .map(|(label, value)| (label.clone(), *value))
+        .collect()
+}
+
+struct HermiteDiagnostic {
+    label: String,
+    cutoff: u32,
+    reference_degree: u32,
+    qrq: f64,
+    qrp: f64,
+    moment1: f64,
+    moment2: f64,
+}
+
+fn measure_hermite_diagnostic(
+    label: &str,
+    n_color: u32,
+    cutoff: u32,
+    dim: usize,
+) -> HermiteDiagnostic {
+    let g = 1.0_f64;
+    let width_a = g.powf(-1.0 / 3.0);
+    let model = YangMillsMomCont::with_parameters(g, n_color, 1.0, width_a);
+    let h = model.k0_core_hamiltonian();
+    let s = g.powf(2.0 / 3.0);
+    let kappa = 0.25_f64;
+    // The even Hermite parity sector makes degree `C = 3` see the same even
+    // boundary as `C = 2`, so its reference is degree 4 (Q = degree 4 > 3).
+    let reference_degree = if n_color == SU3_COLORS && cutoff == 3 {
+        4
+    } else {
+        cutoff + 2
+    };
+    // P probe: the highest even Hermite degree <= cutoff; Q probe: two
+    // Hermite degrees above it (same total-parity sector, so leakage is
+    // genuinely non-diagonal and not a parity selection rule).
+    let p_degree = cutoff - (cutoff % 2);
+    let q_degree = p_degree + 2;
+    assert!(q_degree <= reference_degree);
+    let field_mode = 3usize;
+    let p_probe = if p_degree == 0 {
+        NestedVector::from([(model.one_particle_basis(&vec![0u32; model.num_coordinates()]), C::from(1.0))])
+    } else {
+        NestedVector::from([(probe_label(&model, field_mode, p_degree), C::from(1.0))])
+    };
+    let q_probe =
+        NestedVector::from([(probe_label(&model, field_mode, q_degree), C::from(1.0))]);
+    let r_p = resolvent_on_krylov(&h, &p_probe, reference_degree, dim, s, kappa);
+    let r_q = resolvent_on_krylov(&h, &q_probe, reference_degree, dim, s, kappa);
+    let qrp = state_l2(&q_part(&r_p, cutoff)) / state_l2(&p_probe);
+    let qrq = state_l2(&q_part(&r_q, cutoff)) / state_l2(&q_probe);
+
+    // Uniform-in-time weighted Hermite moments at two probe times.
+    let mut moment1 = 0.0_f64;
+    let mut moment2 = 0.0_f64;
+    for time in [0.01_f64, 0.05] {
+        let evolved = unitary_on_krylov(&h, &p_probe, reference_degree, dim, time);
+        moment1 = moment1.max(weighted_moment(&evolved, 1));
+        moment2 = moment2.max(weighted_moment(&evolved, 2));
+    }
+    let diag = HermiteDiagnostic {
+        label: label.to_string(),
+        cutoff,
+        reference_degree,
+        qrq,
+        qrp,
+        moment1,
+        moment2,
+    };
+    eprintln!(
+        "YN16 {label} C={cutoff} ref={reference_degree}: ||Q R Q||~{:.4e} \
+         ||Q R P||~{:.4e} max||(N+1)U(s)psi||={:.4e} \
+         max||(N+1)^2 U(s)psi||={:.4e}",
+        diag.qrq, diag.qrp, diag.moment1, diag.moment2
+    );
+    assert!(diag.qrq.is_finite() && diag.qrp.is_finite());
+    assert!(diag.qrq >= 0.0 && diag.qrp >= 0.0);
+    assert!(diag.moment1.is_finite() && diag.moment2.is_finite());
+    assert!(diag.moment2 >= diag.moment1, "moment order must grow");
+    diag
+}
+
+#[test]
+fn hermite_tail_leakage_and_moment_diagnostics() {
+    let mut diags = Vec::new();
+    for (cutoff, dim) in [(2u32, 10usize), (4, 6), (6, 4)] {
+        diags.push(measure_hermite_diagnostic("su2_k0", SU2_COLORS, cutoff, dim));
+    }
+    for (cutoff, dim) in [(2u32, 6usize), (3, 3), (4, 2)] {
+        diags.push(measure_hermite_diagnostic("su3_k0", SU3_COLORS, cutoff, dim));
+    }
+    for diag in &diags {
+        assert!(diag.reference_degree > diag.cutoff);
+        assert!(diag.label.starts_with("su2") || diag.label.starts_with("su3"));
+    }
+    let json = json!({
+        "kind": "qym_hermite_tail_diagnostics",
+        "schema": "qym-hermite-tail-diagnostics/v1",
+        "diagnostics": diags.iter().map(|d| json!({
+            "model": d.label,
+            "cutoff": d.cutoff,
+            "reference_degree": d.reference_degree,
+            "Q_R_Q_estimate": d.qrq,
+            "Q_R_P_estimate": d.qrp,
+            "moment_N1": d.moment1,
+            "moment_N2": d.moment2,
+        })).collect::<Vec<_>>(),
+        "boundary": "Krylov-probe empirical estimates on finite degree cutoff; not an infinite-space proof"
+    });
+    let line = serde_json::to_string(&json).expect("serialize YN16 diagnostics");
+    std::fs::write("../target/qym_hermite_tail_diagnostics.json", format!("{line}\n"))
+        .expect("write YN16 diagnostics");
+    eprintln!("QYM_HERMITE_DIAGNOSTICS_JSON: {line}");
 }

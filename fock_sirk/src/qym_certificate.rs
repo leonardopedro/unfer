@@ -28,7 +28,8 @@
 
 use crate::joint_sirk::{JointSirkResult, joint_inner_product};
 use crate::sm_defect::{
-    DyadicRat, amplitude_interval_terms, f64_to_dyadic, phi4_dyadic_certificate_json,
+    DyadicRat, amplitude_interval_terms, dyadic_matrix_json, dyadic_vector_json, f64_to_dyadic,
+    phi4_dyadic_certificate_json, transition_amplitude_interval_terms,
 };
 use nalgebra::{DMatrix, DVector};
 use nested_fock_algebra::exact_inner::{
@@ -279,15 +280,14 @@ pub struct QymDynamicCertificate {
     pub lean_literals: Vec<(&'static str, String)>,
 }
 
-/// Build the exact dyadic dynamical live certificate from a solved SIRK cell.
-pub fn qym_dynamic_certificate(
-    result: &JointSirkResult,
-    initial: &NestedVector,
-    time: f64,
-) -> Result<QymDynamicCertificate, String> {
-    if !time.is_finite() || time < 0.0 {
-        return Err("time must be finite and nonnegative".into());
-    }
+struct PathExport {
+    labels: Vec<JointOuterBasis>,
+    v: DMatrix<Complex64>,
+    hv: DMatrix<Complex64>,
+    c: DVector<Complex64>,
+}
+
+fn path_export(result: &JointSirkResult, seed: &NestedVector) -> Result<PathExport, String> {
     let mut label_set: BTreeSet<JointOuterBasis> = BTreeSet::new();
     for vector in result
         .orthonormal_basis
@@ -306,8 +306,8 @@ pub fn qym_dynamic_certificate(
     if rank == 0 || result.orthonormal_images.len() != rank {
         return Err("invalid Krylov rank".into());
     }
-    let mut v_mat = DMatrix::<Complex64>::zeros(labels.len(), rank);
-    let mut hv_mat = DMatrix::<Complex64>::zeros(labels.len(), rank);
+    let mut v = DMatrix::<Complex64>::zeros(labels.len(), rank);
+    let mut hv = DMatrix::<Complex64>::zeros(labels.len(), rank);
     for (col, (basis, image)) in result
         .orthonormal_basis
         .iter()
@@ -316,20 +316,40 @@ pub fn qym_dynamic_certificate(
     {
         for (row, label) in labels.iter().enumerate() {
             if let Some(&value) = basis.get(label) {
-                v_mat[(row, col)] = value;
+                v[(row, col)] = value;
             }
             if let Some(&value) = image.get(label) {
-                hv_mat[(row, col)] = value;
+                hv[(row, col)] = value;
             }
         }
     }
-    let c_vec = DVector::<Complex64>::from_iterator(
+    let c = DVector::<Complex64>::from_iterator(
         rank,
         result
             .orthonormal_basis
             .iter()
-            .map(|basis| joint_inner_product(basis, initial)),
+            .map(|basis| joint_inner_product(basis, seed)),
     );
+    Ok(PathExport { labels, v, hv, c })
+}
+
+/// Build the exact dyadic dynamical live certificate from a solved SIRK cell.
+///
+/// This is the zero-hypothesis `(V, HV, G, c)` export: every matrix entry,
+/// seed coefficient, amplitude and bound is written as an exact dyadic
+/// rational (no abstract `hw_dom` / `hr_eq` / `hrem` hypotheses).
+pub fn qym_dynamic_certificate(
+    result: &JointSirkResult,
+    initial: &NestedVector,
+    time: f64,
+) -> Result<QymDynamicCertificate, String> {
+    if !time.is_finite() || time < 0.0 {
+        return Err("time must be finite and nonnegative".into());
+    }
+    let export = path_export(result, initial)?;
+    let v_mat = export.v;
+    let hv_mat = export.hv;
+    let c_vec = export.c;
     let coefficients = result.time_evolve(time).map_err(|e| e.to_string())?;
     let state = result
         .reconstruct(&coefficients)
@@ -376,6 +396,139 @@ pub fn qym_dynamic_certificate(
         payload,
         lean_literals,
     })
+}
+
+fn transition_exponent_k(
+    terms: &crate::sm_defect::TransitionIntervalTerms,
+    time: f64,
+) -> u32 {
+    let bounds = [
+        terms.initial_leakage_term,
+        terms.coherent_integral,
+        terms.final_residual_term,
+        terms.near_seed_mismatch,
+        terms.near_seed_term,
+        terms.amplitude_bound,
+        terms.initial_path_leakage,
+        terms.final_path_leakage,
+        terms.initial_residual_integral,
+        terms.final_residual_integral_only,
+        terms.final_seed_norm,
+    ];
+    let mut k = f64_to_dyadic(time).map(|d| d.den_pow2()).unwrap_or(0);
+    for bound in bounds {
+        for value in [bound.lo, bound.hi] {
+            if let Some(d) = f64_to_dyadic(value) {
+                k = k.max(d.den_pow2());
+            }
+        }
+    }
+    for value in [terms.initial_generator_norm, terms.final_generator_norm] {
+        if let Some(d) = f64_to_dyadic(value) {
+            k = k.max(d.den_pow2());
+        }
+    }
+    k
+}
+
+fn interval_dyadic_json(interval: crate::sm_defect::Interval) -> Result<Value, String> {
+    let lo = f64_to_dyadic(interval.lo)
+        .ok_or_else(|| format!("non-finite interval lower bound {}", interval.lo))?;
+    let hi = f64_to_dyadic(interval.hi)
+        .ok_or_else(|| format!("non-finite interval upper bound {}", interval.hi))?;
+    Ok(json!({
+        "lo": lo.to_json(),
+        "hi": hi.to_json(),
+        "den_pow2": lo.den_pow2().max(hi.den_pow2()),
+    }))
+}
+
+/// Exact dyadic two-seed transition certificate payload (`YN15`, `YA3`).
+///
+/// Exports the `(V, HV, G, c)` blocks of both SIRK paths as exact dyadic
+/// rationals plus the four-term two-seed transition enclosure of
+/// [`transition_amplitude_interval_terms`] (`.T` bilinear pairing).  This is
+/// the continuous `YangMillsMomCont` off-diagonal extension of
+/// [`qym_dynamic_certificate`]: all matrix data and interval endpoints are
+/// exact dyadic rationals, with no abstract `hw_dom` / `hr_eq` / `hrem`
+/// hypotheses.
+pub fn qym_transition_certificate(
+    initial_result: &JointSirkResult,
+    initial_state: &NestedVector,
+    final_result: &JointSirkResult,
+    final_state: &NestedVector,
+    time: f64,
+) -> Result<Value, String> {
+    if !time.is_finite() || time <= 0.0 {
+        return Err("transition certificate needs finite positive time".into());
+    }
+    let init = path_export(initial_result, initial_state)?;
+    let fin = path_export(final_result, final_state)?;
+    let terms = transition_amplitude_interval_terms(
+        &initial_result.orthonormal_basis,
+        &initial_result.orthonormal_images,
+        &initial_result.function_generator,
+        initial_state,
+        &final_result.orthonormal_basis,
+        &final_result.orthonormal_images,
+        &final_result.function_generator,
+        final_state,
+        time,
+        &initial_result.shift_solve_error_bounds,
+        initial_result.neumann_shift_margin,
+        &final_result.shift_solve_error_bounds,
+        final_result.neumann_shift_margin,
+    );
+    let block = |path: &PathExport,
+                 result: &JointSirkResult,
+                 margin: f64|
+     -> Result<Value, String> {
+        let margin_d = f64_to_dyadic(margin.max(1e-16))
+            .ok_or_else(|| "non-finite Neumann shift margin".to_string())?;
+        Ok(json!({
+            "rows": path.labels.len(),
+            "rank": result.rank(),
+            "basis_V": dyadic_matrix_json(&path.v).map_err(|e| e.to_string())?,
+            "action_HV": dyadic_matrix_json(&path.hv).map_err(|e| e.to_string())?,
+            "generator_G": dyadic_matrix_json(&result.function_generator)
+                .map_err(|e| e.to_string())?,
+            "seed_c": dyadic_vector_json(&path.c).map_err(|e| e.to_string())?,
+            "neumann_shift_margin": margin_d.to_json(),
+        }))
+    };
+    let time_d = f64_to_dyadic(time).ok_or_else(|| "non-finite time".to_string())?;
+    let payload = json!({
+        "schema": "qym-transition-dyadic-certificate/v1",
+        "target_module": "BookProof.Qym.ChapterYangMillsDynamicLiveCert",
+        "target_lean_file": "ChapterYangMillsDynamicLiveCert.lean",
+        "crt_system": "crtSystem_47",
+        "time": time_d.to_json(),
+        "initial": block(&init, initial_result, initial_result.neumann_shift_margin)?,
+        "final": block(&fin, final_result, final_result.neumann_shift_margin)?,
+        "initial_interval": {
+            "initial_leakage_term": interval_dyadic_json(terms.initial_leakage_term)?,
+            "coherent_integral": interval_dyadic_json(terms.coherent_integral)?,
+            "final_residual_term": interval_dyadic_json(terms.final_residual_term)?,
+            "near_seed_mismatch": interval_dyadic_json(terms.near_seed_mismatch)?,
+            "near_seed_term": interval_dyadic_json(terms.near_seed_term)?,
+            "amplitude_bound": interval_dyadic_json(terms.amplitude_bound)?,
+            "initial_path_leakage": interval_dyadic_json(terms.initial_path_leakage)?,
+            "final_path_leakage": interval_dyadic_json(terms.final_path_leakage)?,
+            "initial_residual_integral": interval_dyadic_json(terms.initial_residual_integral)?,
+            "final_residual_integral_only":
+                interval_dyadic_json(terms.final_residual_integral_only)?,
+            "final_seed_norm": interval_dyadic_json(terms.final_seed_norm)?,
+            "degree": terms.degree,
+            "initial_generator_norm": f64_to_dyadic(terms.initial_generator_norm)
+                .ok_or_else(|| "non-finite initial generator norm".to_string())?
+                .to_json(),
+            "final_generator_norm": f64_to_dyadic(terms.final_generator_norm)
+                .ok_or_else(|| "non-finite final generator norm".to_string())?
+                .to_json(),
+        },
+        "dyadic_exponent_K": transition_exponent_k(&terms, time),
+    });
+    Ok(payload)
 }
 
 /// Emit the compact single-line wire record consumed by the Lean seam's
