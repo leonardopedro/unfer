@@ -285,7 +285,11 @@ PY
     fi
 
     # Run the module (probe copy if any). Capture combined output; preserve exit.
-    if ! timeout 240 "$CDB" -q -n "$runfile" >"$out" 2>&1; then
+    # The per-module wall clock is host- and module-size-dependent: the
+    # phi4_momentum_nested module reached 89 checks and takes ~257 s on a
+    # slower host, so a fixed 240 s budget reported it as a crash.  The
+    # budget is now overridable; a real crash is still a non-zero exit.
+    if ! timeout "${CDB_MODULE_TIMEOUT:-900}" "$CDB" -q -n "$runfile" >"$out" 2>&1; then
         no "$base — module exited non-zero (crash). First error line:"
         grep -iE 'error|traceback|exception|does not exist' "$out" | head -1 | sed 's/^/             /'
         continue

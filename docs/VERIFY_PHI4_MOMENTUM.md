@@ -113,7 +113,10 @@ while the absolute defect stays at rounding noise.
 # symbolic half: Cadabra2 from the flake (subprocess only, GPL-3.0), GC-rooted
 ./scripts/nix-tool-roots                     # .nix-roots/cadabra
 export CADABRA_CLI="$PWD/.nix-roots/cadabra/bin/cadabra2-cli"
-bash scripts/verify_cdb_modules.sh --strict  # PASS 28  FAIL 0  UNAVAILABLE 0  NOTE 4
+bash scripts/verify_cdb_modules.sh --strict  # PASS 40  FAIL 0  UNAVAILABLE 0  NOTE 4
+# The per-module wall-clock budget is CDB_MODULE_TIMEOUT (default 900 s).  The
+# phi4_momentum_nested module (89 checks) needs ~257 s on a slow host; the old
+# fixed 240 s reported that as a crash.
 # No PYTHONHOME: the flake's wrapper already points PYTHONPATH at its own 3.14
 # site-packages; forcing a python3 home onto the host's 3.12 interpreter is what
 # produced `ModuleNotFoundError: encodings` / `_struct`.
