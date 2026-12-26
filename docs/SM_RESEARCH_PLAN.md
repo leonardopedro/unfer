@@ -1,5 +1,23 @@
 # Full SM research and numerical evidence in nested Fock/Mehler/SIRK coordinates
 
+## 2026-12-26 Direct-Fourier Shift-Invert SIRK & Perturbation Work Order (`SMN-DF1`–`SMN-DF4`)
+
+> **Supersession banner:** Applying the Dec 2026 PHI4 and QYM lessons places the primary
+> continuous-momentum `book.tex` SM operator on **`L²(ℝ³_k × ℝ⁴⁰_Q) ⊗ CAR(96)`** (43 bosonic
+> coordinates, zero 120 jets, zero bosonic convolutions via `[W_r, U_r] = 0`, commuting spatial
+> Dirac `∑ k_j ⊗ α^j`). Existing `nested_fock_algebra/src/sm_momentum.rs` is reclassified as a
+> **classical packet-convolution contrast control**, distinct from both this direct-Fourier
+> target and the 163-coord E1 jet comparison. See
+> [`SM_ESA_COMPLETION_PLAN.md`](../../timepiece/SM_ESA_COMPLETION_PLAN.md) (`SM-DF1`–`SM-DF6`)
+> and [`SM_HAMILTONIAN_AUDIT.md`](SM_HAMILTONIAN_AUDIT.md) (`SMA-DF1`–`SMA-DF3`).
+
+- **`SMN-DF1` (`nested_fock_algebra/src/sm_mom_cont.rs`):** Implement the 43-coord + 96-CAR direct-Fourier SM operator (all 49 bosonic squares, 3 generations, complex Yukawa, 3 right-handed neutrinos, all inner scalar constants preserved).
+- **`SMN-DF2` (`fock_sirk/tests/sm_mom_cont_sirk.rs` — resolve N11):** Run `JointKrylovMethod::ShiftInvert` with the 4-layer budget ($\varepsilon_{\mathrm{win}} + \varepsilon_{\mathrm{Krylov}} + \varepsilon_{\mathrm{solve}} + \varepsilon_{\mathrm{prec}}$), bilinear `.T` signed Duhamel amplitude intervals, and exact IEEE-754 `DyadicRat` JSON export feeding `ChapterSmLiveCert.lean` — replacing the `1.6e5×`-loose Frobenius bound on 163-coord E1 so `gs`/`gw`/`yt` coupling responses resolve cleanly above zero.
+- **`SMN-DF3` (`fock_sirk/tests/sm_perturbation_sirk.rs`):** Benchmark weak-coupling Dyson $O(g^{k+1})$ ($g', g, y_e$) against non-perturbative `ShiftInvert` SIRK and display strong-coupling $g_s$ perturbative breakdown where SIRK stays certified.
+- **`SMN-DF4` (hygiene & doc-count gate):** Add `scripts/check-sm-doc-counts.py` (mirroring PHI4's `check-phi4-doc-counts.py`) and keep `sm_momentum.rs` explicitly tagged as a packet-convolution contrast control.
+
+---
+
 ## Continuous-momentum numerical work order
 
 **2026-11-24. First deliverable:** reproduce a nonzero mixed SM matrix element between
@@ -31,9 +49,12 @@ projector (exactly zero on a longitudinal polarization), the scalar-gradient
 `½|k|²`, the outer-shift lift `dΓ(cI): 0,c,2c` on 0/1/2 quanta, and
 `dΓ(B²) ≠ dΓ(B)²` on a two-quantum state. The evolution cell reports a full-vs-compressed return gap
 `0.1215` against a measured first-order diagnostic `2.9603`; it is a measured
-diagnostic, not an enclosure. **Still open:** the complete inner operator and
-its `joint_sirk` evolution, the cadabra2 reference (engine absent), continuum
-and physical-gauge reduction, and smearing removal. See the ledger in
+diagnostic, not an enclosure. **Delivered 2026-11-25:** `docs/sm_momentum_nested.cdb`
+(8 CHECK rows, Cadabra2 2.5.15 via `nix develop .#symbolic`) and `sm_dictionary.rs`
+(all 1,241 E1 rows cross-checked, worst gap `2.3e-13`). **Still open:** the complete
+direct-Fourier 43-coord + 96-CAR operator (`SMN-DF1`) and its `ShiftInvert` `joint_sirk`
+live dyadic certificate (`SMN-DF2`), continuum and physical-gauge reduction, and smearing
+removal. See the ledger in
 [SM_FULL_IMPLEMENTATION.md](SM_FULL_IMPLEMENTATION.md#continuous-momentum-sm-kernel-2026-11-24-execution-record).
 
 1. **Bind an operator and a seed.** Keep the current `sm_full` generator, signed color

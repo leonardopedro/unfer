@@ -1,5 +1,15 @@
 # Standard-Model operator audit and current implementation state
 
+## 2026-12-26 Direct-Fourier `[W, U] = 0` Cadabra2 Work Order (`SMA-DF1`–`SMA-DF3`)
+
+> **Framework reset (PHI4 & QYM lessons applied):** Applying QYM's Dec 2026 discovery (`[W_r, U_r] = 0` on decoupled `(x, Q)` inner space) to ALL 49 bosonic squares of the SM (gluons `G`, weak `W`, hypercharge `B`, and realified Higgs covariant derivative $D_i\varphi$) shows that spatial derivatives enter **strictly quadratically** and transform directly into $k \in \mathbb{R}^3$ **without bosonic convolutions and without 120 static derivative-jet coordinates** — placing the primary `book.tex` SM operator on $L^2(\mathbb{R}^3_k \times \mathbb{R}^{40}_Q) \otimes \mathcal{F}_{\mathrm{CAR}}(96)$ with commuting spatial Dirac $\sum_j k_j \otimes \alpha^j$. Accordingly, `sm_momentum.rs` and the 2026-11-24 multi-leg convolution order below are reclassified as **classical packet-convolution contrast controls**, while `sm_full_nested.cdb` / `sm_dictionary.rs` remain the **163-coord E1 algebraic jet reference**.
+
+- **`SMA-DF1` (new `docs/sm_mom_cont_nested.cdb`):** Certify `[W_r, U_r] = 0` cubic cross-term elimination across all four bosonic sectors (`G`, `W`, `B`, realified $D_i\varphi$), Hermiticity of direct-Fourier Dirac $\sum_j k_j \alpha^j$, and $[k_j, N_B^{\mathrm{cont}}] = 0$ (strict `verify_cdb_modules.sh --strict`, zero `[NOTE]`).
+- **`SMA-DF2` (perturbation vertices & `.T` signed Duhamel):** Certify exact rational perturbation vertices ($g_s, g, g', y_f$), $[d\Gamma(h_0), d\Gamma(V)] = d\Gamma([h_0, V])$, and bilinear `.T` signed Duhamel cancellation identity (matching `phi4_momentum_nested.cdb` §5b/§8c).
+- **`SMA-DF3` (scope hygiene):** Keep `sm_full_nested.cdb` (E1 163-coord), `sm_momentum_nested.cdb` (8 CHECK Fourier convention rows), and `faris_lavine_n_sm.cdb` (54 CHECK historical rows) explicitly labeled by arena; lock SHA-256 digests in `scripts/verify_cdb_modules.sh`.
+
+---
+
 ## Continuous-momentum Cadabra2 work order
 
 **2026-11-24.** Derive the full inner SM action between continuous momentum packets
