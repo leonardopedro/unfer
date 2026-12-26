@@ -1,0 +1,88 @@
+# QYM `YA10` blueprint notes (`Y16a`, `Y16d`)
+
+> Scope: this note records the requested analytic blueprint for the open
+> `YA10(a)` positivity-improving and `YA10(b)` unitary-symbol / two-seed
+> Duhamel items of `docs/QYM_ANALYTIC_PLAN.md`.  It is a proof sketch, not a
+> new Lean formalization in this repository.  The existing Lean results and
+> audits live in the sibling `timepiece` tree; the infinite-space quantitative
+> tail bounds (`YA8(a)-(b)` / `Y16b`) remain open.
+
+## 1. Positivity improving for the `k = 0` core (`Y14`)
+
+On the continuous field inner space \(L^2(\mathbb{R}^{3N_c}_A)\), the `k = 0`
+inner operator is
+
+\[
+h(\vec{0}) = -\tfrac12 \sum_{j,a} \partial_{A_{ja}}^2
+  + V(A),\qquad
+V(A) = \frac{g^2}{8}\sum_{i,a}
+  \left(\varepsilon_{ijk} f_{abc} A_{jb} A_{kc}\right)^2 \ge 0 .
+\]
+
+1. **Beurling–Deny (diamagnetic) inequality.**  For every \(u\) in the form
+   domain, \(Q(|u|) \le Q(u)\), because the kinetic form is
+   \(\frac12\sum \|\partial_{A_{ja}} u\|^2\) and
+   \(\partial |u| = \mathrm{Re}(\bar u \partial u)/|u|\) pointwise off the zero
+   set.  This gives a positivity-preserving Friedrichs semigroup
+   \(e^{-t h(\vec{0})}\).
+2. **Strict positivity.**  For \(t > 0\), Trotter–Kato approximates
+   \(e^{-t h(\vec{0})}\) by products of the free Gaussian convolution
+   \(G_s = e^{s\Delta/2}\) (strictly positive integral kernel on all of
+   \(\mathbb{R}^{3N_c}\)) and multiplication by
+   \(e^{-tV} \ge 0\) (strictly positive where \(V < \infty\)).  The finite
+   product has a strictly positive kernel on every bounded compact set; taking
+   the strong limit gives strict positivity of the semigroup, hence of the
+   resolvent \((h(\vec{0}) + 1)^{-1}\) (the `K0SemigroupPositivityImproving`
+   input).  Equivalently, the Feynman–Kac representation is strictly positive
+   on compacts because \(V\) is locally finite.
+3. **One-step colour-singlet inheritance.**  Let \(U\) be a unitary colour
+   rotation.  The potential \(V\) and the kinetic form are \(U\)-invariant, so
+   \(U\) commutes with the semigroup.  If \(\psi_0\) is a simple real ground
+   state and `ymK0_simpleGround_real_colorInvariant` gives
+   \(U\psi_0 = \pm\psi_0\), uniqueness of the positive ground state forces the
+   phase to be \(+1\); hence the physical one-Universe ground state is a global
+   colour singlet.  Excited colour-singlet states follow by restricting the
+   same semigroup to the closed \(SU(N)\)-invariant subspace.
+
+## 2. True unitary complex-shift symbol and two-seed Duhamel (`Y16a`, `Y16d`)
+
+For a Shift-Invert Krylov step with shift \(z \in \mathbb{C}\setminus\mathbb{R}\)
+and a damping rate \(\gamma \ge 0\), the true unitary symbol is
+
+\[
+S_{t,z}(x) = e^{t\gamma - it/x}
+\quad\text{(not the damped-Euclidean } e^{t/x}\text{)} ,
+\]
+
+with explicit degree-\(m\) remainder \(|S_{t,z}(x) - S^{(m)}_{t,z}(x)|\)
+bounded by the geometric factor \((r/R)^m\) on the spectral arc around the
+shift.  Replacing `ym_flowSymbol t z = exp(t/z)` by this symbol restores
+unitarity in the Duhamel boundary term.
+
+For two seeds \(\psi_i,\psi_f\), write the SIRK paths
+\(w_i(s)=V_i e^{sG_i}c_i\), \(w_f(s)=V_f e^{sG_f}c_f\) and defects
+\(r_i(s) = iV_iG_i - HV_i\).  The off-diagonal Duhamel identity is
+
+\[
+\langle \psi_f, e^{-itH}\psi_i\rangle
+ - \langle \psi_f, w_i(t)\rangle
+ = -i\int_0^t
+   \bigl\langle \overline{w_f(s)}, r_i(s)\bigr\rangle\,ds
+ + \text{(initial/final leakage and residual terms)} ,
+\]
+
+with the `.T` bilinear pairing \(\langle \bar a, b\rangle\).  Polarization and
+Cauchy–Schwarz give the four-term bound
+
+\[
+\bigl|\text{off-diagonal error}\bigr|
+ \le \varepsilon_i \|\psi_f\|
+   + \|r_i\|_{L^1}\|r_f\|_{L^1}
+   + \|\psi_f - w_f(0)\|\,\cdots ,
+\]
+
+which is the two-seed enclosure exported by
+`qym_transition_certificate` in `fock_sirk/src/qym_certificate.rs` (`YN15`).
+Formalizing the exact symbol and remainder in Lean (`Y16a`) and the
+infinite-space version of the two-seed bound (`Y16d`) remains the open
+`YA10(b)` item.
