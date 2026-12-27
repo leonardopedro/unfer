@@ -5,8 +5,14 @@
 > **Supersession banner:** Applying the Dec 2026 PHI4 and QYM lessons places the primary
 > continuous-momentum `book.tex` SM operator on **`L²(ℝ³_k × ℝ⁴⁰_Q) ⊗ CAR(96)`** (43 bosonic
 > coordinates, zero 120 jets, zero bosonic convolutions via `[W_r, U_r] = 0`, commuting spatial
-> Dirac `∑ k_j ⊗ α^j`). Existing `nested_fock_algebra/src/sm_momentum.rs` is reclassified as a
-> **classical packet-convolution contrast control**, distinct from both this direct-Fourier
+> Dirac `∑ k_j ⊗ α^j`). **Lean 4 status (2026-12-27):** `SM-DF1`–`SM-DF5` and the Lean half of
+> `SM-DF6` are **PROVED** in `ChapterSmMomCont.lean`, `ChapterSmMomContFullEsa.lean`
+> (`SmMomContAudit` **33/33**), `ChapterSmGradedFockEsa.lean`,
+> `ChapterSmExistenceUniqueness.lean` (`SmFullFormalizationAudit` **49/49**), and
+> `ChapterUnifiedSirkPerturbation.lean` (`UnifiedSirkPerturbationAudit` **13/13**), all strictly
+> `[propext, Classical.choice, Quot.sound]`. On the Rust/numerical side, `SMN-DF1`–`SMN-DF4`
+> below remain **OPEN**, and existing `nested_fock_algebra/src/sm_momentum.rs` is reclassified
+> as a **classical packet-convolution contrast control**, distinct from both this direct-Fourier
 > target and the 163-coord E1 jet comparison. See
 > [`SM_ESA_COMPLETION_PLAN.md`](../../timepiece/SM_ESA_COMPLETION_PLAN.md) (`SM-DF1`–`SM-DF6`)
 > and [`SM_HAMILTONIAN_AUDIT.md`](SM_HAMILTONIAN_AUDIT.md) (`SMA-DF1`–`SMA-DF3`).
