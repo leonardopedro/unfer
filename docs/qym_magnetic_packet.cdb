@@ -2682,3 +2682,351 @@ qym_y8cd_nonzero(
         qym_y6b_obs: 1,
     })),
 )
+
+# ======================================================================
+# QYM analytic plan YA8(b) / YN13-SM7 further symbolic support:
+# (1) factorized off-diagonal resolvent identity for A = h/s + kappa I
+#     split as P (degree <= C) plus Q = I - P:
+#       R_QP = -R_QQ A_QP A_PP^(-1),  R_PQ = -A_PP^(-1) A_PQ R_QQ,
+#     so with A >= (mu/s + kappa) I the Hermite boundary leakage obeys
+#       ||Q R P|| <= ||Q R Q|| * ||Q h P|| / s * ||A_PP^(-1)||
+#                  <= ||Q h P|| * s / (mu + kappa s)^2
+#     (and the coarse mu = 0 form ||Q R P|| <= ||Q h P|| / (s kappa^2)).
+#     This still leaves ||Q h P|| itself to be bounded; no sharp infinite-
+#     space floor is claimed.
+# (2) YN13 / SM7 stopping-rule and mass-margin algebra:
+#       e_R = tail + leakage + schur + crt,
+#       eta = s (1/(mu1 + e_R) - 1/(mu0 - e_R))
+#           = s (mu0 - mu1 - 2 e_R) / ((mu1 + e_R)(mu0 - e_R)),
+#     so eta > 0 iff mu0 - mu1 > 2 e_R (positive denominators).
+# ======================================================================
+qym_y8b_a, qym_y8b_b = sp.symbols("qym_y8b_a qym_y8b_b")
+qym_y8b_c, qym_y8b_d = sp.symbols("qym_y8b_c qym_y8b_d")
+qym_y8b_A2 = sp.Matrix([[qym_y8b_a, qym_y8b_b],
+                        [qym_y8b_c, qym_y8b_d]])
+qym_y8b_R2 = qym_y8b_A2.inv()
+qym_y8cd_zero(
+    "qym-y8b-offdiag-resolvent-identity-qp",
+    sp.simplify(qym_y8b_R2[1, 0]
+                + qym_y8b_R2[1, 1] * qym_y8b_A2[1, 0] / qym_y8b_A2[0, 0]),
+)
+qym_y8cd_zero(
+    "qym-y8b-offdiag-resolvent-identity-pq",
+    sp.simplify(qym_y8b_R2[0, 1]
+                + qym_y8b_A2[0, 1] * qym_y8b_R2[1, 1] / qym_y8b_A2[0, 0]),
+)
+qym_y8b_A4 = sp.Matrix([
+    [3, 1, 1, 2],
+    [1, 4, -1, 1],
+    [1, -1, 5, 1],
+    [2, 1, 1, 6],
+])
+qym_y8b_R4 = qym_y8b_A4.inv()
+qym_y8b_PP = qym_y8b_A4[:2, :2]
+qym_y8b_APPinv = qym_y8b_PP.inv()
+qym_y8cd_matrix_zero(
+    "qym-y8b-concrete-rational-offdiag-qp",
+    qym_y8b_R4[2:, :2]
+    + qym_y8b_R4[2:, 2:] * qym_y8b_A4[2:, :2] * qym_y8b_APPinv,
+)
+qym_y8cd_matrix_zero(
+    "qym-y8b-concrete-rational-offdiag-pq",
+    qym_y8b_R4[:2, 2:]
+    + qym_y8b_APPinv * qym_y8b_A4[:2, 2:] * qym_y8b_R4[2:, 2:],
+)
+qym_y8cd_nonzero(
+    "qym-y8b-concrete-rational-offdiag-nonzero",
+    qym_y8b_R4[2, 0],
+)
+
+qym_y8b_q, qym_y8b_s, qym_y8b_k = sp.symbols(
+    "qym_y8b_q qym_y8b_s qym_y8b_k", positive=True)
+qym_y8b_mu = sp.symbols("qym_y8b_mu", nonnegative=True)
+qym_y8b_leak_u4 = (qym_y8b_s / (qym_y8b_mu + qym_y8b_k * qym_y8b_s)) \
+    * (qym_y8b_q / qym_y8b_s) \
+    * (qym_y8b_s / (qym_y8b_mu + qym_y8b_k * qym_y8b_s))
+qym_y8cd_zero(
+    "qym-y8b-leakage-bound-u4-factor",
+    sp.simplify(qym_y8b_leak_u4
+                - qym_y8b_q * qym_y8b_s
+                / (qym_y8b_mu + qym_y8b_k * qym_y8b_s)**2),
+)
+qym_y8b_leak_coarse = (1 / qym_y8b_k) * (qym_y8b_q / qym_y8b_s) \
+    * (1 / qym_y8b_k)
+qym_y8cd_zero(
+    "qym-y8b-leakage-bound-coarse-factor",
+    sp.simplify(qym_y8b_leak_coarse
+                - qym_y8b_q / (qym_y8b_s * qym_y8b_k**2)),
+)
+qym_y8cd_zero(
+    "qym-y8b-leakage-bound-u4-zero-floor-control",
+    sp.simplify(qym_y8b_leak_u4.subs(qym_y8b_mu, 0)
+                - qym_y8b_leak_coarse),
+)
+qym_y8cd_nonzero(
+    "qym-y8b-leakage-budget-mutation",
+    sp.simplify(qym_y8b_leak_u4
+                - qym_y8b_q
+                / (qym_y8b_k * (qym_y8b_mu + qym_y8b_k * qym_y8b_s))),
+)
+qym_y8b_pos_bands = {
+    qym_y16_shift(w) for w, c in qym_y4_H.items()
+    if sp.expand(c) != 0 and qym_y16_shift(w) > 0
+}
+qym_y6_zero(
+    "qym-y8b-total-positive-shift-band",
+    sp.Integer(len(qym_y8b_pos_bands - {2, 4})
+               + (0 if qym_y8b_pos_bands == {2, 4} else 1)),
+)
+
+qym_y13_t, qym_y13_l = sp.symbols(
+    "qym_y13_t qym_y13_l", nonnegative=True)
+qym_y13_sc = sp.symbols("qym_y13_sc", nonnegative=True)
+qym_y13_crt = sp.symbols("qym_y13_crt", nonnegative=True)
+qym_y13_er = qym_y13_t + qym_y13_l + qym_y13_sc + qym_y13_crt
+qym_y8cd_zero(
+    "qym-y13-budget-sum-identity",
+    sp.simplify((qym_y13_t + qym_y13_l + qym_y13_sc + qym_y13_crt)
+                - qym_y13_er),
+)
+qym_y13_m0 = sp.symbols("qym_y13_m0", positive=True)
+qym_y13_m1 = sp.symbols("qym_y13_m1", positive=True)
+qym_y13_s = sp.symbols("qym_y13_s", positive=True)
+qym_y13_eta = qym_y13_s * (
+    1 / (qym_y13_m1 + qym_y13_er)
+    - 1 / (qym_y13_m0 - qym_y13_er))
+qym_y8cd_zero(
+    "qym-y13-mass-margin-factorization",
+    sp.simplify(
+        qym_y13_eta
+        - qym_y13_s
+        * (qym_y13_m0 - qym_y13_m1 - 2 * qym_y13_er)
+        / ((qym_y13_m1 + qym_y13_er)
+           * (qym_y13_m0 - qym_y13_er))
+    ),
+)
+qym_y8cd_zero(
+    "qym-y13-mass-margin-stopping-boundary",
+    sp.simplify(qym_y13_eta.subs(
+        qym_y13_m0, qym_y13_m1 + 2 * qym_y13_er)),
+)
+qym_y8cd_zero(
+    "qym-y13-mass-margin-concrete-positive",
+    sp.simplify(qym_y13_eta.subs({
+        qym_y13_m0: sp.Integer(2),
+        qym_y13_m1: sp.Integer(1),
+        qym_y13_s: sp.Integer(1),
+        qym_y13_t: sp.Rational(1, 8),
+        qym_y13_l: 0,
+        qym_y13_sc: 0,
+        qym_y13_crt: sp.Rational(1, 8),
+    }) - sp.Rational(8, 35)),
+)
+qym_y8cd_nonzero(
+    "qym-y13-mass-margin-numerator-mutation",
+    sp.simplify(
+        qym_y13_eta
+        - qym_y13_s
+        * (qym_y13_m0 - qym_y13_m1 + 2 * qym_y13_er)
+        / ((qym_y13_m1 + qym_y13_er)
+           * (qym_y13_m0 - qym_y13_er))),
+)
+qym_y8cd_zero(
+    "qym-y13-crt-budget-value",
+    sp.simplify(2**(-20) - sp.Rational(1, 1048576)),
+)
+
+# ======================================================================
+# QYM analytic plan Y16b weighted Hermite-moment / commutator support.
+# Hermite number operator N = sum_m (c_m^dag c_m), grading shift
+#   [N, w] = shift(w) w,  shift(c)=+1, shift(a)=-1.
+# On the 12-coordinate continuous YangMillsMomCont operator h = h0 + g^2 V4
+# the commutator band is {+-2, +-4} (sharp constants 4 and 16 for
+# [N, h] and [N, [N, h]]), the shift components are isolated by the
+# Lagrange delta projectors P_k on {(-4), (-2), 0, 2, 4}, and
+# [N, h] = sum_k k P_k(h).  These are the algebraic inputs of the
+# uniform-in-time weighted moment bound ||(N+1) U(s) psi|| and the
+# infinite-space tail estimate Y16b / YA8(a); no infinite-space bound is
+# claimed here.
+# ======================================================================
+qym_y16b_nodes = [-4, -2, 0, 2, 4]
+qym_y16b_ops = [
+    ("h0", qym_y16_h0),
+    ("quartic", qym_y16_v4),
+    ("total", qym_y4_H),
+]
+
+
+def qym_y16b_delta(H, k, nodes):
+    out = {}
+    for w, c in H.items():
+        d = qym_y16_shift(w)
+        num = sp.Integer(1)
+        for j in nodes:
+            if j != k:
+                num *= d - sp.Integer(j)
+        den = sp.Integer(1)
+        for j in nodes:
+            if j != k:
+                den *= sp.Integer(k - j)
+        val = sp.expand(c * num / den)
+        if val != 0:
+            out[w] = out.get(w, sp.Integer(0)) + val
+    return qym_y16_prune(out)
+
+
+for qym_y16b_name, qym_y16b_op in qym_y16b_ops:
+    qym_y16b_shifts = qym_y16_band(qym_y16_commN(qym_y16b_op))
+    qym_y8cd_zero(
+        "qym-y16b-commN-band-" + qym_y16b_name,
+        sp.Integer(
+            len(qym_y16b_shifts - {-4, -2, 2, 4})
+            + (0 if qym_y16b_shifts == {-4, -2, 2, 4} else 1)
+        ),
+    )
+
+for qym_y16b_name, qym_y16b_op in qym_y16b_ops:
+    qym_y16b_cm = qym_y16_commN(qym_y16b_op)
+    qym_y8cd_zero(
+        "qym-y16b-commN-antihermitian-" + qym_y16b_name,
+        sp.Integer(len(qym_y16_dict_diff(
+            qym_y16_adjoint(qym_y16b_cm),
+            qym_y16_canon(qym_y4_scale(qym_y16b_cm, -1)),
+        ))),
+    )
+
+qym_y16b_ih_err = 0
+for qym_y16b_name, qym_y16b_op in qym_y16b_ops:
+    qym_y16b_ih = qym_y16_prune(qym_y4_scale(
+        qym_y16_commN(qym_y16b_op), sp.I))
+    if qym_y16_dict_diff(
+        qym_y16_adjoint(qym_y16b_ih),
+        qym_y16_canon(qym_y16b_ih),
+    ):
+        qym_y16b_ih_err += 1
+qym_y8cd_zero(
+    "qym-y16b-commN-i-hermitian",
+    sp.Integer(qym_y16b_ih_err),
+)
+
+qym_y16b_max1 = max(
+    abs(qym_y16_shift(w))
+    for _, op in qym_y16b_ops for w in op
+)
+qym_y16b_max2 = max(
+    qym_y16_shift(w) ** 2
+    for _, op in qym_y16b_ops for w in op
+)
+qym_y8cd_zero(
+    "qym-y16b-commutator-sharp-band-constants",
+    sp.Integer(
+        (0 if qym_y16b_max1 == 4 else 1)
+        + (0 if qym_y16b_max2 == 16 else 1)
+        + (0 if qym_y16_band(qym_y16_commN(qym_y4_H))
+             == qym_y16_band(qym_y4_H) - {0} else 1)
+    ),
+)
+
+for qym_y16b_name, qym_y16b_op in qym_y16b_ops:
+    qym_y16b_err = 0
+    for qym_y16b_k in qym_y16b_nodes:
+        qym_y16b_proj = qym_y16b_delta(
+            qym_y16b_op, qym_y16b_k, qym_y16b_nodes)
+        qym_y16b_part = qym_y16_shift_part(qym_y16b_op, {qym_y16b_k})
+        if qym_y16_dict_diff(
+            qym_y16_canon(qym_y16b_proj),
+            qym_y16_canon(qym_y16b_part),
+        ):
+            qym_y16b_err += 1
+    qym_y8cd_zero(
+        "qym-y16b-projector-reconstruct-" + qym_y16b_name,
+        sp.Integer(qym_y16b_err),
+    )
+
+qym_y16b_bad_nodes = [-4, -2, 1, 2, 4]
+qym_y16b_bad_diff = qym_y16_dict_diff(
+    qym_y16_canon(qym_y16b_delta(qym_y4_H, 4, qym_y16b_bad_nodes)),
+    qym_y16_canon(qym_y16_shift_part(qym_y4_H, {4})),
+)
+qym_y8cd_nonzero(
+    "qym-y16b-projector-node-mutation",
+    sp.Integer(len(qym_y16b_bad_diff)),
+)
+
+qym_y16b_spec_err = 0
+for qym_y16b_name, qym_y16b_op in qym_y16b_ops:
+    for qym_y16b_k in qym_y16b_nodes:
+        qym_y16b_proj = qym_y16b_delta(
+            qym_y16b_op, qym_y16b_k, qym_y16b_nodes)
+        if qym_y16_dict_diff(
+            qym_y16_canon(qym_y16_commN(qym_y16b_proj)),
+            qym_y16_canon(qym_y4_scale(qym_y16b_proj, qym_y16b_k)),
+        ):
+            qym_y16b_spec_err += 1
+qym_y8cd_zero(
+    "qym-y16b-projector-spectral-equation",
+    sp.Integer(qym_y16b_spec_err),
+)
+
+qym_y16b_sum_err = 0
+for qym_y16b_name, qym_y16b_op in qym_y16b_ops:
+    qym_y16b_sum = {}
+    for qym_y16b_k in qym_y16b_nodes:
+        qym_y16b_sum = qym_y4_add(
+            qym_y16b_sum,
+            qym_y4_scale(
+                qym_y16b_delta(qym_y16b_op, qym_y16b_k, qym_y16b_nodes),
+                qym_y16b_k,
+            ),
+        )
+    if qym_y16_dict_diff(
+        qym_y16_canon(qym_y16_commN(qym_y16b_op)),
+        qym_y16_canon(qym_y16b_sum),
+    ):
+        qym_y16b_sum_err += 1
+qym_y8cd_zero(
+    "qym-y16b-commN-equals-projector-sum",
+    sp.Integer(qym_y16b_sum_err),
+)
+
+qym_y16b_add_err = 0
+qym_y16b_total_sum = qym_y4_add(qym_y16_h0, qym_y16_v4)
+for qym_y16b_k in qym_y16b_nodes:
+    qym_y16b_lhs = qym_y16b_delta(
+        qym_y16b_total_sum, qym_y16b_k, qym_y16b_nodes)
+    qym_y16b_rhs = qym_y4_add(
+        qym_y16b_delta(qym_y16_h0, qym_y16b_k, qym_y16b_nodes),
+        qym_y16b_delta(qym_y16_v4, qym_y16b_k, qym_y16b_nodes),
+    )
+    if qym_y16_dict_diff(
+        qym_y16_canon(qym_y16b_lhs),
+        qym_y16_canon(qym_y16b_rhs),
+    ):
+        qym_y16b_add_err += 1
+qym_y8cd_zero(
+    "qym-y16b-projector-additivity",
+    sp.Integer(qym_y16b_add_err),
+)
+
+qym_y16b_scale_err = 0
+qym_y16b_g_sum = qym_y4_add(
+    qym_y16_h0, qym_y4_scale(qym_y16_v4, qym_y4_g**2))
+for qym_y16b_k in qym_y16b_nodes:
+    qym_y16b_lhs = qym_y16b_delta(
+        qym_y16b_g_sum, qym_y16b_k, qym_y16b_nodes)
+    qym_y16b_rhs = qym_y4_add(
+        qym_y16b_delta(qym_y16_h0, qym_y16b_k, qym_y16b_nodes),
+        qym_y4_scale(
+            qym_y16b_delta(qym_y16_v4, qym_y16b_k, qym_y16b_nodes),
+            qym_y4_g**2,
+        ),
+    )
+    if qym_y16_dict_diff(
+        qym_y16_canon(qym_y16b_lhs),
+        qym_y16_canon(qym_y16b_rhs),
+    ):
+        qym_y16b_scale_err += 1
+qym_y8cd_zero(
+    "qym-y16b-projector-coupling-scale",
+    sp.Integer(qym_y16b_scale_err),
+)

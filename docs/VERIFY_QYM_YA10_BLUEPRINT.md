@@ -104,4 +104,26 @@ channel checks are in `docs/qym_magnetic_packet.cdb` (`qym-y8a-*`,
 upgrades this to `||Q R_g Q|| <= s/(mu + kappa s) < 1/kappa`.  Both bounds
 are coarse and `C`-independent; neither is the sharp `C`-dependent tail
 floor needed to close `SM7` / `YN13`, and the infinite-space quantitative
-problem remains open.
+problem remains open.  The factorized off-diagonal resolvent identity
+`R_QP = -R_QQ A_QP A_PP^(-1)` gives the related coarse leakage bound
+`||Q R P|| <= ||Q h P|| * s / (mu + kappa s)^2` (checks `qym-y8b-*`); the
+total positive degree band of `h` is `{2, 4}`.  The `YN13` stopping-rule
+budget `e_R = tail + leakage + schur + crt` and the mass-margin
+factorization `eta = s(mu0 - mu1 - 2 e_R)/((mu1 + e_R)(mu0 - e_R))` are
+verified algebraically (`qym-y13-*`); bounding `||Q h P||` sharply and the
+analytic infinity-space tail floor remain open.  The weighted Hermite
+number-operator commutator algebra behind the uniform-in-time moment bound
+`||(N+1) U(s) psi||` is checked in `qym-y16b-*` (commutator band
+`{-4,-2,2,4}`, sharp constants `4` and `16`, Lagrange shift projectors
+`P_k` with `[N, P_k] = k P_k` and `[N, h] = sum_k k P_k`); it is algebraic
+support only and does not close the infinite-space floor.  The finite
+`k = 0` core test `finite_core_hermite_commutator_identities` in
+`fock_sirk/tests/qym_excitation_gap_cert.rs` checks the same shift and
+resolvent commutator identities numerically on the `SU(2)` degree-`<= 4`
+window (`541` states, full shift band `{-4,-2,0,2,4}`) and the `SU(3)`
+degree-`<= 2` window (`301` states).  The test
+`finite_core_weighted_moment_dynamical_bound` in the same file checks the
+moment identity `d/ds <psi, (N+1)^2 psi> = -i <psi, [(N+1)^2, h] psi>` and
+its integrated bound by midpoint quadrature at `s = 0.02` from the vacuum
+probe (identity error `2.2e-8` / `1.5e-7`, `delta = 0.4501` / `1.1900`
+against bounds `2.8653` / `3.1870`).

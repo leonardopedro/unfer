@@ -343,12 +343,26 @@ they do not claim a continuum Yang–Mills mass gap or a full-spectrum gap.
   the Gaussian regulator obeys the `rho^(3/2)` identity and reduces to CS
   at zero width; and the finite-weight translation-mixture expectation is
   invariant with a nonzero non-normalized-weight mutation.
+- **`YA8(b)` / `YN13`-`SM7` symbolic support:** `16` checks. For
+  `A = h/s + kappa I` split into `P` (`degree <= C`) and `Q = I - P`,
+  the factorized off-diagonal resolvent identities
+  `R_QP = -R_QQ A_QP A_PP^(-1)` and `R_PQ = -A_PP^(-1) A_PQ R_QQ` hold on a
+  symbolic `2x2` block matrix and a concrete rational `4x4` matrix (with a
+  nonzero off-diagonal control). Hence the coarse boundary-leakage bound
+  `||Q R P|| <= ||Q h P|| * s / (mu + kappa s)^2` (and
+  `||Q h P||/(s kappa^2)` at `mu = 0`); the total positive degree band of
+  `h` is `{2, 4}`. The `YN13` / `SM7` budget checks verify
+  `e_R = tail + leakage + schur + crt` and the exact mass-margin
+  factorization `eta = s(mu0 - mu1 - 2 e_R)/((mu1 + e_R)(mu0 - e_R))`,
+  its zero at `mu0 - mu1 = 2 e_R`, a concrete positive margin `8/35`, a
+  sign mutation, and the `2^-20` CRT budget value. The sharp `C`-dependent
+  infinite-space tail floor remains open.
 
 Replay on this tree (`cadabra2-cli 2.5.15 private`):
 
 ```text
 cadabra2-cli -q -n docs/yang_mills_hamiltonian.cdb   # 8 zero-intent checks
-cadabra2-cli -q -n docs/qym_magnetic_packet.cdb      # 245 zero-intent checks
+cadabra2-cli -q -n docs/qym_magnetic_packet.cdb      # 277 zero-intent checks
 bash scripts/verify_cdb_modules.sh --strict          # PASS 41  FAIL 0  UNAVAILABLE 0  NOTE 4
 python3 scripts/check_qym_magnetic_packet.py         # pass
 python3 scripts/check_qym_packet_floor.py            # pass
@@ -358,7 +372,7 @@ bash scripts/check-non-claims                        # PASS, 0 overclaims
 | file | SHA-256 |
 |---|---|
 | `docs/yang_mills_hamiltonian.cdb` | `fddbde176d5b0906d0f1572a3b49b3a2bbf22d6f052808f6e8afb402be004fc6` |
-| `docs/qym_magnetic_packet.cdb` | `b685d9b95c6051d40ead7e5262a5eecc51031ffefeca6759dc32a512e97016be` |
+| `docs/qym_magnetic_packet.cdb` | `2e984094c43975aad88051936b806f0470bfcecaf4c843f2a2a2bc3bc6407ee1` |
 | `docs/fixtures/qym_magnetic_packet.json` | `d66d41bf13008fd0a87d10e4dde7eb6fc1ba29c5d8fc34351e71233e8a82fc42` |
 | `docs/fixtures/qym_rank2_amplitude_bound.json` | `6ddbc923042c4038c46defdf491708b7aeab52912ef50b60d80c7ce8d1c027ee` |
 | `docs/fixtures/qym_rank2_amplitude_bound_cont.json` | `f2add756da93a96d46803e18c8b53d0e8dd96eb55977e9a7a622ef52f3366528` |

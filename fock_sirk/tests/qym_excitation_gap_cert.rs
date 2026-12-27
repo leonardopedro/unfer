@@ -683,3 +683,274 @@ fn hermite_tail_leakage_and_moment_diagnostics() {
         .expect("write YN16 diagnostics");
     eprintln!("QYM_HERMITE_DIAGNOSTICS_JSON: {line}");
 }
+
+// ---------------------------------------------------------------------------
+// Y16b / YA8(a): finite-window verification of the Hermite number-operator
+// commutator band, Lagrange shift projectors and the resolvent commutator
+// identity on the actual k = 0 core window (matrices are N-invariant because
+// the window is a Hermite-degree truncation).  Finite window only.
+// ---------------------------------------------------------------------------
+
+fn shift_part(h: &DMatrix<f64>, degrees: &[f64], k: f64) -> DMatrix<f64> {
+    let n = h.nrows();
+    let mut out = DMatrix::<f64>::zeros(n, n);
+    for i in 0..n {
+        for j in 0..n {
+            if (degrees[i] - degrees[j] - k).abs() < 1e-12 {
+                out[(i, j)] = h[(i, j)];
+            }
+        }
+    }
+    out
+}
+
+fn max_abs(m: &DMatrix<f64>) -> f64 {
+    m.iter().fold(0.0_f64, |acc, v| acc.max(v.abs()))
+}
+
+fn hermite_projector(h: &DMatrix<f64>, degrees: &[f64], k: f64, nodes: &[f64]) -> DMatrix<f64> {
+    let n = h.nrows();
+    let mut out = DMatrix::<f64>::zeros(n, n);
+    let mut den = 1.0_f64;
+    for &j in nodes {
+        if (j - k).abs() > 0.0 {
+            den *= k - j;
+        }
+    }
+    for i in 0..n {
+        for jj in 0..n {
+            let d = degrees[i] - degrees[jj];
+            let mut num = 1.0_f64;
+            for &j in nodes {
+                if (j - k).abs() > 0.0 {
+                    num *= d - j;
+                }
+            }
+            let factor = num / den;
+            if factor.abs() > 1e-14 && h[(i, jj)].abs() > 0.0 {
+                out[(i, jj)] = factor * h[(i, jj)];
+            }
+        }
+    }
+    out
+}
+
+fn verify_hermite_commutator_window(name: &str, n_color: u32, degree: u32) {
+    let g = 1.0_f64;
+    let width_a = g.powf(-1.0 / 3.0);
+    let model = YangMillsMomCont::with_parameters(g, n_color, 1.0, width_a);
+    let h = model.k0_core_hamiltonian();
+    let labels = field_window(n_color, degree);
+    let hw = dense_hamiltonian(&h, &labels);
+    let n = labels.len();
+    let degrees: Vec<f64> = labels
+        .iter()
+        .map(|label| label_degree(label) as f64)
+        .collect();
+    let n_diag = DMatrix::<f64>::from_diagonal(&nalgebra::DVector::from_vec(degrees.clone()));
+
+    // [N, h] = sum_k k h_k and [N, [N, h]] = sum_k k^2 h_k on the window.
+    let nodes = [-4.0_f64, -2.0, 0.0, 2.0, 4.0];
+    let comm = &n_diag * &hw - &hw * &n_diag;
+    let comm2 = &n_diag * &comm - &comm * &n_diag;
+    let mut band_sum = DMatrix::<f64>::zeros(n, n);
+    let mut double_sum = DMatrix::<f64>::zeros(n, n);
+    for &k in &nodes {
+        let part = shift_part(&hw, &degrees, k);
+        band_sum += part.clone() * k;
+        double_sum += part * (k * k);
+    }
+    let scale = max_abs(&hw).max(1.0);
+    let comm_err = max_abs(&(&comm - &band_sum));
+    let double_err = max_abs(&(&comm2 - &double_sum));
+    assert!(
+        comm_err < 1e-9 * scale,
+        "{name}: [N,h] shift decomposition error {comm_err}"
+    );
+    assert!(
+        double_err < 1e-9 * scale,
+        "{name}: [N,[N,h]] shift decomposition error {double_err}"
+    );
+
+    // Sharp band constants: max |shift| = 4 and max shift^2 = 16.
+    let mut max_shift = 0.0_f64;
+    for &k in &nodes {
+        if max_abs(&shift_part(&hw, &degrees, k)) > 1e-12 * scale {
+            max_shift = max_shift.max(k.abs());
+        }
+    }
+    let expected_max_shift = if degree >= 4 { 4.0 } else { 2.0 };
+    assert_eq!(
+        max_shift, expected_max_shift,
+        "{name}: window band reaches shift {expected_max_shift}"
+    );
+
+    // Lagrange shift projectors reconstruct each graded part exactly.
+    for &k in &nodes {
+        let proj = hermite_projector(&hw, &degrees, k, &nodes);
+        let part = shift_part(&hw, &degrees, k);
+        let err = max_abs(&(&proj - &part));
+        assert!(
+            err < 1e-9 * scale,
+            "{name}: projector k={k} error {err}"
+        );
+    }
+
+    // Resolvent commutator identity [N, R] = -R [N, A] R for A = h/s + kappa.
+    let s = g.powf(2.0 / 3.0);
+    let kappa = 0.25_f64;
+    let mut a = hw.clone() / s;
+    for i in 0..n {
+        a[(i, i)] += kappa;
+    }
+    let ident = DMatrix::<f64>::identity(n, n);
+    let r = a.clone().lu().solve(&ident).expect("A must be nonsingular");
+    let comm_a = &n_diag * &a - &a * &n_diag;
+    let lhs = &n_diag * &r - &r * &n_diag;
+    let rhs = -&r * &comm_a * &r;
+    let r_scale = max_abs(&r).max(1.0);
+    let res_err = max_abs(&(&lhs - &rhs));
+    assert!(
+        res_err < 1e-8 * r_scale / s,
+        "{name}: resolvent commutator error {res_err}"
+    );
+    // Diagonal of [N, R] vanishes; off-diagonal graded extraction matches.
+    for i in 0..n {
+        assert!(
+            lhs[(i, i)].abs() < 1e-10 * r_scale,
+            "{name}: diagonal [N,R] nonzero at {i}"
+        );
+        for j in 0..n {
+            let graded = (degrees[i] - degrees[j]) * r[(i, j)];
+            let diff = (graded - rhs[(i, j)]).abs();
+            assert!(
+                diff < 1e-8 * r_scale / s,
+                "{name}: graded extraction ({i},{j}) error {diff}"
+            );
+        }
+    }
+    eprintln!(
+        "Y16b finite window {name} deg={} dim={} comm_err={:.3e} double_err={:.3e} \
+         res_err={:.3e} A_sym_err={:.3e}",
+        degree,
+        n,
+        comm_err,
+        double_err,
+        res_err,
+        max_abs(&(&a - a.transpose()))
+    );
+}
+
+#[test]
+fn finite_core_hermite_commutator_identities() {
+    verify_hermite_commutator_window("SU2", SU2_COLORS, 4);
+    verify_hermite_commutator_window("SU3", SU3_COLORS, 2);
+}
+
+/// Y16b / YA8(a): dynamical check of the weighted-moment identity used by
+/// the uniform-in-time moment bound.  For `M = (N + 1)^{2p}`, `U(s) = e^{-i s h}`
+/// and `ψ(s) = U(s) ψ0`,
+/// `d/ds <ψ, M ψ> = -i <ψ, [M, h] ψ>`, hence
+/// `|<ψ(s), M ψ(s)> - <ψ0, M ψ0>| <= ∫_0^s ||[M, h] ψ(τ)|| dτ`.
+/// Midpoint quadrature on the real `k = 0` core matrix.  Finite window only.
+fn verify_weighted_moment_bound(name: &str, n_color: u32, degree: u32) {
+    let g = 1.0_f64;
+    let width_a = g.powf(-1.0 / 3.0);
+    let model = YangMillsMomCont::with_parameters(g, n_color, 1.0, width_a);
+    let h = model.k0_core_hamiltonian();
+    let labels = field_window(n_color, degree);
+    let hw = dense_hamiltonian(&h, &labels);
+    let n = labels.len();
+    let degrees: Vec<f64> = labels
+        .iter()
+        .map(|label| label_degree(label) as f64)
+        .collect();
+    let p = 1u32;
+    let f = |d: f64| (d + 1.0).powi(2 * p as i32);
+    let m_diag = DMatrix::<f64>::from_diagonal(&DVector::from_fn(n, |i, _| f(degrees[i])));
+    let comm_m = &m_diag * &hw - &hw * &m_diag;
+    let comm_scale = max_abs(&comm_m);
+    assert!(comm_scale > 0.0, "{name}: [M,h] must be nonzero");
+
+    // Vacuum probe: the unique zero-degree basis state of the window.
+    let zero_index = labels
+        .iter()
+        .position(|label| label_degree(label) == 0)
+        .expect("zero-degree basis state");
+    let mut psi0 = DVector::<f64>::zeros(n);
+    psi0[zero_index] = 1.0;
+    let eig = hw.clone().symmetric_eigen();
+    let lambda = eig.eigenvalues.clone();
+    let v = eig.eigenvectors.clone();
+    let c0: DVector<f64> = (&v.transpose() * &psi0).into();
+    let complex_v = v.map(C::from);
+    let wave = |tau: f64| -> DVector<C> {
+        let evolved = DVector::<C>::from_fn(n, |j, _| {
+            let phase = C::new((lambda[j] * tau).cos(), -(lambda[j] * tau).sin());
+            phase * c0[j]
+        });
+        &complex_v * evolved
+    };
+    let moment2 = |psi: &DVector<C>| -> f64 {
+        psi.iter()
+            .enumerate()
+            .map(|(i, value)| value.norm_sqr() * f(degrees[i]))
+            .sum()
+    };
+    let m2_zero = moment2(&DVector::<C>::from_fn(n, |i, _| C::from(psi0[i])));
+    let s = 0.02_f64;
+    let intervals = 512usize;
+    let dtau = s / intervals as f64;
+    let m2_s = moment2(&wave(s));
+    let comm_complex = comm_m.map(C::from);
+    let mut integral_delta = 0.0_f64;
+    let mut integral_norm = 0.0_f64;
+    for q in 0..intervals {
+        let tau = (q as f64 + 0.5) * dtau;
+        let psi = wave(tau);
+        let comm_psi = &comm_complex * &psi;
+        let inner: C = psi
+            .iter()
+            .zip(comm_psi.iter())
+            .map(|(a, b)| a.conj() * b)
+            .sum();
+        let norm: f64 = comm_psi.iter().map(|z| z.norm_sqr()).sum::<f64>().sqrt();
+        integral_delta += inner.im * dtau;
+        integral_norm += norm * dtau;
+    }
+    let delta = m2_s - m2_zero;
+    let quad_err = (delta - integral_delta).abs();
+    let scale = m2_s.abs().max(1.0);
+    assert!(
+        quad_err < 1e-7 * scale,
+        "{name}: d/ds moment identity error {quad_err}"
+    );
+    assert!(
+        delta.abs() <= integral_norm + 1e-7 * scale,
+        "{name}: moment bound fails: |delta|={} > integral={}",
+        delta.abs(),
+        integral_norm
+    );
+    assert!(
+        delta.abs() > 0.0 && integral_norm > 0.0,
+        "{name}: moment change must be nonzero"
+    );
+    eprintln!(
+        "Y16b weighted moment {name} deg={} dim={} m2(0)={:.6e} m2(s)={:.6e} \
+         delta={:.6e} integral_delta={:.6e} quad_err={:.3e} integral_bound={:.6e}",
+        degree,
+        n,
+        m2_zero,
+        m2_s,
+        delta,
+        integral_delta,
+        quad_err,
+        integral_norm
+    );
+}
+
+#[test]
+fn finite_core_weighted_moment_dynamical_bound() {
+    verify_weighted_moment_bound("SU2", SU2_COLORS, 4);
+    verify_weighted_moment_bound("SU3", SU3_COLORS, 2);
+}
