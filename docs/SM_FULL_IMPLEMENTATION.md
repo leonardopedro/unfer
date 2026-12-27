@@ -62,11 +62,15 @@ it is reported as a measured diagnostic, not an enclosure. The two quadrature
 cross-checks (3D packet product, 3D convolution collapse of the 6D transfer
 integral) agree with the closed forms to `1e-9`/`1e-7`.
 
-**Not performed / still open.** The cadabra2 symbolic module (engine absent on
-this host), the full 1,241-expression dictionary routing, the complete inner
-operator and its `joint_sirk` evolution, domain/ESA and physical-gauge
-reduction, and removal of smearing. A finite packet match is evidence for the
-specified packets only.
+**Delivered 2026-11-25:** `docs/sm_momentum_nested.cdb` (8 CHECK rows, all `(0 = ok)`,
+run with Cadabra2 2.5.15 via `nix develop .#symbolic`) and `nested_fock_algebra/src/sm_dictionary.rs`
+(all 1,241 E1 expressions cross-checked between coordinate and momentum representations, worst
+relative gap `2.3e-13`). **Still open (see the 2026-12-26 direct-Fourier roadmap in
+[`SM_ESA_COMPLETION_PLAN.md`](../../timepiece/SM_ESA_COMPLETION_PLAN.md) `SM-DF1`–`SM-DF6` and
+[`SM_RESEARCH_PLAN.md`](SM_RESEARCH_PLAN.md) `SMN-DF1`–`SMN-DF4`):** the complete 43-coord + 96-CAR
+direct-Fourier inner operator (`[W_r, U_r] = 0`, zero static jets, zero bosonic convolutions) and
+its `ShiftInvert` `joint_sirk` live dyadic certificate, domain/ESA and physical-gauge reduction,
+and removal of smearing. A finite packet match is evidence for the specified packets only.
 
 ## Independent-coordinate research and evidence order (2026-11-15)
 
