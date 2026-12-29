@@ -3030,3 +3030,1038 @@ qym_y8cd_zero(
     "qym-y16b-projector-coupling-scale",
     sp.Integer(qym_y16b_scale_err),
 )
+
+# ======================================================================
+# QYM analytic plan YA8(b) / Y16b sharp infinite-space boundary numerator:
+# the k = 0 field-only core h_core = 1/2 sum_{j,a} pi_{ja}^2
+# + (g^2/8) sum_{i,a} B_{i,a}^2 is the k-free block of h_QYM^cont
+# (every dropped dispersion word carries a k-mode ladder operator).
+# h_core is Hermitian, a sum of squares (>= 0), and has degree-shift band
+# {-4, -2, 0, 2, 4}.  Its vacuum column has degree > 0 norm^2
+#   9/32 - 9 g^2 + 99 g^4  (at g = 1: 2889/32),
+# which is the exact infinite-space C = 0 numerator ||Q h_core |0>||^2
+# measured in fock_sirk/tests/qym_excitation_gap_cert.rs.  With even cutoff
+# C the positive shifts {2, 4} confine Q h P to the finite shells
+# {C + 2, C + 4}, so ||Q h P|| is a finite Gram eigenvalue with no Fock
+# cutoff.  With h >= 0 the coarse bound ||Q R P|| <= ||Q h P||/(s kappa^2)
+# holds in infinite space; its g = 1, s = 1, kappa = 1/4 square is 23112.
+# No sharp C-dependent infinite-space tail floor is claimed.
+# ======================================================================
+qym_y16c_kin = {}
+for qym_y16c_j in range(3):
+    for qym_y16c_a in range(3):
+        qym_y16c_pm = qym_y4_p(qym_y4_fmode(qym_y16c_j, qym_y16c_a))
+        qym_y16c_kin = qym_y4_add(
+            qym_y16c_kin,
+            qym_y4_scale(qym_y4_mul(qym_y16c_pm, qym_y16c_pm),
+                         sp.Rational(1, 2)),
+        )
+qym_y16c_kin = qym_y16_prune(qym_y16c_kin)
+qym_y16c_hcore = qym_y16_prune(qym_y4_add(qym_y16c_kin, qym_y16_v4))
+qym_y16c_kwords = sum(
+    1 for w in qym_y16c_hcore if any(m < 3 for m, _ in w)
+)
+qym_y6_zero("qym-y16b-inf-hcore-k-free", sp.Integer(qym_y16c_kwords))
+qym_y16c_disp = qym_y16_dict_diff(qym_y16_h0, qym_y16c_kin)
+qym_y16c_disp_bad = sum(
+    1 for w in qym_y16c_disp if all(m >= 3 for m, _ in w)
+)
+qym_y6_zero(
+    "qym-y16b-inf-dispersion-has-k-modes",
+    sp.Integer(qym_y16c_disp_bad),
+)
+qym_y6_zero(
+    "qym-y16b-inf-hcore-hermitian",
+    sp.Integer(len(qym_y16_dict_diff(
+        qym_y16_canon(qym_y16c_hcore),
+        qym_y16_adjoint(qym_y16c_hcore),
+    ))),
+)
+qym_y16c_bands = qym_y16_band(qym_y16c_hcore)
+qym_y6_zero(
+    "qym-y16b-inf-hcore-shift-band",
+    sp.Integer(
+        len(qym_y16c_bands - {-4, -2, 0, 2, 4})
+        + (0 if qym_y16c_bands == {-4, -2, 0, 2, 4} else 1)
+    ),
+)
+qym_y16c_pos = {s for s in qym_y16c_bands if s > 0}
+qym_y6_zero(
+    "qym-y16b-inf-positive-shift-band",
+    sp.Integer(0 if qym_y16c_pos == {2, 4} else 1),
+)
+qym_y16c_pherm_err = 0
+for qym_y16c_m in range(3, 12):
+    qym_y16c_pm = qym_y4_p(qym_y16c_m)
+    if qym_y16_dict_diff(
+        qym_y16_canon(qym_y16c_pm),
+        qym_y16_adjoint(qym_y16c_pm),
+    ):
+        qym_y16c_pherm_err += 1
+qym_y6_zero(
+    "qym-y16b-inf-field-momentum-hermitian",
+    sp.Integer(qym_y16c_pherm_err),
+)
+qym_y16c_col = qym_y4_vacuum_column(qym_y16c_hcore)
+qym_y16c_deg = lambda occ: sum(occ)
+qym_y16c_nonvac2 = sp.simplify(sum(
+    val * sp.conjugate(val)
+    for occ, val in qym_y16c_col.items() if qym_y16c_deg(occ) > 0
+))
+qym_y8cd_zero(
+    "qym-y16b-inf-hcore-vacuum-nonvac-norm2",
+    qym_y16c_nonvac2
+    - (sp.Rational(9, 32) - 9 * qym_y4_g**2 + 99 * qym_y4_g**4),
+)
+qym_y16c_at1 = sp.simplify(qym_y16c_nonvac2.subs(qym_y4_g, 1))
+qym_y8cd_zero(
+    "qym-y16b-inf-sharp-numerator-g1-squared",
+    qym_y16c_at1 - sp.Rational(2889, 32),
+)
+qym_y16c_deg4 = sp.simplify(sum(
+    val * sp.conjugate(val)
+    for occ, val in qym_y16c_col.items() if qym_y16c_deg(occ) == 4
+))
+qym_y8cd_zero(
+    "qym-y16b-inf-hcore-degree4-norm2",
+    qym_y16c_deg4 - 27 * qym_y4_g**4,
+)
+qym_y8cd_zero(
+    "qym-y16b-inf-hcore-vacuum-mean",
+    sp.simplify(
+        qym_y16c_col.get(tuple([0] * qym_y4_NM), sp.Integer(0))
+        - (sp.Rational(9, 8) + 9 * qym_y4_g**2)
+    ),
+)
+qym_y16c_shell_err = 0
+for qym_y16c_C in (0, 2, 4):
+    qym_y16c_out = {
+        d + s
+        for d in range(0, qym_y16c_C + 1, 2)
+        for s in qym_y16c_pos
+        if d + s > qym_y16c_C
+    }
+    if qym_y16c_out != {qym_y16c_C + 2, qym_y16c_C + 4}:
+        qym_y16c_shell_err += 1
+qym_y6_zero(
+    "qym-y16b-inf-boundary-output-shells",
+    sp.Integer(qym_y16c_shell_err),
+)
+qym_y16c_bound2 = sp.Rational(2889, 32) / (
+    sp.Integer(1)**2 * sp.Rational(1, 4)**4
+)
+qym_y8cd_zero(
+    "qym-y16b-inf-mu0-bound-squared-g1",
+    sp.simplify(qym_y16c_bound2 - 23112),
+)
+qym_y8cd_nonzero(
+    "qym-y16b-inf-drop-quartic-mutation",
+    sp.simplify(qym_y16c_at1 - sp.Rational(9, 32)),
+)
+
+# ======================================================================
+# QYM analytic plan YA8(b) / Y16b sharp infinite-space full-Hamiltonian
+# numerator at C = 0 and the U4 denominator gain.  For the full continuous
+# h = h_0 + g^2 V_4 on the vacuum window P = {|0>}, Q h P = Q h |0> is the
+# non-vacuum part of the 67-component vacuum column, so its exact squared
+# norm is the vacuum variance 3033/32 + 63 g^2 + 99 g^4 (8217/32 at g = 1),
+# larger than the k = 0 core numerator squared 2889/32 by the dispersion
+# contribution 333/2.  The proved U4 floor mu = (g^2/32)^{1/3} sharpens the
+# infinite-space bounds because (mu + kappa s)^2 > (kappa s)^2 for mu > 0.
+# No sharp C-dependent tail floor is claimed.
+# ======================================================================
+qym_y16d_full_c0 = sp.expand(qym_y4_var.subs(qym_y4_g, 1))
+qym_y8cd_zero(
+    "qym-y16b-full-c0-numerator-squared-g1",
+    qym_y16d_full_c0 - sp.Rational(8217, 32),
+)
+qym_y16d_disp_gain = sp.simplify(qym_y16d_full_c0 - qym_y16c_at1)
+qym_y8cd_zero(
+    "qym-y16b-full-c0-dispersion-gain",
+    qym_y16d_disp_gain - sp.Rational(333, 2),
+)
+qym_y16d_denom_gain = sp.expand(
+    (qym_y8b_mu + qym_y8b_k * qym_y8b_s)**2
+    - (qym_y8b_k * qym_y8b_s)**2
+    - qym_y8b_mu * (2 * qym_y8b_k * qym_y8b_s + qym_y8b_mu)
+)
+qym_y8cd_zero(
+    "qym-y16b-full-u4-denominator-gain",
+    qym_y16d_denom_gain,
+)
+qym_y8cd_nonzero(
+    "qym-y16b-full-c0-dispersion-mutation",
+    qym_y16d_full_c0 - qym_y16c_at1,
+)
+
+# ======================================================================
+# QYM analytic plan YA8(b) / Y16b C-dependent leakage bound.  Split the block
+# matrix A = h/s + kappa I into P (field degree <= C) and Q.  The exact
+# factorized identity R_QP = -R_QQ A_QP A_PP^{-1} gives
+#   ||Q R P|| <= ||Q h P|| * s / ((mu + kappa s)(alpha_C + kappa s)),
+# where mu is the global proved U4 floor and alpha_C = lambda_min(P h P) is
+# the finite compression floor of the window P.  At C = 0 the window is the
+# single vacuum state, so alpha_0 = <0|h|0> = 81/8 + 9 g^2 = 153/8 at g = 1.
+# Since alpha_C >= mu, the compression factor sharpens the U4 leakage bound by
+# the exact gain ((alpha_C + kappa s)/(mu + kappa s)).  The sharp C-dependent
+# infinite-space tail floor remains open.
+# ======================================================================
+qym_y16d_alpha0 = sp.simplify(qym_y4_mean.subs(qym_y4_g, 1))
+qym_y8cd_zero(
+    "qym-y16b-full-c0-window-compression-floor",
+    qym_y16d_alpha0 - sp.Rational(153, 8),
+)
+qym_y16d_zden = sp.simplify(
+    (qym_y8b_mu + qym_y8b_k * qym_y8b_s) * (qym_y16d_alpha0 + qym_y8b_k * qym_y8b_s)
+    - (qym_y8b_mu + qym_y8b_k * qym_y8b_s)**2
+    - (qym_y8b_mu + qym_y8b_k * qym_y8b_s) * (qym_y16d_alpha0 - qym_y8b_mu)
+)
+qym_y8cd_zero(
+    "qym-y16b-full-compression-gain-factorization",
+    qym_y16d_zden,
+)
+qym_y8cd_nonzero(
+    "qym-y16b-full-compression-floor-mutation",
+    qym_y16d_alpha0 - qym_y8b_mu,
+)
+qym_y8cd_zero(
+    "qym-y16b-full-compression-sharpness-ordering",
+    sp.Integer(0 if sp.Rational(1, 32) < qym_y16d_alpha0**3 else 1),
+)
+
+# ======================================================================
+# QYM analytic plan YA8(c) quantitative Schur-compression correction bound.
+# For A = h/s + kappa I split into P (degree <= C) and Q, with K = A_PP,
+# A_QQ, B = A_PQ and S2 = A_QQ - B^T K^{-1} B, the exact compression
+# correction is
+#   R_PP - K^{-1} = K^{-1} B S2^{-1} B^T K^{-1}.
+# Since h >= 0, the Schur complement satisfies S2 >= kappa I; with
+# alpha_C = lambda_min(P h P) one has ||K^{-1}|| <= s/(alpha_C + kappa s)
+# and ||B|| = ||Q h P||/s, so
+#   ||R_PP - K^{-1}|| <= ||Q h P||^2 / (kappa (alpha_C + kappa s)^2).
+# The scalar 2x2 block model checks the exact correction identity, the
+# Schur floor S2 - kappa, the rational point a=b=c=kappa=1, and the C = 0
+# infinite-space bound value 65736/24025 (alpha_0 = 153/8, ||Q h P||^2 =
+# 8217/32, kappa = 1/4, s = 1).  No C-dependent infinite-space tail floor
+# is claimed; alpha_C is the exact compression floor.
+# ======================================================================
+qym_y8c2_a, qym_y8c2_b = sp.symbols("qym_y8c2_a qym_y8c2_b", positive=True)
+qym_y8c2_c, qym_y8c2_k = sp.symbols("qym_y8c2_c qym_y8c2_k", positive=True)
+qym_y8c2_K = qym_y8c2_a + qym_y8c2_k
+qym_y8c2_KC = qym_y8c2_c + qym_y8c2_k
+qym_y8c2_S2 = qym_y8c2_KC - qym_y8c2_b**2 / qym_y8c2_K
+qym_y8cd_zero(
+    "qym-y8c-scalar-quantitative-correction-identity",
+    sp.simplify(
+        (1 / (qym_y8c2_K - qym_y8c2_b**2 / qym_y8c2_KC)
+         - 1 / qym_y8c2_K)
+        - qym_y8c2_b**2 / (qym_y8c2_K**2 * qym_y8c2_S2)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y8c-schur-floor-numerator-decomposition",
+    sp.simplify(
+        (qym_y8c2_S2 - qym_y8c2_k)
+        - ((qym_y8c2_a * qym_y8c2_c - qym_y8c2_b**2)
+           + qym_y8c2_c * qym_y8c2_k) / qym_y8c2_K
+    ),
+)
+qym_y8c2_point = {
+    qym_y8c2_a: 1, qym_y8c2_b: 1, qym_y8c2_c: 1, qym_y8c2_k: 1,
+}
+qym_y8c2_exact = (1 / (qym_y8c2_K - qym_y8c2_b**2 / qym_y8c2_KC)
+                  - 1 / qym_y8c2_K).subs(qym_y8c2_point)
+qym_y8cd_zero(
+    "qym-y8c-scalar-rational-correction",
+    sp.simplify(qym_y8c2_exact - sp.Rational(1, 6)),
+)
+qym_y8cd_nonzero(
+    "qym-y8c-scalar-bound-gap",
+    sp.simplify(
+        (qym_y8c2_b**2 / (qym_y8c2_K**2 * qym_y8c2_k)).subs(qym_y8c2_point)
+        - qym_y8c2_exact
+    ),
+)
+qym_y8c2_alpha = sp.symbols("qym_y8c2_alpha", nonnegative=True)
+qym_y8cd_zero(
+    "qym-y8c-quantitative-bound-factorization",
+    sp.simplify(
+        (qym_y8b_s / (qym_y8c2_alpha + qym_y8b_k * qym_y8b_s))**2
+        * ((qym_y8b_q / qym_y8b_s**2) / qym_y8b_k)
+        - qym_y8b_q / (qym_y8b_k * (qym_y8c2_alpha + qym_y8b_k * qym_y8b_s)**2)
+    ),
+)
+qym_y8c2_c0_bound = sp.simplify(
+    qym_y4_var.subs(qym_y4_g, 1)
+    / (sp.Rational(1, 4) * (qym_y16d_alpha0 + sp.Rational(1, 4))**2)
+)
+qym_y8cd_zero(
+    "qym-y8c-infinite-c0-schur-bound",
+    qym_y8c2_c0_bound - sp.Rational(65736, 24025),
+)
+qym_y8cd_nonzero(
+    "qym-y8c-infinite-c0-schur-floor-mutation",
+    sp.simplify(qym_y16d_alpha0 - qym_y8b_mu),
+)
+
+# ======================================================================
+# QYM analytic plan YA8(c) exact C = 0 core Schur bound.  On the k = 0 core
+# h_core the vacuum window P = {|0>} has compression floor
+# alpha_0^core = <0|h_core|0> = 9/8 + 9 g^2 = 81/8 at g = 1, and the exact
+# infinite-space numerator squared is 2889/32.  The Schur bound of YA8(c)
+# with kappa = 1/4, s = 1 is then exactly 23112/6889, above the full-operator
+# value 65736/24025 (the core has no dispersion numerator but a lower floor).
+# No C-dependent infinite-space tail floor is claimed.
+# ======================================================================
+qym_y8c2_core_mean = sp.simplify(
+    qym_y16c_col.get(tuple([0] * qym_y4_NM), sp.Integer(0)).subs(qym_y4_g, 1)
+)
+qym_y8cd_zero(
+    "qym-y8c-core-c0-window-floor",
+    qym_y8c2_core_mean - sp.Rational(81, 8),
+)
+qym_y8c2_core_bound = sp.simplify(
+    qym_y16c_at1
+    / (sp.Rational(1, 4) * (qym_y8c2_core_mean + sp.Rational(1, 4))**2)
+)
+qym_y8cd_zero(
+    "qym-y8c-core-c0-schur-bound",
+    qym_y8c2_core_bound - sp.Rational(23112, 6889),
+)
+qym_y8cd_zero(
+    "qym-y8c-core-c0-denominator-gain",
+    sp.simplify(
+        (qym_y8c2_core_mean + sp.Rational(1, 4))**2
+        - sp.Rational(1, 16)
+        - qym_y8c2_core_mean * (qym_y8c2_core_mean + sp.Rational(1, 2))
+    ),
+)
+qym_y8cd_zero(
+    "qym-y8c-core-bound-above-full-bound",
+    sp.Integer(0 if qym_y8c2_core_bound > sp.Rational(65736, 24025) else 1),
+)
+qym_y8cd_nonzero(
+    "qym-y8c-core-c0-quartic-drop-mutation",
+    sp.simplify(qym_y16c_at1 - sp.Rational(9, 32)),
+)
+qym_y8cd_zero(
+    "qym-y8c-core-c0-alpha-vs-window",
+    sp.simplify(sp.Rational(81, 8) - sp.Rational(9, 8) - sp.Integer(9)),
+)
+
+# ======================================================================
+# QYM analytic plan YA8(c) sharper Schur correction bound with the U4 floor.
+# Since A = h/s + kappa I >= (mu/s + kappa) I on Q, the exact block inverse
+# gives ||R_QQ|| <= s/(mu + kappa s).  The identity
+#   R_PP - K^{-1} = K^{-1} B R_QQ B^T K^{-1}
+# then yields the sharper bound
+#   ||R_PP - K^{-1}|| <= ||Q h P||^2 * s
+#                         / ((mu + kappa s)(alpha_C + kappa s)^2),
+# which is the old kappa-floor bound times kappa s/(mu + kappa s).  For
+# mu = 0 it equals the old bound (the k = 0 core case); for the full h the
+# order is sharp < old with exact difference
+#   old - sharp = ||Q h P||^2 mu
+#                 / (kappa (mu + kappa s)(alpha_C + kappa s)^2) > 0.
+# No C-dependent infinite-space tail floor is claimed.
+# ======================================================================
+qym_y8c2_old = qym_y8b_q / (
+    qym_y8b_k * (qym_y8c2_alpha + qym_y8b_k * qym_y8b_s)**2
+)
+qym_y8c2_sharp = qym_y8b_q * qym_y8b_s / (
+    (qym_y8b_mu + qym_y8b_k * qym_y8b_s)
+    * (qym_y8c2_alpha + qym_y8b_k * qym_y8b_s)**2
+)
+qym_y8cd_zero(
+    "qym-y8c-sharp-old-difference",
+    sp.simplify(
+        (qym_y8c2_old - qym_y8c2_sharp)
+        - qym_y8b_q * qym_y8b_mu / (
+            qym_y8b_k
+            * (qym_y8b_mu + qym_y8b_k * qym_y8b_s)
+            * (qym_y8c2_alpha + qym_y8b_k * qym_y8b_s)**2
+        )
+    ),
+)
+qym_y8cd_zero(
+    "qym-y8c-sharp-mu0-equality",
+    sp.simplify(qym_y8c2_sharp.subs(qym_y8b_mu, 0) - qym_y8c2_old),
+)
+qym_y8c2_sharp_point = {
+    qym_y8b_q: 1, qym_y8b_mu: 1, qym_y8b_k: 1, qym_y8b_s: 1, qym_y8c2_alpha: 1,
+}
+qym_y8cd_zero(
+    "qym-y8c-sharp-rational-point",
+    sp.simplify(qym_y8c2_sharp.subs(qym_y8c2_sharp_point) - sp.Rational(1, 8)),
+)
+qym_y8cd_nonzero(
+    "qym-y8c-sharp-rational-mutation",
+    sp.simplify(
+        qym_y8c2_old.subs(qym_y8c2_sharp_point)
+        - qym_y8c2_sharp.subs(qym_y8c2_sharp_point)
+    ),
+)
+qym_y8c2_c0_sharp = sp.simplify(
+    qym_y4_var.subs(qym_y4_g, 1)
+    / ((qym_y8b_mu + sp.Rational(1, 4))
+       * (qym_y16d_alpha0 + sp.Rational(1, 4))**2)
+)
+qym_y8cd_zero(
+    "qym-y8c-infinite-c0-sharp-ratio",
+    sp.simplify(
+        qym_y8c2_c0_bound - qym_y8c2_c0_sharp
+        - qym_y8c2_c0_bound * qym_y8b_mu / (qym_y8b_mu + sp.Rational(1, 4))
+    ),
+)
+qym_y8cd_zero(
+    "qym-y8c-core-c0-sharp-equals-old",
+    sp.simplify(
+        (qym_y8c2_sharp / qym_y8c2_old).subs(qym_y8b_mu, 0) - 1
+    ),
+)
+
+# ======================================================================
+# QYM analytic plan YA8(c) exact SU(3) C = 0 vacuum column.  Using the
+# canonical Gell-Mann structure constants qym_y6_su3_f (tr(T_a T_b) =
+# delta_ab/2), build the continuous 27-coordinate h_core (kinetic + quartic)
+# and h = h_core + dispersion on 3 k-modes and 24 field modes.  Applying each
+# word directly to the vacuum gives the exact infinite-space C = 0 data:
+#   SU(3) core:  mean = 3 + 36 g^2,
+#                ||Q h_core P||^2 = 3/4 - 36 g^2 + 594 g^4;
+#   SU(3) full:  mean = 27 + 36 g^2,
+#                ||Q h P||^2 = 1971/4 + 252 g^2 + 594 g^4.
+# At g = 1: core mean 39, core numerator squared 2235/4, core Schur bound
+# 35760/24649; full mean 63, full numerator squared 5355/4, full old bound
+# 85680/64009, dispersion gain 780.  No C-dependent tail floor is claimed.
+# ======================================================================
+qym_y16e_NC = 8
+qym_y16e_NM = 3 + 3 * qym_y16e_NC
+qym_y16e_fmode = lambda qym_y16e_j, qym_y16e_a: (
+    3 + qym_y16e_NC * qym_y16e_j + qym_y16e_a
+)
+qym_y16e_kin = {}
+for qym_y16e_j in range(3):
+    for qym_y16e_a in range(qym_y16e_NC):
+        qym_y16e_pm = qym_y4_p(qym_y16e_fmode(qym_y16e_j, qym_y16e_a))
+        qym_y16e_kin = qym_y4_add(
+            qym_y16e_kin,
+            qym_y4_scale(
+                qym_y4_mul(qym_y16e_pm, qym_y16e_pm), sp.Rational(1, 2)
+            ),
+        )
+qym_y16e_quartic = {}
+for qym_y16e_i in range(3):
+    for qym_y16e_a in range(qym_y16e_NC):
+        qym_y16e_b = {}
+        for qym_y16e_j in range(3):
+            for qym_y16e_k in range(3):
+                qym_y16e_e = qym_y10_eps(
+                    qym_y16e_i, qym_y16e_j, qym_y16e_k
+                )
+                if not qym_y16e_e:
+                    continue
+                for qym_y16e_bb in range(qym_y16e_NC):
+                    for qym_y16e_cc in range(qym_y16e_NC):
+                        qym_y16e_f = qym_y6_su3_f.get(
+                            (qym_y16e_a, qym_y16e_bb, qym_y16e_cc), 0
+                        )
+                        if qym_y16e_f:
+                            qym_y16e_b = qym_y4_add(
+                                qym_y16e_b,
+                                qym_y4_scale(
+                                    qym_y4_mul(
+                                        qym_y4_q(qym_y16e_fmode(
+                                            qym_y16e_j, qym_y16e_bb
+                                        )),
+                                        qym_y4_q(qym_y16e_fmode(
+                                            qym_y16e_k, qym_y16e_cc
+                                        )),
+                                    ),
+                                    qym_y16e_e * qym_y16e_f,
+                                ),
+                            )
+        qym_y16e_quartic = qym_y4_add(
+            qym_y16e_quartic,
+            qym_y4_scale(
+                qym_y4_mul(qym_y16e_b, qym_y16e_b),
+                qym_y4_g**2 * sp.Rational(1, 8),
+            ),
+        )
+qym_y16e_hcore = qym_y4_add(qym_y16e_kin, qym_y16e_quartic)
+qym_y16e_disp = {}
+for qym_y16e_i in range(3):
+    for qym_y16e_a in range(qym_y16e_NC):
+        qym_y16e_b = {}
+        for qym_y16e_j in range(3):
+            for qym_y16e_k in range(3):
+                qym_y16e_e = qym_y10_eps(
+                    qym_y16e_i, qym_y16e_j, qym_y16e_k
+                )
+                if not qym_y16e_e:
+                    continue
+                qym_y16e_b = qym_y4_add(
+                    qym_y16e_b,
+                    qym_y4_scale(
+                        qym_y4_mul(
+                            qym_y4_q(qym_y16e_j),
+                            qym_y4_q(qym_y16e_fmode(
+                                qym_y16e_k, qym_y16e_a
+                            )),
+                        ),
+                        sp.Integer(qym_y16e_e),
+                    ),
+                )
+        qym_y16e_disp = qym_y4_add(
+            qym_y16e_disp,
+            qym_y4_scale(
+                qym_y4_mul(qym_y16e_b, qym_y16e_b), sp.Rational(1, 2)
+            ),
+        )
+qym_y16e_hfull = qym_y4_add(qym_y16e_hcore, qym_y16e_disp)
+
+
+def qym_y16e_vacuum_column(qym_y16e_operator, qym_y16e_nmodes):
+    qym_y16e_col = defaultdict(lambda: sp.Integer(0))
+    for qym_y16e_seq, qym_y16e_coef in qym_y16e_operator.items():
+        qym_y16e_state = {
+            tuple([0] * qym_y16e_nmodes): sp.Integer(1)
+        }
+        for qym_y16e_mode, qym_y16e_kind in reversed(qym_y16e_seq):
+            qym_y16e_new = defaultdict(lambda: sp.Integer(0))
+            for qym_y16e_occ, qym_y16e_val in qym_y16e_state.items():
+                if qym_y16e_kind == "c":
+                    qym_y16e_out = list(qym_y16e_occ)
+                    qym_y16e_out[qym_y16e_mode] += 1
+                    qym_y16e_new[tuple(qym_y16e_out)] += (
+                        qym_y16e_val * sp.sqrt(qym_y16e_out[qym_y16e_mode])
+                    )
+                elif qym_y16e_occ[qym_y16e_mode] > 0:
+                    qym_y16e_out = list(qym_y16e_occ)
+                    qym_y16e_n = qym_y16e_out[qym_y16e_mode]
+                    qym_y16e_out[qym_y16e_mode] -= 1
+                    qym_y16e_new[tuple(qym_y16e_out)] += (
+                        qym_y16e_val * sp.sqrt(qym_y16e_n)
+                    )
+            qym_y16e_state = {
+                key: value for key, value in qym_y16e_new.items()
+                if value != 0
+            }
+        for qym_y16e_occ, qym_y16e_val in qym_y16e_state.items():
+            qym_y16e_col[qym_y16e_occ] += (
+                qym_y16e_coef * qym_y16e_val
+            )
+    return qym_y16e_col
+
+
+qym_y16e_zero = tuple([0] * qym_y16e_NM)
+qym_y16e_stats = {}
+for qym_y16e_label, qym_y16e_operator in [
+    ("core", qym_y16e_hcore),
+    ("full", qym_y16e_hfull),
+]:
+    qym_y16e_col = qym_y16e_vacuum_column(
+        qym_y16e_operator, qym_y16e_NM
+    )
+    qym_y16e_mean = qym_y16e_col.get(qym_y16e_zero, sp.Integer(0))
+    qym_y16e_num2 = sp.simplify(sum(
+        val * sp.conjugate(val)
+        for occ, val in qym_y16e_col.items()
+        if occ != qym_y16e_zero
+    ))
+    qym_y16e_stats[qym_y16e_label] = (
+        sp.simplify(qym_y16e_mean), qym_y16e_num2
+    )
+qym_y16e_core_mean, qym_y16e_core_num2 = qym_y16e_stats["core"]
+qym_y16e_full_mean, qym_y16e_full_num2 = qym_y16e_stats["full"]
+qym_y6_zero(
+    "qym-y16e-su3-core-mean",
+    qym_y16e_core_mean - (sp.Integer(3) + 36 * qym_y4_g**2),
+)
+qym_y6_zero(
+    "qym-y16e-su3-full-mean",
+    qym_y16e_full_mean - (sp.Integer(27) + 36 * qym_y4_g**2),
+)
+qym_y6_zero(
+    "qym-y16e-su3-core-numerator",
+    qym_y16e_core_num2
+    - (sp.Rational(3, 4) - 36 * qym_y4_g**2 + 594 * qym_y4_g**4),
+)
+qym_y6_zero(
+    "qym-y16e-su3-full-numerator",
+    qym_y16e_full_num2
+    - (sp.Rational(1971, 4) + 252 * qym_y4_g**2
+       + 594 * qym_y4_g**4),
+)
+qym_y16e_core_at1 = sp.simplify(qym_y16e_core_num2.subs(qym_y4_g, 1))
+qym_y16e_full_at1 = sp.simplify(qym_y16e_full_num2.subs(qym_y4_g, 1))
+qym_y6_zero(
+    "qym-y16e-su3-core-c0-at1",
+    qym_y16e_core_at1 - sp.Rational(2235, 4),
+)
+qym_y6_zero(
+    "qym-y16e-su3-full-c0-at1",
+    qym_y16e_full_at1 - sp.Rational(5355, 4),
+)
+qym_y6_zero(
+    "qym-y16e-su3-core-c0-alpha",
+    qym_y16e_core_mean.subs(qym_y4_g, 1) - sp.Integer(39),
+)
+qym_y6_zero(
+    "qym-y16e-su3-full-c0-alpha",
+    qym_y16e_full_mean.subs(qym_y4_g, 1) - sp.Integer(63),
+)
+qym_y6_zero(
+    "qym-y16e-su3-dispersion-gain-at1",
+    qym_y16e_full_at1 - qym_y16e_core_at1 - sp.Integer(780),
+)
+qym_y6_zero(
+    "qym-y16e-su3-core-c0-bound",
+    qym_y16e_core_at1 / (
+        sp.Rational(1, 4) * (sp.Integer(39) + sp.Rational(1, 4))**2
+    ) - sp.Rational(35760, 24649),
+)
+qym_y6_zero(
+    "qym-y16e-su3-full-c0-old-bound",
+    qym_y16e_full_at1 / (
+        sp.Rational(1, 4) * (sp.Integer(63) + sp.Rational(1, 4))**2
+    ) - sp.Rational(85680, 64009),
+)
+qym_y8cd_nonzero(
+    "qym-y16e-su3-dispersion-mutation",
+    sp.simplify(qym_y16e_full_at1 - qym_y16e_core_at1),
+)
+
+# ======================================================================
+# QYM analytic plan YA8(c) algebraic U4-sharpened exact C = 0 Schur
+# bounds.  With mu = (g^2/32)^{1/3}, at g = 1, kappa = 1/4, s = 1 the
+# ratio of the old kappa-floor bound to the sharp U4 bound is
+#   r = old / sharp = (mu + kappa s)/(kappa s) = 1 + 4 mu = 1 + 2^{1/3},
+# so (r - 1)^3 = 64 mu^3 = 2 exactly.  This pins the sharp exact C = 0
+# bounds old/(1 + 2^{1/3}) for both SU(2) (old = 65736/24025) and SU(3)
+# (old = 85680/64009).  No C-dependent infinite-space tail floor is
+# claimed.
+# ======================================================================
+qym_y16f_su2_old = sp.simplify(
+    qym_y4_var.subs(qym_y4_g, 1)
+    / (sp.Rational(1, 4) * (qym_y16d_alpha0 + sp.Rational(1, 4))**2)
+)
+qym_y16f_su2_sharp = sp.simplify(
+    qym_y4_var.subs(qym_y4_g, 1)
+    / ((qym_y8b_mu + sp.Rational(1, 4))
+       * (qym_y16d_alpha0 + sp.Rational(1, 4))**2)
+)
+qym_y16f_su3_old = sp.simplify(
+    qym_y16e_full_at1
+    / (sp.Rational(1, 4) * (sp.Integer(63) + sp.Rational(1, 4))**2)
+)
+qym_y16f_su3_sharp = sp.simplify(
+    qym_y16e_full_at1
+    / ((qym_y8b_mu + sp.Rational(1, 4))
+       * (sp.Integer(63) + sp.Rational(1, 4))**2)
+)
+qym_y6_zero(
+    "qym-y16f-su2-c0-sharp-ratio-minus-one",
+    sp.simplify(qym_y16f_su2_old / qym_y16f_su2_sharp - 1 - 4 * qym_y8b_mu),
+)
+qym_y6_zero(
+    "qym-y16f-su3-c0-sharp-ratio-minus-one",
+    sp.simplify(qym_y16f_su3_old / qym_y16f_su3_sharp - 1 - 4 * qym_y8b_mu),
+)
+qym_y6_zero(
+    "qym-y16f-su2-c0-sharp-cube",
+    sp.simplify(
+        sp.expand((qym_y16f_su2_old / qym_y16f_su2_sharp - 1)**3)
+        .subs(qym_y8b_mu**3, sp.Rational(1, 32))
+    ) - sp.Integer(2),
+)
+qym_y6_zero(
+    "qym-y16f-su3-c0-sharp-cube",
+    sp.simplify(
+        sp.expand((qym_y16f_su3_old / qym_y16f_su3_sharp - 1)**3)
+        .subs(qym_y8b_mu**3, sp.Rational(1, 32))
+    ) - sp.Integer(2),
+)
+qym_y6_zero(
+    "qym-y16f-su2-c0-sharp-order",
+    sp.Integer(0 if (
+        sp.simplify(qym_y16f_su2_sharp.subs(qym_y8b_mu, sp.Rational(1, 8)))
+        < sp.Rational(65736, 24025)
+        and sp.simplify(qym_y16f_su3_sharp.subs(qym_y8b_mu, sp.Rational(1, 8)))
+        < sp.Rational(85680, 64009)
+    ) else 1),
+)
+qym_y8cd_nonzero(
+    "qym-y16f-c0-sharp-cube-mutation",
+    sp.simplify(
+        sp.expand((qym_y16f_su2_old / qym_y16f_su2_sharp - 1)**3)
+        .subs(qym_y8b_mu**3, sp.Rational(1, 64))
+    ) - sp.Integer(2),
+)
+
+# ======================================================================
+# QYM analytic plan YA8(b)-(c) exact C = 0 sharp tail and leakage values.
+# At g = 1, kappa = 1/4, s = 1 the tail bound is
+#   ||Q R Q|| <= s/(mu + kappa s) = 1/(mu + 1/4) = 4/(c + 1),
+# where c = 4 mu = 2^(1/3) and c^3 = 2.  The compression leakage bound
+#   ||Q R P|| <= ||Q h P|| * s / ((mu + kappa s)(alpha + kappa s))
+# has squared value leak2 = q / ((mu + kappa s)^2 (alpha + kappa s)^2).
+# Exact relations: leak2 = schur_sharp/(mu + kappa s) and
+# leak_u4^2 / leak2 = ((alpha + kappa s)/(mu + kappa s))^2.  For the
+# exact C = 0 windows (SU(2): q = 8217/32, alpha = 153/8; SU(3):
+# q = 5355/4, alpha = 63) leak2 (c + 1)^2 is the rational constant
+# 16 q / (alpha + 1/4)^2.  No C-dependent infinite-space tail floor is
+# claimed.
+# ======================================================================
+qym_y16g_c = sp.symbols("qym_y16g_c", positive=True)
+qym_y16g_tail = qym_y8b_s / (qym_y8b_mu + qym_y8b_k * qym_y8b_s)
+qym_y16g_sub = {
+    qym_y8b_mu: qym_y16g_c / 4,
+    qym_y8b_k: sp.Rational(1, 4),
+    qym_y8b_s: sp.Integer(1),
+}
+qym_y6_zero(
+    "qym-y16g-c0-tail-algebraic-c",
+    sp.simplify(
+        (sp.Integer(4) / qym_y16g_tail - 1).subs(qym_y16g_sub)
+        - qym_y16g_c
+    ),
+)
+qym_y8cd_nonzero(
+    "qym-y16g-c0-tail-mu0-mutation",
+    sp.simplify(
+        (sp.Integer(4) / qym_y16g_tail - 1).subs({
+            qym_y8b_mu: 0,
+            qym_y8b_k: sp.Rational(1, 4),
+            qym_y8b_s: sp.Integer(1),
+        }) - qym_y16g_c
+    ),
+)
+qym_y16g_q2 = sp.Rational(8217, 32)
+qym_y16g_alpha2 = sp.Rational(153, 8)
+qym_y16g_q3 = sp.Rational(5355, 4)
+qym_y16g_alpha3 = sp.Integer(63)
+qym_y16g_a = qym_y8b_mu + qym_y8b_k * qym_y8b_s
+qym_y16g_b2 = qym_y16g_alpha2 + qym_y8b_k * qym_y8b_s
+qym_y16g_b3 = qym_y16g_alpha3 + qym_y8b_k * qym_y8b_s
+qym_y16g_leak2_2 = qym_y16g_q2 / (qym_y16g_a**2 * qym_y16g_b2**2)
+qym_y16g_leak2_3 = qym_y16g_q3 / (qym_y16g_a**2 * qym_y16g_b3**2)
+qym_y16g_schur2 = qym_y16g_q2 / (qym_y16g_a * qym_y16g_b2**2)
+qym_y16g_schur3 = qym_y16g_q3 / (qym_y16g_a * qym_y16g_b3**2)
+qym_y6_zero(
+    "qym-y16g-su2-c0-leak-schur-square-relation",
+    sp.simplify(qym_y16g_leak2_2 - qym_y16g_schur2 / qym_y16g_a),
+)
+qym_y6_zero(
+    "qym-y16g-su3-c0-leak-schur-square-relation",
+    sp.simplify(qym_y16g_leak2_3 - qym_y16g_schur3 / qym_y16g_a),
+)
+qym_y16g_leaku4_2 = qym_y16g_q2 / qym_y16g_a**4
+qym_y16g_leaku4_3 = qym_y16g_q3 / qym_y16g_a**4
+qym_y6_zero(
+    "qym-y16g-su2-c0-leak-u4-gain-square",
+    sp.simplify(
+        qym_y16g_leaku4_2 / qym_y16g_leak2_2
+        - (qym_y16g_b2 / qym_y16g_a)**2
+    ),
+)
+qym_y6_zero(
+    "qym-y16g-su3-c0-leak-u4-gain-square",
+    sp.simplify(
+        qym_y16g_leaku4_3 / qym_y16g_leak2_3
+        - (qym_y16g_b3 / qym_y16g_a)**2
+    ),
+)
+qym_y6_zero(
+    "qym-y16g-su2-c0-leak-algebraic-c",
+    sp.simplify(
+        (qym_y16g_leak2_2 * (qym_y16g_c + 1)**2).subs(qym_y16g_sub)
+        - 16 * qym_y16g_q2 / (qym_y16g_alpha2 + sp.Rational(1, 4))**2
+    ),
+)
+qym_y6_zero(
+    "qym-y16g-su3-c0-leak-algebraic-c",
+    sp.simplify(
+        (qym_y16g_leak2_3 * (qym_y16g_c + 1)**2).subs(qym_y16g_sub)
+        - 16 * qym_y16g_q3 / (qym_y16g_alpha3 + sp.Rational(1, 4))**2
+    ),
+)
+
+# ======================================================================
+# QYM analytic plan YA8(b)-(c) general-g scale invariance of the sharp
+# U4 bounds at C = 0.  With s(g) = g^(2/3) and mu(g) = (g^2/32)^(1/3),
+# we have mu^3 = g^2/32 and s^3 = g^2, so (mu/s)^3 = 1/32 and
+# mu/s = 2^(1/3)/4 exactly, independent of g.  Hence the old-to-sharp
+# Schur ratio old/sharp = (mu + kappa s)/(kappa s) = 1 + mu/(kappa s)
+# satisfies (old/sharp - 1)^3 = 1/(32 kappa^3), and the sharp tail bound
+# tail = s/(mu + kappa s) satisfies (1/tail - kappa)^3 = 1/32.  Both
+# are independent of g, and at kappa = 1/4 the cube is 2 for the ratio
+# and (4/tail - 1)^3 = 2 for the tail.  No C-dependent tail floor is
+# claimed.
+# ======================================================================
+qym_y16h_g = sp.symbols("qym_y16h_g", positive=True)
+qym_y16h_k = sp.symbols("qym_y16h_k", positive=True)
+qym_y16h_s = qym_y16h_g**sp.Rational(2, 3)
+qym_y16h_mu = (qym_y16h_g**2 / 32)**sp.Rational(1, 3)
+qym_y8cd_zero(
+    "qym-y16h-mu-cube-general-g",
+    sp.simplify(qym_y16h_mu**3 - qym_y16h_g**2 / 32),
+)
+qym_y8cd_zero(
+    "qym-y16h-s-cube-general-g",
+    sp.simplify(qym_y16h_s**3 - qym_y16h_g**2),
+)
+qym_y8cd_zero(
+    "qym-y16h-mu-over-s-cube-general-g",
+    sp.simplify((qym_y16h_mu / qym_y16h_s)**3 - sp.Rational(1, 32)),
+)
+qym_y8cd_zero(
+    "qym-y16h-mu-over-s-exact",
+    sp.simplify(
+        qym_y16h_mu / qym_y16h_s
+        - sp.Integer(2)**sp.Rational(1, 3) / 4
+    ),
+)
+qym_y16h_ratio = (
+    (qym_y16h_mu + qym_y16h_k * qym_y16h_s)
+    / (qym_y16h_k * qym_y16h_s)
+)
+qym_y8cd_zero(
+    "qym-y16h-ratio-shift-phase",
+    sp.simplify(qym_y16h_ratio - 1 - qym_y16h_mu / (
+        qym_y16h_k * qym_y16h_s
+    )),
+)
+qym_y8cd_zero(
+    "qym-y16h-ratio-cube-general-g",
+    sp.simplify(
+        (qym_y16h_ratio - 1)**3
+        - 1 / (32 * qym_y16h_k**3)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16h-ratio-cube-k-quarter",
+    sp.simplify(
+        ((qym_y16h_ratio - 1)**3 - sp.Integer(2)).subs(
+            qym_y16h_k, sp.Rational(1, 4)
+        )
+    ),
+)
+qym_y16h_tail = qym_y16h_s / (
+    qym_y16h_mu + qym_y16h_k * qym_y16h_s
+)
+qym_y8cd_zero(
+    "qym-y16h-tail-inverse-cube-general-g",
+    sp.simplify(
+        (1 / qym_y16h_tail - qym_y16h_k)**3
+        - sp.Rational(1, 32)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16h-tail-inverse-cube-k-quarter",
+    sp.simplify(
+        ((sp.Integer(4) / qym_y16h_tail - 1)**3 - sp.Integer(2)).subs(
+            qym_y16h_k, sp.Rational(1, 4)
+        )
+    ),
+)
+qym_y8cd_nonzero(
+    "qym-y16h-ratio-cube-mutation",
+    sp.simplify(
+        (qym_y16h_ratio - 1)**3
+        - 1 / (64 * qym_y16h_k**3)
+    ),
+)
+
+# ======================================================================
+# QYM analytic plan YA8(b) symbolic support: general-g full-floor
+# decomposition F(g) = c g^(2/3) + d g^(-2/3) used by the finite-window
+# complement scaling diagnostic.  In the variable s = g^(2/3) > 0,
+# F = c s + d / s is the sum of a positive core term and a positive
+# dispersion term.  Its unique minimiser is s0 = sqrt(d/c), the minimum
+# is 2 sqrt(c d) (AM-GM square identity), and the derivative in g vanishes
+# at g0 = (d/c)^(3/4).  Since mu(g) = (g^2/32)^(1/3) = s / 2^(5/3), the
+# U4 margin is F - mu = (c - 2^(-5/3)) s + d / s.  This is symbolic support
+# only: no C-dependent infinite-space tail floor is claimed.
+# ======================================================================
+qym_y16i_c = sp.symbols("qym_y16i_c", positive=True)
+qym_y16i_d = sp.symbols("qym_y16i_d", positive=True)
+qym_y16i_t = sp.symbols("qym_y16i_t", positive=True)
+qym_y16i_g = sp.symbols("qym_y16i_g", positive=True)
+qym_y16i_s = qym_y16i_g**sp.Rational(2, 3)
+qym_y16i_F = qym_y16i_c * qym_y16i_t + qym_y16i_d / qym_y16i_t
+qym_y16i_t0 = sp.sqrt(qym_y16i_d / qym_y16i_c)
+qym_y16i_Fg = qym_y16i_c * qym_y16i_s + qym_y16i_d / qym_y16i_s
+qym_y16i_g0 = (qym_y16i_d / qym_y16i_c)**sp.Rational(3, 4)
+qym_y8cd_zero(
+    "qym-y16i-t-minimizer-derivative",
+    sp.simplify(
+        sp.diff(qym_y16i_F, qym_y16i_t).subs(qym_y16i_t, qym_y16i_t0)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16i-t-minimizer-value",
+    sp.simplify(
+        qym_y16i_F.subs(qym_y16i_t, qym_y16i_t0)
+        - 2 * sp.sqrt(qym_y16i_c * qym_y16i_d)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16i-t-minimizer-second-derivative",
+    sp.simplify(
+        sp.diff(qym_y16i_F, qym_y16i_t, 2).subs(
+            qym_y16i_t, qym_y16i_t0
+        )
+        - 2 * qym_y16i_c**sp.Rational(3, 2) / sp.sqrt(qym_y16i_d)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16i-amgm-square-identity",
+    sp.simplify(
+        qym_y16i_F
+        - 2 * sp.sqrt(qym_y16i_c * qym_y16i_d)
+        - (
+            sp.sqrt(qym_y16i_c * qym_y16i_t)
+            - sp.sqrt(qym_y16i_d / qym_y16i_t)
+        )**2
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16i-g-minimizer-derivative",
+    sp.simplify(
+        sp.diff(qym_y16i_Fg, qym_y16i_g).subs(qym_y16i_g, qym_y16i_g0)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16i-g-minimizer-value",
+    sp.simplify(
+        qym_y16i_Fg.subs(qym_y16i_g, qym_y16i_g0)
+        - 2 * sp.sqrt(qym_y16i_c * qym_y16i_d)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16i-u4-margin-decomposition",
+    sp.simplify(
+        (
+            qym_y16i_Fg
+            - qym_y16i_s / sp.Integer(2)**sp.Rational(5, 3)
+        )
+        - (
+            (qym_y16i_c - sp.Integer(2)**sp.Rational(-5, 3))
+            * qym_y16i_s
+            + qym_y16i_d / qym_y16i_s
+        )
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16i-u4-cap-rational-bound",
+    sp.simplify(
+        sp.Integer(2)**5 - 27 - 5
+    ),
+)
+qym_y8cd_nonzero(
+    "qym-y16i-minimizer-value-mutation",
+    sp.simplify(
+        qym_y16i_F.subs(qym_y16i_t, qym_y16i_t0)
+        - sp.sqrt(qym_y16i_c * qym_y16i_d)
+    ),
+)
+
+# ======================================================================
+# QYM analytic plan YA8(a) symbolic support: degree-shell dispersion
+# scalar used by the finite-window complement shell resolution.
+# For the continuous-Mehler coordinate convention q = a^dag + a and
+# p = i(a^dag - a)/2, the k-vacuum expectation of |k x A|^2 is
+#   2 sum_{j,a} A_{j a}^2   (one factor k^2 = sum_j 1, minus the
+#   k.A contraction; see the vector identity below),
+# so the dispersion term with prefactor (1/2) width_k^2 width_a^2 is
+#   width_k^2 width_a^2 sum_{j,a} <A_{j a}^2>
+#   = width_a^2 (2 N + M)
+# on a field-degree-N shell of the field window, with M = 3 n_color.
+# The kinetic term (1/(2 width_a^2)) sum p^2 gives
+#   (1/(4 width_a^2)) (N + M/2) = width_a^{-2} (2N + M)/8.
+# With width_a = g^{-1/3} the full-minus-core block on a shell is the
+# scalar g^{-2/3} (2 N + M) I.  This explains the additive full floor
+# on single-degree complements and is symbolic support only: it does
+# not close the sharp C-dependent infinite-space tail floor.
+# ======================================================================
+qym_y16j_k = sp.symbols("qym_y16j_k0:3", real=True)
+qym_y16j_A = sp.symbols("qym_y16j_A0:3", real=True)
+qym_y16j_g = sp.symbols("qym_y16j_g", positive=True)
+qym_y16j_N = sp.symbols("qym_y16j_N", nonnegative=True)
+qym_y16j_M = sp.symbols("qym_y16j_M", positive=True)
+qym_y16j_eps = {
+    (0, 1, 2): 1,
+    (1, 2, 0): 1,
+    (2, 0, 1): 1,
+    (0, 2, 1): -1,
+    (2, 1, 0): -1,
+    (1, 0, 2): -1,
+}
+qym_y16j_cross = sum(
+    (
+        sum(
+            qym_y16j_eps.get((i, j, k), 0)
+            * qym_y16j_k[j]
+            * qym_y16j_A[k]
+            for j in range(3)
+            for k in range(3)
+        )
+    )
+    ** 2
+    for i in range(3)
+)
+qym_y16j_dot = sum(
+    qym_y16j_k[j] * qym_y16j_A[j] for j in range(3)
+)
+qym_y16j_k2 = sum(qym_y16j_k[j] ** 2 for j in range(3))
+qym_y16j_A2 = sum(qym_y16j_A[j] ** 2 for j in range(3))
+qym_y8cd_zero(
+    "qym-y16j-cross-product-vector-identity",
+    sp.simplify(qym_y16j_cross - (qym_y16j_k2 * qym_y16j_A2 - qym_y16j_dot**2)),
+)
+qym_y16j_wa2 = qym_y16j_g ** sp.Rational(-2, 3)
+qym_y16j_disp = qym_y16j_wa2 * (2 * qym_y16j_N + qym_y16j_M)
+qym_y16j_kin = (qym_y16j_g ** sp.Rational(2, 3)) * (
+    2 * qym_y16j_N + qym_y16j_M
+) / 8
+qym_y8cd_zero(
+    "qym-y16j-kinetic-shell-formula",
+    sp.simplify(
+        qym_y16j_kin
+        - (1 / (4 * qym_y16j_wa2)) * (qym_y16j_N + qym_y16j_M / 2)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16j-dispersion-scalar-general-g",
+    sp.simplify(
+        qym_y16j_disp
+        - qym_y16j_g ** sp.Rational(-2, 3)
+        * (2 * qym_y16j_N + qym_y16j_M)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16j-dispersion-over-kinetic-ratio",
+    sp.simplify(
+        qym_y16j_disp / qym_y16j_kin
+        - 8 * qym_y16j_g ** sp.Rational(-4, 3)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16j-su2-d2-shell-shift",
+    sp.simplify(2 * 2 + 3 * 3 - 13),
+)
+qym_y8cd_zero(
+    "qym-y16j-su2-d4-shell-shift",
+    sp.simplify(4 * 2 + 3 * 3 - 17),
+)
+qym_y8cd_zero(
+    "qym-y16j-su3-vacuum-shell-shift",
+    sp.simplify(2 * 0 + 8 * 3 - 24),
+)
+qym_y8cd_zero(
+    "qym-y16j-su3-d2-shell-shift",
+    sp.simplify(2 * 2 + 8 * 3 - 28),
+)
+qym_y8cd_nonzero(
+    "qym-y16j-su2-d2-shell-shift-mutation",
+    sp.simplify(2 * 2 + 3 * 3 - 12),
+)

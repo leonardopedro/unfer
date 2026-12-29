@@ -125,5 +125,326 @@ degree-`<= 2` window (`301` states).  The test
 `finite_core_weighted_moment_dynamical_bound` in the same file checks the
 moment identity `d/ds <psi, (N+1)^2 psi> = -i <psi, [(N+1)^2, h] psi>` and
 its integrated bound by midpoint quadrature at `s = 0.02` from the vacuum
-probe (identity error `2.2e-8` / `1.5e-7`, `delta = 0.4501` / `1.1900`
-against bounds `2.8653` / `3.1870`).
+probe.  It runs on both the `k = 0` core and the full continuous operator
+(dispersion included).  Core: identity error `1.4e-9` / `9.1e-9`, `delta =
+0.4501` / `1.1900` against bounds `2.8653` / `3.1870`.  Full: identity error
+`7.5e-10` / `2.8e-8`, `delta = 0.7319` / `2.0573` against bounds `3.4134` /
+`4.2955`.  The test
+`finite_core_leakage_factorized_bound` checks the exact block identity
+`R_QP = -A_QQ^{-1} A_QP R_PP` and the coarse leakage bound
+`||Q R P|| <= ||Q h P|| * s / (mu + kappa s)^2` on the dense window blocks
+(`SU(2)` degree `<= 4`: `||Q h P|| = 9.5016` at `C = 0` and `19.737` at
+`C = 2`, a finite-window value; `||Q R P||` is `0.044` to `0.38` of the
+coarse bound).
+
+The test `infinite_space_leakage_numerator` in the same file computes the
+exact infinite-space boundary numerator `||Q h P||` without a Fock-space
+cutoff.  Because `h` has Mehler degree `<= 4` and `P` is the finite
+field-degree `<= C` sector, `Q h P` is supported on the finite shells
+`{C + 2, C + 4}`, so its norm is a finite Gram-matrix eigenvalue of the
+untruncated action on `P`.  Measured `SU(2)` `C = 0`: `9.501645`;
+`SU(2)` `C = 2`: `21.30087` versus `19.73741` in the degree-`<= 4` window
+(`1.0792x`, the missing degree-6 leakage); `SU(3)` `C = 0`: `23.63789`
+versus `19.91858` in the degree-`<= 2` window (`1.1867x`, the missing
+degree-4 leakage).  With the proved `h >= 0` (`mu = 0`) form of the
+factorized bound, this gives the rigorous infinite-space leakage bound
+`||Q R P|| <= ||Q h P|| / (s kappa^2)` (`152.03`, `340.81`, `378.21` at
+`g = 1, kappa = 1/4`).  The symbolic checks `qym-y16b-inf-*` in
+`docs/qym_magnetic_packet.cdb` pin the `k = 0` core `h_core = (1/2) sum
+pi^2 + (g^2/8) sum B^2` as the `k`-free block, its Hermiticity and shift
+band, the exact vacuum non-vacuum norm squared `9/32 - 9 g^2 + 99 g^4`
+(`2889/32` at `g = 1`), the finite boundary shells `{C+2, C+4}`, and the
+`mu = 0` bound square `23112`.  The bound is still coarse, and the sharp
+`C`-dependent infinite-space tail floor needed by `SM7` / `YN13` remains
+open.
+
+The test `full_operator_infinite_space_tail_bound` in the same file extends
+the exact infinite-space numerator to the full continuous Hamiltonian
+`h = h_0 + g^2 V_4` (dispersion included) on the `k`-free field window.
+`Q h P` still sits in the finite shells `{C + 2, C + 4}`.  At `C = 0` the
+squared numerator is the exact `SU(2)` vacuum variance `3033/32 + 63 g^2 +
+99 g^4`, which is `8217/32 = 256.78125` at `g = 1` and exceeds the `k = 0`
+core value `2889/32` by the dispersion part `333/2`; the Rust test checks
+this exact value.  Measured full-operator numerators: `SU(2)` `C = 0`
+`16.02440`, `SU(2)` `C = 2` `30.23347` versus `28.28590` in the degree-`<= 4`
+window (`46` states), `SU(3)` `C = 0` `36.58893` versus `33.23778` in the
+degree-`<= 2` window.  Because the full `h` has the proved `U4` floor `mu =
+(g^2/32)^{1/3} = 0.314980` at `g = 1`, the infinite-space bounds sharpen to
+`||Q R Q|| <= s/(mu + kappa s)` and `||Q R P|| <= ||Q h P|| s/(mu + kappa
+s)^2`.  The `qym-y16b-full-*` checks pin the exact `C = 0` squared value,
+the dispersion gain `333/2`, and the denominator gain `mu(2 kappa s + mu)`.
+The `k = 0` core has no proved positive infinite-space floor, so its bound
+stays at `mu = 0`.  This sharpens the constant factors only; the sharp
+`C`-dependent infinite-space tail floor stays open.
+
+The factorized identity `R_QP = -R_QQ A_QP A_PP^(-1)` also gives a
+`C`-dependent boundary-leakage bound.  The `P` factor uses the finite
+compression floor `alpha_C = lambda_min(P h P)` instead of the global floor
+`mu`, so
+`||Q R P|| <= ||Q h P|| * s / ((mu + kappa s)(alpha_C + kappa s))`.
+At `C = 0` the window `P` is the single vacuum state, so
+`alpha_0 = <0|h|0> = 81/8 + 9 g^2 = 153/8` at `g = 1` exactly.  The gain over
+the U4 leakage bound is the exact factor
+`(alpha_C + kappa s)/(mu + kappa s)`.  The Rust test
+`full_operator_infinite_space_tail_bound` computes `alpha_C` as the smallest
+eigenvalue of the dense window compression `P h P`, verifies `alpha_C >= mu`,
+and asserts the sharpened bound is below the U4 bound.  At `g = 1, kappa =
+1/4` the observed values are: `SU(2)` `C = 0` `alpha_0 = 19.125`, sharp
+leakage bound `1.464` versus the U4 bound `50.201`; `SU(2)` `C = 2`
+`alpha_2 = 12.649`, sharp leakage bound `4.148` versus `94.716`; `SU(3)`
+`C = 0` `alpha_0 = 63.000`, sharp leakage bound `1.024` versus `114.63`.  The checks `qym-y16b-full-compression-*`
+in `docs/qym_magnetic_packet.cdb` pin `alpha_0 = 153/8`, the gain
+factorization, the `alpha != mu` mutation, and the ordering.  `alpha_C` is a
+finite-window eigenvalue, not a certified analytic bound; this sharpens the
+leakage constant only, and the sharp `C`-dependent infinite-space tail floor
+stays open.
+
+The Schur-complement correction in `YA8(c)` now has a quantitative bound.
+With `A = h/s + kappa I` split into `P` and `Q`, blocks `K = A_PP`, `A_QQ`,
+`B = A_PQ`, and `S2 = A_QQ - B^T K^(-1) B`, the exact compression correction
+is `R_PP - K^(-1) = K^(-1) B S2^(-1) B^T K^(-1)`.  Because `h >= 0`, the
+Schur complement obeys `S2 >= kappa I`; using `||K^(-1)|| <=
+s/(alpha_C + kappa s)` and `||B|| = ||Q h P||/s` gives
+`||R_PP - K^(-1)|| <= ||Q h P||^2 / (kappa (alpha_C + kappa s)^2)`.
+The new Rust test `full_operator_schur_compression_correction` verifies the
+exact identity and this bound on the finite full-operator window (`SU(2)`
+degree `<= 4` and `SU(3)` degree `<= 2`).  At `g = 1, kappa = 1/4` the
+observed norms are: `SU(2)` `C = 0` `0.017915` against bound `2.736150`;
+`SU(2)` `C = 2` `0.019704` against bound `21.97344`; `SU(3)` `C = 0`
+`0.002423` against bound `1.338562`; identity errors are `<= 5.8e-17`.  The
+at `C = 0` bound value is exactly `65736/24025` (using `alpha_0 = 153/8` and
+`||Q h P||^2 = 8217/32`).  The checks `qym-y8c-*` in
+`docs/qym_magnetic_packet.cdb` pin the scalar correction identity, the Schur
+floor split, a rational point (`1/6` correction against the `1/4` bound),
+the bound factorization, and the `C = 0` value.  `alpha_C` is still the
+exact finite-window floor, not an analytic infinite-space bound, and the
+sharp `C`-dependent infinite-space tail floor stays open.
+
+The same test also checks the `k = 0` core at `C = 0`.  The single vacuum
+window has compression floor `alpha_0^core = <0|h_core|0> = 81/8` at
+`g = 1` and exact infinite-space numerator squared `2889/32`, so the Schur
+bound at `kappa = 1/4`, `s = 1` is exactly `23112/6889 = 3.354914`, above
+the full-operator value `65736/24025`.  The measured finite-window core
+correction is `0.045665` against the bound, with identity error
+`6.9e-18`.  The checks `qym-y8c-core-*` in
+`docs/qym_magnetic_packet.cdb` pin `alpha_0^core = 81/8`, the exact bound
+`23112/6889`, the denominator gain, the ordering above the full bound, a
+nonzero quartic-drop mutation, and the kinetic-plus-quartic split
+`81/8 = 9/8 + 9`.  `alpha_0^core` remains a finite-window floor, and the
+sharp `C`-dependent infinite-space tail floor stays open.
+
+The Schur bound also sharpens with the proved `U4` floor `mu =
+(g^2/32)^{1/3}` on the full `h`.  Since `A = h/s + kappa I >= (mu/s +
+kappa) I` on `Q`, `||R_QQ|| <= s/(mu + kappa s)`, and the identity
+`R_PP - K^(-1) = K^{-1} B R_QQ B^T K^{-1}` gives
+`||R_PP - K^(-1)|| <= ||Q h P||^2 s / ((mu + kappa s)(alpha_C + kappa s)^2)`.
+This equals the old bound times `kappa s/(mu + kappa s)`, with exact gain
+`old - sharp = ||Q h P||^2 mu / (kappa (mu + kappa s)(alpha_C + kappa s)^2)`.
+At `g = 1, kappa = 1/4` the sharp bounds are `SU(2)` `C = 0` `1.210728`
+versus old `2.736150`; `SU(2)` `C = 2` `9.723102` versus `21.97344`; `SU(3)`
+`C = 0` `0.592305` versus `1.338562`.  For the `k = 0` core (`mu = 0`) the
+sharp and old bounds agree.  The checks `qym-y8c-sharp-*` in
+`docs/qym_magnetic_packet.cdb` pin the difference identity, equality at
+`mu = 0`, a rational point `1/8`, a nonzero mutation, the `C = 0` ratio,
+and the core `mu = 0` equality.  `alpha_C` remains a finite-window floor,
+and the sharp `C`-dependent infinite-space tail floor stays open.
+
+The core Schur check now covers three windows at `g = 1, kappa = 1/4`:
+`SU(2)` `C = 0` (`541` states) has `||R_PP - K^(-1)|| = 0.045665 <= 3.354914`
+with exact `alpha_0^core = 81/8`, `||Q h_core P||^2 = 2889/32`, and
+`23112/6889`; `SU(2)` `C = 2` (`541` states) has `0.041683 <= 42.84439`
+with `alpha_2^core = 6.258491`, `||Q h_core P||^2 = 453.7270`; `SU(3)`
+`C = 0` (`301` states) has `0.005406 <= 1.450769` with exact
+`alpha_0^core = 39`, `||Q h_core P||^2 = 2235/4`, and `35760/24649`.
+The core has no proved positive infinite-space floor, so its bound stays
+at `mu = 0`.  No `.cdb` change; the sharp `C`-dependent infinite-space tail
+floor remains open.
+
+The `.cdb` now also derives the exact `SU(3)` `C = 0` vacuum column from
+the Gell-Mann structure constants `qym_y6_su3_f` on the 27-mode continuous
+operator (`qym-y16e-su3-*`, 12 checks).  The exact results are: core mean
+`3 + 36 g^2`, core numerator squared `3/4 - 36 g^2 + 594 g^4`; full mean
+`27 + 36 g^2`, full numerator squared `1971/4 + 252 g^2 + 594 g^4`.  At
+`g = 1` these give core floor `39`, core numerator squared `2235/4`, core
+Schur bound `35760/24649`; full floor `63`, full numerator squared `5355/4`,
+full old bound `85680/64009`, and dispersion gain `780`.  The Rust test
+`full_operator_infinite_space_tail_bound` now asserts the exact full `SU(3)`
+`C = 0` squared numerator `5355/4`.  The sharp `C`-dependent infinite-space
+tail floor remains open.
+
+The `.cdb` also pins the algebraic U4-sharpened exact `C = 0` Schur
+bounds (`qym-y16f-*`, 6 checks).  At `g = 1, kappa = 1/4, s = 1`, the
+exact old-to-sharp ratio is `old/sharp = 1 + 4 mu = 1 + 2^(1/3)` with
+`mu = (g^2/32)^(1/3)`, so `(old/sharp - 1)^3 = 64 mu^3 = 2` exactly.
+This pins the sharp exact `C = 0` full bounds `old/(1 + 2^(1/3))` for
+`SU(2)` (`65736/24025`) and `SU(3)` (`85680/64009`).  The Rust test
+`full_operator_schur_compression_correction` asserts the exact old bounds
+and the cube relation.  The sharp `C`-dependent infinite-space tail floor
+remains open.
+
+The `.cdb` also pins the exact `C = 0` sharp tail and compression leakage
+values (`qym-y16g-*`, 8 checks).  At `g = 1, kappa = 1/4, s = 1`, the
+sharp tail bound is `4/(1 + c)` with `c = 4 mu = 2^(1/3)`.  The squared
+compression leakage bound `leak2 = q / ((mu + kappa s)^2 (alpha + kappa
+s)^2)` satisfies `leak2 = schur_sharp/(mu + kappa s)` and
+`leak_u4^2/leak2 = ((alpha + kappa s)/(mu + kappa s))^2`.  For the exact
+`C = 0` windows (`SU(2)` `q = 8217/32`, `alpha = 153/8`; `SU(3)` `q = 5355/4`,
+`alpha = 63`) `leak2 (c + 1)^2` equals the rational constant
+`16 q / (alpha + 1/4)^2`.  The Rust test
+`full_operator_infinite_space_tail_bound` asserts the exact compression
+floors and both relations.  The sharp `C`-dependent infinite-space tail
+floor remains open.
+
+The `.cdb` also pins the general-`g` scale invariance of these sharp U4
+bounds (`qym-y16h-*`, 10 checks).  With `s(g) = g^(2/3)` and
+`mu(g) = (g^2/32)^(1/3)`, one has `mu^3 = g^2/32`, `s^3 = g^2`,
+`(mu/s)^3 = 1/32`, and `mu/s = 2^(1/3)/4`.  Thus
+`old/sharp = (mu + kappa s)/(kappa s) = 1 + mu/(kappa s)` satisfies
+`(old/sharp - 1)^3 = 1/(32 kappa^3)`, and the sharp tail bound
+`tail = s/(mu + kappa s)` satisfies `(1/tail - kappa)^3 = 1/32`.
+Both are independent of `g`.  At `kappa = 1/4`, `(old/sharp - 1)^3 = 2`
+and `(4/tail - 1)^3 = 2` for every `g > 0`.  A nonzero mutation checks
+the ratio cube.  The sharp `C`-dependent infinite-space tail floor
+remains open.
+
+The Rust test `full_operator_general_g_exact_c0_polynomials` binds these
+exact general-`g` `C = 0` vacuum-column formulas to the live
+`YangMillsMomCont` operator at fixed unit Mehler widths for `SU(2)` and
+`SU(3)` over `g in {0.25, 0.5, 1.0, 2.0}`.  It checks both the `k = 0`
+core and the full continuous `h = h_0 + g^2 V_4`:
+`SU(2)` core mean `9/8 + 9 g^2`, core `||Q h_core P||^2 =
+9/32 - 9 g^2 + 99 g^4`, full mean `81/8 + 9 g^2`, full `||Q h P||^2 =
+3033/32 + 63 g^2 + 99 g^4`; `SU(3)` core mean `3 + 36 g^2`, core
+`||Q h_core P||^2 = 3/4 - 36 g^2 + 594 g^4`, full mean `27 + 36 g^2`,
+full `||Q h P||^2 = 1971/4 + 252 g^2 + 594 g^4`.  It also checks
+`old/sharp = 1 + mu/(kappa s)`,
+`(old/sharp - 1)^3 = 1/(32 kappa^3)`, and `(1/tail - kappa)^3 = 1/32` at
+every `g`.  This is exact `C = 0` and finite-window support only; the
+sharp `C`-dependent infinite-space tail floor remains open.
+
+The Rust test `finite_window_complement_tail_floor` adds an empirical
+diagnostic for the sharp `C`-dependent infinite-space tail floor
+(`YN16` / `YA8(a)`).  On the finite field window of field degree `<= D`
+it measures the smallest eigenvalue of the compressed complement block
+`Q h Q` (`degree > C`).  At `g = 1` with `mu = (g^2/32)^{1/3} =
+0.3149803`: `SU(2)` core `C = 0`, `D = 4` gives `lambda_min = 10.45040`
+(`33.2 mu`) and `C = 2` gives `23.12500` (`73.4 mu`); `SU(2)` full
+gives `19.59573` (`62.2 mu`) at `C = 0` and `40.12500` (`127.4 mu`) at
+`C = 2`; `SU(3)` `C = 0`, `D = 2` gives `48.5` core (`154.0 mu`) and
+`76.5` full (`242.9 mu`).  The heuristic tail norm from the window
+floor is `0.0935 / 0.0428` (`SU(2)` core, `C = 0/2`), `0.0504 / 0.0248`
+(`SU(2)` full), and `0.0205 / 0.0130` (`SU(3)` core/full), against the
+proved `C`-independent `U4` tail `1.76997`.  These are finite-window
+eigenvalues, not infinite-space bounds; the sharp infinite-space floor
+remains open.
+
+The same test also checks the window-degree trend at `C = 0` for `SU(2)`: at
+`D = 2` (`45` complement states) the core floor is `16.62500` (`52.8 mu`)
+and the full floor is `29.62500` (`94.1 mu`); at `D = 4` (`540` states)
+they drop to `10.45040` (`33.2 mu`) and `19.59573` (`62.2 mu`).  Thus the
+finite-window floor falls as the window grows, so these values cannot be
+read as an infinite-space floor; they only show that a complement floor
+above `mu` is plausible.  The `D = 2` values are exact rationals: `133/8`
+and `237/8` (`SU(2)` core/full), `97/2` and `153/2` (`SU(3)` core/full).
+Because `Q_D` is a subspace of the infinite-space complement `Q`, the
+finite-window minimum is an *upper* bound on `lambda_min(Q h Q)`, not a
+lower bound, and it cannot increase with `D`.  The test asserts the exact
+`D = 2` values and the `D = 4 <= D = 2` inequality.  The sharp
+`C`-dependent infinite-space tail floor remains open.
+
+The same test also checks the cutoff trend at fixed window `D = 4` for the
+`SU(2)` operator.  As `C` grows the complement `Q` shrinks (`P_C` embeds
+in `P_{C'}` for `C <= C'`), so the compressed complement minimum cannot
+decrease with `C`.  At `g = 1`: the core floor is `10.45040` for `C = 0`
+and `C = 1`, and `23.12500` for `C = 2` and `C = 3`; the full floor is
+`19.59573` for `C = 0` and `C = 1`, and `40.12500` for `C = 2` and
+`C = 3`.  The odd-cutoff plateaus occur because the `degree = 1` and
+`degree = 3` states do not lower the complement minimum.  The test
+asserts this monotonicity in `C`.  These remain finite-window upper
+bounds on `lambda_min(Q h Q)`; the sharp `C`-dependent infinite-space
+tail floor remains open.
+
+The Rust test `finite_window_complement_degree_shells` resolves the
+`SU(2)` `D = 4` window by field degree and checks the degree band of `h`.
+The window has only even degrees: `d = 0` (`1` state), `d = 2` (`45`
+states), and `d = 4` (`495` states); the odd shells are empty.  That is
+why the cutoff plateaus occur: `Q_{C=0}` equals `Q_{C=1}` and `Q_{C=2}`
+equals `Q_{C=3}` as subspaces.  The blocks of `h` vanish outside degree
+offsets `{0, 2, 4}`, matching the quadratic (`+/-2`) and quartic (`+/-4`)
+terms.  The exact diagonal shell minima are `133/8`, `185/8` (core) and
+`237/8`, `321/8` (full) at `d = 2, 4`.  The `C = 2` complement is the
+degree-4 shell, so its floor is `185/8` (`23.125`) core and `321/8`
+(`40.125`) full.  The `C = 0` floor is lower than either shell minimum
+(`10.45040` core, `19.59573` full), because the `(2, 4)` band coupling
+lowers it by about `6.2` (core) and `10.0` (full).  This is a
+finite-window diagnostic only; the sharp `C`-dependent infinite-space
+tail floor remains open.
+
+The Rust test `finite_window_complement_tail_floor` now pins the exact
+`C = 2` floors: at `D = 4` the `SU(2)` complement is exactly the degree-4
+shell, and the floor is `185/8` (core) and `321/8` (full).  The new test
+`finite_window_complement_su3_degree_shells` resolves the `SU(3)` `D = 2`
+window by field degree.  It has only the vacuum (`d = 0`, `1` state) and
+the degree-2 shell (`d = 2`, `300` states); the `C = 0` complement is
+exactly the degree-2 shell.  The exact diagonal shell minima are `97/2`
+(core) and `153/2` (full), equal to the measured `C = 0` floors.  The
+only nonzero off-diagonal block is `(0, 2)`, with norms `19.91858` (core)
+and `26.84679` (full); the diagonal blocks are `(0, 0) = 39`, `(2, 2) =
+57.5` (core) and `(0, 0) = 63`, `(2, 2) = 85.5` (full).  All other degree
+blocks vanish.  This is a finite-window diagnostic only; the sharp
+`C`-dependent infinite-space tail floor remains open.
+
+The new Rust test `finite_window_complement_general_g_scaling` checks the
+general-`g` scaling of the finite-window complement floor on the `SU(2)`
+`C = 0`, `D = 2` window (`45` complement states).  With `width_a = g^{-1/3}`
+the `k = 0` core obeys the exact dilation identity `h_core(g) = g^{2/3}
+h_core(1)` (the `.cdb` `qym-y16h-*` checks), so the truncated core floor is
+`(133/8) g^{2/3}`: the test asserts it at `g in {0.25, 0.5, 1, 2}` and
+measures `16.625`, `16.625`, `16.625`, `16.625` after division by `g^{2/3}`.
+The full operator adds the dispersion term with `g^{-2/3}`; its compressed
+complement floor is `(133/8) g^{2/3} + 13 g^{-2/3}` to numerical precision:
+`39.35558`, `31.10931`, `29.625`, `34.58003` at `g = 0.25, 0.5, 1, 2`, and
+the test asserts the formula.  Thus the full floor is not monotone in `g`
+(dispersion dominates at small `g`, the quartic at large `g`).  The test
+also asserts `full >= core` and `full >= mu(g) = (g^2/32)^{1/3}` at every
+`g`.  The same decomposition holds for `SU(3)` at `C = 0`, `D = 2`: the
+core floor is `(97/2) g^{2/3}` and the full floor is `(97/2) g^{2/3} +
+28 g^{-2/3}`; the test checks `g in {0.5, 1, 2}`, measuring full floors
+`75.00031`, `76.5`, `94.62785`.  For `SU(2)` `C = 2`, `D = 4` (`Q = 495`),
+the test checks `g in {0.5, 2}` and matches `(185/8) g^{2/3}` (core) and
+`(185/8) g^{2/3} + 17 g^{-2/3}` (full); the measured full floors are
+`41.55366` and `47.41798`.  For the `SU(2)` `C = 0`, `D = 4` window
+(`Q = 540`), where the complement has degrees `2` and `4`, the core
+floor still scales exactly (`10.45040` times `g^{2/3}`), but the simple
+additive formula fails: measured full floors are `20.22060`, `19.59573`,
+`22.68843` at `g = 0.5, 1, 2`, versus additive `21.1008`, `19.59573`,
+`22.3502`.  Off-diagonal mixing breaks additivity away from the simple
+shell cases; only `full >= core` and the U4 floor are asserted.  These
+are finite-window upper bounds only; the sharp `C`-dependent
+infinite-space tail floor remains open.  Symbolically,
+`docs/qym_magnetic_packet.cdb` carries the new `qym-y16i-*` block.
+It verifies that `F(s) = c s + d/s` has its unique minimiser at
+`s0 = sqrt(d/c)` with value `2 sqrt(c d)`, the AM-GM square identity
+`F - 2 sqrt(c d) = (sqrt(c s) - sqrt(d/s))^2`, the vanishing derivative
+at `g0 = (d/c)^(3/4)`, and the U4 margin decomposition
+`F - mu = (c - 2^(-5/3)) s + d/s`.
+
+The new Rust assertions in `finite_window_complement_su3_degree_shells`
+and `finite_window_complement_degree_shells` check that, on each field
+degree shell `N`, the full operator block equals the core block plus the
+scalar `g^{-2/3} (2N + M) I`, with `M = 3 n_color`.  At `g = 1` the shifts
+are `13` on the `SU(2)` `d = 2` shell, `17` on `d = 4`, `24` on the `SU(3)`
+vacuum shell, and `28` on the `SU(3)` `d = 2` shell.  This explains why the
+full floor is additive exactly on single-degree complements: on one shell
+the dispersion adds a constant to the core block, and the eigenvector does
+not change.  For the `SU(2)` `C = 0`, `D = 4` complement, the two shells
+remain coupled by the `(2, 4)` block, so the additive prediction fails.
+Symbolically, the new `qym-y16j-*` block (`9` checks) in
+`docs/qym_magnetic_packet.cdb` (`371` zero-intent checks, SHA-256
+`c7b91dbe7543ec723afad04a48a240b831460e990ed8a818d8641f78e4021785`)
+verifies the cross-product identity `|k x A|^2 = k^2 A^2 - (k.A)^2`, the
+kinetic shell formula `g^{2/3}(2N + M)/8`, the dispersion scalar
+`g^{-2/3}(2N + M)`, the ratio `8 g^{-4/3}`, and the four shell shift
+values with one nonzero mutation.  These facts are finite-window and
+algebraic support only; the sharp `C`-dependent infinite-space tail floor
+remains open.

@@ -852,12 +852,18 @@ fn finite_core_hermite_commutator_identities() {
 /// and `ψ(s) = U(s) ψ0`,
 /// `d/ds <ψ, M ψ> = -i <ψ, [M, h] ψ>`, hence
 /// `|<ψ(s), M ψ(s)> - <ψ0, M ψ0>| <= ∫_0^s ||[M, h] ψ(τ)|| dτ`.
-/// Midpoint quadrature on the real `k = 0` core matrix.  Finite window only.
-fn verify_weighted_moment_bound(name: &str, n_color: u32, degree: u32) {
+/// Midpoint quadrature on the dense window of either the real `k = 0` core
+/// matrix or the full continuous Hamiltonian (dispersion included).
+/// Finite window only.
+fn verify_weighted_moment_bound(name: &str, n_color: u32, degree: u32, core: bool) {
     let g = 1.0_f64;
     let width_a = g.powf(-1.0 / 3.0);
     let model = YangMillsMomCont::with_parameters(g, n_color, 1.0, width_a);
-    let h = model.k0_core_hamiltonian();
+    let h = if core {
+        model.k0_core_hamiltonian()
+    } else {
+        model.hamiltonian()
+    };
     let labels = field_window(n_color, degree);
     let hw = dense_hamiltonian(&h, &labels);
     let n = labels.len();
@@ -899,7 +905,7 @@ fn verify_weighted_moment_bound(name: &str, n_color: u32, degree: u32) {
     };
     let m2_zero = moment2(&DVector::<C>::from_fn(n, |i, _| C::from(psi0[i])));
     let s = 0.02_f64;
-    let intervals = 512usize;
+    let intervals = 2048usize;
     let dtau = s / intervals as f64;
     let m2_s = moment2(&wave(s));
     let comm_complex = comm_m.map(C::from);
@@ -936,8 +942,9 @@ fn verify_weighted_moment_bound(name: &str, n_color: u32, degree: u32) {
         "{name}: moment change must be nonzero"
     );
     eprintln!(
-        "Y16b weighted moment {name} deg={} dim={} m2(0)={:.6e} m2(s)={:.6e} \
+        "Y16b weighted moment {name} {} deg={} dim={} m2(0)={:.6e} m2(s)={:.6e} \
          delta={:.6e} integral_delta={:.6e} quad_err={:.3e} integral_bound={:.6e}",
+        if core { "core" } else { "full" },
         degree,
         n,
         m2_zero,
@@ -951,6 +958,1304 @@ fn verify_weighted_moment_bound(name: &str, n_color: u32, degree: u32) {
 
 #[test]
 fn finite_core_weighted_moment_dynamical_bound() {
-    verify_weighted_moment_bound("SU2", SU2_COLORS, 4);
-    verify_weighted_moment_bound("SU3", SU3_COLORS, 2);
+    verify_weighted_moment_bound("SU2", SU2_COLORS, 4, true);
+    verify_weighted_moment_bound("SU3", SU3_COLORS, 2, true);
+    verify_weighted_moment_bound("SU2", SU2_COLORS, 4, false);
+    verify_weighted_moment_bound("SU3", SU3_COLORS, 2, false);
+}
+
+/// Y16b / YA8(b): block factorization and coarse leakage bound on the real
+/// `k = 0` core window.  With `P` = Hermite degrees `<= C`, `Q` = degrees
+/// `> C`, `A = h/s + kappa`, `R = A^(-1)` and `r_pp = R_PP`, the block
+/// inverse gives the exact identity `R_QP = -A_QQ^(-1) A_QP R_PP`.  Since
+/// `||A_QQ^(-1)|| <= s/(mu + kappa s)`, `||R_PP|| <= s/(mu + kappa s)`
+/// (`mu` a lower bound of `h`) and `A_QP = h_QP / s`, this yields
+/// `||Q R P|| <= ||Q h P|| * s / (mu + kappa s)^2`.
+/// Finite window only.
+fn verify_leakage_factorization(name: &str, n_color: u32, degree: u32, cutoff: u32) {
+    let g = 1.0_f64;
+    let width_a = g.powf(-1.0 / 3.0);
+    let model = YangMillsMomCont::with_parameters(g, n_color, 1.0, width_a);
+    let h = model.k0_core_hamiltonian();
+    let labels = field_window(n_color, degree);
+    let hw = dense_hamiltonian(&h, &labels);
+    let n = labels.len();
+    let degrees: Vec<f64> = labels
+        .iter()
+        .map(|label| label_degree(label) as f64)
+        .collect();
+    let p_idx: Vec<usize> = (0..n)
+        .filter(|&i| degrees[i] <= cutoff as f64)
+        .collect();
+    let q_idx: Vec<usize> = (0..n)
+        .filter(|&i| degrees[i] > cutoff as f64)
+        .collect();
+    assert!(
+        !p_idx.is_empty() && !q_idx.is_empty(),
+        "{name}: both P and Q must be nonempty"
+    );
+    let block = |m: &DMatrix<f64>, rows: &[usize], cols: &[usize]| -> DMatrix<f64> {
+        DMatrix::from_fn(rows.len(), cols.len(), |i, j| m[(rows[i], cols[j])])
+    };
+    let h_qq = block(&hw, &q_idx, &q_idx);
+    let h_qp = block(&hw, &q_idx, &p_idx);
+    let s = g.powf(2.0 / 3.0);
+    let kappa = 0.25_f64;
+    let shift = |m: &DMatrix<f64>| -> DMatrix<f64> {
+        let mut out = m.clone() / s;
+        for i in 0..out.nrows() {
+            out[(i, i)] += kappa;
+        }
+        out
+    };
+    let a_qq = shift(&h_qq);
+    let a_qp = &h_qp / s;
+    let a = shift(&hw);
+    let full_inv = a
+        .clone()
+        .lu()
+        .solve(&DMatrix::<f64>::identity(n, n))
+        .expect("A must be nonsingular");
+    let r_qp = block(&full_inv, &q_idx, &p_idx);
+    let r_pp = block(&full_inv, &p_idx, &p_idx);
+    let a_qq_inv = a_qq
+        .lu()
+        .solve(&DMatrix::<f64>::identity(q_idx.len(), q_idx.len()))
+        .expect("A_QQ must be nonsingular");
+    let identity_rhs = -&a_qq_inv * &a_qp * &r_pp;
+    let r_scale = max_abs(&r_qp).max(1.0);
+    let id_err = max_abs(&(&r_qp - &identity_rhs));
+    assert!(
+        id_err < 1e-9 * r_scale,
+        "{name}: factorized block identity error {id_err}"
+    );
+    let spec_norm = |m: &DMatrix<f64>| -> f64 {
+        if m.nrows() == 0 || m.ncols() == 0 {
+            return 0.0;
+        }
+        m.clone()
+            .svd(false, false)
+            .singular_values
+            .iter()
+            .copied()
+            .fold(0.0_f64, f64::max)
+    };
+    let mu = hw
+        .clone()
+        .symmetric_eigen()
+        .eigenvalues
+        .iter()
+        .copied()
+        .fold(f64::INFINITY, f64::min);
+    assert!(mu + kappa * s > 0.0, "{name}: resolvent denominator must be positive");
+    let qhp = spec_norm(&h_qp);
+    let qrp = spec_norm(&r_qp);
+    let bound = qhp * s / (mu + kappa * s).powi(2);
+    assert!(
+        qrp <= bound * (1.0 + 1e-9) + 1e-12,
+        "{name}: leakage bound fails: ||Q R P||={qrp} > bound={bound}"
+    );
+    assert!(qhp > 0.0 && qrp > 0.0, "{name}: leakage must be nonzero");
+    eprintln!(
+        "Y16b leakage {name} deg={} C={} P={} Q={} ||Q h P||={:.6e} ||Q R P||={:.6e} \
+         bound={:.6e} ratio={:.4} id_err={:.3e} mu={:.6e}",
+        degree,
+        cutoff,
+        p_idx.len(),
+        q_idx.len(),
+        qhp,
+        qrp,
+        bound,
+        qrp / bound,
+        id_err,
+        mu
+    );
+}
+
+#[test]
+fn finite_core_leakage_factorized_bound() {
+    verify_leakage_factorization("SU2", SU2_COLORS, 4, 0);
+    verify_leakage_factorization("SU2", SU2_COLORS, 4, 2);
+    verify_leakage_factorization("SU3", SU3_COLORS, 2, 0);
+}
+
+/// Y16b / YA8(b): sharp infinite-space Hermite-boundary leakage numerator
+/// `||Q h P||` on the `k = 0` core.  The operator `h` has degree `<= 4` in the
+/// Mehler ladders (`h_0` degree 2, `V_4` degree 4) and the window `P` is the
+/// field-degree `<= C` sector (finite-dimensional).  Hence `Q h P` is
+/// supported on the finitely many degree shells `{C + 2, C + 4}` (even `C`),
+/// so its exact norm is the largest eigenvalue of a finite Gram matrix of the
+/// untruncated action on `P` -- no Fock-space cutoff enters.  The test also
+/// computes the truncated-window value and the rigorous infinite-space
+/// leakage bound `||Q R P|| <= ||Q h P|| / (s kappa^2)` obtained from
+/// `h >= 0` (`mu = 0`).
+fn q_projection_norm(
+    h: &InnerExpr,
+    p_labels: &[JointOuterBasis],
+    cutoff: u32,
+    max_degree: Option<u32>,
+) -> f64 {
+    let mut images: Vec<NestedVector> = Vec::with_capacity(p_labels.len());
+    for label in p_labels {
+        let image = apply(h, &base(label));
+        let mut qimg = NestedVector::new();
+        for (target, amp) in image {
+            let d = label_degree(&target);
+            if d <= cutoff {
+                continue;
+            }
+            if let Some(cap) = max_degree {
+                if d > cap {
+                    continue;
+                }
+            }
+            // Even parity sector: positive degree outputs above an even cutoff
+            // must sit in the two shells C + 2 and C + 4.
+            assert!(
+                d == cutoff + 2 || d == cutoff + 4,
+                "unexpected Q h P output degree {d} for cutoff {cutoff}"
+            );
+            qimg.insert(target, amp);
+        }
+        images.push(qimg);
+    }
+    let m = images.len();
+    let mut gram = DMatrix::<f64>::zeros(m, m);
+    for a in 0..m {
+        for b in a..m {
+            let inner = joint_inner_product(&images[a], &images[b]);
+            assert!(
+                inner.im.abs() < 1e-9,
+                "Q h P Gram matrix must be real, got {inner}"
+            );
+            gram[(a, b)] = inner.re;
+            gram[(b, a)] = inner.re;
+        }
+    }
+    let lambda_max = gram
+        .symmetric_eigen()
+        .eigenvalues
+        .iter()
+        .copied()
+        .fold(f64::NEG_INFINITY, f64::max);
+    lambda_max.max(0.0).sqrt()
+}
+
+fn verify_infinite_space_leakage_numerator(
+    name: &str,
+    n_color: u32,
+    cutoff: u32,
+    finite_degree: u32,
+) {
+    let g = 1.0_f64;
+    let width_a = g.powf(-1.0 / 3.0);
+    let model = YangMillsMomCont::with_parameters(g, n_color, 1.0, width_a);
+    let h = model.k0_core_hamiltonian();
+    let p_labels = field_window(n_color, cutoff);
+    let norm_inf = q_projection_norm(&h, &p_labels, cutoff, None);
+    let norm_finite = q_projection_norm(&h, &p_labels, cutoff, Some(finite_degree));
+    assert!(norm_inf > 0.0, "{name}: infinite-space numerator must be nonzero");
+    assert!(
+        norm_inf + 1e-9 >= norm_finite,
+        "{name}: infinite-space norm {norm_inf} below truncated-window {norm_finite}"
+    );
+    let s = g.powf(2.0 / 3.0);
+    let kappa = 0.25_f64;
+    let bound_zero_mu = norm_inf / (s * kappa * kappa);
+    eprintln!(
+        "Y16b infinite numerator {name} C={cutoff} P={} ||Q h P||_inf={:.6e} \
+         window_deg{finite_degree}={:.6e} increase={:.4}x mu0_leak_bound={:.6e}",
+        p_labels.len(),
+        norm_inf,
+        norm_finite,
+        norm_inf / norm_finite.max(f64::MIN_POSITIVE),
+        bound_zero_mu
+    );
+}
+
+#[test]
+fn infinite_space_leakage_numerator() {
+    verify_infinite_space_leakage_numerator("SU2", SU2_COLORS, 0, 4);
+    verify_infinite_space_leakage_numerator("SU2", SU2_COLORS, 2, 4);
+    verify_infinite_space_leakage_numerator("SU3", SU3_COLORS, 0, 2);
+}
+
+/// YA8(b) / Y16b: sharp infinite-space boundary numerator `||Q h P||` for the
+/// full continuous Hamiltonian `h = h_0 + g^2 V_4` (dispersion included) on
+/// the `k`-free field window `P` of field degree `<= C`.  `Q h P` is still
+/// supported on the finite shells `{C + 2, C + 4}`, so the Gram-matrix norm
+/// uses no Fock cutoff.  The full `h` has the proved `U4` ground-energy floor
+/// `mu = (g^2/32)^{1/3}`, which sharpens the infinite-space bounds to
+/// `||Q R Q|| <= s/(mu + kappa s)` and
+/// `||Q R P|| <= ||Q h P|| * s/(mu + kappa s)^2` (`s = g^{2/3}`).
+/// The `k = 0` core has no positive infinite-space floor proved, so its own
+/// bound stays at `mu = 0`.
+fn verify_full_operator_infinite_space_bound(
+    name: &str,
+    n_color: u32,
+    cutoff: u32,
+    finite_degree: u32,
+    exact_c0: Option<(f64, f64)>,
+) {
+    let g = 1.0_f64;
+    let width_a = g.powf(-1.0 / 3.0);
+    let model = YangMillsMomCont::with_parameters(g, n_color, 1.0, width_a);
+    let h_core = model.k0_core_hamiltonian();
+    let h_full = model.hamiltonian();
+    let p_labels = field_window(n_color, cutoff);
+    let core_inf = q_projection_norm(&h_core, &p_labels, cutoff, None);
+    let full_inf = q_projection_norm(&h_full, &p_labels, cutoff, None);
+    let full_finite = q_projection_norm(&h_full, &p_labels, cutoff, Some(finite_degree));
+    if let Some((squared, _)) = exact_c0 {
+        assert!(
+            (full_inf * full_inf - squared).abs() < 1e-8 * squared,
+            "{name}: full C={cutoff} numerator squared {:.9} != exact {squared}",
+            full_inf * full_inf
+        );
+    }
+    assert!(
+        full_inf + 1e-9 >= core_inf,
+        "{name}: full numerator {full_inf} below k = 0 core numerator {core_inf}"
+    );
+    assert!(
+        full_inf + 1e-9 >= full_finite,
+        "{name}: infinite-space numerator {full_inf} below truncated-window {full_finite}"
+    );
+    let s = g.powf(2.0 / 3.0);
+    let kappa = 0.25_f64;
+    let mu = (g * g / 32.0).powf(1.0 / 3.0);
+    let denom = mu + kappa * s;
+    let tail_bound = s / denom;
+    let leak_bound = full_inf * s / (denom * denom);
+    let leak_coarse = full_inf / (s * kappa * kappa);
+    let tail_coarse = 1.0 / kappa;
+    assert!(
+        tail_bound < tail_coarse && leak_bound < leak_coarse,
+        "{name}: U4 floor must sharpen the mu = 0 bounds"
+    );
+    // Finite compression P h P on the field window P.  Its smallest
+    // eigenvalue alpha bounds ||A_PP^{-1}|| <= s/(alpha + kappa s) sharper
+    // than the global floor mu used for the Q block, giving the C-dependent
+    // infinite-space leakage bound
+    //   ||Q R P|| <= ||Q h P|| * s / ((mu + kappa s)(alpha + kappa s)).
+    let compression = dense_hamiltonian(&h_full, &p_labels);
+    let alpha = compression
+        .symmetric_eigen()
+        .eigenvalues
+        .iter()
+        .copied()
+        .fold(f64::INFINITY, f64::min);
+    assert!(
+        alpha >= mu - 1e-9,
+        "{name}: compression floor {alpha} below global U4 floor {mu}"
+    );
+    if let Some((_, alpha_exact)) = exact_c0 {
+        assert!(
+            (alpha - alpha_exact).abs() < 1e-8 * alpha_exact,
+            "{name}: full C={cutoff} compression floor {alpha} != exact {alpha_exact}"
+        );
+    }
+    let leak_sharp = full_inf * s / (denom * (alpha + kappa * s));
+    assert!(
+        leak_sharp <= leak_bound * (1.0 + 1e-9) && leak_sharp < leak_bound,
+        "{name}: compression floor must sharpen the U4 leakage bound"
+    );
+    // Exact sharpening structure: the U4 gain is (alpha + kappa s)/(mu + kappa s),
+    // and leak_sharp^2 = s * schur_sharp / (mu + kappa s) with the sharp Schur
+    // bound schur_sharp = ||Q h P||^2 s / ((mu + kappa s)(alpha + kappa s)^2).
+    let gain = (alpha + kappa * s) / denom;
+    assert!(
+        (leak_bound / leak_sharp - gain).abs() < 1e-8 * gain,
+        "{name}: leakage sharpening ratio mismatch"
+    );
+    let schur_sharp =
+        full_inf * full_inf * s / (denom * (alpha + kappa * s).powi(2));
+    let leak_sq_rel = leak_sharp * leak_sharp;
+    let expected = s * schur_sharp / denom;
+    assert!(
+        (leak_sq_rel - expected).abs() < 1e-8 * expected,
+        "{name}: leak_sharp squared relation mismatch"
+    );
+    eprintln!(
+        "Y16b full infinite bound {name} C={cutoff} P={} ||Q h_core P||_inf={:.6e} \
+         ||Q h P||_inf={:.6e} window_deg{finite_degree}={:.6e} mu={:.6e} \
+         tail_bound={:.6e} (mu0 {:.6e}) leak_bound={:.6e} (mu0 {:.6e}) \
+         alpha_P={:.6e} leak_sharp={:.6e}",
+        p_labels.len(),
+        core_inf,
+        full_inf,
+        full_finite,
+        mu,
+        tail_bound,
+        tail_coarse,
+        leak_bound,
+        leak_coarse,
+        alpha,
+        leak_sharp
+    );
+}
+
+#[test]
+fn full_operator_infinite_space_tail_bound() {
+    let exact_su2_c0 = (8217.0_f64 / 32.0, 153.0_f64 / 8.0);
+    verify_full_operator_infinite_space_bound("SU2", SU2_COLORS, 0, 4, Some(exact_su2_c0));
+    verify_full_operator_infinite_space_bound("SU2", SU2_COLORS, 2, 4, None);
+    verify_full_operator_infinite_space_bound(
+        "SU3",
+        SU3_COLORS,
+        0,
+        2,
+        Some((5355.0 / 4.0, 63.0)),
+    );
+}
+
+/// YA8(b) / Y16b: general-`g` check of the exact `C = 0` vacuum column
+/// polynomials for the full continuous `h = h_0 + g^2 V_4` and the `k = 0`
+/// core, on the vacuum window `P = {|0>}` for `SU(2)` and `SU(3)`.  The exact
+/// formulas (from `docs/qym_magnetic_packet.cdb`) are
+///   SU(2) core:  mean = 9/8 + 9 g^2,  ||Q h_core P||^2 = 9/32 - 9 g^2 + 99 g^4;
+///   SU(2) full:  mean = 81/8 + 9 g^2, ||Q h P||^2 = 3033/32 + 63 g^2 + 99 g^4;
+///   SU(3) core:  mean = 3 + 36 g^2,   ||Q h_core P||^2 = 3/4 - 36 g^2 + 594 g^4;
+///   SU(3) full:  mean = 27 + 36 g^2,  ||Q h P||^2 = 1971/4 + 252 g^2 + 594 g^4.
+/// With the proved `U4` floor `mu = (g^2/32)^{1/3}` and `s = g^{2/3}`, the
+/// sharpened/old Schur ratio is `1 + mu/(kappa s)` with
+/// `(ratio - 1)^3 = 1/(32 kappa^3)`, independent of `g`.  Finite-window and
+/// exact-`C = 0` checks only; the sharp `C`-dependent infinite-space tail
+/// floor remains open.
+fn verify_general_g_generator_bound(
+    name: &str,
+    n_color: u32,
+    core_mean: &dyn Fn(f64) -> f64,
+    core_num2: &dyn Fn(f64) -> f64,
+    full_mean: &dyn Fn(f64) -> f64,
+    full_num2: &dyn Fn(f64) -> f64,
+) {
+    let p_labels = field_window(n_color, 0);
+    assert_eq!(p_labels.len(), 1, "{name}: C = 0 window must be the vacuum");
+    let kappa = 0.25_f64;
+    for g in [0.25_f64, 0.5, 1.0, 2.0] {
+        // Fixed unit widths keep the Mehler ladder convention of the exact
+        // `C = 0` vacuum-column polynomials.
+        let model = YangMillsMomCont::with_parameters(g, n_color, 1.0, 1.0);
+        let h_core = model.k0_core_hamiltonian();
+        let h_full = model.hamiltonian();
+        let core_norm = q_projection_norm(&h_core, &p_labels, 0, None);
+        let full_norm = q_projection_norm(&h_full, &p_labels, 0, None);
+        let core_alpha = dense_hamiltonian(&h_core, &p_labels)[(0, 0)];
+        let full_alpha = dense_hamiltonian(&h_full, &p_labels)[(0, 0)];
+        let checks = [
+            ("core-num2", core_norm * core_norm, core_num2(g)),
+            ("full-num2", full_norm * full_norm, full_num2(g)),
+            ("core-mean", core_alpha, core_mean(g)),
+            ("full-mean", full_alpha, full_mean(g)),
+        ];
+        for (label, got, want) in checks {
+            assert!(
+                (got - want).abs() < 1e-8 * want.abs().max(1.0),
+                "{name} g={g}: {label} live value {got} != exact {want}"
+            );
+        }
+        let s = g.powf(2.0 / 3.0);
+        let mu = (g * g / 32.0).powf(1.0 / 3.0);
+        let old = full_norm * full_norm / (kappa * (full_alpha + kappa * s).powi(2));
+        let sharp = full_norm * full_norm * s
+            / ((mu + kappa * s) * (full_alpha + kappa * s).powi(2));
+        let ratio = old / sharp;
+        let cube = (ratio - 1.0).powi(3);
+        let want = 1.0 / (32.0 * kappa.powi(3));
+        assert!(
+            (ratio - (1.0 + mu / (kappa * s))).abs() < 1e-9,
+            "{name} g={g}: sharp ratio {ratio} != 1 + mu/(kappa s)"
+        );
+        assert!(
+            (cube - want).abs() < 1e-7 * want,
+            "{name} g={g}: (old/sharp - 1)^3 = {cube} != {want}"
+        );
+        let tail = s / (mu + kappa * s);
+        let tail_cube = (1.0 / tail - kappa).powi(3);
+        assert!(
+            (tail_cube - 1.0 / 32.0).abs() < 1e-7,
+            "{name} g={g}: (1/tail - kappa)^3 = {tail_cube} != 1/32"
+        );
+        eprintln!(
+            "Y16b general-g {name} g={g}: core_q2={:.6e} full_q2={:.6e} \
+             core_alpha={:.6e} full_alpha={:.6e} old/sharp={:.6e} tail={:.6e}",
+            core_norm * core_norm,
+            full_norm * full_norm,
+            core_alpha,
+            full_alpha,
+            ratio,
+            tail
+        );
+    }
+}
+
+#[test]
+fn full_operator_general_g_exact_c0_polynomials() {
+    verify_general_g_generator_bound(
+        "SU2",
+        SU2_COLORS,
+        &|g| 9.0 / 8.0 + 9.0 * g * g,
+        &|g| 9.0 / 32.0 - 9.0 * g * g + 99.0 * g.powi(4),
+        &|g| 81.0 / 8.0 + 9.0 * g * g,
+        &|g| 3033.0 / 32.0 + 63.0 * g * g + 99.0 * g.powi(4),
+    );
+    verify_general_g_generator_bound(
+        "SU3",
+        SU3_COLORS,
+        &|g| 3.0 + 36.0 * g * g,
+        &|g| 3.0 / 4.0 - 36.0 * g * g + 594.0 * g.powi(4),
+        &|g| 27.0 + 36.0 * g * g,
+        &|g| 1971.0 / 4.0 + 252.0 * g * g + 594.0 * g.powi(4),
+    );
+}
+
+/// YA8(c): quantitative Schur-complement correction between the compressed
+/// resolvent `R_PP = P (h/s + kappa I)^(-1) P` and the naive compression
+/// inverse `K^(-1) = (P h P / s + kappa I)^(-1)` on the full window.
+/// With `A = h/s + kappa I`, blocks `A_PP = K`, `A_QQ`, `B = A_PQ` and
+/// `S2 = A_QQ - B^T K^(-1) B`, the exact identity is
+/// `R_PP - K^(-1) = K^(-1) B S2^(-1) B^T K^(-1)`.
+/// Since `h >= 0`, `S2 >= kappa I`; since `alpha_C = lambda_min(P h P)`,
+/// `||K^(-1)|| <= s/(alpha_C + kappa s)`; and `||B|| = ||P h Q||/s =
+/// ||Q h P||/s`.  Hence
+/// `||R_PP - K^(-1)|| <= ||Q h P||^2 / (kappa (alpha_C + kappa s)^2)`.
+/// The test checks the exact identity and the bound on the finite window; the
+/// bound itself uses the infinite-space numerator and the exact window floor.
+fn verify_schur_compression_correction(
+    name: &str,
+    n_color: u32,
+    cutoff: u32,
+    finite_degree: u32,
+    exact_c0_old: Option<f64>,
+) {
+    let g = 1.0_f64;
+    let width_a = g.powf(-1.0 / 3.0);
+    let model = YangMillsMomCont::with_parameters(g, n_color, 1.0, width_a);
+    let h = model.hamiltonian();
+    let p_labels = field_window(n_color, cutoff);
+    let full_inf = q_projection_norm(&h, &p_labels, cutoff, None);
+    let labels = field_window(n_color, finite_degree);
+    let hw = dense_hamiltonian(&h, &labels);
+    let n = labels.len();
+    let degrees: Vec<f64> = labels
+        .iter()
+        .map(|label| label_degree(label) as f64)
+        .collect();
+    let p_idx: Vec<usize> = (0..n)
+        .filter(|&i| degrees[i] <= cutoff as f64)
+        .collect();
+    let q_idx: Vec<usize> = (0..n)
+        .filter(|&i| degrees[i] > cutoff as f64)
+        .collect();
+    let s = g.powf(2.0 / 3.0);
+    let kappa = 0.25_f64;
+    let block = |m: &DMatrix<f64>, rows: &[usize], cols: &[usize]| -> DMatrix<f64> {
+        DMatrix::from_fn(rows.len(), cols.len(), |i, j| m[(rows[i], cols[j])])
+    };
+    let mut a = hw.clone() / s;
+    for i in 0..n {
+        a[(i, i)] += kappa;
+    }
+    let r_full = a
+        .clone()
+        .lu()
+        .solve(&DMatrix::<f64>::identity(n, n))
+        .expect("A must be nonsingular");
+    let r_pp = block(&r_full, &p_idx, &p_idx);
+    let k_pp = block(&a, &p_idx, &p_idx);
+    let a_qq = block(&a, &q_idx, &q_idx);
+    let b_pq = block(&a, &p_idx, &q_idx);
+    let k_inv = k_pp
+        .clone()
+        .lu()
+        .solve(&DMatrix::<f64>::identity(p_idx.len(), p_idx.len()))
+        .expect("K must be nonsingular");
+    let s2 = &a_qq - &b_pq.transpose() * &k_inv * &b_pq;
+    let s2_inv = s2
+        .clone()
+        .lu()
+        .solve(&DMatrix::<f64>::identity(q_idx.len(), q_idx.len()))
+        .expect("S2 must be nonsingular");
+    let correction = &k_inv * &b_pq * &s2_inv * &b_pq.transpose() * &k_inv;
+    let lhs = &r_pp - &k_inv;
+    let r_scale = max_abs(&lhs).max(1.0);
+    let identity_err = max_abs(&(&lhs - &correction));
+    assert!(
+        identity_err < 1e-9 * r_scale,
+        "{name} C={cutoff}: Schur correction identity error {identity_err}"
+    );
+    let spec_norm = |m: &DMatrix<f64>| -> f64 {
+        m.clone()
+            .svd(false, false)
+            .singular_values
+            .iter()
+            .copied()
+            .fold(0.0_f64, f64::max)
+    };
+    let corr_norm = spec_norm(&correction);
+    let compression = dense_hamiltonian(&h, &p_labels);
+    let alpha = compression
+        .symmetric_eigen()
+        .eigenvalues
+        .iter()
+        .copied()
+        .fold(f64::INFINITY, f64::min);
+    let bound = full_inf * full_inf / (kappa * (alpha + kappa * s).powi(2));
+    assert!(
+        corr_norm <= bound * (1.0 + 1e-9) + 1e-12,
+        "{name} C={cutoff}: Schur correction {corr_norm} exceeds bound {bound}"
+    );
+    assert!(
+        corr_norm > 0.0,
+        "{name} C={cutoff}: Schur correction must be nonzero"
+    );
+    // Sharper YA8(c) bound using the proved U4 floor mu on the full h:
+    // ||R_QQ|| <= s/(mu + kappa s), so
+    // ||R_PP - K^-1|| <= ||Q h P||^2 * s / ((mu + kappa s)(alpha + kappa s)^2).
+    // This equals the old bound times `kappa s/(mu + kappa s) < 1` for mu > 0.
+    let mu = (g * g / 32.0).powf(1.0 / 3.0);
+    let bound_sharp =
+        full_inf * full_inf * s / ((mu + kappa * s) * (alpha + kappa * s).powi(2));
+    let ratio = kappa * s / (mu + kappa * s);
+    assert!(
+        (bound_sharp - bound * ratio).abs() < 1e-9 * bound,
+        "{name} C={cutoff}: sharp Schur bound factorization mismatch"
+    );
+    if let Some(old_exact) = exact_c0_old {
+        assert!(
+            (bound - old_exact).abs() < 1e-9 * old_exact,
+            "{name} C={cutoff}: exact C=0 old Schur bound {bound} != {old_exact}"
+        );
+        // Algebraic U4 relation at g = 1: old/sharp = 1 + 4 mu = 1 + 2^(1/3),
+        // so (old/sharp - 1)^3 = 64 mu^3 = 2 exactly.
+        let old_to_sharp = bound / bound_sharp;
+        let one_plus_cbrt2 = 1.0 + 2.0_f64.cbrt();
+        assert!(
+            (old_to_sharp - one_plus_cbrt2).abs() < 1e-8 * one_plus_cbrt2,
+            "{name} C={cutoff}: old/sharp {old_to_sharp} != 1 + 2^(1/3)"
+        );
+        assert!(
+            ((old_to_sharp - 1.0).powi(3) - 2.0).abs() < 1e-8 * 2.0,
+            "{name} C={cutoff}: (old/sharp - 1)^3 != 2"
+        );
+    }
+    assert!(
+        bound_sharp < bound,
+        "{name} C={cutoff}: U4 floor must sharpen the Schur correction bound"
+    );
+    assert!(
+        corr_norm <= bound_sharp * (1.0 + 1e-9) + 1e-12,
+        "{name} C={cutoff}: Schur correction {corr_norm} exceeds sharp bound {bound_sharp}"
+    );
+    eprintln!(
+        "Y8c schur correction {name} C={cutoff} P={} Q={} ||R_PP - K^-1||={:.6e} \
+         bound={:.6e} sharp_bound={:.6e} ratio={:.4} id_err={:.3e} \
+         alpha_P={:.6e} ||QhP||_inf={:.6e} mu={:.6e}",
+        p_idx.len(),
+        q_idx.len(),
+        corr_norm,
+        bound,
+        bound_sharp,
+        corr_norm / bound,
+        identity_err,
+        alpha,
+        full_inf,
+        mu
+    );
+}
+
+/// YA8(c) exact `k = 0` core Schur bound.  The `k = 0` core has no proved
+/// positive infinite-space floor, so `mu = 0` and the sharpened U4 bound
+/// reduces to the `kappa`-floor bound
+/// `||R_PP - K^(-1)|| <= ||Q h_core P||^2 / (kappa (alpha + kappa s)^2)`.
+/// At `C = 0` the window is the single vacuum state; for `SU(2)`, at
+/// `g = 1`, `alpha_0^core = <0|h_core|0> = 81/8` and
+/// `||Q h_core P||^2 = 2889/32` exactly, so the bound is `23112/6889`.
+/// `SU(2)` `C = 2` (dim `46`) and `SU(3)` `C = 0` (dim `1`) extend the
+/// table with measured infinite-space numerators and exact window floors.
+fn verify_core_schur_bound(
+    name: &str,
+    n_color: u32,
+    cutoff: u32,
+    finite_degree: u32,
+    exact: Option<(f64, f64, f64)>,
+) {
+    let g = 1.0_f64;
+    let width_a = g.powf(-1.0 / 3.0);
+    let model = YangMillsMomCont::with_parameters(g, n_color, 1.0, width_a);
+    let h = model.k0_core_hamiltonian();
+    let p_labels = field_window(n_color, cutoff);
+    let core_inf = q_projection_norm(&h, &p_labels, cutoff, None);
+    let num2 = core_inf * core_inf;
+    if let Some((num2_exact, _, _)) = exact {
+        assert!(
+            (num2 - num2_exact).abs() < 1e-8 * num2_exact,
+            "{name}: core C={cutoff} numerator squared {num2} != exact {num2_exact}"
+        );
+    }
+    let labels = field_window(n_color, finite_degree);
+    let hw = dense_hamiltonian(&h, &labels);
+    let n = labels.len();
+    let degrees: Vec<f64> = labels
+        .iter()
+        .map(|label| label_degree(label) as f64)
+        .collect();
+    let p_idx: Vec<usize> = (0..n)
+        .filter(|&i| degrees[i] <= cutoff as f64)
+        .collect();
+    let q_idx: Vec<usize> = (0..n)
+        .filter(|&i| degrees[i] > cutoff as f64)
+        .collect();
+    let s = g.powf(2.0 / 3.0);
+    let kappa = 0.25_f64;
+    let block = |m: &DMatrix<f64>, rows: &[usize], cols: &[usize]| -> DMatrix<f64> {
+        DMatrix::from_fn(rows.len(), cols.len(), |i, j| m[(rows[i], cols[j])])
+    };
+    let mut a = hw.clone() / s;
+    for i in 0..n {
+        a[(i, i)] += kappa;
+    }
+    let r_full = a
+        .clone()
+        .lu()
+        .solve(&DMatrix::<f64>::identity(n, n))
+        .expect("A must be nonsingular");
+    let r_pp = block(&r_full, &p_idx, &p_idx);
+    let k_pp = block(&a, &p_idx, &p_idx);
+    let a_qq = block(&a, &q_idx, &q_idx);
+    let b_pq = block(&a, &p_idx, &q_idx);
+    let k_inv = k_pp
+        .clone()
+        .lu()
+        .solve(&DMatrix::<f64>::identity(p_idx.len(), p_idx.len()))
+        .expect("K must be nonsingular");
+    let s2 = &a_qq - &b_pq.transpose() * &k_inv * &b_pq;
+    let s2_inv = s2
+        .clone()
+        .lu()
+        .solve(&DMatrix::<f64>::identity(q_idx.len(), q_idx.len()))
+        .expect("S2 must be nonsingular");
+    let correction = &k_inv * &b_pq * &s2_inv * &b_pq.transpose() * &k_inv;
+    let lhs = &r_pp - &k_inv;
+    let identity_err = max_abs(&(&lhs - &correction));
+    assert!(
+        identity_err < 1e-9 * max_abs(&lhs).max(1.0),
+        "{name}: core C={cutoff} Schur correction identity error {identity_err}"
+    );
+    let corr_norm = correction
+        .clone()
+        .svd(false, false)
+        .singular_values
+        .iter()
+        .copied()
+        .fold(0.0_f64, f64::max);
+    let compression = dense_hamiltonian(&h, &p_labels);
+    let alpha = compression
+        .symmetric_eigen()
+        .eigenvalues
+        .iter()
+        .copied()
+        .fold(f64::INFINITY, f64::min);
+    if let Some((_, alpha_exact, _)) = exact {
+        assert!(
+            (alpha - alpha_exact).abs() < 1e-8 * alpha_exact,
+            "{name}: core C={cutoff} compression floor {alpha} != exact {alpha_exact}"
+        );
+    }
+    let bound = num2 / (kappa * (alpha + kappa * s).powi(2));
+    if let Some((_, _, bound_exact)) = exact {
+        assert!(
+            (bound - bound_exact).abs() < 1e-8 * bound_exact,
+            "{name}: core C={cutoff} Schur bound {bound} != exact {bound_exact}"
+        );
+    }
+    assert!(
+        corr_norm <= bound * (1.0 + 1e-9) + 1e-12,
+        "{name}: core C={cutoff} Schur correction {corr_norm} exceeds bound {bound}"
+    );
+    assert!(
+        corr_norm > 0.0,
+        "{name}: core C={cutoff} Schur correction must be nonzero"
+    );
+    eprintln!(
+        "Y8c core schur {name} C={cutoff} finite_deg={finite_degree} P={} Q={} \
+         ||R_PP - K^-1||={:.6e} bound={:.6e} ratio={:.4} id_err={:.3e} \
+         alpha_core={:.6e} ||QhP||^2={:.6e}",
+        p_idx.len(),
+        q_idx.len(),
+        corr_norm,
+        bound,
+        corr_norm / bound,
+        identity_err,
+        alpha,
+        num2
+    );
+}
+
+/// YN16 / YA8(a): empirical finite-window complement-tail floor.  For the
+/// field window `degree <= finite_degree` and cutoff `C`, measure the
+/// smallest eigenvalue of the compressed complement block `Q h Q` on the
+/// states with field degree `> C`.  This is a finite-window diagnostic for
+/// the still-open sharp `C`-dependent infinite-space tail floor: it shows
+/// how far a proved complement floor could exceed the `C`-independent `U4`
+/// floor `mu = (g^2/32)^{1/3}` as `C` grows.  The measured eigenvalue is
+/// not an infinite-space bound; only the `U4` floor `mu` is proved for the
+/// full operator, and the `k = 0` core has no proved positive floor.
+fn verify_complement_tail_floor(
+    name: &str,
+    n_color: u32,
+    cutoff: u32,
+    finite_degree: u32,
+) -> (f64, f64) {
+    verify_complement_tail_floor_at_g(name, n_color, cutoff, finite_degree, 1.0)
+}
+
+fn verify_complement_tail_floor_at_g(
+    name: &str,
+    n_color: u32,
+    cutoff: u32,
+    finite_degree: u32,
+    g: f64,
+) -> (f64, f64) {
+    let width_a = g.powf(-1.0 / 3.0);
+    let model = YangMillsMomCont::with_parameters(g, n_color, 1.0, width_a);
+    let operators = [
+        ("core", model.k0_core_hamiltonian()),
+        ("full", model.hamiltonian()),
+    ];
+    let s = g.powf(2.0 / 3.0);
+    let kappa = 0.25_f64;
+    let mu = (g * g / 32.0).powf(1.0 / 3.0);
+    let mut measured = [0.0_f64; 2];
+    for (slot, (kind, h)) in operators.into_iter().enumerate() {
+        let labels = field_window(n_color, finite_degree);
+        let hw = dense_hamiltonian(&h, &labels);
+        let q_idx: Vec<usize> = labels
+            .iter()
+            .enumerate()
+            .filter(|(_, label)| label_degree(label) > cutoff)
+            .map(|(i, _)| i)
+            .collect();
+        assert!(
+            !q_idx.is_empty(),
+            "{name} {kind} C={cutoff}: empty complement in degree {finite_degree} window"
+        );
+        let h_qq = DMatrix::from_fn(q_idx.len(), q_idx.len(), |i, j| {
+            hw[(q_idx[i], q_idx[j])]
+        });
+        let lambda_min = h_qq
+            .symmetric_eigen()
+            .eigenvalues
+            .iter()
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+        if kind == "full" {
+            assert!(
+                lambda_min >= mu - 1e-8,
+                "{name} full C={cutoff}: complement floor {lambda_min} below U4 floor {mu}"
+            );
+        } else {
+            assert!(
+                lambda_min >= -1e-8,
+                "{name} core C={cutoff}: complement floor {lambda_min} must be nonnegative"
+            );
+        }
+        // Heuristic tail norm using the finite-window complement floor.  Only
+        // the `U4` column is an infinite-space bound.
+        let floor_tail = s / (lambda_min.max(0.0) + kappa * s);
+        let u4_tail = s / (mu + kappa * s);
+        eprintln!(
+            "Y16b complement floor {name} {kind} g={g} C={cutoff} D={finite_degree} \
+             Q={} lambda_min(Q h Q)={:.6e} mu={:.6e} ratio_mu={:.4} \
+             window_tail={:.6e} u4_tail={:.6e}",
+            q_idx.len(),
+            lambda_min,
+            mu,
+            lambda_min / mu,
+            floor_tail,
+            u4_tail
+        );
+        measured[slot] = lambda_min;
+    }
+    (measured[0], measured[1])
+}
+
+#[test]
+fn finite_window_complement_tail_floor() {
+    // Window-degree trend at `C = 0`: compare `D = 2` with `D = 4` for SU(2).
+    // `Q_D` is a subspace of the infinite-space complement `Q`, so the
+    // finite-window minimum is an *upper* bound on `lambda_min(Q h Q)`, and
+    // it cannot increase as `D` grows.
+    let (core2, full2) = verify_complement_tail_floor("SU2", SU2_COLORS, 0, 2);
+    assert!((core2 - 133.0 / 8.0).abs() < 1e-9, "SU2 C=0 D=2 core floor {core2}");
+    assert!((full2 - 237.0 / 8.0).abs() < 1e-9, "SU2 C=0 D=2 full floor {full2}");
+    let (core4, full4) = verify_complement_tail_floor("SU2", SU2_COLORS, 0, 4);
+    assert!(
+        core4 <= core2 + 1e-9 && full4 <= full2 + 1e-9,
+        "finite-window complement floor must not increase with D: \
+         core {core2} -> {core4}, full {full2} -> {full4}"
+    );
+    // Cutoff trend at fixed window `D = 4` for SU(2).  `Q` shrinks as `C`
+    // grows (`P_C` embeds in `P_{C'}` for `C <= C'`), so the compressed
+    // complement minimum cannot decrease with `C`.
+    let mut prev_core = core4;
+    let mut prev_full = full4;
+    for cutoff in 1..=3 {
+        let (corec, fullc) = verify_complement_tail_floor("SU2", SU2_COLORS, cutoff, 4);
+        assert!(
+            corec >= prev_core - 1e-9 && fullc >= prev_full - 1e-9,
+            "finite-window complement floor must not decrease with C: \
+             core {prev_core} -> {corec}, full {prev_full} -> {fullc} at C={cutoff}"
+        );
+        prev_core = corec;
+        prev_full = fullc;
+    }
+    // At `C = 2`, `D = 4` the SU(2) complement is exactly the degree-4
+    // shell, so the floor equals the exact degree-4 diagonal minimum.
+    assert!(
+        (prev_core - 185.0 / 8.0).abs() < 1e-9,
+        "SU2 C=2 D=4 core floor {prev_core} must equal degree-4 shell minimum 185/8"
+    );
+    assert!(
+        (prev_full - 321.0 / 8.0).abs() < 1e-9,
+        "SU2 C=2 D=4 full floor {prev_full} must equal degree-4 shell minimum 321/8"
+    );
+    let (core3, full3) = verify_complement_tail_floor("SU3", SU3_COLORS, 0, 2);
+    assert!((core3 - 97.0 / 2.0).abs() < 1e-9, "SU3 C=0 D=2 core floor {core3}");
+    assert!((full3 - 153.0 / 2.0).abs() < 1e-9, "SU3 C=0 D=2 full floor {full3}");
+}
+
+/// YN16 / YA8(a): general-`g` scaling of the finite-window complement floor.
+/// With `width_a = g^{-1/3}` the `k = 0` core obeys the exact dilation
+/// identity `h_core(g) = g^{2/3} h_core(1)` (the `.cdb` `qym-y16h-*`
+/// checks), so the truncated complement floor must equal `g^{2/3}` times
+/// its `g = 1` value.  The full operator adds the nonnegative dispersion
+/// term, so its compressed complement floor is at least the core floor.
+/// These remain finite-window diagnostics; the sharp `C`-dependent
+/// infinite-space tail floor remains open.
+#[test]
+fn finite_window_complement_general_g_scaling() {
+    let gs = [0.25_f64, 0.5, 1.0, 2.0];
+    let core1 = 133.0 / 8.0;
+    for g in gs {
+        let (core, full) = verify_complement_tail_floor_at_g("SU2", SU2_COLORS, 0, 2, g);
+        let s = g.powf(2.0 / 3.0);
+        let expected_core = s * core1;
+        assert!(
+            (core - expected_core).abs() < 1e-9 * expected_core.max(1.0),
+            "SU2 core g={g}: floor {core} != g^(2/3) * 133/8 = {expected_core}"
+        );
+        let mu = (g * g / 32.0).powf(1.0 / 3.0);
+        assert!(
+            full >= mu - 1e-8,
+            "SU2 full g={g}: floor {full} below U4 floor {mu}"
+        );
+        assert!(
+            full >= core - 1e-8,
+            "SU2 full g={g}: floor {full} below core floor {core}"
+        );
+        // The compression is linear in `g` at fixed width choice: the
+        // dispersion term enters with `g^{-2/3}` and its `D = 2, C = 0`
+        // complement floor is `13`, so the full floor is
+        // `(133/8) g^{2/3} + 13 g^{-2/3}` to numerical precision.
+        let expected_full = s * core1 + 13.0 / s;
+        assert!(
+            (full - expected_full).abs() < 1e-8 * expected_full,
+            "SU2 full g={g}: floor {full} != (133/8) g^(2/3) + 13 g^(-2/3) = {expected_full}"
+        );
+        eprintln!(
+            "Y16b g-scaling SU2 C=0 D=2 g={g} core={:.6e} core/g^(2/3)={:.6} \
+             full={:.6e} full/g^(2/3)={:.6e}",
+            core,
+            core / s,
+            full,
+            full / s
+        );
+    }
+    // The same dilation decomposition holds for `SU(3)` at `C = 0`, `D = 2`:
+    // the core floor is `(97/2) g^{2/3}` and the dispersion complement floor
+    // is `28`, so the full floor is `(97/2) g^{2/3} + 28 g^{-2/3}`.
+    let su3_core1 = 97.0 / 2.0;
+    for g in [0.5_f64, 1.0, 2.0] {
+        let (core, full) = verify_complement_tail_floor_at_g("SU3", SU3_COLORS, 0, 2, g);
+        let s = g.powf(2.0 / 3.0);
+        let expected_core = s * su3_core1;
+        assert!(
+            (core - expected_core).abs() < 1e-8 * expected_core.max(1.0),
+            "SU3 core g={g}: floor {core} != g^(2/3) * 97/2 = {expected_core}"
+        );
+        let mu = (g * g / 32.0).powf(1.0 / 3.0);
+        assert!(
+            full >= mu - 1e-8,
+            "SU3 full g={g}: floor {full} below U4 floor {mu}"
+        );
+        assert!(
+            full >= core - 1e-8,
+            "SU3 full g={g}: floor {full} below core floor {core}"
+        );
+        let expected_full = s * su3_core1 + 28.0 / s;
+        assert!(
+            (full - expected_full).abs() < 1e-8 * expected_full,
+            "SU3 full g={g}: floor {full} != (97/2) g^(2/3) + 28 g^(-2/3) = {expected_full}"
+        );
+        eprintln!(
+            "Y16b g-scaling SU3 C=0 D=2 g={g} core={:.6e} core/g^(2/3)={:.6} \
+             full={:.6e} full/g^(2/3)={:.6e}",
+            core,
+            core / s,
+            full,
+            full / s
+        );
+    }
+    // `SU(2)` `C = 2`, `D = 4`: at `g = 1` the exact floors are `185/8`
+    // (core) and `321/8` (full).  The dilation part must scale as
+    // `g^{2/3}`; the dispersion complement floor is `17` if the two
+    // minimisers agree, so test the same decomposition away from `g = 1`.
+    let su2_c2_core1 = 185.0 / 8.0;
+    for g in [0.5_f64, 2.0] {
+        let (core, full) = verify_complement_tail_floor_at_g("SU2", SU2_COLORS, 2, 4, g);
+        let s = g.powf(2.0 / 3.0);
+        let expected_core = s * su2_c2_core1;
+        assert!(
+            (core - expected_core).abs() < 1e-8 * expected_core.max(1.0),
+            "SU2 C=2 D=4 core g={g}: floor {core} != g^(2/3) * 185/8 = {expected_core}"
+        );
+        let mu = (g * g / 32.0).powf(1.0 / 3.0);
+        assert!(
+            full >= mu - 1e-8,
+            "SU2 C=2 D=4 full g={g}: floor {full} below U4 floor {mu}"
+        );
+        assert!(
+            full >= core - 1e-8,
+            "SU2 C=2 D=4 full g={g}: floor {full} below core floor {core}"
+        );
+        let expected_full = s * su2_c2_core1 + 17.0 / s;
+        assert!(
+            (full - expected_full).abs() < 1e-8 * expected_full,
+            "SU2 C=2 D=4 full g={g}: floor {full} != (185/8) g^(2/3) + 17 g^(-2/3) = {expected_full}"
+        );
+        eprintln!(
+            "Y16b g-scaling SU2 C=2 D=4 g={g} core={:.6e} core/g^(2/3)={:.6} \
+             full={:.6e} full/g^(2/3)={:.6e}",
+            core,
+            core / s,
+            full,
+            full / s
+        );
+    }
+    // `SU(2)` `C = 0`, `D = 4`: here the complement contains degrees `2` and
+    // `4`, so the core minimiser is off-diagonal and the floor at `g = 1` is
+    // below `133/8`.  The core operator still scales exactly by the dilation
+    // identity; the full floor is measured to check whether the simple
+    // `core(g) + dispersion/g^{2/3}` decomposition survives off-diagonal
+    // mixing.  It is not assumed here: only `full >= core` and the U4 floor
+    // are asserted.
+    let mut core_at_one = 0.0_f64;
+    for g in [1.0_f64, 0.5, 2.0] {
+        let (core, full) = verify_complement_tail_floor_at_g("SU2", SU2_COLORS, 0, 4, g);
+        let s = g.powf(2.0 / 3.0);
+        if g == 1.0 {
+            core_at_one = core;
+        } else {
+            let expected_core = s * core_at_one;
+            assert!(
+                (core - expected_core).abs() < 1e-8 * expected_core.max(1.0),
+                "SU2 C=0 D=4 core g={g}: floor {core} != g^(2/3) * {core_at_one} = {expected_core}"
+            );
+        }
+        let mu = (g * g / 32.0).powf(1.0 / 3.0);
+        assert!(
+            full >= mu - 1e-8,
+            "SU2 C=0 D=4 full g={g}: floor {full} below U4 floor {mu}"
+        );
+        assert!(
+            full >= core - 1e-8,
+            "SU2 C=0 D=4 full g={g}: floor {full} below core floor {core}"
+        );
+        eprintln!(
+            "Y16b g-scaling SU2 C=0 D=4 g={g} core={:.6e} core/g^(2/3)={:.6} \
+             full={:.6e} full/g^(2/3)={:.6e}",
+            core,
+            core / s,
+            full,
+            full / s
+        );
+    }
+}
+
+/// YN16 / YA8(a): resolve the SU(3) `D = 2` window by field degree.
+/// The window contains only the vacuum (`d = 0`, one state) and the
+/// degree-2 shell (`d = 2`, 300 states), so the `C = 0` complement is
+/// exactly the degree-2 shell and its floor is its exact diagonal minimum
+/// (`97/2` core, `153/2` full).  The operator has the same degree band
+/// `{0, 2, 4}`; in this window the only nonzero off-diagonal block is
+/// `(0, 2)`.  This is a finite-window diagnostic only; the sharp
+/// `C`-dependent infinite-space tail floor remains open.
+#[test]
+fn finite_window_complement_su3_degree_shells() {
+    let g = 1.0_f64;
+    let width_a = g.powf(-1.0 / 3.0);
+    let model = YangMillsMomCont::with_parameters(g, SU3_COLORS, 1.0, width_a);
+    let labels = field_window(SU3_COLORS, 2);
+    let degrees: Vec<u32> = labels.iter().map(label_degree).collect();
+    let max_degree = *degrees.iter().max().unwrap();
+    assert_eq!(labels.len(), 301, "SU3 D=2 window size");
+    let hw_core = dense_hamiltonian(&model.k0_core_hamiltonian(), &labels);
+    let hw_full = dense_hamiltonian(&model.hamiltonian(), &labels);
+    let shells: Vec<Vec<usize>> = (0..=max_degree)
+        .map(|d| {
+            (0..labels.len())
+                .filter(|&i| degrees[i] == d)
+                .collect()
+        })
+        .collect();
+    assert!(shells[0].len() == 1, "SU3: vacuum shell must have one state");
+    assert!(shells[1].is_empty(), "SU3: no degree-1 states");
+    assert!(shells[2].len() == 300, "SU3: degree-2 shell size");
+    for (kind, hw) in [("core", &hw_core), ("full", &hw_full)] {
+        for (rows, cols) in [(0_usize, 0_usize), (2, 2)] {
+            let block = DMatrix::from_fn(shells[rows].len(), shells[cols].len(), |i, j| {
+                hw[(shells[rows][i], shells[cols][j])]
+            });
+            let min_eig = block
+                .symmetric_eigen()
+                .eigenvalues
+                .iter()
+                .copied()
+                .fold(f64::INFINITY, f64::min);
+            eprintln!(
+                "Y16b degree shell SU3 {kind} d={rows} dim={} diagonal_min={:.6e}",
+                shells[rows].len(),
+                min_eig
+            );
+            if rows == 2 {
+                let expected = if kind == "core" { 97.0 / 2.0 } else { 153.0 / 2.0 };
+                assert!(
+                    (min_eig - expected).abs() < 1e-9,
+                    "SU3 {kind}: degree-2 diagonal minimum {min_eig} != {expected}"
+                );
+            }
+        }
+        // Only the (0, 2) off-diagonal block may be nonzero in this window.
+        for (d, rows) in shells.iter().enumerate() {
+            if rows.is_empty() {
+                continue;
+            }
+            for (d2, cols) in shells.iter().enumerate() {
+                if cols.is_empty() || d2 < d {
+                    continue;
+                }
+                let block = DMatrix::from_fn(rows.len(), cols.len(), |i, j| {
+                    hw[(rows[i], cols[j])]
+                });
+                let norm = block
+                    .clone()
+                    .svd(false, false)
+                    .singular_values
+                    .iter()
+                    .copied()
+                    .fold(0.0_f64, f64::max);
+                let diff = d2 - d;
+                if diff == 0 || diff == 2 || diff == 4 {
+                    eprintln!(
+                        "Y16b degree band SU3 {kind} ({d},{d2}) norm={:.6e}",
+                        norm
+                    );
+                } else {
+                    assert!(
+                        norm < 1e-9,
+                        "SU3 {kind} degree block ({d},{d2}) must vanish, got norm {norm}"
+                    );
+                }
+            }
+        }
+    }
+    // On each field-degree shell the full operator differs from the core by
+    // the scalar dispersion `g^{-2/3} (2 N + M)`, with `M = 3 n_color`.
+    // Here `g = 1`, `M = 24`: `24` on `d = 0`, `28` on `d = 2`.
+    for (d, rows) in shells.iter().enumerate() {
+        if rows.is_empty() {
+            continue;
+        }
+        let shift = 2.0 * d as f64 + 3.0 * SU3_COLORS as f64;
+        for &i in rows {
+            for &j in rows {
+                let delta = hw_full[(i, j)] - hw_core[(i, j)];
+                let target = if i == j { shift } else { 0.0 };
+                assert!(
+                    (delta - target).abs() < 1e-9,
+                    "SU3 shell difference at degree {d} ({i},{j}): {delta} != {target}"
+                );
+            }
+        }
+    }
+}
+
+/// YN16 / YA8(a): resolve the finite-window complement floor by field
+/// degree shell, and check that the operator `h` is banded in field degree
+/// with offsets `{0, 2, 4}`.  The band structure is exact for the Mehler
+/// operator: the quadratic part changes the degree by at most 2 and the
+/// quartic part by at most 4, and both conserve the degree parity.  This is
+/// a finite-window diagnostic only; the sharp `C`-dependent infinite-space
+/// tail floor remains open.
+#[test]
+fn finite_window_complement_degree_shells() {
+    let g = 1.0_f64;
+    let width_a = g.powf(-1.0 / 3.0);
+    let model = YangMillsMomCont::with_parameters(g, SU2_COLORS, 1.0, width_a);
+    let labels = field_window(SU2_COLORS, 4);
+    let degrees: Vec<u32> = labels.iter().map(label_degree).collect();
+    let max_degree = *degrees.iter().max().unwrap();
+    let hw_core = dense_hamiltonian(&model.k0_core_hamiltonian(), &labels);
+    let hw_full = dense_hamiltonian(&model.hamiltonian(), &labels);
+    let shells: Vec<Vec<usize>> = (0..=max_degree)
+        .map(|d| {
+            (0..labels.len())
+                .filter(|&i| degrees[i] == d)
+                .collect()
+        })
+        .collect();
+    for (kind, hw) in [("core", &hw_core), ("full", &hw_full)] {
+        let mut diagonal_min = vec![0.0_f64; shells.len()];
+        for (d, idx) in shells.iter().enumerate() {
+            if idx.is_empty() {
+                continue;
+            }
+            let block = DMatrix::from_fn(idx.len(), idx.len(), |i, j| {
+                hw[(idx[i], idx[j])]
+            });
+            let min_eig = block
+                .symmetric_eigen()
+                .eigenvalues
+                .iter()
+                .copied()
+                .fold(f64::INFINITY, f64::min);
+            diagonal_min[d] = min_eig;
+            eprintln!(
+                "Y16b degree shell SU2 {kind} d={d} dim={} diagonal_min={:.6e}",
+                idx.len(),
+                min_eig
+            );
+        }
+        for (d, rows) in shells.iter().enumerate() {
+            if rows.is_empty() {
+                continue;
+            }
+            for (d2, cols) in shells.iter().enumerate() {
+                if cols.is_empty() || d2 < d {
+                    continue;
+                }
+                let block = DMatrix::from_fn(rows.len(), cols.len(), |i, j| {
+                    hw[(rows[i], cols[j])]
+                });
+                let norm = block
+                    .clone()
+                    .svd(false, false)
+                    .singular_values
+                    .iter()
+                    .copied()
+                    .fold(0.0_f64, f64::max);
+                let diff = d2 - d;
+                if diff == 0 || diff == 2 || diff == 4 {
+                    eprintln!(
+                        "Y16b degree band SU2 {kind} ({d},{d2}) norm={:.6e}",
+                        norm
+                    );
+                } else {
+                    assert!(
+                        norm < 1e-9,
+                        "SU2 {kind} degree block ({d},{d2}) must vanish, got norm {norm}"
+                    );
+                }
+            }
+        }
+        // Odd field degrees are absent from the field window, so `Q_{C=0}`
+        // equals `Q_{C=1}` and `Q_{C=2}` equals `Q_{C=3}`.  That explains the
+        // odd-cutoff plateaus in `finite_window_complement_tail_floor`.
+        for odd in [1_usize, 3] {
+            assert!(
+                shells[odd].is_empty(),
+                "SU2 {kind}: field window must have no degree-{odd} states"
+            );
+        }
+        // Exact diagonal shell minima.  The degree-4 shell is the `C = 2`
+        // complement, so its minimum equals the `C = 2` complement floor.
+        let (d2_min, d4_min) = if kind == "core" {
+            (133.0 / 8.0, 185.0 / 8.0)
+        } else {
+            (237.0 / 8.0, 321.0 / 8.0)
+        };
+        assert!((diagonal_min[2] - d2_min).abs() < 1e-9,
+            "SU2 {kind}: degree-2 diagonal minimum {}", diagonal_min[2]);
+        assert!((diagonal_min[4] - d4_min).abs() < 1e-9,
+            "SU2 {kind}: degree-4 diagonal minimum {}", diagonal_min[4]);
+        // The `C = 0` complement floor is below both diagonal shell minima:
+        // the (2,4) band coupling lowers the minimum by about 6.2 (core) or
+        // 10.0 (full).
+        let c0_min = if kind == "core" {
+            10.450399914_f64
+        } else {
+            19.595728_f64
+        };
+        let min_diag = diagonal_min[2].min(diagonal_min[4]);
+        let drop = min_diag - c0_min;
+        assert!(
+            drop > 5.5 && drop < 10.5,
+            "SU2 {kind}: (2,4) band coupling drop {drop}"
+        );
+    }
+    // On each field-degree shell the full operator differs from the core by
+    // the scalar dispersion `g^{-2/3} (2 N + M)`, with `M = 3 n_color`.
+    // Here `g = 1`, `M = 9`: `13` on `d = 2`, `17` on `d = 4`.
+    for (d, rows) in shells.iter().enumerate() {
+        if rows.is_empty() {
+            continue;
+        }
+        let shift = 2.0 * d as f64 + 3.0 * SU2_COLORS as f64;
+        for &i in rows {
+            for &j in rows {
+                let delta = hw_full[(i, j)] - hw_core[(i, j)];
+                let target = if i == j { shift } else { 0.0 };
+                assert!(
+                    (delta - target).abs() < 1e-9,
+                    "SU2 shell difference at degree {d} ({i},{j}): {delta} != {target}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn full_operator_schur_compression_correction() {
+    verify_schur_compression_correction(
+        "SU2",
+        SU2_COLORS,
+        0,
+        4,
+        Some(65736.0 / 24025.0),
+    );
+    verify_schur_compression_correction("SU2", SU2_COLORS, 2, 4, None);
+    verify_schur_compression_correction(
+        "SU3",
+        SU3_COLORS,
+        0,
+        2,
+        Some(85680.0 / 64009.0),
+    );
+    verify_core_schur_bound(
+        "SU2",
+        SU2_COLORS,
+        0,
+        4,
+        Some((2889.0 / 32.0, 81.0 / 8.0, 23112.0 / 6889.0)),
+    );
+    verify_core_schur_bound("SU2", SU2_COLORS, 2, 4, None);
+    verify_core_schur_bound(
+        "SU3",
+        SU3_COLORS,
+        0,
+        2,
+        Some((2235.0 / 4.0, 39.0, 35760.0 / 24649.0)),
+    );
 }

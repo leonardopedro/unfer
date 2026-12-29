@@ -362,7 +362,7 @@ Replay on this tree (`cadabra2-cli 2.5.15 private`):
 
 ```text
 cadabra2-cli -q -n docs/yang_mills_hamiltonian.cdb   # 8 zero-intent checks
-cadabra2-cli -q -n docs/qym_magnetic_packet.cdb      # 277 zero-intent checks
+cadabra2-cli -q -n docs/qym_magnetic_packet.cdb      # 371 zero-intent checks
 bash scripts/verify_cdb_modules.sh --strict          # PASS 41  FAIL 0  UNAVAILABLE 0  NOTE 4
 python3 scripts/check_qym_magnetic_packet.py         # pass
 python3 scripts/check_qym_packet_floor.py            # pass
@@ -372,7 +372,7 @@ bash scripts/check-non-claims                        # PASS, 0 overclaims
 | file | SHA-256 |
 |---|---|
 | `docs/yang_mills_hamiltonian.cdb` | `fddbde176d5b0906d0f1572a3b49b3a2bbf22d6f052808f6e8afb402be004fc6` |
-| `docs/qym_magnetic_packet.cdb` | `2e984094c43975aad88051936b806f0470bfcecaf4c843f2a2a2bc3bc6407ee1` |
+| `docs/qym_magnetic_packet.cdb` | `c7b91dbe7543ec723afad04a48a240b831460e990ed8a818d8641f78e4021785` |
 | `docs/fixtures/qym_magnetic_packet.json` | `d66d41bf13008fd0a87d10e4dde7eb6fc1ba29c5d8fc34351e71233e8a82fc42` |
 | `docs/fixtures/qym_rank2_amplitude_bound.json` | `6ddbc923042c4038c46defdf491708b7aeab52912ef50b60d80c7ce8d1c027ee` |
 | `docs/fixtures/qym_rank2_amplitude_bound_cont.json` | `f2add756da93a96d46803e18c8b53d0e8dd96eb55977e9a7a622ef52f3366528` |
