@@ -952,4 +952,404 @@ mod tests {
             "quartic difference must scale as g²"
         );
     }
+
+    #[test]
+    fn su2_quartic_cofactor_and_rank1_valley() {
+        let eps = |a: usize, b: usize, c: usize| {
+            structure_constant(a as u32, b as u32, c as u32, SU2_COLORS)
+        };
+        let potential = |mat: &[[f64; 3]; 3]| -> f64 {
+            let mut total = 0.0;
+            for i in 0..3 {
+                for color in 0..3 {
+                    let mut b = 0.0;
+                    for j in 0..3 {
+                        for k in 0..3 {
+                            let e = eps(i, j, k);
+                            if e == 0.0 {
+                                continue;
+                            }
+                            for cb in 0..3 {
+                                for cc in 0..3 {
+                                    let f = eps(color, cb, cc);
+                                    if f == 0.0 {
+                                        continue;
+                                    }
+                                    b += e * f * mat[j][cb] * mat[k][cc];
+                                }
+                            }
+                        }
+                    }
+                    total += b * b;
+                }
+            }
+            0.125 * total
+        };
+        // B_{ia} = 2 C_{ia} (cofactor of the 3x3 field matrix).
+        let mat = [[0.3, -0.4, 0.9], [0.7, 0.2, -0.5], [-0.6, 0.8, 0.1]];
+        for i in 0..3 {
+            for color in 0..3 {
+                let mut b = 0.0;
+                for j in 0..3 {
+                    for k in 0..3 {
+                        let e = eps(i, j, k);
+                        if e == 0.0 {
+                            continue;
+                        }
+                        for cb in 0..3 {
+                            for cc in 0..3 {
+                                let f = eps(color, cb, cc);
+                                if f == 0.0 {
+                                    continue;
+                                }
+                                b += e * f * mat[j][cb] * mat[k][cc];
+                            }
+                        }
+                    }
+                }
+                let rows: Vec<usize> = (0..3).filter(|&r| r != i).collect();
+                let cols: Vec<usize> = (0..3).filter(|&c| c != color).collect();
+                let minor = mat[rows[0]][cols[0]] * mat[rows[1]][cols[1]]
+                    - mat[rows[0]][cols[1]] * mat[rows[1]][cols[0]];
+                let sign = if (i + color) % 2 == 0 { 1.0 } else { -1.0 };
+                assert!(
+                    (b - 2.0 * sign * minor).abs() < 1e-12,
+                    "cofactor identity failed at ({i},{color})"
+                );
+            }
+        }
+        // Rank-1 cone A_{ja} = s_j n_a is a valley of the quartic.
+        let s = [0.4, -0.9, 1.3];
+        let n = [0.7, 0.2, -0.6];
+        let mut rank1 = [[0.0; 3]; 3];
+        for j in 0..3 {
+            for color in 0..3 {
+                rank1[j][color] = s[j] * n[color];
+            }
+        }
+        assert!(potential(&rank1).abs() < 1e-24);
+        // Transverse quadratic form around the Cartan color 2.
+        let g = 1.7_f64;
+        let a = [0.3_f64, -0.7, 1.1];
+        let u = [0.2_f64, 0.5, -0.4];
+        let v = [-0.6_f64, 0.1, 0.8];
+        let build = |t: f64| -> [[f64; 3]; 3] {
+            let mut m = [[0.0; 3]; 3];
+            for j in 0..3 {
+                m[j][2] = a[j];
+                m[j][0] = t * u[j];
+                m[j][1] = t * v[j];
+            }
+            m
+        };
+        let eval = |t: f64| g * g * potential(&build(t));
+        assert!(eval(0.0).abs() < 1e-24);
+        let s1 = (eval(1.0) + eval(-1.0)) / 2.0;
+        let s2 = (eval(2.0) + eval(-2.0)) / 2.0;
+        let v4 = (s2 - 4.0 * s1) / 12.0;
+        let v2 = s1 - v4;
+        let cross = |p: [f64; 3], q: [f64; 3]| -> [f64; 3] {
+            [
+                p[1] * q[2] - p[2] * q[1],
+                p[2] * q[0] - p[0] * q[2],
+                p[0] * q[1] - p[1] * q[0],
+            ]
+        };
+        let uxa = cross(u, a);
+        let vxa = cross(v, a);
+        let target = 0.5
+            * g
+            * g
+            * (uxa.iter().map(|x| x * x).sum::<f64>()
+                + vxa.iter().map(|x| x * x).sum::<f64>());
+        assert!(
+            (v2 - target).abs() < 1e-11 * target.max(1.0),
+            "transverse quadratic potential {v2} != {target}"
+        );
+        // Mass matrix M(a) = |a|^2 I - a a^T has eigenvalues (|a|^2, |a|^2, 0).
+        let a_sq: f64 = a.iter().map(|x| x * x).sum();
+        let mut mass = [[0.0_f64; 3]; 3];
+        for i in 0..3 {
+            for j in 0..3 {
+                mass[i][j] = a_sq * if i == j { 1.0 } else { 0.0 } - a[i] * a[j];
+            }
+        }
+        let trace = mass[0][0] + mass[1][1] + mass[2][2];
+        assert!((trace - 2.0 * a_sq).abs() < 1e-12);
+        for i in 0..3 {
+            let ma: f64 = (0..3).map(|j| mass[i][j] * a[j]).sum();
+            assert!(ma.abs() < 1e-12, "M(a) a = {ma} != 0");
+        }
+        for i in 0..3 {
+            for j in 0..3 {
+                let m2: f64 = (0..3).map(|k| mass[i][k] * mass[k][j]).sum();
+                assert!(
+                    (m2 - a_sq * mass[i][j]).abs() < 1e-12,
+                    "M(a)^2 != |a|^2 M(a)"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn su3_cartan_valley_root_quadratic_form() {
+        let f = |a: usize, b: usize, c: usize| {
+            structure_constant(a as u32, b as u32, c as u32, SU3_COLORS)
+        };
+        let eps = |a: usize, b: usize, c: usize| {
+            structure_constant(a as u32, b as u32, c as u32, SU2_COLORS)
+        };
+        let b_component = |mat: &[[f64; 8]; 3], i: usize, color: usize| -> f64 {
+            let mut b = 0.0;
+            for j in 0..3 {
+                for k in 0..3 {
+                    let e = eps(i, j, k);
+                    if e == 0.0 {
+                        continue;
+                    }
+                    for cb in 0..8 {
+                        for cc in 0..8 {
+                            let fv = f(color, cb, cc);
+                            if fv == 0.0 {
+                                continue;
+                            }
+                            b += e * fv * mat[j][cb] * mat[k][cc];
+                        }
+                    }
+                }
+            }
+            b
+        };
+        let potential = |mat: &[[f64; 8]; 3]| -> f64 {
+            let mut total = 0.0;
+            for i in 0..3 {
+                for color in 0..8 {
+                    let b = b_component(mat, i, color);
+                    total += b * b;
+                }
+            }
+            0.125 * total
+        };
+        for a in 0..8 {
+            assert!(f(a, 2, 7).abs() < 1e-15);
+            assert!(f(a, 7, 2).abs() < 1e-15);
+        }
+        let h3 = [0.3_f64, -0.7, 1.1];
+        let h8 = [-0.5_f64, 0.8, 0.2];
+        let mut cartan = [[0.0_f64; 8]; 3];
+        for j in 0..3 {
+            cartan[j][2] = h3[j];
+            cartan[j][7] = h8[j];
+        }
+        assert!(potential(&cartan).abs() < 1e-24);
+        let sqrt3 = 3.0_f64.sqrt();
+        let roots = [
+            h3,
+            [
+                0.5 * h3[0] + 0.5 * sqrt3 * h8[0],
+                0.5 * h3[1] + 0.5 * sqrt3 * h8[1],
+                0.5 * h3[2] + 0.5 * sqrt3 * h8[2],
+            ],
+            [
+                -0.5 * h3[0] + 0.5 * sqrt3 * h8[0],
+                -0.5 * h3[1] + 0.5 * sqrt3 * h8[1],
+                -0.5 * h3[2] + 0.5 * sqrt3 * h8[2],
+            ],
+        ];
+        for j in 0..3 {
+            assert!(
+                (roots[1][j] - roots[0][j] - roots[2][j]).abs() < 1e-12,
+                "root addition relation failed at spatial index {j}"
+            );
+        }
+        let x = [
+            [0.2, -0.3, 0.0, 0.5, 0.7, -0.1, 0.4, 0.0],
+            [-0.6, 0.1, 0.0, 0.8, -0.2, 0.3, -0.5, 0.0],
+            [0.9, 0.4, 0.0, -0.7, 0.6, -0.8, 0.2, 0.0],
+        ];
+        let build = |t: f64| -> [[f64; 8]; 3] {
+            let mut m = [[0.0_f64; 8]; 3];
+            for j in 0..3 {
+                m[j][2] = h3[j];
+                m[j][7] = h8[j];
+                for a in 0..8 {
+                    if a != 2 && a != 7 {
+                        m[j][a] = t * x[j][a];
+                    }
+                }
+            }
+            m
+        };
+        let g = 1.3_f64;
+        let eval = |t: f64| g * g * potential(&build(t));
+        assert!(eval(0.0).abs() < 1e-24);
+        let s1 = (eval(1.0) + eval(-1.0)) / 2.0;
+        let s2 = (eval(2.0) + eval(-2.0)) / 2.0;
+        let v4 = (s2 - 4.0 * s1) / 12.0;
+        let v2 = s1 - v4;
+        let cross = |p: [f64; 3], q: [f64; 3]| -> [f64; 3] {
+            [
+                p[1] * q[2] - p[2] * q[1],
+                p[2] * q[0] - p[0] * q[2],
+                p[0] * q[1] - p[1] * q[0],
+            ]
+        };
+        let pairs = [(0usize, 1usize), (3, 4), (5, 6)];
+        let b_pos = build(1.0);
+        let b_neg = build(-1.0);
+        let mut target = 0.0;
+        for (idx, &(su, sv)) in pairs.iter().enumerate() {
+            let u = [x[0][su], x[1][su], x[2][su]];
+            let v = [x[0][sv], x[1][sv], x[2][sv]];
+            let uxh = cross(u, roots[idx]);
+            let vxh = cross(v, roots[idx]);
+            target += 0.5
+                * (uxh.iter().map(|z| z * z).sum::<f64>()
+                    + vxh.iter().map(|z| z * z).sum::<f64>());
+            for i in 0..3 {
+                let lin_su = 0.5
+                    * (b_component(&b_pos, i, su)
+                        - b_component(&b_neg, i, su));
+                let lin_sv = 0.5
+                    * (b_component(&b_pos, i, sv)
+                        - b_component(&b_neg, i, sv));
+                assert!((lin_su - 2.0 * vxh[i]).abs() < 1e-12);
+                assert!((lin_sv + 2.0 * uxh[i]).abs() < 1e-12);
+            }
+        }
+        let target = g * g * target;
+        assert!(
+            (v2 - target).abs() < 1e-11 * target.max(1.0),
+            "SU(3) root quadratic potential {v2} != {target}"
+        );
+        for root in roots {
+            let h_sq: f64 = root.iter().map(|z| z * z).sum();
+            let mut mass = [[0.0_f64; 3]; 3];
+            for i in 0..3 {
+                for j in 0..3 {
+                    mass[i][j] =
+                        h_sq * if i == j { 1.0 } else { 0.0 } - root[i] * root[j];
+                }
+            }
+            let trace = mass[0][0] + mass[1][1] + mass[2][2];
+            assert!((trace - 2.0 * h_sq).abs() < 1e-12);
+            for i in 0..3 {
+                let mh: f64 = (0..3).map(|j| mass[i][j] * root[j]).sum();
+                assert!(mh.abs() < 1e-12);
+            }
+        }
+    }
+
+    #[test]
+    fn reduced_valley_one_dimensional_bound_constants() {
+        // Witness f(s) = ((3/10) s + (3/2) s^3)/(1 + (3/2) s^2), s = sqrt(r).
+        let b = 0.3_f64;
+        let c = 1.5_f64;
+        let d = 1.5_f64;
+        let f = |s: f64| (b * s + c * s * s * s) / (1.0 + d * s * s);
+        let fp = |s: f64| {
+            let den = 1.0 + d * s * s;
+            let df_ds = ((b + 3.0 * c * s * s) * den
+                - (b * s + c * s * s * s) * 2.0 * d * s)
+                / (den * den);
+            df_ds / (2.0 * s)
+        };
+        let r_bound = |s: f64| {
+            let fv = f(s);
+            s * s - fv * fv + fp(s)
+        };
+        let p = |s: f64| {
+            675.0 * s.powi(4)
+                - 1134.0 * s.powi(3)
+                + 1215.0 * s * s
+                - 560.0 * s
+                + 90.0
+        };
+        assert!((p(1.0) - 286.0).abs() < 1e-12);
+        for k in 0..=300 {
+            let s = 10.0_f64.powf(-3.0 + 6.0 * (k as f64) / 300.0);
+            let r = r_bound(s);
+            assert!(
+                r >= 14.0 / 15.0 - 1e-12,
+                "reduced 1D bound failed at s={s}: R={r}"
+            );
+            let den = 150.0 * s * (3.0 * s * s + 2.0).powi(2);
+            assert!(
+                ((r - 14.0 / 15.0) * den - p(s)).abs() < 1e-6 * den,
+                "reduced 1D numerator identity failed at s={s}"
+            );
+        }
+        let asymptotic = r_bound(1e4);
+        assert!(
+            (asymptotic - 14.0 / 15.0).abs() < 2e-2,
+            "reduced 1D infimum 14/15: got {asymptotic}"
+        );
+        assert!(14.0 / 15.0 > 0.9 && 0.9 > 0.75);
+        for g in [0.25_f64, 0.5, 1.0, 4.0] {
+            let one_d = (14.0 / 15.0) * g.powf(2.0 / 3.0);
+            let block = 0.5 * one_d;
+            assert!((block - (7.0 / 15.0) * g.powf(2.0 / 3.0)).abs() < 1e-12);
+            assert!(one_d > 0.0 && block > 0.0);
+        }
+    }
+
+    #[test]
+    fn reduced_valley_degree_five_bound_one() {
+        // Witness f(s) = ((3/20) s + (171/50) s^3 + 5 s^5)
+        //              / (1 + (297/50) s^2 + 5 s^4), s = sqrt(r).
+        let a1 = 3.0_f64 / 20.0;
+        let a3 = 171.0_f64 / 50.0;
+        let d2 = 297.0_f64 / 50.0;
+        let d4 = 5.0_f64;
+        let f = |s: f64| {
+            (a1 * s + a3 * s.powi(3) + d4 * s.powi(5))
+                / (1.0 + d2 * s * s + d4 * s.powi(4))
+        };
+        let fp = |s: f64| {
+            let s2 = s * s;
+            let den = 1.0 + d2 * s2 + d4 * s2 * s2;
+            let num = a1 * s + a3 * s * s2 + d4 * s * s2 * s2;
+            let dnum = a1 + 3.0 * a3 * s2 + 5.0 * d4 * s2 * s2;
+            let dden = 2.0 * d2 * s + 4.0 * d4 * s * s2;
+            ((dnum * den - num * dden) / (den * den)) / (2.0 * s)
+        };
+        let r_bound = |s: f64| {
+            let fv = f(s);
+            s * s - fv * fv + fp(s)
+        };
+        let p = |s: f64| {
+            2000.0 * s.powi(9)
+                + 125000.0 * s.powi(8)
+                - 273128.0 * s.powi(7)
+                + 360000.0 * s.powi(6)
+                - 344296.0 * s.powi(5)
+                + 215324.0 * s.powi(4)
+                - 109025.0 * s.powi(3)
+                + 46845.0 * s * s
+                - 10000.0 * s
+                + 750.0
+        };
+        assert!((p(1.0) - 13470.0).abs() < 1e-9);
+        for k in 0..=400 {
+            let s = 10.0_f64.powf(-3.0 + 6.0 * (k as f64) / 400.0);
+            let r = r_bound(s);
+            assert!(
+                r >= 1.0 - 1e-10,
+                "degree-five 1D bound failed at s={s}: R={r}"
+            );
+            let s2 = s * s;
+            let den = 4.0 * s * (250.0 * s2 * s2 + 297.0 * s2 + 50.0).powi(2);
+            assert!(
+                ((r - 1.0) * den - p(s)).abs() < 1e-5 * den,
+                "degree-five numerator identity failed at s={s}"
+            );
+        }
+        for g in [0.25_f64, 0.5, 1.0, 4.0] {
+            let one_d = g.powf(2.0 / 3.0);
+            let block = 0.5 * one_d;
+            assert!((one_d - g.powf(2.0 / 3.0)).abs() < 1e-15);
+            assert!((block - 0.5 * g.powf(2.0 / 3.0)).abs() < 1e-15);
+        }
+        assert!(1.0 > 14.0 / 15.0);
+    }
 }
