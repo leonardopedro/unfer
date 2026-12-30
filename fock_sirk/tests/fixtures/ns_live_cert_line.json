@@ -1,0 +1,1 @@
+{"kind":"ns_shift_invert_dyadic_cell","schema":"ns-shift-invert-dyadic-cell/v1","nu":0.5,"kappa":4,"n_max":2,"time":0.015625,"rows":90,"rank":5,"neumann_shift_margin":0.00000095367431640625,"orthogonality_defect":0.00000095367431640625,"duhamel_bound":0.11287689208984375000,"prob_lo":0.70897388458251953125,"prob_hi":1.14011096954345703125}
