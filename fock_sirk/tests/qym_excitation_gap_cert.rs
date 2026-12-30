@@ -1826,6 +1826,396 @@ fn finite_window_complement_tail_floor() {
     assert!((full3 - 153.0 / 2.0).abs() < 1e-9, "SU3 C=0 D=2 full floor {full3}");
 }
 
+/// Lanczos smallest eigenvalue of a symmetric matrix with full
+/// reorthogonalization.  Returns `(lambda_min, residual_estimate)`.
+fn lanczos_smallest(a: &DMatrix<f64>, steps: usize) -> (f64, f64) {
+    let n = a.nrows();
+    let mut q = DVector::<f64>::from_iterator(
+        n,
+        (0..n).map(|i| ((i as f64) * 0.618_033_988_749_895).sin() + 1.0),
+    );
+    q /= q.norm();
+    let mut qs: Vec<DVector<f64>> = Vec::with_capacity(steps);
+    let mut q_prev = DVector::<f64>::zeros(n);
+    let mut beta_prev = 0.0_f64;
+    let mut alphas = Vec::with_capacity(steps);
+    let mut betas = Vec::with_capacity(steps);
+    for k in 0..steps {
+        qs.push(q.clone());
+        let mut w = a * &q;
+        let alpha = q.dot(&w);
+        w -= &q * alpha;
+        if k > 0 {
+            w -= &q_prev * beta_prev;
+        }
+        for _ in 0..2 {
+            for v in &qs {
+                let c = v.dot(&w);
+                w -= v * c;
+            }
+        }
+        let beta = w.norm();
+        alphas.push(alpha);
+        betas.push(beta);
+        if beta < 1e-12 || k + 1 == steps {
+            break;
+        }
+        q_prev = q;
+        q = w / beta;
+        beta_prev = beta;
+    }
+    let m = alphas.len();
+    let mut t = DMatrix::<f64>::zeros(m, m);
+    for i in 0..m {
+        t[(i, i)] = alphas[i];
+        if i + 1 < m {
+            t[(i, i + 1)] = betas[i];
+            t[(i + 1, i)] = betas[i];
+        }
+    }
+    let eig = t.symmetric_eigen();
+    let mut idx = 0usize;
+    for i in 1..m {
+        if eig.eigenvalues[i] < eig.eigenvalues[idx] {
+            idx = i;
+        }
+    }
+    let lambda = eig.eigenvalues[idx];
+    let residual = betas[m - 1].abs() * eig.eigenvectors[(m - 1, idx)].abs();
+    (lambda, residual)
+}
+
+/// Sparse column-major Hamiltonian on a finite window, built by applying
+/// the operator to each basis label.  Used for windows too large for a
+/// dense matrix (the `D = 8` SU(2) core window has `16414` states).
+fn sparse_hamiltonian(h: &InnerExpr, labels: &[JointOuterBasis]) -> Vec<Vec<(usize, f64)>> {
+    let index: BTreeMap<_, usize> = labels
+        .iter()
+        .enumerate()
+        .map(|(i, l)| (l.clone(), i))
+        .collect();
+    let mut cols = vec![Vec::<(usize, f64)>::new(); labels.len()];
+    for (j, label) in labels.iter().enumerate() {
+        for (target, amp) in apply(h, &base(label)) {
+            if let Some(&i) = index.get(&target) {
+                assert!(
+                    amp.im.abs() < 1e-9,
+                    "k0 Hamiltonian matrix must be real, got {amp}"
+                );
+                cols[j].push((i, amp.re));
+            }
+        }
+    }
+    cols
+}
+
+/// Sparse matrix-vector product `y = A x` from column lists.
+fn sparse_matvec(cols: &[Vec<(usize, f64)>], x: &[f64]) -> Vec<f64> {
+    let mut y = vec![0.0_f64; cols.len()];
+    for (j, col) in cols.iter().enumerate() {
+        let xj = x[j];
+        if xj == 0.0 {
+            continue;
+        }
+        for &(i, v) in col {
+            y[i] += v * xj;
+        }
+    }
+    y
+}
+
+/// Lanczos smallest eigenvalue for a sparse symmetric matrix with full
+/// reorthogonalization.  Returns `(lambda_min, residual_estimate)`.
+fn lanczos_smallest_sparse(cols: &[Vec<(usize, f64)>], steps: usize) -> (f64, f64) {
+    let n = cols.len();
+    let mut q = DVector::<f64>::from_iterator(
+        n,
+        (0..n).map(|i| ((i as f64) * 0.618_033_988_749_895).sin() + 1.0),
+    );
+    q /= q.norm();
+    let mut qs: Vec<DVector<f64>> = Vec::with_capacity(steps);
+    let mut q_prev = DVector::<f64>::zeros(n);
+    let mut beta_prev = 0.0_f64;
+    let mut alphas = Vec::with_capacity(steps);
+    let mut betas = Vec::with_capacity(steps);
+    for k in 0..steps {
+        qs.push(q.clone());
+        let y = sparse_matvec(cols, q.as_slice());
+        let mut w = DVector::<f64>::from_column_slice(&y);
+        let alpha = q.dot(&w);
+        w -= &q * alpha;
+        if k > 0 {
+            w -= &q_prev * beta_prev;
+        }
+        for _ in 0..2 {
+            for v in &qs {
+                let c = v.dot(&w);
+                w -= v * c;
+            }
+        }
+        let beta = w.norm();
+        alphas.push(alpha);
+        betas.push(beta);
+        if beta < 1e-12 || k + 1 == steps {
+            break;
+        }
+        q_prev = q;
+        q = w / beta;
+        beta_prev = beta;
+    }
+    let m = alphas.len();
+    let mut t = DMatrix::<f64>::zeros(m, m);
+    for i in 0..m {
+        t[(i, i)] = alphas[i];
+        if i + 1 < m {
+            t[(i, i + 1)] = betas[i];
+            t[(i + 1, i)] = betas[i];
+        }
+    }
+    let eig = t.symmetric_eigen();
+    let mut idx = 0usize;
+    for i in 1..m {
+        if eig.eigenvalues[i] < eig.eigenvalues[idx] {
+            idx = i;
+        }
+    }
+    let lambda = eig.eigenvalues[idx];
+    let residual = betas[m - 1].abs() * eig.eigenvectors[(m - 1, idx)].abs();
+    (lambda, residual)
+}
+
+/// Finite-window diagnostic at `D = 6`: extend the SU(2) `k = 0` core
+/// complement trend `D = 2 -> 4 -> 6` at `C = 0`.  The `D = 6` window has
+/// `3544` states, so the smallest eigenvalue is computed by Lanczos.
+/// Only the finite-window value is reported; the sharp `C`-dependent
+/// infinite-space core tail floor remains open.
+#[test]
+fn finite_window_core_tail_floor_d6() {
+    let g = 1.0_f64;
+    let width_a = g.powf(-1.0 / 3.0);
+    let model = YangMillsMomCont::with_parameters(g, SU2_COLORS, 1.0, width_a);
+    let labels = field_window(SU2_COLORS, 6);
+    assert_eq!(labels.len(), 3544, "SU2 D=6 field window dimension");
+    let h_core = model.k0_core_hamiltonian();
+    let hw = dense_hamiltonian(&h_core, &labels);
+    let mut prev = -1.0_f64;
+    for (cutoff, expected_q, expected_lambda) in [
+        (0_u32, 3543_usize, 7.724383_f64),
+        (2, 3498, 14.50356),
+        (4, 3003, 29.625),
+    ] {
+        let q_idx: Vec<usize> = labels
+            .iter()
+            .enumerate()
+            .filter(|(_, label)| label_degree(label) > cutoff)
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(
+            q_idx.len(),
+            expected_q,
+            "SU2 D=6 C={cutoff} complement dimension"
+        );
+        let h_qq = DMatrix::from_fn(q_idx.len(), q_idx.len(), |i, j| {
+            hw[(q_idx[i], q_idx[j])]
+        });
+        let (lambda_min, residual) = lanczos_smallest(&h_qq, 300);
+        eprintln!(
+            "Y16b complement floor SU2 core g={g} C={cutoff} D=6 Q={} \
+             lambda_min={:.6e} lanczos_residual={:.3e}",
+            q_idx.len(),
+            lambda_min,
+            residual
+        );
+        assert!(
+            residual < 1e-5,
+            "SU2 D=6 C={cutoff} core Lanczos did not converge: residual {residual:.3e}"
+        );
+        assert!(
+            lambda_min >= -1e-8,
+            "SU2 D=6 C={cutoff} core complement floor {lambda_min} must be nonnegative"
+        );
+        assert!(
+            (lambda_min - expected_lambda).abs() < 1e-4,
+            "SU2 D=6 C={cutoff} core complement floor {lambda_min} \
+             differs from expected {expected_lambda}"
+        );
+        if cutoff > 0 {
+            assert!(
+                lambda_min >= prev - 1e-6,
+                "SU2 D=6 core complement floor must not decrease with C: \
+                 {prev} -> {lambda_min} at C={cutoff}"
+            );
+        }
+        if cutoff == 0 {
+            assert!(
+                lambda_min <= 10.450399914 + 1e-6,
+                "SU2 D=6 C=0 core complement floor {lambda_min} must not exceed D=4 floor"
+            );
+        }
+        if cutoff == 2 {
+            assert!(
+                lambda_min <= 185.0 / 8.0 + 1e-6,
+                "SU2 D=6 C=2 core complement floor {lambda_min} must not exceed D=4 floor"
+            );
+        }
+        prev = lambda_min;
+    }
+}
+
+/// YN16 / YA8(a): rigorous infinite-space quadratic lower bound on the
+/// k-vacuum block of the full Hamiltonian.  On the k-free subspace
+/// `P_k h(g) P_k = h_core(g) + g^{-2/3} sum_m Q_m^2`, and
+/// `h_core >= (1/(2 wa^2)) sum_m p_m^2`.  With `A = 1/(8 wa^2) + wa^2`,
+/// `B = wa^2 - 1/(8 wa^2)` and `wa = g^{-1/3}`, the single-mode quadratic
+/// part is `A (2N + 1) + B (a^dag^2 + a^2)`.  Positivity of `Q^2` and
+/// `4 p^2` gives `|(a^dag^2 + a^2)| <= 2N + 1`, so the quadratic part is
+/// bounded below by `(A - |B|)(2N + M)` with
+/// `A - |B| = min(g^{2/3}/4, 2 g^{-2/3})`.  In the even A-parity sector
+/// the tail degree `> C` starts at `N_min = 2 (C/2 + 1)`, giving
+/// `floor_kvac = min(g^{2/3}/4, 2 g^{-2/3})(2 N_min + M)`.  This is a
+/// rigorous infinite-space bound on the k-vacuum block only; k-excited
+/// states are not covered and the full-space sharp tail floor stays open.
+#[test]
+fn k_vacuum_quadratic_tail_floor_bound() {
+    for g in [0.25_f64, 0.5, 1.0, 2.0] {
+        for cutoff in [0_u32, 2] {
+            let finite_degree = cutoff + 2;
+            let (_core, full) = verify_complement_tail_floor_at_g(
+                "SU2", SU2_COLORS, cutoff, finite_degree, g);
+            let m = 3.0 * SU2_COLORS as f64;
+            let n_min = 2.0 * ((cutoff / 2 + 1) as f64);
+            let coeff = (g.powf(2.0 / 3.0) / 4.0)
+                .min(2.0 * g.powf(-2.0 / 3.0));
+            let bound = coeff * (2.0 * n_min + m);
+            assert!(
+                full >= bound - 1e-8,
+                "SU2 g={g} C={cutoff}: full floor {full} below k-vacuum quadratic bound {bound}"
+            );
+            let spectral = m / 2.0_f64.sqrt();
+            assert!(
+                full >= spectral - 1e-8,
+                "SU2 g={g} C={cutoff}: full floor {full} below k-vacuum exact spectrum floor {spectral}"
+            );
+            eprintln!(
+                "Y16n k-vacuum quadratic bound SU2 g={g} C={cutoff} \
+                 N_min={n_min} coeff={coeff:.6e} bound={bound:.6e} \
+                 spectral={spectral:.6e} full_floor={full:.6e}"
+            );
+        }
+    }
+    let g = 1.0_f64;
+    let (_core, full) = verify_complement_tail_floor_at_g(
+        "SU3", SU3_COLORS, 0, 2, g);
+    let m = 3.0 * SU3_COLORS as f64;
+    let n_min = 2.0_f64;
+    let coeff = g.powf(2.0 / 3.0) / 4.0;
+    let bound = coeff * (2.0 * n_min + m);
+    assert!(
+        full >= bound - 1e-8,
+        "SU3 g={g} C=0: full floor {full} below k-vacuum quadratic bound {bound}"
+    );
+    assert!(
+        (bound - 7.0).abs() < 1e-12,
+        "SU3 g=1 C=0 k-vacuum quadratic bound {bound} != 7"
+    );
+    let spectral = m / 2.0_f64.sqrt();
+    assert!(
+        (spectral - 12.0 * 2.0_f64.sqrt()).abs() < 1e-12,
+        "SU3 g=1 C=0 k-vacuum exact spectrum floor {spectral} != 12 sqrt(2)"
+    );
+    assert!(
+        full >= spectral - 1e-8,
+        "SU3 g={g} C=0: full floor {full} below k-vacuum exact spectrum floor {spectral}"
+    );
+    eprintln!(
+        "Y16n k-vacuum quadratic bound SU3 g={g} C=0 N_min={n_min} \
+         bound={bound:.6e} spectral={spectral:.6e} full_floor={full:.6e}"
+    );
+}
+
+/// `qym-y16p-*`: the dispersion is a sum of squares and the k-vacuum block is
+/// only a compression.  A squeezed k canonical pair obeys `Q = exp(-r) Q_b`,
+/// so its moment `<Q^2> = exp(-2 r)` goes to zero while field moments stay
+/// fixed.  The full-space floor therefore reduces to the `k = 0` core floor;
+/// the k-vacuum compression floor `M / sqrt(2)` is not a full-space bound.
+#[test]
+fn k_squeeze_dispersion_reduction_and_core_floor() {
+    let dim = 5usize;
+    let mut adag = DMatrix::<f64>::zeros(dim, dim);
+    let mut a = DMatrix::<f64>::zeros(dim, dim);
+    for n in 0..dim {
+        if n + 1 < dim {
+            adag[(n + 1, n)] = ((n + 1) as f64).sqrt();
+        }
+        if n > 0 {
+            a[(n - 1, n)] = (n as f64).sqrt();
+        }
+    }
+    let q = &adag + &a;
+    let q2 = &q * &q;
+    let q2_vac = q2[(0, 0)];
+    assert!(
+        (q2_vac - 1.0).abs() < 1e-12,
+        "k-vacuum <Q^2> = {q2_vac} != 1"
+    );
+    for r in [0.0_f64, 0.25, 0.5, 1.0, 2.0] {
+        let t = (-r).exp();
+        let cosh = (t + 1.0 / t) / 2.0;
+        let sinh = (1.0 / t - t) / 2.0;
+        let as_ = &a * cosh - &adag * sinh;
+        let as_dag = &adag * cosh - &a * sinh;
+        let qs = &as_dag + &as_;
+        let mut err: f64 = 0.0;
+        for i in 0..dim - 1 {
+            for j in 0..dim - 1 {
+                err = err.max((qs[(i, j)] - t * q[(i, j)]).abs());
+            }
+        }
+        assert!(err < 1e-12, "squeezed Q scaling error {err} at r={r}");
+        let qs2 = &qs * &qs;
+        let moment = qs2[(0, 0)];
+        assert!(
+            (moment - t * t).abs() < 1e-12,
+            "squeezed <Q^2> = {moment} != exp(-2 r) = {}",
+            t * t
+        );
+        assert!(
+            moment <= q2_vac + 1e-12,
+            "squeezing must not increase <Q^2>"
+        );
+    }
+    // Dispersion expectation on a product squeezed-k x field-vacuum state:
+    // c * <Q_k^2> * <q_A^2> = c * exp(-2 r).
+    let c = 7.5_f64;
+    let mut last = f64::INFINITY;
+    for r in [0.0_f64, 0.5, 1.0, 2.0, 4.0] {
+        let t = (-r).exp();
+        let expectation = c * (t * t) * q2_vac;
+        assert!(
+            expectation < last,
+            "dispersion expectation must decrease with squeezing"
+        );
+        last = expectation;
+    }
+    assert!(
+        last < 1e-3 * c,
+        "squeezed dispersion expectation {last} should vanish relative to {c}"
+    );
+    // On the k-vacuum compression the dispersion adds a positive amount to
+    // the finite-window complement floor; in full space the squeezed k state
+    // removes it, so the full-space tail floor reduces to the core floor.
+    let (core, full) = verify_complement_tail_floor_at_g("SU2", SU2_COLORS, 0, 4, 1.0);
+    assert!(
+        full > core + 1e-6,
+        "k-vacuum finite-window full floor {full} must exceed core floor {core}"
+    );
+    eprintln!(
+        "Y16p k-squeeze reduction SU2 g=1 C=0 D=4 core={core:.6e} \
+         k_vacuum_full={full:.6e} dispersion_gap={:.6e}",
+        full - core
+    );
+}
+
 /// YN16 / YA8(a): general-`g` scaling of the finite-window complement floor.
 /// With `width_a = g^{-1/3}` the `k = 0` core obeys the exact dilation
 /// identity `h_core(g) = g^{2/3} h_core(1)` (the `.cdb` `qym-y16h-*`
@@ -2226,6 +2616,186 @@ fn finite_window_complement_degree_shells() {
     }
 }
 
+fn label_occupation_vec(label: &JointOuterBasis, coords: usize) -> Vec<u32> {
+    let mut occ = vec![0u32; coords];
+    if let Some((inner, _)) = label.inner_occupations().first() {
+        for (mode, n) in inner.bosons() {
+            if (*mode as usize) < coords {
+                occ[*mode as usize] = *n;
+            }
+        }
+    }
+    occ
+}
+
+/// YN16 / YA8(a): the full-minus-core shell identity holds beyond the dense
+/// windows.  On the k-free subspace with fixed amplitude degree `N`, the
+/// dispersion block equals `g^{-2/3} (2N + 3 n_color) I` (the exact
+/// operator identity verified symbolically in `docs/qym_magnetic_packet.cdb`,
+/// `qym-y16k-*`).  Here we apply the live operators to single k-free basis
+/// states of degree `6` (`SU(2)`, beyond the `D = 4` window) and degree `4`
+/// (`SU(3)`, beyond the `D = 2` window), and check every k-free same-degree
+/// component of `(h_full - h_core) |state>`.  The non-k-free or
+/// degree-changing components are allowed to be nonzero; this is a
+/// finite-degree action check, not a proof of the sharp infinite-space tail
+/// floor.
+#[test]
+fn degree_shell_scalar_identity_beyond_window() {
+    for g in [0.5_f64, 1.0, 2.0] {
+        let width_a = g.powf(-1.0 / 3.0);
+        let model = YangMillsMomCont::with_parameters(g, SU2_COLORS, 1.0, width_a);
+        let degree = 6u32;
+        let coords = 3 + 3 * SU2_COLORS as usize;
+        let mut occ = vec![0u32; coords];
+        occ[3] = degree;
+        let label = model.one_particle_basis(&occ);
+        let state = base(&label);
+        let h_core = model.k0_core_hamiltonian();
+        let h_full = model.hamiltonian();
+        let mut diff = apply(&h_full, &state);
+        add_scaled(&mut diff, &apply(&h_core, &state), C::from(-1.0));
+        let expected =
+            g.powf(-2.0 / 3.0) * (2.0 * degree as f64 + 3.0 * SU2_COLORS as f64);
+        let mut other_norm = 0.0_f64;
+        for (target, amp) in &diff {
+            let occ_t = label_occupation_vec(target, coords);
+            let k_free_same = occ_t[..3].iter().all(|&n| n == 0)
+                && occ_t[3..].iter().sum::<u32>() == degree;
+            if k_free_same {
+                let want = if target == &label { expected } else { 0.0 };
+                assert!(
+                    (amp.re - want).abs() < 1e-8 * expected.max(1.0),
+                    "SU2 g={g} degree={degree}: k-free same-degree component {amp} != {want}"
+                );
+                assert!(
+                    amp.im.abs() < 1e-9,
+                    "SU2 g={g} degree={degree}: dispersion must be real, got {amp}"
+                );
+            } else {
+                other_norm = other_norm.max(amp.norm());
+            }
+        }
+        // D also couples to k-excited or other-degree states, so the shell
+        // identity is a block statement only.
+        assert!(
+            other_norm > 1e-6,
+            "SU2 g={g} degree={degree}: expected nonzero off-block dispersion action"
+        );
+        eprintln!(
+            "Y16b beyond-window SU2 g={g} degree={degree} shift={expected:.6} \
+             max_off_block={other_norm:.6e}"
+        );
+    }
+    let g = 1.0_f64;
+    let width_a = g.powf(-1.0 / 3.0);
+    let model = YangMillsMomCont::with_parameters(g, SU3_COLORS, 1.0, width_a);
+    let degree = 4u32;
+    let coords = 3 + 3 * SU3_COLORS as usize;
+    let mut occ = vec![0u32; coords];
+    occ[3] = degree;
+    let label = model.one_particle_basis(&occ);
+    let state = base(&label);
+    let h_core = model.k0_core_hamiltonian();
+    let h_full = model.hamiltonian();
+    let mut diff = apply(&h_full, &state);
+    add_scaled(&mut diff, &apply(&h_core, &state), C::from(-1.0));
+    let expected = g.powf(-2.0 / 3.0) * (2.0 * degree as f64 + 3.0 * SU3_COLORS as f64);
+    let mut other_norm = 0.0_f64;
+    for (target, amp) in &diff {
+        let occ_t = label_occupation_vec(target, coords);
+        let k_free_same = occ_t[..3].iter().all(|&n| n == 0)
+            && occ_t[3..].iter().sum::<u32>() == degree;
+        if k_free_same {
+            let want = if target == &label { expected } else { 0.0 };
+            assert!(
+                (amp.re - want).abs() < 1e-8 * expected.max(1.0),
+                "SU3 g={g} degree={degree}: k-free same-degree component {amp} != {want}"
+            );
+            assert!(amp.im.abs() < 1e-9, "SU3 dispersion must be real, got {amp}");
+        } else {
+            other_norm = other_norm.max(amp.norm());
+        }
+    }
+    assert!(other_norm > 1e-6, "SU3 expected nonzero off-block dispersion action");
+    eprintln!(
+        "Y16b beyond-window SU3 g={g} degree={degree} shift={expected:.6} \
+         max_off_block={other_norm:.6e}"
+    );
+}
+
+/// YN16 / YA8(a): live check of the degree +/-2 blocks of the k-vacuum
+/// dispersion operator beyond the dense windows, corresponding to the
+/// exact symbolic `qym-y16l-*` block in `docs/qym_magnetic_packet.cdb`.
+/// On the k-free subspace `D = P_k (h_full - h_core) P_k = sum_m q_m^2`:
+///   P_{k=0, d} D P_{k=0, d} = (2 d + M) I,
+///   P_{k=0, d+2} D P_{k=0, d} = sum_m (a_m^dag)^2,
+///   P_{k=0, d-2} D P_{k=0, d} = sum_m a_m^2,
+/// with all other degree offsets zero.  Starting from the normalized Fock
+/// state with two amplitude quanta in mode 0, the degree-4 components carry
+/// the ladder factors `sqrt(12)` (same mode) and `sqrt(2)` (one pair in a
+/// different mode); the degree-0 component carries `sqrt(2)`.  This is a
+/// finite-degree action check, not a proof of the sharp infinite-space
+/// tail floor.
+#[test]
+fn dispersion_k_vacuum_offdiagonal_blocks() {
+    let coords = 3 + 3 * SU2_COLORS as usize;
+    let amplitude_modes = 3 * SU2_COLORS as usize;
+    let degree = 2u32;
+    let mut occ = vec![0u32; coords];
+    occ[3] = degree;
+    for g in [0.5_f64, 1.0, 2.0] {
+        let width_a = g.powf(-1.0 / 3.0);
+        let model = YangMillsMomCont::with_parameters(g, SU2_COLORS, 1.0, width_a);
+        let src = model.one_particle_basis(&occ);
+        let state = base(&src);
+        let h_core = model.k0_core_hamiltonian();
+        let h_full = model.hamiltonian();
+        let mut diff = apply(&h_full, &state);
+        add_scaled(&mut diff, &apply(&h_core, &state), C::from(-1.0));
+        let scale = g.powf(-2.0 / 3.0);
+        let diag = scale * (2.0 * degree as f64 + 3.0 * SU2_COLORS as f64);
+        let mut expected: BTreeMap<JointOuterBasis, f64> = BTreeMap::new();
+        expected.insert(src.clone(), diag);
+        // Lowering 2 -> 0 via a_0^2: sqrt(2 * 1).
+        let occ_low = vec![0u32; coords];
+        *expected
+            .entry(model.one_particle_basis(&occ_low))
+            .or_insert(0.0) += scale * (2.0_f64).sqrt();
+        // Raising 2 -> 4 via sum_m (a_m^dag)^2.
+        let mut occ_same = occ.clone();
+        occ_same[3] = degree + 2;
+        *expected
+            .entry(model.one_particle_basis(&occ_same))
+            .or_insert(0.0) += scale * (12.0_f64).sqrt();
+        for m in 1..amplitude_modes {
+            let mut occ_pair = occ.clone();
+            occ_pair[3 + m] = 2;
+            *expected
+                .entry(model.one_particle_basis(&occ_pair))
+                .or_insert(0.0) += scale * (2.0_f64).sqrt();
+        }
+        for (target, amp) in &diff {
+            let occ_t = label_occupation_vec(target, coords);
+            if occ_t[..3].iter().all(|&n| n == 0) {
+                let want = expected.remove(target).unwrap_or(0.0);
+                assert!(
+                    (amp.re - want).abs() < 1e-8 * scale.max(1.0),
+                    "SU2 g={g}: k-free dispersion component {amp} != {want}"
+                );
+                assert!(
+                    amp.im.abs() < 1e-9,
+                    "SU2 g={g}: dispersion must be real, got {amp}"
+                );
+            }
+        }
+        assert!(
+            expected.is_empty(),
+            "SU2 g={g}: missing expected k-free dispersion components: {}",
+            expected.len()
+        );
+    }
+}
+
 #[test]
 fn full_operator_schur_compression_correction() {
     verify_schur_compression_correction(
@@ -2258,4 +2828,332 @@ fn full_operator_schur_compression_correction() {
         2,
         Some((2235.0 / 4.0, 39.0, 35760.0 / 24649.0)),
     );
+}
+
+/// Finite-window diagnostic at `D = 8`: extend the SU(2) `k = 0` core
+/// complement trend `D = 2 -> 4 -> 6 -> 8`.  The `D = 8` window has
+/// `16414` states, so it uses a sparse matrix and sparse Lanczos.
+/// Only the finite-window value is reported; the sharp `C`-dependent
+/// infinite-space core tail floor remains open.
+#[test]
+fn finite_window_core_tail_floor_d8() {
+    let g = 1.0_f64;
+    let width_a = g.powf(-1.0 / 3.0);
+    let model = YangMillsMomCont::with_parameters(g, SU2_COLORS, 1.0, width_a);
+    let labels = field_window(SU2_COLORS, 8);
+    assert_eq!(labels.len(), 16414, "SU2 D=8 field window dimension");
+    let h_core = model.k0_core_hamiltonian();
+    let cols = sparse_hamiltonian(&h_core, &labels);
+    let nnz: usize = cols.iter().map(|c| c.len()).sum();
+    eprintln!("Y16b SU2 D=8 sparse Hamiltonian nnz={nnz}");
+    let mut prev = -1.0_f64;
+    for (cutoff, expected_q, expected_lambda, d6_lambda) in [
+        (0_u32, 16413_usize, 6.477713_f64, 7.724383_f64),
+        (2, 16368, 10.45009, 14.50356),
+        (4, 15873, 18.18699, 29.625),
+    ] {
+        let q_idx: Vec<usize> = labels
+            .iter()
+            .enumerate()
+            .filter(|(_, label)| label_degree(label) > cutoff)
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(
+            q_idx.len(),
+            expected_q,
+            "SU2 D=8 C={cutoff} complement dimension"
+        );
+        let mut pos = vec![usize::MAX; labels.len()];
+        for (new_i, &old_i) in q_idx.iter().enumerate() {
+            pos[old_i] = new_i;
+        }
+        let mut q_cols = vec![Vec::<(usize, f64)>::new(); q_idx.len()];
+        for (new_j, &old_j) in q_idx.iter().enumerate() {
+            for &(old_i, v) in &cols[old_j] {
+                if pos[old_i] != usize::MAX {
+                    q_cols[new_j].push((pos[old_i], v));
+                }
+            }
+        }
+        let (lambda_min, residual) = lanczos_smallest_sparse(&q_cols, 300);
+        eprintln!(
+            "Y16b complement floor SU2 core g={g} C={cutoff} D=8 Q={} \
+             lambda_min={:.6e} lanczos_residual={:.3e}",
+            q_idx.len(),
+            lambda_min,
+            residual
+        );
+        assert!(
+            residual < 1e-5,
+            "SU2 D=8 C={cutoff} core Lanczos did not converge: residual {residual:.3e}"
+        );
+        assert!(
+            lambda_min >= -1e-8,
+            "SU2 D=8 C={cutoff} core complement floor {lambda_min} must be nonnegative"
+        );
+        assert!(
+            (lambda_min - expected_lambda).abs() < 1e-4,
+            "SU2 D=8 C={cutoff} core complement floor {lambda_min} \
+             differs from expected {expected_lambda}"
+        );
+        assert!(
+            lambda_min <= d6_lambda + 1e-6,
+            "SU2 D=8 C={cutoff} core complement floor {lambda_min} \
+             must not exceed D=6 floor {d6_lambda}"
+        );
+        if cutoff > 0 {
+            assert!(
+                lambda_min >= prev - 1e-6,
+                "SU2 D=8 core complement floor must not decrease with C: \
+                 {prev} -> {lambda_min} at C={cutoff}"
+            );
+        }
+        prev = lambda_min;
+    }
+}
+
+/// Finite-window diagnostic at `D = 10`: extend the SU(2) `k = 0` core
+/// complement trend `D = 2 -> 4 -> 6 -> 8 -> 10`.  The `D = 10` window has
+/// `60172` states, so it uses a sparse matrix and sparse Lanczos.
+/// Only the finite-window value is reported; the sharp `C`-dependent
+/// infinite-space core tail floor remains open.
+#[test]
+fn finite_window_core_tail_floor_d10() {
+    let g = 1.0_f64;
+    let width_a = g.powf(-1.0 / 3.0);
+    let model = YangMillsMomCont::with_parameters(g, SU2_COLORS, 1.0, width_a);
+    let labels = field_window(SU2_COLORS, 10);
+    assert_eq!(labels.len(), 60172, "SU2 D=10 field window dimension");
+    let h_core = model.k0_core_hamiltonian();
+    let cols = sparse_hamiltonian(&h_core, &labels);
+    let nnz: usize = cols.iter().map(|c| c.len()).sum();
+    eprintln!("Y16b SU2 D=10 sparse Hamiltonian nnz={nnz}");
+    let mut prev = -1.0_f64;
+    for (cutoff, expected_q, expected_lambda, d8_lambda) in [
+        (0_u32, 60171_usize, 5.975887_f64, 6.477713_f64),
+        (2, 60126, 8.748853, 10.45009),
+        (4, 59631, 13.27117, 18.18699),
+    ] {
+        let q_idx: Vec<usize> = labels
+            .iter()
+            .enumerate()
+            .filter(|(_, label)| label_degree(label) > cutoff)
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(
+            q_idx.len(),
+            expected_q,
+            "SU2 D=10 C={cutoff} complement dimension"
+        );
+        let mut pos = vec![usize::MAX; labels.len()];
+        for (new_i, &old_i) in q_idx.iter().enumerate() {
+            pos[old_i] = new_i;
+        }
+        let mut q_cols = vec![Vec::<(usize, f64)>::new(); q_idx.len()];
+        for (new_j, &old_j) in q_idx.iter().enumerate() {
+            for &(old_i, v) in &cols[old_j] {
+                if pos[old_i] != usize::MAX {
+                    q_cols[new_j].push((pos[old_i], v));
+                }
+            }
+        }
+        let (lambda_min, residual) = lanczos_smallest_sparse(&q_cols, 300);
+        eprintln!(
+            "Y16b complement floor SU2 core g={g} C={cutoff} D=10 Q={} \
+             lambda_min={:.6e} lanczos_residual={:.3e}",
+            q_idx.len(),
+            lambda_min,
+            residual
+        );
+        assert!(
+            residual < 1e-5,
+            "SU2 D=10 C={cutoff} core Lanczos did not converge: residual {residual:.3e}"
+        );
+        assert!(
+            lambda_min >= -1e-8,
+            "SU2 D=10 C={cutoff} core complement floor {lambda_min} must be nonnegative"
+        );
+        assert!(
+            (lambda_min - expected_lambda).abs() < 1e-4,
+            "SU2 D=10 C={cutoff} core complement floor {lambda_min} \
+             differs from expected {expected_lambda}"
+        );
+        assert!(
+            lambda_min <= d8_lambda + 1e-6,
+            "SU2 D=10 C={cutoff} core complement floor {lambda_min} \
+             must not exceed D=8 floor {d8_lambda}"
+        );
+        if cutoff > 0 {
+            assert!(
+                lambda_min >= prev - 1e-6,
+                "SU2 D=10 core complement floor must not decrease with C: \
+                 {prev} -> {lambda_min} at C={cutoff}"
+            );
+        }
+        prev = lambda_min;
+    }
+}
+
+/// Finite-window diagnostic for SU(3): the `D = 4` `k = 0` core window has
+/// `17851` states, so it uses a sparse matrix and sparse Lanczos instead of
+/// the dense path.  Only the finite-window value is reported; the sharp
+/// `C`-dependent infinite-space core tail floor remains open.
+#[test]
+fn finite_window_core_tail_floor_su3_d4() {
+    let g = 1.0_f64;
+    let width_a = g.powf(-1.0 / 3.0);
+    let model = YangMillsMomCont::with_parameters(g, SU3_COLORS, 1.0, width_a);
+    let labels = field_window(SU3_COLORS, 4);
+    assert_eq!(labels.len(), 17851, "SU3 D=4 field window dimension");
+    let h_core = model.k0_core_hamiltonian();
+    let cols = sparse_hamiltonian(&h_core, &labels);
+    let nnz: usize = cols.iter().map(|c| c.len()).sum();
+    eprintln!("Y16b SU3 D=4 sparse Hamiltonian nnz={nnz}");
+    let mut prev = -1.0_f64;
+    for (cutoff, expected_q, expected_lambda, d2_lambda) in [
+        (0_u32, 17850_usize, 31.38603_f64, 97.0_f64 / 2.0),
+        (2, 17550, 58.0, f64::INFINITY),
+    ] {
+        let q_idx: Vec<usize> = labels
+            .iter()
+            .enumerate()
+            .filter(|(_, label)| label_degree(label) > cutoff)
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(
+            q_idx.len(),
+            expected_q,
+            "SU3 D=4 C={cutoff} complement dimension"
+        );
+        let mut pos = vec![usize::MAX; labels.len()];
+        for (new_i, &old_i) in q_idx.iter().enumerate() {
+            pos[old_i] = new_i;
+        }
+        let mut q_cols = vec![Vec::<(usize, f64)>::new(); q_idx.len()];
+        for (new_j, &old_j) in q_idx.iter().enumerate() {
+            for &(old_i, v) in &cols[old_j] {
+                if pos[old_i] != usize::MAX {
+                    q_cols[new_j].push((pos[old_i], v));
+                }
+            }
+        }
+        let (lambda_min, residual) = lanczos_smallest_sparse(&q_cols, 300);
+        eprintln!(
+            "Y16b complement floor SU3 core g={g} C={cutoff} D=4 Q={} \
+             lambda_min={:.6e} lanczos_residual={:.3e}",
+            q_idx.len(),
+            lambda_min,
+            residual
+        );
+        assert!(
+            residual < 1e-5,
+            "SU3 D=4 C={cutoff} core Lanczos did not converge: residual {residual:.3e}"
+        );
+        assert!(
+            lambda_min >= -1e-8,
+            "SU3 D=4 C={cutoff} core complement floor {lambda_min} must be nonnegative"
+        );
+        assert!(
+            (lambda_min - expected_lambda).abs() < 1e-4,
+            "SU3 D=4 C={cutoff} core complement floor {lambda_min} \
+             differs from expected {expected_lambda}"
+        );
+        if cutoff == 0 {
+            assert!(
+                lambda_min <= d2_lambda + 1e-6,
+                "SU3 D=4 C=0 core complement floor {lambda_min} \
+                 must not exceed D=2 floor {d2_lambda}"
+            );
+        }
+        if cutoff > 0 {
+            assert!(
+                lambda_min >= prev - 1e-6,
+                "SU3 D=4 core complement floor must not decrease with C: \
+                 {prev} -> {lambda_min} at C={cutoff}"
+            );
+        }
+        prev = lambda_min;
+    }
+}
+
+/// Finite-window diagnostic at `D = 12`: extend the SU(2) `k = 0` core
+/// complement trend `D = 2 -> 4 -> 6 -> 8 -> 10 -> 12`.  The `D = 12`
+/// window has `186142` states, so it uses a sparse matrix and sparse
+/// Lanczos.  Only the finite-window value is reported; the sharp
+/// `C`-dependent infinite-space core tail floor remains open.
+#[test]
+fn finite_window_core_tail_floor_d12() {
+    let g = 1.0_f64;
+    let width_a = g.powf(-1.0 / 3.0);
+    let model = YangMillsMomCont::with_parameters(g, SU2_COLORS, 1.0, width_a);
+    let labels = field_window(SU2_COLORS, 12);
+    assert_eq!(labels.len(), 186142, "SU2 D=12 field window dimension");
+    let h_core = model.k0_core_hamiltonian();
+    let cols = sparse_hamiltonian(&h_core, &labels);
+    let nnz: usize = cols.iter().map(|c| c.len()).sum();
+    eprintln!("Y16b SU2 D=12 sparse Hamiltonian nnz={nnz}");
+    let mut prev = -1.0_f64;
+    for (cutoff, expected_q, expected_lambda, d10_lambda) in [
+        (0_u32, 186141_usize, 5.778417_f64, 5.975887_f64),
+        (2, 186096, 7.778932, 8.748853),
+        (4, 185601, 10.66309, 13.27117),
+    ] {
+        let q_idx: Vec<usize> = labels
+            .iter()
+            .enumerate()
+            .filter(|(_, label)| label_degree(label) > cutoff)
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(
+            q_idx.len(),
+            expected_q,
+            "SU2 D=12 C={cutoff} complement dimension"
+        );
+        let mut pos = vec![usize::MAX; labels.len()];
+        for (new_i, &old_i) in q_idx.iter().enumerate() {
+            pos[old_i] = new_i;
+        }
+        let mut q_cols = vec![Vec::<(usize, f64)>::new(); q_idx.len()];
+        for (new_j, &old_j) in q_idx.iter().enumerate() {
+            for &(old_i, v) in &cols[old_j] {
+                if pos[old_i] != usize::MAX {
+                    q_cols[new_j].push((pos[old_i], v));
+                }
+            }
+        }
+        let (lambda_min, residual) = lanczos_smallest_sparse(&q_cols, 300);
+        eprintln!(
+            "Y16b complement floor SU2 core g={g} C={cutoff} D=12 Q={} \
+             lambda_min={:.6e} lanczos_residual={:.3e}",
+            q_idx.len(),
+            lambda_min,
+            residual
+        );
+        assert!(
+            residual < 1e-5,
+            "SU2 D=12 C={cutoff} core Lanczos did not converge: residual {residual:.3e}"
+        );
+        assert!(
+            lambda_min >= -1e-8,
+            "SU2 D=12 C={cutoff} core complement floor {lambda_min} must be nonnegative"
+        );
+        assert!(
+            (lambda_min - expected_lambda).abs() < 1e-4,
+            "SU2 D=12 C={cutoff} core complement floor {lambda_min} \
+             differs from expected {expected_lambda}"
+        );
+        assert!(
+            lambda_min <= d10_lambda + 1e-6,
+            "SU2 D=12 C={cutoff} core complement floor {lambda_min} \
+             must not exceed D=10 floor {d10_lambda}"
+        );
+        if cutoff > 0 {
+            assert!(
+                lambda_min >= prev - 1e-6,
+                "SU2 D=12 core complement floor must not decrease with C: \
+                 {prev} -> {lambda_min} at C={cutoff}"
+            );
+        }
+        prev = lambda_min;
+    }
 }

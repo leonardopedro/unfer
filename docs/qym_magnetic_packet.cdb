@@ -4065,3 +4065,2007 @@ qym_y8cd_nonzero(
     "qym-y16j-su2-d2-shell-shift-mutation",
     sp.simplify(2 * 2 + 3 * 3 - 12),
 )
+
+# ======================================================================
+# Exact k-vacuum block of the dispersion operator (qym-y16k).
+# On the bosonic Fock space with 3 momentum modes k_j and 3 n_color
+# amplitude modes A_{j a}, the dispersion D = (1/2)|k x A|^2 is a
+# quartic polynomial in the unit-width Mehler coordinates Q = b^dag + b.
+# On the subspace with no k quanta, its block of fixed amplitude degree
+# d is scalar: P_{k=0, d} D P_{k=0, d} = (2 d + 3 n_color) I.  This is
+# the exact operator identity behind the observed full-minus-core shell
+# shift g^{-2/3}(2N + M) with M = 3 n_color.  We verify it in the
+# unnormalized monomial basis (where b^dag raises with coefficient 1
+# and b lowers with coefficient n), so every matrix entry is rational.
+# The identity holds only on the k-free block; D also maps across
+# degree shells, as the final nonzero mutation records.  This is
+# algebraic support only and does not close the sharp C-dependent
+# infinite-space tail floor.
+# ======================================================================
+qym_y16k_eps = {
+    (0, 1, 2): 1,
+    (1, 2, 0): 1,
+    (2, 0, 1): 1,
+    (0, 2, 1): -1,
+    (2, 1, 0): -1,
+    (1, 0, 2): -1,
+}
+
+
+def qym_y16k_apply_q(vec, mode):
+    out = {}
+    for st, c in vec.items():
+        n = st[mode]
+        if n > 0:
+            t = list(st)
+            t[mode] = n - 1
+            t = tuple(t)
+            out[t] = out.get(t, 0) + c * n
+        t = list(st)
+        t[mode] = n + 1
+        t = tuple(t)
+        out[t] = out.get(t, 0) + c
+    return out
+
+
+def qym_y16k_apply_B(vec, i, a, n_color):
+    out = {}
+    for j in range(3):
+        for k in range(3):
+            e = qym_y16k_eps.get((i, j, k), 0)
+            if e == 0:
+                continue
+            for st, c in vec.items():
+                mid = qym_y16k_apply_q({st: c}, 3 + 3 * a + k)
+                for s1, c1 in mid.items():
+                    fin = qym_y16k_apply_q({s1: c1}, j)
+                    for s2, c2 in fin.items():
+                        out[s2] = out.get(s2, 0) + e * c2
+    return out
+
+
+def qym_y16k_apply_D(vec, n_color):
+    out = {}
+    for i in range(3):
+        for a in range(n_color):
+            mid = qym_y16k_apply_B(vec, i, a, n_color)
+            fin = qym_y16k_apply_B(mid, i, a, n_color)
+            for s, c in fin.items():
+                out[s] = out.get(s, 0) + sp.Rational(1, 2) * c
+    return out
+
+
+def qym_y16k_shell_states(n_color, d):
+    modes = 3 * n_color
+    states = []
+
+    def rec(i, left, cur):
+        if i == modes:
+            if left == 0:
+                states.append(tuple([0, 0, 0] + cur))
+            return
+        for n in range(left + 1):
+            rec(i + 1, left - n, cur + [n])
+
+    rec(0, d, [])
+    return states
+
+
+def qym_y16k_shell_block(n_color, d):
+    states = qym_y16k_shell_states(n_color, d)
+    M = sp.zeros(len(states), len(states))
+    for col, st in enumerate(states):
+        img = qym_y16k_apply_D({st: 1}, n_color)
+        for row, target in enumerate(states):
+            M[row, col] = sp.simplify(img.get(target, 0))
+    return states, M
+
+
+qym_y16k_su2_blocks = {}
+for qym_y16k_d in [0, 1, 2]:
+    qym_y16k_states, qym_y16k_M = qym_y16k_shell_block(1, qym_y16k_d)
+    qym_y16k_target = 2 * qym_y16k_d + 3
+    qym_y8cd_matrix_zero(
+        "qym-y16k-ncolor1-kfree-shell-d" + str(qym_y16k_d),
+        qym_y16k_M - qym_y16k_target * sp.eye(len(qym_y16k_states)),
+    )
+    qym_y16k_su2_blocks[qym_y16k_d] = qym_y16k_M
+for qym_y16k_d in [0, 1, 2]:
+    qym_y16k_states, qym_y16k_M = qym_y16k_shell_block(2, qym_y16k_d)
+    qym_y16k_target = 2 * qym_y16k_d + 6
+    qym_y8cd_matrix_zero(
+        "qym-y16k-ncolor2-kfree-shell-d" + str(qym_y16k_d),
+        qym_y16k_M - qym_y16k_target * sp.eye(len(qym_y16k_states)),
+    )
+# Nonzero mutation: a wrong identity shift is detected on the d = 2 block.
+qym_y16k_M2 = qym_y16k_su2_blocks[2]
+qym_y16k_mut = sum(
+    e * e
+    for e in (qym_y16k_M2 - (2 * 2 + 2) * sp.eye(qym_y16k_M2.rows))
+)
+qym_y8cd_nonzero("qym-y16k-wrong-shell-shift-mutation", qym_y16k_mut)
+# Nonzero mutation: D also maps the vacuum to nonzero degree shells, so the
+# shell-scalar identity is a block statement, not a full diagonalization.
+qym_y16k_vac = qym_y16k_apply_D({(0, 0, 0, 0, 0, 0): 1}, 1)
+qym_y16k_off_shell = sum(
+    c * c for st, c in qym_y16k_vac.items() if sum(st) != 0
+)
+qym_y8cd_nonzero("qym-y16k-off-shell-nonzero", qym_y16k_off_shell)
+
+# ======================================================================
+# Exact degree +/-2 blocks of the k-vacuum dispersion operator
+# (qym-y16l).  On the k-free subspace the dispersion operator has only
+# degree offsets 0 and +/-2: the block from degree d to d+2 is the raising
+# operator R = sum_m (a_m^dag)^2, the block from d to d-2 is the lowering
+# operator L = sum_m a_m^2, and the d -> d+4 block vanishes.  In the
+# unnormalized monomial basis R has coefficient 1 per mode while L has
+# coefficient n (n - 1).  Together with qym-y16k this fixes the exact
+# block-tridiagonal structure of P_k D P_k.  Algebraic support only; the
+# sharp C-dependent infinite-space tail floor remains open.
+# ======================================================================
+def qym_y16l_raise_matrix(n_color, d):
+    modes = 3 * n_color
+    src = qym_y16k_shell_states(n_color, d)
+    tgt = qym_y16k_shell_states(n_color, d + 2)
+    M = sp.zeros(len(tgt), len(src))
+    for col, st in enumerate(src):
+        for m in range(3, 3 + modes):
+            t = list(st)
+            t[m] += 2
+            row = tgt.index(tuple(t))
+            M[row, col] += 1
+    return M
+
+
+def qym_y16l_lower_matrix(n_color, d):
+    modes = 3 * n_color
+    src = qym_y16k_shell_states(n_color, d)
+    tgt = qym_y16k_shell_states(n_color, d - 2)
+    M = sp.zeros(len(tgt), len(src))
+    for col, st in enumerate(src):
+        for m in range(3, 3 + modes):
+            n = st[m]
+            if n >= 2:
+                t = list(st)
+                t[m] -= 2
+                row = tgt.index(tuple(t))
+                M[row, col] += n * (n - 1)
+    return M
+
+
+def qym_y16l_proj_block(n_color, d, e):
+    src = qym_y16k_shell_states(n_color, d)
+    tgt = qym_y16k_shell_states(n_color, e)
+    M = sp.zeros(len(tgt), len(src))
+    for col, st in enumerate(src):
+        img = qym_y16k_apply_D({st: 1}, n_color)
+        for row, target in enumerate(tgt):
+            M[row, col] = sp.simplify(img.get(target, 0))
+    return M
+
+
+qym_y16l_raise_blocks = {}
+for qym_y16l_nc in [1, 2]:
+    for qym_y16l_d in [0, 1]:
+        qym_y16l_M = qym_y16l_proj_block(
+            qym_y16l_nc, qym_y16l_d, qym_y16l_d + 2)
+        qym_y8cd_matrix_zero(
+            "qym-y16l-ncolor" + str(qym_y16l_nc)
+            + "-raise-d" + str(qym_y16l_d),
+            qym_y16l_M - qym_y16l_raise_matrix(
+                qym_y16l_nc, qym_y16l_d),
+        )
+        qym_y16l_raise_blocks[(qym_y16l_nc, qym_y16l_d)] = qym_y16l_M
+for qym_y16l_nc in [1, 2]:
+    qym_y16l_M = qym_y16l_proj_block(qym_y16l_nc, 2, 0)
+    qym_y8cd_matrix_zero(
+        "qym-y16l-ncolor" + str(qym_y16l_nc) + "-lower-d2",
+        qym_y16l_M - qym_y16l_lower_matrix(qym_y16l_nc, 2),
+    )
+qym_y16l_M4 = qym_y16l_proj_block(1, 0, 4)
+qym_y8cd_matrix_zero("qym-y16l-no-degree-plus4", qym_y16l_M4)
+qym_y16l_bad = (
+    2 * qym_y16l_raise_blocks[(1, 0)]
+    - qym_y16l_proj_block(1, 0, 2)
+)
+qym_y8cd_nonzero(
+    "qym-y16l-wrong-raise-coefficient-mutation",
+    sum(e * e for e in qym_y16l_bad),
+)
+
+# ======================================================================
+# Closed form of the k-vacuum dispersion block (qym-y16m).
+# With B_{ia} = sum_{j,k} eps_{ijk} k_j A_{ka} and
+# D = (1/2) sum_{i,a} B_{ia}^2, projecting the k modes onto their Fock
+# vacuum uses <0|k_j k_l|0> = delta_{jl}.  The epsilon contraction
+#   sum_{i,j} eps_{ijk} eps_{ijm} = 2 delta_{km}
+# then gives the exact operator identity on the k-vacuum sector
+#   P_k D P_k = sum_m (a_m^dag + a_m)^2
+# on the 3 n_color amplitude modes.  In normalized Fock states the
+# matrix elements of q^2 = (a^dag + a)^2 are the diagonal 2n + 1, the
+# raising entry sqrt((n + 1)(n + 2)), and the lowering entry
+# sqrt(n (n - 1)).  This unifies the scalar shell values (qym-y16k) and
+# the +/-2 block structure (qym-y16l).  In coordinate form q = sqrt(2) x,
+# so P_k D P_k is multiplication by 2 |x|^2.  Algebraic support only; the
+# sharp C-dependent infinite-space tail floor remains open.
+# ======================================================================
+qym_y16m_contraction = sp.Matrix(
+    3,
+    3,
+    lambda k, m: sum(
+        qym_y16k_eps.get((i, j, k), 0) * qym_y16k_eps.get((i, j, m), 0)
+        for i in range(3)
+        for j in range(3)
+    ),
+)
+qym_y8cd_matrix_zero(
+    "qym-y16m-eps-contraction",
+    qym_y16m_contraction - 2 * sp.eye(3),
+)
+qym_y8cd_nonzero(
+    "qym-y16m-eps-contraction-mutation",
+    sum(e * e for e in (qym_y16m_contraction - sp.eye(3))),
+)
+
+# Normalized single-mode ladder operators on n = 0..5.
+qym_y16m_dim = 6
+qym_y16m_adag = sp.zeros(qym_y16m_dim, qym_y16m_dim)
+qym_y16m_a = sp.zeros(qym_y16m_dim, qym_y16m_dim)
+for qym_y16m_n in range(qym_y16m_dim):
+    if qym_y16m_n + 1 < qym_y16m_dim:
+        qym_y16m_adag[qym_y16m_n + 1, qym_y16m_n] = sp.sqrt(qym_y16m_n + 1)
+    if qym_y16m_n > 0:
+        qym_y16m_a[qym_y16m_n - 1, qym_y16m_n] = sp.sqrt(qym_y16m_n)
+qym_y16m_q = qym_y16m_adag + qym_y16m_a
+qym_y16m_q2 = qym_y16m_q * qym_y16m_q
+qym_y16m_formula = sp.zeros(4, 4)
+for qym_y16m_n in range(4):
+    qym_y16m_formula[qym_y16m_n, qym_y16m_n] = 2 * qym_y16m_n + 1
+    if qym_y16m_n + 2 < 4:
+        qym_y16m_val = sp.sqrt((qym_y16m_n + 1) * (qym_y16m_n + 2))
+        qym_y16m_formula[qym_y16m_n, qym_y16m_n + 2] = qym_y16m_val
+        qym_y16m_formula[qym_y16m_n + 2, qym_y16m_n] = qym_y16m_val
+qym_y8cd_matrix_zero(
+    "qym-y16m-normalized-q2-matrix",
+    qym_y16m_q2[:4, :4] - qym_y16m_formula,
+)
+qym_y8cd_matrix_zero(
+    "qym-y16m-normalized-q2-symmetric",
+    qym_y16m_formula.T - qym_y16m_formula,
+)
+qym_y8cd_zero(
+    "qym-y16m-normalized-diagonal-formula",
+    sp.simplify(
+        sum((qym_y16m_q2[n, n] - (2 * n + 1))**2 for n in range(4))
+    ),
+)
+qym_y16m_bad = sp.zeros(4, 4)
+for qym_y16m_n in range(2):
+    qym_y16m_bad[qym_y16m_n, qym_y16m_n + 2] = qym_y16m_n + 1
+    qym_y16m_bad[qym_y16m_n + 2, qym_y16m_n] = qym_y16m_n + 1
+qym_y8cd_nonzero(
+    "qym-y16m-wrong-raising-coefficient-mutation",
+    sum(e * e for e in (qym_y16m_formula - qym_y16m_bad)),
+)
+
+# ======================================================================
+# Quadratic tail floor on the k-vacuum block (qym-y16n).
+# On the k-free subspace the full compression is
+#   P_k h(g) P_k = h_core(g) + g^{-2/3} sum_m Q_m^2,
+# where Q_m = a_m^dag + a_m and h_core >= (1/(2 wa^2)) sum_m p_m^2.
+# With p = i(a^dag - a)/2 and A = 1/(8 wa^2) + wa^2, B = wa^2 - 1/(8 wa^2),
+# the single-mode quadratic part is
+#   (1/(2 wa^2)) p^2 + wa^2 Q^2 = A (2N + 1) + B (a^dag^2 + a^2),
+# and A^2 - B^2 = 1/2.  Because Q^2 = 2N + 1 + (a^dag^2 + a^2) >= 0
+# and 4 p^2 = 2N + 1 - (a^dag^2 + a^2) >= 0, every state obeys
+#   |<a^dag^2 + a^2>| <= <2N + 1>,
+# so the quadratic part is bounded below by (A - |B|)(2N + 1) with
+#   A - |B| = min(1/(4 wa^2), 2 wa^2) = min(g^{2/3}/4, 2 g^{-2/3})
+# at wa = g^{-1/3}.  Summed over M = 3 n_color modes and compressed to
+# the field-degree tail > C, the even-parity sector starts at
+# N_min = 2 (floor(C/2) + 1), giving the infinite-space lower bound
+#   floor_kvac(g, C) = min(g^{2/3}/4, 2 g^{-2/3}) (2 N_min + M).
+# At g = 1 this is (2 N_min + M)/4: 13/4 for SU(2) C = 0, 17/4 for
+# SU(2) C = 2 and 7 for SU(3) C = 0.  This is a rigorous infinite-space
+# bound on the k-vacuum block only; it does not close the full-space
+# sharp tail floor because k-excited states are not covered.
+# ======================================================================
+qym_y16n_dim = 7
+qym_y16n_wa2 = sp.symbols("qym_y16n_wa2", positive=True)
+qym_y16n_g = sp.symbols("qym_y16n_g", positive=True)
+qym_y16n_adag = sp.zeros(qym_y16n_dim, qym_y16n_dim)
+qym_y16n_a = sp.zeros(qym_y16n_dim, qym_y16n_dim)
+for qym_y16n_n in range(qym_y16n_dim):
+    if qym_y16n_n + 1 < qym_y16n_dim:
+        qym_y16n_adag[qym_y16n_n + 1, qym_y16n_n] = sp.sqrt(qym_y16n_n + 1)
+    if qym_y16n_n > 0:
+        qym_y16n_a[qym_y16n_n - 1, qym_y16n_n] = sp.sqrt(qym_y16n_n)
+qym_y16n_N = qym_y16n_adag * qym_y16n_a
+qym_y16n_q = qym_y16n_adag + qym_y16n_a
+qym_y16n_p = sp.I * (qym_y16n_adag - qym_y16n_a) / 2
+qym_y16n_I = sp.eye(qym_y16n_dim)
+qym_y16n_quad = (
+    (1 / (2 * qym_y16n_wa2)) * (qym_y16n_p * qym_y16n_p)
+    + qym_y16n_wa2 * (qym_y16n_q * qym_y16n_q)
+)
+qym_y16n_A = 1 / (8 * qym_y16n_wa2) + qym_y16n_wa2
+qym_y16n_B = qym_y16n_wa2 - 1 / (8 * qym_y16n_wa2)
+qym_y16n_target = (
+    qym_y16n_A * (2 * qym_y16n_N + qym_y16n_I)
+    + qym_y16n_B * (qym_y16n_adag**2 + qym_y16n_a**2)
+)
+qym_y8cd_matrix_zero(
+    "qym-y16n-single-mode-quadratic-block",
+    (qym_y16n_quad - qym_y16n_target)[:qym_y16n_dim - 1,
+                                     :qym_y16n_dim - 1],
+)
+qym_y8cd_zero(
+    "qym-y16n-a-minus-b",
+    sp.simplify(
+        qym_y16n_A - qym_y16n_B - 1 / (4 * qym_y16n_wa2)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16n-a-plus-b",
+    sp.simplify(qym_y16n_A + qym_y16n_B - 2 * qym_y16n_wa2),
+)
+qym_y8cd_zero(
+    "qym-y16n-gap-half",
+    sp.simplify(qym_y16n_A**2 - qym_y16n_B**2 - sp.Rational(1, 2)),
+)
+qym_y8cd_matrix_zero(
+    "qym-y16n-q2-positivity",
+    (qym_y16n_q * qym_y16n_q
+     - (2 * qym_y16n_N + qym_y16n_I
+        + qym_y16n_adag**2 + qym_y16n_a**2))
+    [:qym_y16n_dim - 1, :qym_y16n_dim - 1],
+)
+qym_y8cd_matrix_zero(
+    "qym-y16n-momentum-positivity",
+    (4 * qym_y16n_p * qym_y16n_p
+     - (2 * qym_y16n_N + qym_y16n_I
+        - qym_y16n_adag**2 - qym_y16n_a**2))
+    [:qym_y16n_dim - 1, :qym_y16n_dim - 1],
+)
+qym_y8cd_zero(
+    "qym-y16n-coeff-g-small",
+    sp.simplify(
+        (qym_y16n_A - qym_y16n_B).subs(
+            qym_y16n_wa2, qym_y16n_g ** sp.Rational(-2, 3)
+        ) - qym_y16n_g ** sp.Rational(2, 3) / 4
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16n-coeff-g-large",
+    sp.simplify(
+        (qym_y16n_A + qym_y16n_B).subs(
+            qym_y16n_wa2, qym_y16n_g ** sp.Rational(-2, 3)
+        ) - 2 * qym_y16n_g ** sp.Rational(-2, 3)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16n-su2-tail-floor-c0",
+    sp.Rational(2 * 2 + 9, 4) - sp.Rational(13, 4),
+)
+qym_y8cd_zero(
+    "qym-y16n-su2-tail-floor-c2",
+    sp.Rational(2 * 4 + 9, 4) - sp.Rational(17, 4),
+)
+qym_y8cd_zero(
+    "qym-y16n-su3-tail-floor-c0",
+    sp.Rational(2 * 2 + 24, 4) - 7,
+)
+qym_y8cd_nonzero(
+    "qym-y16n-wrong-parity-floor-mutation",
+    sp.Rational(13, 4) - sp.Rational(2 * 1 + 9, 4),
+)
+
+# ======================================================================
+# QYM analytic plan YA8 / Y16b symbolic support: exact spectrum of the
+# k-vacuum quadratic block at general widths (wk, wa).
+# With q = a^dag + a, p = i(a^dag - a)/2 and M = 3 n_color field modes,
+# the k-vacuum compression of the full Hamiltonian contains
+#   H_quad = sum_m [ (1/(2 wa^2)) p_m^2 + wk^2 wa^2 q_m^2 ].
+# Each mode is A (2N + 1) + B (a^dag^2 + a^2) with
+#   A = 1/(8 wa^2) + wk^2 wa^2,  B = wk^2 wa^2 - 1/(8 wa^2),
+# and A^2 - B^2 = wk^2/2 = s^2, where s = wk/sqrt(2).
+# The Bogoliubov mode b = u a + v a^dag (u^2 - v^2 = 1) obeys
+#   2 b^dag b + 1 = (u^2 + v^2)(2N + 1) + 2 u v (a^dag^2 + a^2),
+# so the quadratic block is s (2 b^dag b + 1) >= s I.  Summed over M
+# modes this gives the infinite-space lower bound M wk/sqrt(2) on the
+# k-vacuum block, independent of g and of the width_a squeeze.
+# At wk = 1: 9/sqrt(2) for SU(2) (M = 9) and 24/sqrt(2) = 12 sqrt(2)
+# for SU(3) (M = 24), both stronger than the qym-y16n tail bound at
+# C = 0 and C = 2.  This is still a k-vacuum-block bound only; the
+# full-space sharp C-dependent tail floor remains open.
+# ======================================================================
+qym_y16o_dim = qym_y16n_dim
+qym_y16o_wa2 = sp.symbols("qym_y16o_wa2", positive=True)
+qym_y16o_wk = sp.symbols("qym_y16o_wk", positive=True)
+qym_y16o_g = sp.symbols("qym_y16o_g", positive=True)
+qym_y16o_t = sp.symbols("qym_y16o_t")
+qym_y16o_adag = qym_y16n_adag
+qym_y16o_a = qym_y16n_a
+qym_y16o_N = qym_y16n_N
+qym_y16o_q = qym_y16n_q
+qym_y16o_p = qym_y16n_p
+qym_y16o_I = qym_y16n_I
+qym_y16o_wk2 = qym_y16o_wk**2
+qym_y16o_A = 1 / (8 * qym_y16o_wa2) + qym_y16o_wk2 * qym_y16o_wa2
+qym_y16o_B = qym_y16o_wk2 * qym_y16o_wa2 - 1 / (8 * qym_y16o_wa2)
+qym_y16o_X = qym_y16o_adag**2 + qym_y16o_a**2
+qym_y16o_quad = (
+    (1 / (2 * qym_y16o_wa2)) * (qym_y16o_p * qym_y16o_p)
+    + qym_y16o_wk2 * qym_y16o_wa2 * (qym_y16o_q * qym_y16o_q)
+)
+qym_y16o_target = (
+    qym_y16o_A * (2 * qym_y16o_N + qym_y16o_I)
+    + qym_y16o_B * qym_y16o_X
+)
+qym_y8cd_matrix_zero(
+    "qym-y16o-single-mode-quadratic-block",
+    (qym_y16o_quad - qym_y16o_target)[:qym_y16o_dim - 1,
+                                     :qym_y16o_dim - 1],
+)
+qym_y8cd_zero(
+    "qym-y16o-a-minus-b",
+    sp.simplify(qym_y16o_A - qym_y16o_B - 1 / (4 * qym_y16o_wa2)),
+)
+qym_y8cd_zero(
+    "qym-y16o-a-plus-b",
+    sp.simplify(
+        qym_y16o_A + qym_y16o_B
+        - 2 * qym_y16o_wk2 * qym_y16o_wa2
+    ),
+)
+qym_y16o_s = qym_y16o_wk / sp.sqrt(2)
+qym_y8cd_zero(
+    "qym-y16o-gap-square",
+    sp.simplify(qym_y16o_A**2 - qym_y16o_B**2 - qym_y16o_s**2),
+)
+qym_y8cd_zero(
+    "qym-y16o-bogoliubov-u-v-existence",
+    sp.simplify(
+        (qym_y16o_A / qym_y16o_s + 1)
+        * (qym_y16o_A / qym_y16o_s - 1)
+        - (qym_y16o_B / qym_y16o_s)**2
+    ),
+)
+qym_y16o_u = (1 + qym_y16o_t**2) / (1 - qym_y16o_t**2)
+qym_y16o_v = 2 * qym_y16o_t / (1 - qym_y16o_t**2)
+qym_y8cd_zero(
+    "qym-y16o-bogoliubov-param-norm",
+    sp.simplify(qym_y16o_u**2 - qym_y16o_v**2 - 1),
+)
+qym_y16o_b = qym_y16o_u * qym_y16o_a + qym_y16o_v * qym_y16o_adag
+qym_y16o_bdag = qym_y16o_b.T
+qym_y8cd_matrix_zero(
+    "qym-y16o-bogoliubov-number-identity",
+    (2 * qym_y16o_bdag * qym_y16o_b + qym_y16o_I
+     - ((qym_y16o_u**2 + qym_y16o_v**2)
+        * (2 * qym_y16o_N + qym_y16o_I)
+        + 2 * qym_y16o_u * qym_y16o_v * qym_y16o_X))[
+        :qym_y16o_dim - 1, :qym_y16o_dim - 1
+    ],
+)
+qym_y16o_sym = sp.symbols("qym_y16o_sym", positive=True)
+qym_y8cd_matrix_zero(
+    "qym-y16o-bogoliubov-squeezed-identity",
+    (qym_y16o_sym * (qym_y16o_u**2 + qym_y16o_v**2)
+     * (2 * qym_y16o_N + qym_y16o_I)
+     + 2 * qym_y16o_sym * qym_y16o_u * qym_y16o_v * qym_y16o_X
+     - qym_y16o_sym
+     * (2 * qym_y16o_bdag * qym_y16o_b + qym_y16o_I))[
+        :qym_y16o_dim - 1, :qym_y16o_dim - 1
+    ],
+)
+qym_y8cd_zero(
+    "qym-y16o-ground-g-independent",
+    sp.simplify(
+        qym_y16o_s.subs({
+            qym_y16o_wk: 1,
+            qym_y16o_wa2: qym_y16o_g ** sp.Rational(-2, 3),
+        }) - 1 / sp.sqrt(2)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16o-su2-floor",
+    sp.simplify(9 * qym_y16o_s.subs(qym_y16o_wk, 1)
+                - sp.Rational(9, 2) * sp.sqrt(2)),
+)
+qym_y8cd_zero(
+    "qym-y16o-su3-floor",
+    sp.simplify(24 * qym_y16o_s.subs(qym_y16o_wk, 1)
+                - 12 * sp.sqrt(2)),
+)
+qym_y16o_su2_sq = sp.Rational(9 * 9, 2)
+qym_y16o_su3_sq = sp.Rational(24 * 24, 2)
+qym_y8cd_zero(
+    "qym-y16o-su2-beats-y16n-c0",
+    sp.Integer(0 if qym_y16o_su2_sq > sp.Rational(13 * 13, 16) else 1),
+)
+qym_y8cd_zero(
+    "qym-y16o-su2-beats-y16n-c2",
+    sp.Integer(0 if qym_y16o_su2_sq > sp.Rational(17 * 17, 16) else 1),
+)
+qym_y8cd_zero(
+    "qym-y16o-su3-beats-y16n-c0",
+    sp.Integer(0 if qym_y16o_su3_sq > sp.Integer(7 * 7) else 1),
+)
+qym_y8cd_nonzero(
+    "qym-y16o-wrong-floor-mutation",
+    sp.simplify(qym_y16o_s.subs(qym_y16o_wk, 1) - sp.Rational(1, 2)),
+)
+qym_y8cd_nonzero(
+    "qym-y16o-wrong-mode-count-mutation",
+    sp.simplify(8 * qym_y16o_s.subs(qym_y16o_wk, 1)
+                - 9 * qym_y16o_s.subs(qym_y16o_wk, 1)),
+)
+
+# ======================================================================
+# QYM analytic plan YA8 / Y16b symbolic support: dispersion sum of
+# squares, k-vacuum compression, and k-squeezing reduction.
+# On L^2(R^3_k x R^{3 N_c}_A) the continuous-momentum Hamiltonian splits
+# as h = h_core (x) I_k + D, where h_core = 1/2 sum p_A^2 + quartic has
+# no k-mode operator and
+#   D = (wk^2 wa^2 / 2) sum_{i,a} B_{i,a}^2,
+#   B_{i,a} = sum_{j,k} eps_{ijk} Q_{k,j} q_{k a}.
+# Every B_{i,a} is Hermitian and the prefactor is positive, so D >= 0
+# and h >= h_core (x) I_k.  On the k-vacuum block
+# <0_k| Q_{k,j} Q_{k,l} |0_k> = delta_{jl}; with
+# sum_{i,j} eps_{ijk} eps_{ijl} = 2 delta_{kl} the compressed dispersion
+# is wk^2 wa^2 sum_{k,a} q_{k a}^2, the qym-y16n / qym-y16o quadratic
+# term.  A k-squeezed canonical pair b = cosh(r) a + sinh(r) a^dag has
+#   a = cosh(r) b - sinh(r) b^dag,
+#   Q = a^dag + a = exp(-r) Q_b = t Q_b,
+#   P = i (a^dag - a) / 2 = exp(r) P_b = P_b / t,
+# with t = exp(-r) > 0.  In the b-vacuum (the squeezed state) the pair
+# moment is <Q^2> = t^2 <Q_b^2> = t^2 -> 0, so <D> -> 0 on squeezed-k
+# states at fixed field moments.  Because D >= 0 always, the full-space
+# infimum equals the k = 0 core infimum (and the same for the field-degree
+# tail Q = I - P_C).  The k-vacuum compression floor M wk / sqrt(2)
+# therefore bounds the non-invariant compression P_k h P_k, not the full
+# space.  The sharp full-space tail floor reduces to the still-open
+# k = 0 core tail floor.
+# ======================================================================
+qym_y16p_t = sp.symbols("qym_y16p_t", positive=True)
+qym_y16p_c = sp.symbols("qym_y16p_c", positive=True)
+qym_y16p_wa = sp.symbols("qym_y16p_wa", positive=True)
+qym_y16p_wk = sp.symbols("qym_y16p_wk", positive=True)
+
+qym_y16p_eps_diff = sum(
+    (
+        sum(
+            qym_eps(i, j, k) * qym_eps(i, j, l)
+            for i in range(3)
+            for j in range(3)
+        )
+        - (2 if k == l else 0)
+    ) ** 2
+    for k in range(3)
+    for l in range(3)
+)
+qym_y8cd_zero(
+    "qym-y16p-eps-combinatoric",
+    sp.Integer(qym_y16p_eps_diff),
+)
+
+qym_y16p_qf = [
+    [sp.symbols("qym_y16p_q%d%d" % (j, a), real=True) for a in range(3)]
+    for j in range(3)
+]
+qym_y16p_kvac_lhs = sum(
+    sum(
+        qym_eps(i, j, k)
+        * qym_eps(i, j, m)
+        * qym_y16p_qf[k][a]
+        * qym_y16p_qf[m][a]
+        for j in range(3)
+        for k in range(3)
+        for m in range(3)
+    )
+    for i in range(3)
+    for a in range(3)
+)
+qym_y16p_kvac_rhs = 2 * sum(
+    qym_y16p_qf[k][a] ** 2 for k in range(3) for a in range(3)
+)
+qym_y8cd_zero(
+    "qym-y16p-kvac-dispersion-coefficient",
+    sp.expand(qym_y16p_kvac_lhs - qym_y16p_kvac_rhs),
+)
+
+qym_y16p_dim = 5
+qym_y16p_adag = sp.zeros(qym_y16p_dim, qym_y16p_dim)
+qym_y16p_a = sp.zeros(qym_y16p_dim, qym_y16p_dim)
+for qym_y16p_n in range(qym_y16p_dim):
+    if qym_y16p_n + 1 < qym_y16p_dim:
+        qym_y16p_adag[qym_y16p_n + 1, qym_y16p_n] = sp.sqrt(
+            qym_y16p_n + 1
+        )
+    if qym_y16p_n > 0:
+        qym_y16p_a[qym_y16p_n - 1, qym_y16p_n] = sp.sqrt(qym_y16p_n)
+qym_y16p_I = sp.eye(qym_y16p_dim)
+qym_y16p_Q = qym_y16p_adag + qym_y16p_a
+qym_y16p_P = sp.I * (qym_y16p_adag - qym_y16p_a) / 2
+
+qym_y16p_d2 = 4
+qym_y16p_a2dag = sp.zeros(qym_y16p_d2, qym_y16p_d2)
+qym_y16p_a2 = sp.zeros(qym_y16p_d2, qym_y16p_d2)
+for qym_y16p_n in range(qym_y16p_d2):
+    if qym_y16p_n + 1 < qym_y16p_d2:
+        qym_y16p_a2dag[qym_y16p_n + 1, qym_y16p_n] = sp.sqrt(
+            qym_y16p_n + 1
+        )
+    if qym_y16p_n > 0:
+        qym_y16p_a2[qym_y16p_n - 1, qym_y16p_n] = sp.sqrt(qym_y16p_n)
+qym_y16p_Q2 = qym_y16p_a2dag + qym_y16p_a2
+qym_y16p_Qk = sp.kronecker_product(
+    qym_y16p_Q2, sp.eye(qym_y16p_d2)
+)
+qym_y16p_qA = sp.kronecker_product(
+    sp.eye(qym_y16p_d2), qym_y16p_Q2
+)
+qym_y16p_Bsingle = qym_y16p_Qk * qym_y16p_qA
+qym_y16p_Dsingle = (
+    qym_y16p_c * qym_y16p_Bsingle * qym_y16p_Bsingle
+)
+qym_y8cd_matrix_zero(
+    "qym-y16p-dispersion-single-hermitian",
+    qym_y16p_Bsingle - qym_y16p_Bsingle.T,
+)
+qym_y8cd_matrix_zero(
+    "qym-y16p-dispersion-single-d-hermitian",
+    qym_y16p_Dsingle - qym_y16p_Dsingle.T,
+)
+qym_y8cd_matrix_zero(
+    "qym-y16p-dispersion-single-tensor-factor",
+    qym_y16p_Dsingle
+    - qym_y16p_c
+    * sp.kronecker_product(
+        qym_y16p_Q2 * qym_y16p_Q2, qym_y16p_Q2 * qym_y16p_Q2
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16p-kvac-moment-one",
+    sp.simplify((qym_y16p_Q2 * qym_y16p_Q2)[0, 0] - 1),
+)
+qym_y8cd_matrix_zero(
+    "qym-y16p-kvac-compression-block",
+    qym_y16p_Dsingle[:qym_y16p_d2, :qym_y16p_d2]
+    - qym_y16p_c * qym_y16p_Q2 * qym_y16p_Q2,
+)
+
+qym_y16p_cosh = (1 / qym_y16p_t + qym_y16p_t) / 2
+qym_y16p_sinh = (1 / qym_y16p_t - qym_y16p_t) / 2
+qym_y16p_as = (
+    qym_y16p_cosh * qym_y16p_a - qym_y16p_sinh * qym_y16p_adag
+)
+qym_y16p_as_dag = (
+    qym_y16p_cosh * qym_y16p_adag - qym_y16p_sinh * qym_y16p_a
+)
+qym_y8cd_matrix_zero(
+    "qym-y16p-bogoliubov-commutator",
+    (qym_y16p_as * qym_y16p_as_dag
+     - qym_y16p_as_dag * qym_y16p_as
+     - qym_y16p_I)[:qym_y16p_dim - 1, :qym_y16p_dim - 1],
+)
+qym_y16p_Qs = qym_y16p_as_dag + qym_y16p_as
+qym_y16p_Ps = sp.I * (qym_y16p_as_dag - qym_y16p_as) / 2
+qym_y8cd_matrix_zero(
+    "qym-y16p-bogoliubov-q-scaling",
+    (qym_y16p_Qs - qym_y16p_t * qym_y16p_Q)[
+        :qym_y16p_dim - 1, :qym_y16p_dim - 1
+    ],
+)
+qym_y8cd_matrix_zero(
+    "qym-y16p-bogoliubov-p-scaling",
+    (qym_y16p_Ps - qym_y16p_P / qym_y16p_t)[
+        :qym_y16p_dim - 1, :qym_y16p_dim - 1
+    ],
+)
+qym_y8cd_zero(
+    "qym-y16p-bvacuum-q2-moment",
+    sp.simplify((qym_y16p_Q * qym_y16p_Q)[0, 0] - 1),
+)
+qym_y8cd_zero(
+    "qym-y16p-squeezed-q2-moment",
+    sp.simplify(
+        (qym_y16p_Qs * qym_y16p_Qs)[0, 0] - qym_y16p_t ** 2
+    ),
+)
+qym_y16p_disp_exp = (
+    qym_y16p_c
+    * sp.simplify((qym_y16p_Qs * qym_y16p_Qs)[0, 0])
+    * sp.simplify((qym_y16p_Q * qym_y16p_Q)[0, 0])
+)
+qym_y8cd_zero(
+    "qym-y16p-squeezed-dispersion-expectation",
+    sp.expand(qym_y16p_disp_exp - qym_y16p_c * qym_y16p_t ** 2),
+)
+qym_y8cd_zero(
+    "qym-y16p-squeezed-dispersion-vanishes",
+    sp.simplify(qym_y16p_disp_exp.subs(qym_y16p_t, 0)),
+)
+qym_y8cd_nonzero(
+    "qym-y16p-squeezed-dispersion-nonzero",
+    sp.simplify(
+        qym_y16p_disp_exp.subs(qym_y16p_t, sp.Rational(1, 2))
+    ),
+)
+qym_y16p_as_opp = (
+    qym_y16p_cosh * qym_y16p_a + qym_y16p_sinh * qym_y16p_adag
+)
+qym_y16p_as_dag_opp = (
+    qym_y16p_cosh * qym_y16p_adag + qym_y16p_sinh * qym_y16p_a
+)
+qym_y8cd_matrix_zero(
+    "qym-y16p-opposite-squeeze-q-scaling",
+    ((qym_y16p_as_dag_opp + qym_y16p_as_opp)
+     - qym_y16p_Q / qym_y16p_t)[
+        :qym_y16p_dim - 1, :qym_y16p_dim - 1
+    ],
+)
+qym_y8cd_nonzero(
+    "qym-y16p-opposite-squeeze-moment-mutation",
+    sp.simplify(
+        (1 / qym_y16p_t ** 2 - qym_y16p_t ** 2).subs(
+            qym_y16p_t, sp.Rational(1, 2)
+        )
+    ),
+)
+
+# ======================================================================
+# QYM analytic plan YA8 / Y16b symbolic support: SU(2) k = 0 core
+# quartic potential as the sum of squares of the 2x2 minors of the
+# 3x3 field matrix A_{j a}, and the rank-1 valley transverse
+# quadratic form.
+# With f_{abc} = eps_{abc} and B_{i a} = sum_{j,k,b,c} eps_{ijk} eps_{abc}
+# A_{j b} A_{k c}, the 3x3 matrix C_{i a} of cofactors of A obeys
+#   B_{i a} = 2 C_{i a},
+# so V_4 = (g^2/8) sum B^2 = (g^2/2) sum C^2 >= 0.  Every 2x2 minor
+# vanishes on the rank-1 cone A_{j a} = s_j n_a; this is the 5-parameter
+# valley (3 spatial + 2 colour direction) where V_4 = 0.
+# Write color 2 as the Cartan direction: A_{j 2} = a_j, A_{j 0} = u_j,
+# A_{j 1} = v_j.  Then
+#   B_{i 0} = 2 (v x a)_i,  B_{i 1} = 2 (a x u)_i,  B_{i 2} = 2 (u x v)_i.
+# The quadratic part of V_4 in the 6 transverse variables (u, v) at
+# fixed a is
+#   V_2 = (g^2/2) ( |u x a|^2 + |v x a|^2 ),
+# whose mass matrix M(a) = |a|^2 I - a a^T has eigenvalues
+# (|a|^2, |a|^2, 0) (two transverse modes per field, 4 confined real
+# modes; the 0 mode is the colour-rotation tangent along a).  For 4
+# transverse harmonic modes of frequency g |a| the zero-point energy is
+#   4 * (1/2) g |a| = 2 g |a|,
+# which grows linearly along the valley and is symbolic support for the
+# still-open sharp k = 0 core Hermite-tail floor.
+# ======================================================================
+qym_y16q_g = sp.symbols("qym_y16q_g", positive=True)
+qym_y16q_A = sp.symbols("qym_y16q_A0:9")
+
+
+def qym_y16q_Af(j, a):
+    return qym_y16q_A[3 * j + a]
+
+
+qym_y16q_B = [
+    [
+        sp.expand(
+            sum(
+                qym_eps(i, j, k)
+                * qym_eps(a, b, c)
+                * qym_y16q_Af(j, b)
+                * qym_y16q_Af(k, c)
+                for j in range(3)
+                for k in range(3)
+                for b in range(3)
+                for c in range(3)
+            )
+        )
+        for a in range(3)
+    ]
+    for i in range(3)
+]
+qym_y16q_M = sp.Matrix(
+    3, 3, lambda j, a: qym_y16q_Af(j, a)
+)
+qym_y16q_cof = [
+    [
+        (-1) ** (i + a) * qym_y16q_M.minor_submatrix(i, a).det()
+        for a in range(3)
+    ]
+    for i in range(3)
+]
+qym_y16q_cof_diff = sum(
+    sp.expand(qym_y16q_B[i][a] - 2 * qym_y16q_cof[i][a]) ** 2
+    for i in range(3)
+    for a in range(3)
+)
+qym_y8cd_zero(
+    "qym-y16q-cofactor-identity",
+    sp.expand(qym_y16q_cof_diff),
+)
+qym_y16q_Vg = sp.expand(
+    qym_y16q_g ** 2
+    / 8
+    * sum(
+        qym_y16q_B[i][a] ** 2
+        for i in range(3)
+        for a in range(3)
+    )
+)
+qym_y16q_Vcof = sp.expand(
+    qym_y16q_g ** 2
+    / 2
+    * sum(
+        qym_y16q_cof[i][a] ** 2
+        for i in range(3)
+        for a in range(3)
+    )
+)
+qym_y8cd_zero(
+    "qym-y16q-quartic-cofactor-form",
+    sp.expand(qym_y16q_Vg - qym_y16q_Vcof),
+)
+qym_y16q_s = sp.symbols("qym_y16q_s0:3")
+qym_y16q_n = sp.symbols("qym_y16q_n0:3")
+qym_y16q_rank1_sub = {
+    qym_y16q_Af(j, a): qym_y16q_s[j] * qym_y16q_n[a]
+    for j in range(3)
+    for a in range(3)
+}
+qym_y16q_rank1_B = sum(
+    sp.expand(qym_y16q_B[i][a].subs(qym_y16q_rank1_sub)) ** 2
+    for i in range(3)
+    for a in range(3)
+)
+qym_y8cd_zero(
+    "qym-y16q-rank1-valley",
+    sp.expand(qym_y16q_rank1_B),
+)
+qym_y8cd_zero(
+    "qym-y16q-rank1-potential-zero",
+    sp.expand(qym_y16q_Vg.subs(qym_y16q_rank1_sub)),
+)
+qym_y16q_a = sp.symbols("qym_y16q_a0:3")
+qym_y16q_u = sp.symbols("qym_y16q_u0:3")
+qym_y16q_v = sp.symbols("qym_y16q_v0:3")
+qym_y16q_cartan_sub = {}
+for qym_y16q_j in range(3):
+    qym_y16q_cartan_sub[qym_y16q_Af(qym_y16q_j, 2)] = qym_y16q_a[qym_y16q_j]
+    qym_y16q_cartan_sub[qym_y16q_Af(qym_y16q_j, 0)] = 0
+    qym_y16q_cartan_sub[qym_y16q_Af(qym_y16q_j, 1)] = 0
+qym_y8cd_zero(
+    "qym-y16q-cartan-slice-valley",
+    sp.expand(qym_y16q_Vg.subs(qym_y16q_cartan_sub)),
+)
+
+
+def qym_y16q_cross(p, q):
+    return [
+        p[1] * q[2] - p[2] * q[1],
+        p[2] * q[0] - p[0] * q[2],
+        p[0] * q[1] - p[1] * q[0],
+    ]
+
+
+qym_y16q_col_sub = {}
+for qym_y16q_j in range(3):
+    qym_y16q_col_sub[qym_y16q_Af(qym_y16q_j, 2)] = qym_y16q_a[qym_y16q_j]
+    qym_y16q_col_sub[qym_y16q_Af(qym_y16q_j, 0)] = qym_y16q_u[qym_y16q_j]
+    qym_y16q_col_sub[qym_y16q_Af(qym_y16q_j, 1)] = qym_y16q_v[qym_y16q_j]
+qym_y16q_Bsub = [
+    [
+        sp.expand(qym_y16q_B[i][a].subs(qym_y16q_col_sub))
+        for a in range(3)
+    ]
+    for i in range(3)
+]
+qym_y16q_uxa = qym_y16q_cross(qym_y16q_u, qym_y16q_a)
+qym_y16q_vxa = qym_y16q_cross(qym_y16q_v, qym_y16q_a)
+qym_y16q_axu = qym_y16q_cross(qym_y16q_a, qym_y16q_u)
+qym_y16q_uxv = qym_y16q_cross(qym_y16q_u, qym_y16q_v)
+qym_y8cd_zero(
+    "qym-y16q-transverse-b0-cross",
+    sp.expand(
+        sum(
+            (qym_y16q_Bsub[i][0] - 2 * qym_y16q_vxa[i]) ** 2
+            for i in range(3)
+        )
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16q-transverse-b1-cross",
+    sp.expand(
+        sum(
+            (qym_y16q_Bsub[i][1] - 2 * qym_y16q_axu[i]) ** 2
+            for i in range(3)
+        )
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16q-transverse-b2-cross",
+    sp.expand(
+        sum(
+            (qym_y16q_Bsub[i][2] - 2 * qym_y16q_uxv[i]) ** 2
+            for i in range(3)
+        )
+    ),
+)
+qym_y16q_Vsub = sp.expand(qym_y16q_Vg.subs(qym_y16q_col_sub))
+qym_y16q_t = sp.symbols("qym_y16q_t")
+qym_y16q_scale_sub = {}
+for qym_y16q_j in range(3):
+    qym_y16q_scale_sub[qym_y16q_u[qym_y16q_j]] = (
+        qym_y16q_t * qym_y16q_u[qym_y16q_j]
+    )
+    qym_y16q_scale_sub[qym_y16q_v[qym_y16q_j]] = (
+        qym_y16q_t * qym_y16q_v[qym_y16q_j]
+    )
+qym_y16q_Vt = sp.expand(qym_y16q_Vsub.subs(qym_y16q_scale_sub))
+qym_y16q_V2 = sp.expand(
+    sp.Poly(qym_y16q_Vt, qym_y16q_t).coeff_monomial(qym_y16q_t ** 2)
+)
+qym_y16q_V2_target = sp.expand(
+    qym_y16q_g ** 2
+    / 2
+    * (
+        sum(qym_y16q_uxa[i] ** 2 for i in range(3))
+        + sum(qym_y16q_vxa[i] ** 2 for i in range(3))
+    )
+)
+qym_y8cd_zero(
+    "qym-y16q-transverse-quadratic-potential",
+    sp.expand(qym_y16q_V2 - qym_y16q_V2_target),
+)
+qym_y16q_a_sq = sum(qym_y16q_a[j] ** 2 for j in range(3))
+qym_y16q_mass = sp.Matrix(
+    3,
+    3,
+    lambda i, j: qym_y16q_a_sq * (1 if i == j else 0)
+    - qym_y16q_a[i] * qym_y16q_a[j],
+)
+qym_y16q_w = sp.symbols("qym_y16q_w0:3")
+qym_y16q_wMw = sp.expand(
+    (
+        sp.Matrix([qym_y16q_w])
+        * qym_y16q_mass
+        * sp.Matrix([qym_y16q_w]).T
+    )[0, 0]
+)
+qym_y16q_wxa = qym_y16q_cross(qym_y16q_w, qym_y16q_a)
+qym_y8cd_zero(
+    "qym-y16q-transverse-mass-form-identity",
+    sp.expand(
+        qym_y16q_wMw
+        - sum(qym_y16q_wxa[i] ** 2 for i in range(3))
+    ),
+)
+qym_y16q_null = sp.expand(
+    qym_y16q_mass * sp.Matrix(qym_y16q_a)
+)
+qym_y8cd_zero(
+    "qym-y16q-transverse-mass-null-vector",
+    sp.expand(sum(qym_y16q_null[i] ** 2 for i in range(3))),
+)
+qym_y16q_proj = sp.expand(
+    qym_y16q_mass * qym_y16q_mass
+    - qym_y16q_a_sq * qym_y16q_mass
+)
+qym_y8cd_zero(
+    "qym-y16q-transverse-mass-projector-identity",
+    sp.expand(sum(qym_y16q_proj[i, j] ** 2
+                  for i in range(3) for j in range(3))),
+)
+qym_y8cd_zero(
+    "qym-y16q-transverse-mass-trace",
+    sp.simplify(qym_y16q_mass.trace() - 2 * qym_y16q_a_sq),
+)
+qym_y8cd_zero(
+    "qym-y16q-transverse-mass-det",
+    sp.simplify(qym_y16q_mass.det()),
+)
+qym_y16q_r = sp.symbols("qym_y16q_r", positive=True)
+qym_y8cd_zero(
+    "qym-y16q-transverse-zero-point",
+    sp.expand(
+        4 * sp.Rational(1, 2) * qym_y16q_g * qym_y16q_r
+        - 2 * qym_y16q_g * qym_y16q_r
+    ),
+)
+qym_y8cd_nonzero(
+    "qym-y16q-transverse-zero-point-mutation",
+    sp.expand(
+        6 * sp.Rational(1, 2) * qym_y16q_g * qym_y16q_r
+        - 2 * qym_y16q_g * qym_y16q_r
+    ),
+)
+
+# ======================================================================
+# QYM analytic plan YA8 / Y16b symbolic support: SU(3) k = 0 core
+# Cartan valley and three-root transverse quadratic form.
+# With the Gell-Mann structure constants f_{abc} and
+# B_{i a} = sum_{j,k,b,c} eps_{ijk} f_{abc} A_{j b} A_{k c}, the Cartan
+# directions are color indices 6, 7 (the two diagonal generators).
+# f_{a 6 7} = 0, so V_4 = (g^2/8) sum B^2 vanishes on the 6-parameter
+# Cartan slice A_{j a} = 0 for a not in {6, 7}.
+# Write H_j = h_{j 6} T_6 + h_{j 7} T_7, with diag(T_6) = (1/2,-1/2,0)
+# and diag(T_7) = (sqrt(3)/6, sqrt(3)/6, -sqrt(3)/3).  The three root
+# vectors h_r = (h_{r 0}, h_{r 1}, h_{r 2}) are
+#   h_1 = h_{j 6},
+#   h_2 = h_{j 6}/2 + sqrt(3) h_{j 7}/2,
+#   h_3 = -h_{j 6}/2 + sqrt(3) h_{j 7}/2   (h_2 = h_1 + h_3).
+# The 6 non-Cartan colors pair as (0,3), (1,4), (2,5) (symmetric and
+# antisymmetric parts of the off-diagonal root matrices).  Linearizing
+# in the 18 transverse variables X_{j a} at fixed Cartan h gives
+#   B_{i,su} = 2 (v_r x h_r)_i,  B_{i,sv} = -2 (u_r x h_r)_i,
+#   B_{i,6} = B_{i,7} = 0 at linear order,
+# so the quadratic part of V_4 is
+#   V_2 = (g^2/2) sum_{r=1..3} ( |u_r x h_r|^2 + |v_r x h_r|^2 ).
+# Each root mass matrix M(h_r) = |h_r|^2 I - h_r h_r^T has
+# eigenvalues (|h_r|^2, |h_r|^2, 0): two confined spatial modes per real
+# component, four confined modes per root (12 total) and two zero modes
+# per root (6 total = dim SU(3)/T^2).  Four modes of frequency g|h_r|
+# give zero-point energy 2 g |h_r| per root, total
+# 2 g sum_r |h_r|, which grows linearly along the Cartan valley.
+# Symbolic support only for the still-open sharp C-dependent k = 0 core
+# Hermite-tail floor.
+# ======================================================================
+qym_y16r_g = sp.symbols("qym_y16r_g", positive=True)
+qym_y16r_h = [
+    [sp.symbols("qym_y16r_h%d_%d" % (j, r)) for r in range(2)]
+    for j in range(3)
+]
+qym_y16r_X = [
+    [sp.symbols("qym_y16r_X%d_%d" % (j, a)) for a in range(6)]
+    for j in range(3)
+]
+
+
+def qym_y16r_f(a, b, c):
+    return qym_y6_su3_f.get((a, b, c), 0)
+
+
+qym_y16r_cartan_f = sum(
+    qym_y16r_f(a, c1, c2) ** 2
+    for a in range(8)
+    for c1 in (6, 7)
+    for c2 in (6, 7)
+)
+qym_y8cd_zero(
+    "qym-y16r-su3-cartan-f-vanishes",
+    sp.expand(qym_y16r_cartan_f),
+)
+
+
+def qym_y16r_cartan_A(j, a):
+    if a == 6:
+        return qym_y16r_h[j][0]
+    if a == 7:
+        return qym_y16r_h[j][1]
+    return sp.Integer(0)
+
+
+qym_y16r_B_slice = [
+    [
+        sp.expand(
+            sum(
+                qym_eps(i, j, k)
+                * qym_y16r_f(a, b, c)
+                * qym_y16r_cartan_A(j, b)
+                * qym_y16r_cartan_A(k, c)
+                for j in range(3)
+                for k in range(3)
+                for b in range(8)
+                for c in range(8)
+            )
+        )
+        for a in range(8)
+    ]
+    for i in range(3)
+]
+qym_y16r_slice_sum = sum(
+    sp.expand(qym_y16r_B_slice[i][a]) ** 2
+    for i in range(3)
+    for a in range(8)
+)
+qym_y8cd_zero(
+    "qym-y16r-su3-cartan-slice-valley",
+    sp.expand(qym_y16r_slice_sum),
+)
+qym_y8cd_zero(
+    "qym-y16r-su3-cartan-slice-potential",
+    sp.expand(
+        qym_y16r_g ** 2 / 8 * qym_y16r_slice_sum
+    ),
+)
+
+
+def qym_y16r_A(j, a):
+    if a < 6:
+        return qym_y16r_X[j][a]
+    return qym_y16r_h[j][a - 6]
+
+
+qym_y16r_Blin = [
+    [sp.Integer(0) for a in range(8)] for i in range(3)
+]
+for i in range(3):
+    for a in range(8):
+        for j in range(3):
+            for k in range(3):
+                e = qym_eps(i, j, k)
+                if e == 0:
+                    continue
+                for b in range(8):
+                    for c in range(8):
+                        fv = qym_y16r_f(a, b, c)
+                        if fv == 0:
+                            continue
+                        deg = (0 if b >= 6 else 1) + (0 if c >= 6 else 1)
+                        if deg == 1:
+                            qym_y16r_Blin[i][a] += sp.expand(
+                                e
+                                * fv
+                                * qym_y16r_A(j, b)
+                                * qym_y16r_A(k, c)
+                            )
+qym_y16r_Blin_cartan = sum(
+    sp.expand(qym_y16r_Blin[i][a]) ** 2
+    for i in range(3)
+    for a in (6, 7)
+)
+qym_y8cd_zero(
+    "qym-y16r-su3-linear-cartan-components-zero",
+    sp.expand(qym_y16r_Blin_cartan),
+)
+qym_y16r_sqrt3 = sp.sqrt(3)
+qym_y16r_diag6 = [sp.Rational(1, 2), -sp.Rational(1, 2), 0]
+qym_y16r_diag7 = [
+    qym_y16r_sqrt3 / 6,
+    qym_y16r_sqrt3 / 6,
+    -qym_y16r_sqrt3 / 3,
+]
+qym_y16r_Hdiag = [
+    [
+        qym_y16r_h[j][0] * qym_y16r_diag6[p]
+        + qym_y16r_h[j][1] * qym_y16r_diag7[p]
+        for p in range(3)
+    ]
+    for j in range(3)
+]
+qym_y16r_pairs = [(0, 1, 0, 3), (0, 2, 1, 4), (1, 2, 2, 5)]
+qym_y16r_roots = []
+for (qym_y16r_p, qym_y16r_q, qym_y16r_su, qym_y16r_sv) in qym_y16r_pairs:
+    qym_y16r_roots.append([
+        sp.expand(
+            qym_y16r_Hdiag[j][qym_y16r_p]
+            - qym_y16r_Hdiag[j][qym_y16r_q]
+        )
+        for j in range(3)
+    ])
+qym_y8cd_zero(
+    "qym-y16r-su3-root-sum-relation",
+    sp.expand(
+        sum(
+            (qym_y16r_roots[1][j]
+             - qym_y16r_roots[0][j]
+             - qym_y16r_roots[2][j]) ** 2
+            for j in range(3)
+        )
+    ),
+)
+
+
+def qym_y16r_cross(p, q):
+    return [
+        p[1] * q[2] - p[2] * q[1],
+        p[2] * q[0] - p[0] * q[2],
+        p[0] * q[1] - p[1] * q[0],
+    ]
+
+
+for qym_y16r_idx, (qym_y16r_p, qym_y16r_q,
+                    qym_y16r_su, qym_y16r_sv) in enumerate(qym_y16r_pairs):
+    qym_y16r_u = [qym_y16r_X[j][qym_y16r_su] for j in range(3)]
+    qym_y16r_v = [qym_y16r_X[j][qym_y16r_sv] for j in range(3)]
+    qym_y16r_hr = qym_y16r_roots[qym_y16r_idx]
+    qym_y16r_vxh = qym_y16r_cross(qym_y16r_v, qym_y16r_hr)
+    qym_y16r_uxh = qym_y16r_cross(qym_y16r_u, qym_y16r_hr)
+    qym_y16r_cross_diff = sum(
+        (qym_y16r_Blin[i][qym_y16r_su] - 2 * qym_y16r_vxh[i]) ** 2
+        + (qym_y16r_Blin[i][qym_y16r_sv] + 2 * qym_y16r_uxh[i]) ** 2
+        for i in range(3)
+    )
+    qym_y8cd_zero(
+        "qym-y16r-su3-root%d-linear-cross" % qym_y16r_idx,
+        sp.expand(qym_y16r_cross_diff),
+    )
+qym_y16r_V2 = sp.expand(
+    qym_y16r_g ** 2
+    / 8
+    * sum(
+        qym_y16r_Blin[i][a] ** 2
+        for i in range(3)
+        for a in range(6)
+    )
+)
+qym_y16r_V2_target = sp.Integer(0)
+for (qym_y16r_p, qym_y16r_q,
+     qym_y16r_su, qym_y16r_sv) in qym_y16r_pairs:
+    qym_y16r_u = [qym_y16r_X[j][qym_y16r_su] for j in range(3)]
+    qym_y16r_v = [qym_y16r_X[j][qym_y16r_sv] for j in range(3)]
+    qym_y16r_hr = qym_y16r_roots[
+        qym_y16r_pairs.index((qym_y16r_p, qym_y16r_q,
+                              qym_y16r_su, qym_y16r_sv))
+    ]
+    qym_y16r_vxh = qym_y16r_cross(qym_y16r_v, qym_y16r_hr)
+    qym_y16r_uxh = qym_y16r_cross(qym_y16r_u, qym_y16r_hr)
+    qym_y16r_V2_target += sp.Rational(1, 2) * (
+        sum(x * x for x in qym_y16r_vxh)
+        + sum(x * x for x in qym_y16r_uxh)
+    )
+qym_y16r_V2_target = sp.expand(
+    qym_y16r_g ** 2 * qym_y16r_V2_target
+)
+qym_y8cd_zero(
+    "qym-y16r-su3-transverse-quadratic-potential",
+    sp.expand(qym_y16r_V2 - qym_y16r_V2_target),
+)
+qym_y16r_mass_null = sp.Integer(0)
+qym_y16r_mass_proj = sp.Integer(0)
+qym_y16r_mass_trace = sp.Integer(0)
+qym_y16r_mass_det = sp.Integer(0)
+for qym_y16r_hr in qym_y16r_roots:
+    qym_y16r_h_sq = sum(x ** 2 for x in qym_y16r_hr)
+    qym_y16r_mass = sp.Matrix(
+        3,
+        3,
+        lambda i, j: qym_y16r_h_sq * (1 if i == j else 0)
+        - qym_y16r_hr[i] * qym_y16r_hr[j],
+    )
+    qym_y16r_null = sp.expand(qym_y16r_mass * sp.Matrix(qym_y16r_hr))
+    qym_y16r_mass_null += sum(x ** 2 for x in qym_y16r_null)
+    qym_y16r_proj = sp.expand(
+        qym_y16r_mass * qym_y16r_mass
+        - qym_y16r_h_sq * qym_y16r_mass
+    )
+    qym_y16r_mass_proj += sum(
+        qym_y16r_proj[i, j] ** 2
+        for i in range(3)
+        for j in range(3)
+    )
+    qym_y16r_mass_trace += (
+        qym_y16r_mass.trace() - 2 * qym_y16r_h_sq
+    ) ** 2
+    qym_y16r_mass_det += qym_y16r_mass.det() ** 2
+qym_y8cd_zero(
+    "qym-y16r-su3-root-mass-null-vector",
+    sp.expand(qym_y16r_mass_null),
+)
+qym_y8cd_zero(
+    "qym-y16r-su3-root-mass-projector-identity",
+    sp.expand(qym_y16r_mass_proj),
+)
+qym_y8cd_zero(
+    "qym-y16r-su3-root-mass-trace",
+    sp.expand(qym_y16r_mass_trace),
+)
+qym_y8cd_zero(
+    "qym-y16r-su3-root-mass-det",
+    sp.expand(qym_y16r_mass_det),
+)
+qym_y8cd_zero(
+    "qym-y16r-su3-confined-mode-count",
+    sp.Integer(3 * 4 - 12),
+)
+qym_y8cd_zero(
+    "qym-y16r-su3-zero-mode-count",
+    sp.Integer(3 * 2 - (8 - 2)),
+)
+qym_y16r_r = sp.symbols("qym_y16r_r", positive=True)
+qym_y8cd_zero(
+    "qym-y16r-su3-zero-point-per-root",
+    sp.expand(
+        4 * sp.Rational(1, 2) * qym_y16r_g * qym_y16r_r
+        - 2 * qym_y16r_g * qym_y16r_r
+    ),
+)
+qym_y8cd_nonzero(
+    "qym-y16r-su3-zero-point-mutation",
+    sp.expand(
+        6 * sp.Rational(1, 2) * qym_y16r_g * qym_y16r_r
+        - 2 * qym_y16r_g * qym_y16r_r
+    ),
+)
+
+# ======================================================================
+# QYM analytic plan YA8 / Y16b symbolic support: valley transverse
+# commutator bound and scaling.
+# On the rank-1 valley the transverse quadratic form reduces to
+# two-coordinate blocks (x, y) with kinetic p_y^2/2 and quartic
+# potential (g^2/2) x^2 y^2.  With A = p_y and B = g x y,
+#   [p_y, x y] = -i x,
+#   (p_y + i g x y)^dag (p_y + i g x y) = p_y^2 + g^2 x^2 y^2 + g x,
+#   (p_y - i g x y)^dag (p_y - i g x y) = p_y^2 + g^2 x^2 y^2 - g x,
+# so both squares are positive and
+#   p_y^2 + g^2 x^2 y^2 >= g |x|.
+# The remaining one-dimensional operator p_x^2 + g |x| obeys the exact
+# scaling identity under x = g^{-1/3} xi, p_x = g^{1/3} p_xi:
+#   p_x^2 + g |x| = g^{2/3} (p_xi^2 + |xi|).
+# This is symbolic support for the transverse zero-point confinement
+# mechanism; it is not a proof of the full 9/24-coordinate core tail
+# floor (the reduced two-coordinate block is a comparison model).
+# ======================================================================
+qym_y16s_dim = 5
+qym_y16s_adagx = sp.zeros(qym_y16s_dim, qym_y16s_dim)
+qym_y16s_ax = sp.zeros(qym_y16s_dim, qym_y16s_dim)
+qym_y16s_adagy = sp.zeros(qym_y16s_dim, qym_y16s_dim)
+qym_y16s_ay = sp.zeros(qym_y16s_dim, qym_y16s_dim)
+for qym_y16s_n in range(qym_y16s_dim):
+    if qym_y16s_n + 1 < qym_y16s_dim:
+        qym_y16s_adagx[qym_y16s_n + 1, qym_y16s_n] = sp.sqrt(
+            qym_y16s_n + 1
+        )
+        qym_y16s_adagy[qym_y16s_n + 1, qym_y16s_n] = sp.sqrt(
+            qym_y16s_n + 1
+        )
+    if qym_y16s_n > 0:
+        qym_y16s_ax[qym_y16s_n - 1, qym_y16s_n] = sp.sqrt(
+            qym_y16s_n
+        )
+        qym_y16s_ay[qym_y16s_n - 1, qym_y16s_n] = sp.sqrt(
+            qym_y16s_n
+        )
+qym_y16s_eye = sp.eye(qym_y16s_dim)
+qym_y16s_Qx = qym_y16s_adagx + qym_y16s_ax
+qym_y16s_Qy = qym_y16s_adagy + qym_y16s_ay
+qym_y16s_Py = sp.I * (
+    qym_y16s_adagy - qym_y16s_ay
+) / 2
+qym_y16s_x = sp.kronecker_product(qym_y16s_Qx, qym_y16s_eye)
+qym_y16s_y = sp.kronecker_product(qym_y16s_eye, qym_y16s_Qy)
+qym_y16s_py = sp.kronecker_product(qym_y16s_eye, qym_y16s_Py)
+qym_y16s_safe = [0, 1, qym_y16s_dim, qym_y16s_dim + 1]
+qym_y16s_g = sp.symbols("qym_y16s_g", positive=True)
+
+
+def qym_y16s_sub(M):
+    return sp.Matrix(
+        [
+            [M[qym_y16s_i, qym_y16s_j] for qym_y16s_j in qym_y16s_safe]
+            for qym_y16s_i in qym_y16s_safe
+        ]
+    )
+
+
+qym_y16s_comm = (
+    qym_y16s_py * qym_y16s_x * qym_y16s_y
+    - qym_y16s_x * qym_y16s_y * qym_y16s_py
+    + sp.I * qym_y16s_x
+)
+qym_y8cd_matrix_zero(
+    "qym-y16s-commutator",
+    qym_y16s_sub(qym_y16s_comm),
+)
+qym_y16s_H2 = (
+    qym_y16s_py * qym_y16s_py
+    + qym_y16s_g ** 2
+    * qym_y16s_x
+    * qym_y16s_x
+    * qym_y16s_y
+    * qym_y16s_y
+)
+qym_y16s_plus = (
+    (qym_y16s_py - sp.I * qym_y16s_g * qym_y16s_x * qym_y16s_y)
+    * (qym_y16s_py + sp.I * qym_y16s_g * qym_y16s_x * qym_y16s_y)
+)
+qym_y16s_minus = (
+    (qym_y16s_py + sp.I * qym_y16s_g * qym_y16s_x * qym_y16s_y)
+    * (qym_y16s_py - sp.I * qym_y16s_g * qym_y16s_x * qym_y16s_y)
+)
+qym_y8cd_matrix_zero(
+    "qym-y16s-factorization-plus",
+    qym_y16s_sub(
+        qym_y16s_plus - qym_y16s_H2
+        - qym_y16s_g * qym_y16s_x
+    ),
+)
+qym_y8cd_matrix_zero(
+    "qym-y16s-factorization-minus",
+    qym_y16s_sub(
+        qym_y16s_minus - qym_y16s_H2
+        + qym_y16s_g * qym_y16s_x
+    ),
+)
+qym_y8cd_nonzero(
+    "qym-y16s-commutator-mutation",
+    sp.simplify(
+        qym_y16s_sub(qym_y16s_comm - 2 * sp.I * qym_y16s_x)[0, 2]
+    ),
+)
+qym_y16s_gg = sp.symbols("qym_y16s_gg", positive=True)
+qym_y16s_xx = sp.symbols("qym_y16s_xx", positive=True)
+qym_y16s_pp = sp.symbols("qym_y16s_pp", positive=True)
+qym_y8cd_zero(
+    "qym-y16s-scaling-kinetic",
+    sp.simplify(
+        (qym_y16s_gg ** sp.Rational(1, 3) * qym_y16s_pp) ** 2
+        - qym_y16s_gg ** sp.Rational(2, 3) * qym_y16s_pp ** 2
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16s-scaling-potential",
+    sp.simplify(
+        qym_y16s_gg * (qym_y16s_gg ** sp.Rational(-1, 3) * qym_y16s_xx)
+        - qym_y16s_gg ** sp.Rational(2, 3) * qym_y16s_xx
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16s-scaling-total",
+    sp.simplify(
+        (qym_y16s_gg ** sp.Rational(1, 3) * qym_y16s_pp) ** 2
+        + qym_y16s_gg
+        * (qym_y16s_gg ** sp.Rational(-1, 3) * qym_y16s_xx)
+        - qym_y16s_gg ** sp.Rational(2, 3)
+        * (qym_y16s_pp ** 2 + qym_y16s_xx)
+    ),
+)
+qym_y8cd_nonzero(
+    "qym-y16s-scaling-mutation",
+    sp.simplify(
+        (qym_y16s_gg ** sp.Rational(2, 3)
+         - qym_y16s_gg ** sp.Rational(1, 3)).subs(qym_y16s_gg, 8)
+    ),
+)
+
+# ======================================================================
+# QYM analytic plan YA8 / Y16b symbolic support: explicit positive
+# lower bound for the reduced one-dimensional operator p^2 + |x|.
+# For any smooth f, p = -i d/dx gives
+#   (p + i f)^dag (p + i f) = p^2 + f^2 + f' >= 0,
+#   (p - i f)^dag (p - i f) = p^2 + f^2 - f' >= 0,
+# hence p^2 >= -f^2 + |f'|.  Choose f(x) = b |x|^{1/2} with 0 < b < 1.
+# With a = 1 - b^2 and r = |x| > 0,
+#   p^2 + |x| >= a r + b / (2 sqrt(r)),
+# whose minimum over r > 0 is at r* = (b/(4a))^{2/3} and equals
+#   3 a^{1/3} b^{2/3} 2^{-4/3} > 0.
+# At b = 1/2 (a = 3/4) the minimum is c = 3 * 6^{1/3} / 8 > 0, with
+# c^3 = 81/256.  Scaling gives p_x^2 + g |x| >= c g^{2/3}.
+# This is an explicit positive lower bound for the reduced 1D comparison
+# operator, not a proof of the full 9/24-coordinate core tail floor.
+# ======================================================================
+qym_y16t_b = sp.symbols("qym_y16t_b", positive=True)
+qym_y16t_r = sp.symbols("qym_y16t_r", positive=True)
+qym_y16t_a = 1 - qym_y16t_b ** 2
+qym_y16t_F = (
+    qym_y16t_a * qym_y16t_r
+    + qym_y16t_b / (2 * sp.sqrt(qym_y16t_r))
+)
+qym_y16t_rstar = (
+    qym_y16t_b / (4 * qym_y16t_a)
+) ** sp.Rational(2, 3)
+qym_y16t_dF = sp.diff(qym_y16t_F, qym_y16t_r)
+qym_y8cd_zero(
+    "qym-y16t-derivative",
+    sp.simplify(qym_y16t_dF.subs(qym_y16t_r, qym_y16t_rstar)),
+)
+qym_y16t_bb = sp.Rational(1, 2)
+qym_y16t_aa = 1 - qym_y16t_bb ** 2
+qym_y16t_rr = sp.Rational(1, 6) ** sp.Rational(2, 3)
+qym_y16t_FF = sp.simplify(
+    qym_y16t_aa * qym_y16t_rr
+    + qym_y16t_bb / (2 * sp.sqrt(qym_y16t_rr))
+)
+qym_y16t_const = 3 * 6 ** sp.Rational(1, 3) / 8
+qym_y8cd_zero(
+    "qym-y16t-coefficient-a",
+    sp.simplify(qym_y16t_aa - sp.Rational(3, 4)),
+)
+qym_y8cd_zero(
+    "qym-y16t-minimum-constant",
+    sp.simplify(qym_y16t_FF - qym_y16t_const),
+)
+qym_y8cd_zero(
+    "qym-y16t-minimum-cube",
+    sp.simplify(qym_y16t_FF ** 3 - sp.Rational(81, 256)),
+)
+qym_y8cd_nonzero(
+    "qym-y16t-minimum-cube-mutation",
+    sp.simplify(qym_y16t_FF ** 3 - sp.Rational(80, 256)),
+)
+qym_y8cd_nonzero(
+    "qym-y16t-minimum-constant-mutation",
+    sp.simplify(qym_y16t_const - 3 * 6 ** sp.Rational(1, 3) / 16),
+)
+
+# ======================================================================
+# QYM analytic plan YA8 / Y16b symbolic support: optimize the 1D bound
+# constant over b.  From p^2 + |x| >= a r + b/(2 sqrt(r)) with
+# a = 1 - b^2, the minimum over r is c(b) = 3 a^(1/3) b^(2/3) 2^(-4/3).
+# Its derivative vanishes at b^2 = 1/2 (a = 1/2), the unique maximum,
+# with c(1/sqrt(2)) = 3/4 and c'' = -4 < 0.  This sharpens the b = 1/2
+# constant 3 * 6^(1/3) / 8.  Scaling gives
+#   p_x^2 + g |x| >= (3/4) g^(2/3).
+# Still a reduced 1D comparison-model bound only.
+# ======================================================================
+qym_y16u_b = sp.symbols("qym_y16u_b", positive=True)
+qym_y16u_a = 1 - qym_y16u_b ** 2
+qym_y16u_c = (
+    3 * qym_y16u_a ** sp.Rational(1, 3)
+    * qym_y16u_b ** sp.Rational(2, 3)
+    / 2 ** sp.Rational(4, 3)
+)
+qym_y16u_dc = sp.simplify(sp.diff(qym_y16u_c, qym_y16u_b))
+qym_y8cd_zero(
+    "qym-y16u-derivative-zero",
+    sp.simplify(qym_y16u_dc.subs(qym_y16u_b, 1 / sp.sqrt(2))),
+)
+qym_y8cd_zero(
+    "qym-y16u-b-square",
+    sp.simplify((1 / sp.sqrt(2)) ** 2 - sp.Rational(1, 2)),
+)
+qym_y8cd_zero(
+    "qym-y16u-a-half",
+    sp.simplify(
+        (1 - qym_y16u_b ** 2).subs(qym_y16u_b, 1 / sp.sqrt(2))
+        - sp.Rational(1, 2)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16u-constant",
+    sp.simplify(qym_y16u_c.subs(qym_y16u_b, 1 / sp.sqrt(2)) - sp.Rational(3, 4)),
+)
+qym_y8cd_zero(
+    "qym-y16u-cube",
+    sp.simplify(
+        (qym_y16u_c.subs(qym_y16u_b, 1 / sp.sqrt(2))) ** 3
+        - sp.Rational(27, 64)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16u-second-derivative",
+    sp.simplify(
+        sp.diff(qym_y16u_c, qym_y16u_b, 2).subs(qym_y16u_b, 1 / sp.sqrt(2))
+        + 4
+    ),
+)
+qym_y16u_rstar = (
+    (1 / sp.sqrt(2)) / (4 * sp.Rational(1, 2))
+) ** sp.Rational(2, 3)
+qym_y16u_F = (
+    sp.Rational(1, 2) * qym_y16u_rstar
+    + (1 / sp.sqrt(2)) / (2 * sp.sqrt(qym_y16u_rstar))
+)
+qym_y8cd_zero(
+    "qym-y16u-rstar-minimum",
+    sp.simplify(qym_y16u_F - sp.Rational(3, 4)),
+)
+qym_y8cd_nonzero(
+    "qym-y16u-constant-mutation",
+    sp.simplify(qym_y16u_c.subs(qym_y16u_b, 1 / sp.sqrt(2)) - sp.Rational(7, 10)),
+)
+qym_y8cd_nonzero(
+    "qym-y16u-cube-mutation",
+    sp.simplify(
+        (qym_y16u_c.subs(qym_y16u_b, 1 / sp.sqrt(2))) ** 3
+        - sp.Rational(26, 64)
+    ),
+)
+qym_y8cd_nonzero(
+    "qym-y16u-improvement-over-y16t",
+    sp.simplify(
+        sp.Rational(3, 4) - 3 * 6 ** sp.Rational(1, 3) / 8
+    ),
+)
+
+# ======================================================================
+# QYM analytic plan YA8 / Y16b symbolic support: overall normalization
+# of the reduced two-coordinate valley block.
+# The valley block in the core Hamiltonian has kinetic (p_x^2 + p_y^2)/2
+# and quartic potential (g^2/2) x^2 y^2, so
+#   H_red = (1/2) (p_x^2 + p_y^2 + g^2 x^2 y^2).
+# Combining the y16s bound p_y^2 + g^2 x^2 y^2 >= g |x| with the y16u
+# bound p_x^2 + g |x| >= (3/4) g^{2/3} gives the reduced-block floor
+#   H_red >= (3/8) g^{2/3}.
+# Scaling x = g^{-1/3} xi, y = g^{-1/3} eta, p_x = g^{1/3} p_xi,
+# p_y = g^{1/3} p_eta gives
+#   H_red = (g^{2/3}/2) (p_xi^2 + p_eta^2 + xi^2 eta^2).
+# This fixes the overall kinetic factor of the reduced comparison block
+# only; the sharp C-dependent k=0 core Hermite-tail floor remains open.
+# ======================================================================
+qym_y16v_gg = sp.symbols("qym_y16v_gg", positive=True)
+qym_y16v_xx = sp.symbols("qym_y16v_xx", positive=True)
+qym_y16v_yy = sp.symbols("qym_y16v_yy", positive=True)
+qym_y16v_ppx = sp.symbols("qym_y16v_ppx", positive=True)
+qym_y16v_ppy = sp.symbols("qym_y16v_ppy", positive=True)
+qym_y16v_H2 = (
+    qym_y16v_ppx ** 2
+    + qym_y16v_ppy ** 2
+    + qym_y16v_gg ** 2 * qym_y16v_xx ** 2 * qym_y16v_yy ** 2
+)
+qym_y16v_Hred = sp.Rational(1, 2) * qym_y16v_H2
+qym_y8cd_zero(
+    "qym-y16v-half-identity",
+    sp.simplify(
+        2 * qym_y16v_Hred - qym_y16v_H2
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16v-split-kinetic-potential",
+    sp.simplify(
+        qym_y16v_Hred
+        - (
+            sp.Rational(1, 2) * qym_y16v_ppx ** 2
+            + sp.Rational(1, 2) * qym_y16v_ppy ** 2
+            + sp.Rational(1, 2) * qym_y16v_gg ** 2
+            * qym_y16v_xx ** 2 * qym_y16v_yy ** 2
+        )
+    ),
+)
+qym_y16v_const = sp.Rational(1, 2) * sp.Rational(3, 4)
+qym_y8cd_zero(
+    "qym-y16v-floor-constant",
+    sp.simplify(qym_y16v_const - sp.Rational(3, 8)),
+)
+qym_y8cd_zero(
+    "qym-y16v-floor-cube",
+    sp.simplify(qym_y16v_const ** 3 - sp.Rational(27, 512)),
+)
+qym_y8cd_zero(
+    "qym-y16v-scaling-kinetic",
+    sp.simplify(
+        sp.Rational(1, 2)
+        * (qym_y16v_gg ** sp.Rational(1, 3) * qym_y16v_ppx) ** 2
+        - sp.Rational(1, 2)
+        * qym_y16v_gg ** sp.Rational(2, 3) * qym_y16v_ppx ** 2
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16v-scaling-potential",
+    sp.simplify(
+        sp.Rational(1, 2)
+        * qym_y16v_gg ** 2
+        * (qym_y16v_gg ** sp.Rational(-1, 3) * qym_y16v_xx) ** 2
+        * (qym_y16v_gg ** sp.Rational(-1, 3) * qym_y16v_yy) ** 2
+        - sp.Rational(1, 2)
+        * qym_y16v_gg ** sp.Rational(2, 3)
+        * qym_y16v_xx ** 2 * qym_y16v_yy ** 2
+    ),
+)
+qym_y8cd_nonzero(
+    "qym-y16v-half-mutation",
+    sp.simplify(qym_y16v_const - sp.Rational(3, 4)),
+)
+qym_y8cd_nonzero(
+    "qym-y16v-cube-mutation",
+    sp.simplify(qym_y16v_const ** 3 - sp.Rational(26, 512)),
+)
+
+# ======================================================================
+# QYM analytic plan YA8 / Y16b symbolic support: sharper explicit lower
+# bound for the reduced 1D operator p^2 + |x| using a two-term trial
+# function.  With r = |x| = s^2, s > 0, choose
+#   f(x) = (s/2 + s^3)/(1 + s^2) = |x|^{1/2} (|x| + 1/2)/(1 + |x|).
+# The elementary square identity p^2 >= -f^2 + |f'| gives
+#   p^2 + |x| >= R(s) = s^2 - f^2 + f'(r),  f'(r) = (df/ds)/(2s),
+# and
+#   R(s) = (4 s^5 + 2 s^4 + 3 s^3 + 5 s^2 + 1)
+#          / (4 s (s^2 + 1)^2).
+# For the rational bound 9/10,
+#   R(s) - 9/10 = P(s) / (20 s (s^2 + 1)^2),
+#   P(s) = 2 s^5 + 10 s^4 - 21 s^3 + 25 s^2 - 18 s + 5.
+# Sturm root counting gives no root of P in (0, inf), and P(1) = 3 > 0,
+# so P(s) > 0 for all s > 0.  The denominator is positive for s > 0.
+# Hence p^2 + |x| >= 9/10, which improves the y16u constant 3/4, and
+# scaling gives p_x^2 + g |x| >= (9/10) g^{2/3}.
+# This is still a reduced 1D comparison-model bound only.
+# ======================================================================
+qym_y16w_s = sp.symbols("qym_y16w_s", positive=True)
+qym_y16w_f = (
+    qym_y16w_s * (qym_y16w_s ** 2 + sp.Rational(1, 2))
+    / (1 + qym_y16w_s ** 2)
+)
+qym_y16w_fp = sp.diff(qym_y16w_f, qym_y16w_s) / (2 * qym_y16w_s)
+qym_y16w_R = sp.simplify(
+    qym_y16w_s ** 2 - qym_y16w_f ** 2 + qym_y16w_fp
+)
+qym_y16w_R_target = (
+    4 * qym_y16w_s ** 5
+    + 2 * qym_y16w_s ** 4
+    + 3 * qym_y16w_s ** 3
+    + 5 * qym_y16w_s ** 2
+    + 1
+) / (
+    4 * qym_y16w_s * (qym_y16w_s ** 2 + 1) ** 2
+)
+qym_y8cd_zero(
+    "qym-y16w-R-identity",
+    sp.simplify(qym_y16w_R - qym_y16w_R_target),
+)
+qym_y16w_P = (
+    2 * qym_y16w_s ** 5
+    + 10 * qym_y16w_s ** 4
+    - 21 * qym_y16w_s ** 3
+    + 25 * qym_y16w_s ** 2
+    - 18 * qym_y16w_s
+    + 5
+)
+qym_y8cd_zero(
+    "qym-y16w-numerator-identity",
+    sp.simplify(
+        (qym_y16w_R - sp.Rational(9, 10))
+        * 20 * qym_y16w_s * (qym_y16w_s ** 2 + 1) ** 2
+        - qym_y16w_P
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16w-no-positive-roots",
+    sp.Integer(
+        sp.Poly(qym_y16w_P, qym_y16w_s).count_roots(0, sp.oo)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16w-positive-at-one",
+    sp.simplify(qym_y16w_P.subs(qym_y16w_s, 1) - 3),
+)
+qym_y16w_P19 = (
+    qym_y16w_s ** 5
+    + 10 * qym_y16w_s ** 4
+    - 23 * qym_y16w_s ** 3
+    + 25 * qym_y16w_s ** 2
+    - 19 * qym_y16w_s
+    + 5
+)
+qym_y8cd_zero(
+    "qym-y16w-sharper-root-count",
+    sp.Integer(
+        sp.Poly(qym_y16w_P19, qym_y16w_s).count_roots(0, sp.oo) - 2
+    ),
+)
+qym_y8cd_nonzero(
+    "qym-y16w-root-count-mutation",
+    sp.Integer(
+        sp.Poly(qym_y16w_P19, qym_y16w_s).count_roots(0, sp.oo)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16w-improvement-over-y16u",
+    sp.simplify(sp.Rational(9, 10) - sp.Rational(3, 4) - sp.Rational(3, 20)),
+)
+qym_y8cd_nonzero(
+    "qym-y16w-algebra-mutation",
+    sp.simplify(
+        (qym_y16w_s ** 2 - qym_y16w_f ** 2).subs(
+            qym_y16w_s, 1
+        )
+        - sp.Rational(9, 10)
+    ),
+)
+
+# ======================================================================
+# QYM analytic plan YA8 / Y16b symbolic support: improved two-term
+# trial function giving the rational reduced 1D bound 14/15.
+# With r = |x| = s^2, s > 0, choose
+#   f(x) = ((3/10) s + (3/2) s^3)/(1 + (3/2) s^2).
+# The square identity p^2 >= -f^2 + |f'| gives
+#   p^2 + |x| >= R(s) = s^2 - f^2 + f'(r),  f'(r) = (df/ds)/(2s),
+# with
+#   R(s) = (420 s^5 + 225 s^4 + 182 s^3 + 405 s^2 + 30)
+#          / (50 s (3 s^2 + 2)^2).
+# For the bound 14/15,
+#   R(s) - 14/15
+#     = (675 s^4 - 1134 s^3 + 1215 s^2 - 560 s + 90)
+#       / (150 s (3 s^2 + 2)^2).
+# The quartic numerator has no root in (0, inf) by Sturm root
+# counting and equals 286 at s = 1, so it is positive for all s > 0.
+# The denominator is positive for s > 0.  Hence p^2 + |x| >= 14/15,
+# improving the y16w bound 9/10, and scaling gives
+#   p_x^2 + g |x| >= (14/15) g^{2/3}.
+# The reduced two-coordinate block H_red then has floor
+#   H_red >= (7/15) g^{2/3}.
+# Still a reduced comparison-model bound only.
+# ======================================================================
+qym_y16x_s = sp.symbols("qym_y16x_s", positive=True)
+qym_y16x_f = (
+    sp.Rational(3, 10) * qym_y16x_s
+    + sp.Rational(3, 2) * qym_y16x_s ** 3
+) / (
+    1 + sp.Rational(3, 2) * qym_y16x_s ** 2
+)
+qym_y16x_fp = sp.diff(qym_y16x_f, qym_y16x_s) / (2 * qym_y16x_s)
+qym_y16x_R = sp.simplify(
+    qym_y16x_s ** 2 - qym_y16x_f ** 2 + qym_y16x_fp
+)
+qym_y16x_R_target = (
+    420 * qym_y16x_s ** 5
+    + 225 * qym_y16x_s ** 4
+    + 182 * qym_y16x_s ** 3
+    + 405 * qym_y16x_s ** 2
+    + 30
+) / (
+    50 * qym_y16x_s * (3 * qym_y16x_s ** 2 + 2) ** 2
+)
+qym_y8cd_zero(
+    "qym-y16x-R-identity",
+    sp.simplify(qym_y16x_R - qym_y16x_R_target),
+)
+qym_y16x_P = (
+    675 * qym_y16x_s ** 4
+    - 1134 * qym_y16x_s ** 3
+    + 1215 * qym_y16x_s ** 2
+    - 560 * qym_y16x_s
+    + 90
+)
+qym_y8cd_zero(
+    "qym-y16x-numerator-identity",
+    sp.simplify(
+        (qym_y16x_R - sp.Rational(14, 15))
+        * 150 * qym_y16x_s * (3 * qym_y16x_s ** 2 + 2) ** 2
+        - qym_y16x_P
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16x-no-positive-roots",
+    sp.Integer(
+        sp.Poly(qym_y16x_P, qym_y16x_s).count_roots(0, sp.oo)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16x-positive-at-one",
+    sp.simplify(qym_y16x_P.subs(qym_y16x_s, 1) - 286),
+)
+qym_y16x_P19 = (
+    -15 * qym_y16x_s ** 5
+    + 450 * qym_y16x_s ** 4
+    - 776 * qym_y16x_s ** 3
+    + 810 * qym_y16x_s ** 2
+    - 380 * qym_y16x_s
+    + 60
+)
+qym_y8cd_zero(
+    "qym-y16x-failed-bound-root-count",
+    sp.Integer(
+        sp.Poly(qym_y16x_P19, qym_y16x_s).count_roots(0, sp.oo) - 3
+    ),
+)
+qym_y8cd_nonzero(
+    "qym-y16x-root-count-mutation",
+    sp.Integer(
+        sp.Poly(qym_y16x_P19, qym_y16x_s).count_roots(0, sp.oo)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16x-improvement-over-y16w",
+    sp.simplify(sp.Rational(14, 15) - sp.Rational(9, 10) - sp.Rational(1, 30)),
+)
+qym_y8cd_zero(
+    "qym-y16x-reduced-block-floor",
+    sp.simplify(sp.Rational(1, 2) * sp.Rational(14, 15) - sp.Rational(7, 15)),
+)
+qym_y8cd_nonzero(
+    "qym-y16x-reduced-block-mutation",
+    sp.simplify(sp.Rational(7, 15) - sp.Rational(9, 20)),
+)
+
+# ======================================================================
+# QYM analytic plan YA8 / Y16b symbolic support: degree-5 rational
+# trial function giving the rational reduced 1D bound 1.
+# With r = |x| = s^2, s > 0, choose
+#   f(x) = ((3/20) s + (171/50) s^3 + 5 s^5)
+#          / (1 + (297/50) s^2 + 5 s^4).
+# The square identity p^2 >= -f^2 + |f'| gives
+#   p^2 + |x| >= R(s) = s^2 - f^2 + f'(r),  f'(r) = (df/ds)/(2s),
+# with
+#   R(s) = (252000 s^9 + 125000 s^8 + 320872 s^7 + 360000 s^6
+#           + 108540 s^5 + 215324 s^4 + 9775 s^3 + 46845 s^2 + 750)
+#          / (4 s (250 s^4 + 297 s^2 + 50)^2).
+# For the bound 1,
+#   R(s) - 1 = P(s) / (4 s (250 s^4 + 297 s^2 + 50)^2),
+#   P(s) = 2000 s^9 + 125000 s^8 - 273128 s^7 + 360000 s^6
+#          - 344296 s^5 + 215324 s^4 - 109025 s^3 + 46845 s^2
+#          - 10000 s + 750.
+# Sturm root counting gives no root of P in (0, inf), and P(1) = 13470
+# > 0, so P(s) > 0 for all s > 0; the denominator is positive.  Hence
+# p^2 + |x| >= 1, improving the y16x bound 14/15, and scaling gives
+#   p_x^2 + g |x| >= g^{2/3}.
+# The reduced two-coordinate block H_red then has floor
+#   H_red >= (1/2) g^{2/3}.
+# Still a reduced comparison-model bound only.
+# ======================================================================
+qym_y16y_s = sp.symbols("qym_y16y_s", positive=True)
+qym_y16y_f = (
+    sp.Rational(3, 20) * qym_y16y_s
+    + sp.Rational(171, 50) * qym_y16y_s ** 3
+    + 5 * qym_y16y_s ** 5
+) / (
+    1 + sp.Rational(297, 50) * qym_y16y_s ** 2 + 5 * qym_y16y_s ** 4
+)
+qym_y16y_fp = sp.diff(qym_y16y_f, qym_y16y_s) / (2 * qym_y16y_s)
+qym_y16y_R = sp.simplify(
+    qym_y16y_s ** 2 - qym_y16y_f ** 2 + qym_y16y_fp
+)
+qym_y16y_R_target = (
+    252000 * qym_y16y_s ** 9
+    + 125000 * qym_y16y_s ** 8
+    + 320872 * qym_y16y_s ** 7
+    + 360000 * qym_y16y_s ** 6
+    + 108540 * qym_y16y_s ** 5
+    + 215324 * qym_y16y_s ** 4
+    + 9775 * qym_y16y_s ** 3
+    + 46845 * qym_y16y_s ** 2
+    + 750
+) / (
+    4 * qym_y16y_s * (250 * qym_y16y_s ** 4 + 297 * qym_y16y_s ** 2 + 50) ** 2
+)
+qym_y8cd_zero(
+    "qym-y16y-R-identity",
+    sp.simplify(qym_y16y_R - qym_y16y_R_target),
+)
+qym_y16y_P = (
+    2000 * qym_y16y_s ** 9
+    + 125000 * qym_y16y_s ** 8
+    - 273128 * qym_y16y_s ** 7
+    + 360000 * qym_y16y_s ** 6
+    - 344296 * qym_y16y_s ** 5
+    + 215324 * qym_y16y_s ** 4
+    - 109025 * qym_y16y_s ** 3
+    + 46845 * qym_y16y_s ** 2
+    - 10000 * qym_y16y_s
+    + 750
+)
+qym_y8cd_zero(
+    "qym-y16y-numerator-identity",
+    sp.simplify(
+        (qym_y16y_R - 1)
+        * 4 * qym_y16y_s
+        * (250 * qym_y16y_s ** 4 + 297 * qym_y16y_s ** 2 + 50) ** 2
+        - qym_y16y_P
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16y-no-positive-roots",
+    sp.Integer(
+        sp.Poly(qym_y16y_P, qym_y16y_s).count_roots(0, sp.oo)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16y-positive-at-one",
+    sp.simplify(qym_y16y_P.subs(qym_y16y_s, 1) - 13470),
+)
+qym_y16y_P21 = (
+    -52500 * qym_y16y_s ** 9
+    + 625000 * qym_y16y_s ** 8
+    - 1514140 * qym_y16y_s ** 7
+    + 1800000 * qym_y16y_s ** 6
+    - 1834689 * qym_y16y_s ** 5
+    + 1076620 * qym_y16y_s ** 4
+    - 574825 * qym_y16y_s ** 3
+    + 234225 * qym_y16y_s ** 2
+    - 52500 * qym_y16y_s
+    + 3750
+)
+qym_y8cd_zero(
+    "qym-y16y-failed-bound-root-count",
+    sp.Integer(
+        sp.Poly(qym_y16y_P21, qym_y16y_s).count_roots(0, sp.oo) - 3
+    ),
+)
+qym_y8cd_nonzero(
+    "qym-y16y-root-count-mutation",
+    sp.Integer(
+        sp.Poly(qym_y16y_P21, qym_y16y_s).count_roots(0, sp.oo)
+    ),
+)
+qym_y8cd_zero(
+    "qym-y16y-improvement-over-y16x",
+    sp.simplify(1 - sp.Rational(14, 15) - sp.Rational(1, 15)),
+)
+qym_y8cd_zero(
+    "qym-y16y-reduced-block-floor",
+    sp.simplify(sp.Rational(1, 2) * 1 - sp.Rational(1, 2)),
+)
+qym_y8cd_nonzero(
+    "qym-y16y-reduced-block-mutation",
+    sp.simplify(sp.Rational(1, 2) - sp.Rational(7, 15)),
+)

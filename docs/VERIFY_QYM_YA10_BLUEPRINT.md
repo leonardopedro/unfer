@@ -448,3 +448,219 @@ kinetic shell formula `g^{2/3}(2N + M)/8`, the dispersion scalar
 values with one nonzero mutation.  These facts are finite-window and
 algebraic support only; the sharp `C`-dependent infinite-space tail floor
 remains open.
+
+The new `qym-y16k-*` block (`8` checks) in
+`docs/qym_magnetic_packet.cdb` (`379` zero-intent checks, SHA-256
+`6c7050eafabe7f7c7cab0c9bc376fc7f7572bbeabcbcd6e590b445d281728683`)
+proves the same shell scalar identity in the exact unnormalized monomial
+Fock basis for `n_color = 1` and `2`: on the k-vacuum block of fixed
+amplitude degree `d`, the dispersion block is `(2d + 3 n_color) I` for
+`d = 0, 1, 2`.  The two nonzero mutations check a wrong scalar shift and
+the nonzero off-shell action of `D` from the vacuum.  The new Rust test
+`degree_shell_scalar_identity_beyond_window` verifies the live identity
+outside the dense windows at `SU(2)` k-free degree `6` (`g = 0.5, 1, 2`)
+and `SU(3)` k-free degree `4` (`g = 1`).  The identity is a block
+statement on the k-free sector, not a full diagonalization; the sharp
+`C`-dependent infinite-space tail floor remains open.
+
+The new `qym-y16l-*` block (`8` checks) in
+`docs/qym_magnetic_packet.cdb` (`387` zero-intent checks, SHA-256
+`b92b149206a8c221135c375b6a113edb114a55eca2c6c5e297e4f8d155e27f7e`)
+fixes the exact degree `+/-2` blocks of the k-vacuum dispersion operator
+`P_k D P_k`.  The `d -> d+2` block is the raising operator
+`sum_m (a_m^dag)^2` (`n_color = 1, 2`, `d = 0, 1`, four matrix checks),
+the `2 -> 0` block is the lowering operator `sum_m a_m^2` with
+coefficients `n (n - 1)` in the unnormalized monomial basis (two matrix
+checks), and the `0 -> 4` block vanishes.  One nonzero mutation checks
+that a wrong raising coefficient is detected.  Together with `qym-y16k`,
+this fixes the exact block-tridiagonal structure of `P_k D P_k`.  The
+new Rust test `dispersion_k_vacuum_offdiagonal_blocks` verifies the live
+normalized-Fock blocks on the `SU(2)` degree-2 single-mode state for
+`g in {0.5, 1, 2}`: the degree-4 components carry `sqrt(12)` (same mode)
+and `sqrt(2)` (one pair in a different mode), and the degree-0 component
+carries `sqrt(2)`.  This is finite-degree and algebraic support only;
+the sharp `C`-dependent infinite-space tail floor remains open.
+
+The new `qym-y16m-*` block (`6` checks) in
+`docs/qym_magnetic_packet.cdb` (`393` zero-intent checks, SHA-256
+`f0a637d35d8784fae15c7d84f1e54aa4765a046f9315c6e28822f885d03ea850`)
+verifies the closed form of the k-vacuum dispersion block.  The epsilon
+contraction `sum_{i,j} eps_{ijk} eps_{ijm} = 2 delta_{km}` together with
+`<0|k_j k_l|0> = delta_{jl}` gives the exact identity
+`P_k D P_k = sum_m (a_m^dag + a_m)^2` on the 3 n_color field modes.
+The normalized single-mode matrix elements of `q^2` are diagonal
+`2n + 1` and symmetric raising entry `sqrt((n + 1)(n + 2))`, checked on
+a truncated 6-state ladder basis with two nonzero mutations.  Since
+`q = sqrt(2) x`, `P_k D P_k` is multiplication by `2 |x|^2`.  This
+gives a useful negative result for `YA8(a)`: for every fixed Hermite
+cutoff `C`, the compression of this dispersion block to the tail
+`degree > C` has infimum `0`.  Take a bump of width `epsilon` near the
+origin and project it onto the orthogonal complement of all Hermite
+functions of total degree `<= C`; the projection is `O(epsilon^{M/2})`
+in norm, so the normalized state stays localized and has
+`<x^2> = O(epsilon) -> 0`.  Thus the dispersion block alone cannot
+give a sharp `C`-dependent positive tail floor, and any such floor must
+use the full `h` with its field kinetic and quartic terms.  This is
+algebraic and analytic support only; the sharp `C`-dependent
+infinite-space tail floor remains open.
+
+The new `qym-y16n-*` block (`12` checks) in
+`docs/qym_magnetic_packet.cdb` (`405` zero-intent checks, SHA-256
+`9c1ec40bf28312783c8c4457cb1c2109cff771775fec829d827b2a4f5d8ab4ce`)
+gives an explicit infinite-space, `C`-dependent lower bound on the
+k-vacuum block.  The single-mode quadratic part obeys
+`(1/(2 wa^2)) p^2 + wa^2 Q^2 = A (2N + 1) + B (a^dag^2 + a^2)` with
+`A = 1/(8 wa^2) + wa^2`, `B = wa^2 - 1/(8 wa^2)`, and
+`A^2 - B^2 = 1/2`.  The positivity identities
+`Q^2 = 2N + 1 + (a^dag^2 + a^2) >= 0` and
+`4 p^2 = 2N + 1 - (a^dag^2 + a^2) >= 0` give
+`H_quad >= (A - |B|)(2N + M)` with
+`A - |B| = min(g^{2/3}/4, 2 g^{-2/3})`.  In the even-parity field sector
+the tail degree `> C` starts at `N_min = 2 (floor(C/2) + 1)`, so the
+bound is `min(g^{2/3}/4, 2 g^{-2/3})(2 N_min + M)`.  At `g = 1` this is
+`(2 N_min + M)/4`: `13/4` (`SU(2)`, `C = 0`), `17/4` (`SU(2)`, `C = 2`),
+and `7` (`SU(3)`, `C = 0`).  The new Rust test
+`k_vacuum_quadratic_tail_floor_bound` verifies the live finite-window
+full floors against this bound at `SU(2)` for `g in {0.25, 0.5, 1, 2}`
+and `C in {0, 2}`, and at `SU(3)` `g = 1, C = 0`.  This is a rigorous infinite-space bound on the k-vacuum block only; k-excited states are not covered, so the full-space sharp `C`-dependent tail floor remains open.
+
+The new `qym-y16o-*` block (`16` checks) in
+`docs/qym_magnetic_packet.cdb` (`421` zero-intent checks, SHA-256
+`9c933bdffb5598ce6311f415cc33916e0b386542f43030ae6e9470ca6b6bc695`)
+generalizes the single-mode k-vacuum quadratic block to both widths `wk`,
+`wa`: `(1/(2 wa^2)) p^2 + wk^2 wa^2 q^2 = A (2N + 1) + B (a^dag^2 + a^2)`
+with `A = 1/(8 wa^2) + wk^2 wa^2`, `B = wk^2 wa^2 - 1/(8 wa^2)`, and
+`A^2 - B^2 = wk^2/2 = s^2` with `s = wk/sqrt(2)`. The Bogoliubov mode
+`b = u a + v a^dag` (`u^2 - v^2 = 1`) gives
+`2 b^dag b + 1 = (u^2 + v^2)(2N + 1) + 2 u v (a^dag^2 + a^2)`, so each mode
+equals `s (2 b^dag b + 1) >= s I`. Summed over `M = 3 n_color` field modes
+this gives the infinite-space lower bound `M wk/sqrt(2)` on the k-vacuum
+compression, independent of `g` and of the `width_a` squeeze: `9/sqrt(2)`
+for `SU(2)` (`M = 9`) and `12 sqrt(2)` for `SU(3)` (`M = 24`) at `wk = 1`.
+These improve on the `qym-y16n` bounds at `C = 0` and `C = 2`. The Rust test
+`k_vacuum_quadratic_tail_floor_bound` checks the live finite-window full
+floors against `M/sqrt(2)` as well. This remains a rigorous k-vacuum-block
+bound; k-excited states are not covered, so the full-space sharp
+`C`-dependent tail floor remains open.
+
+The new `qym-y16p-*` block (`17` checks) in
+`docs/qym_magnetic_packet.cdb` (`438` zero-intent checks, SHA-256
+`81ee19b005928c30da08734fb6447d7aa976ed13c7d3cbdbfeccae9a3907f6e5`)
+settles the k-excited gap in the negative direction. The dispersion
+`D = (wk^2 wa^2 / 2) sum_{i,a} B_{i,a}^2` with
+`B_{i,a} = sum_{j,k} eps_{ijk} Q_{k,j} q_{k a}` is a sum of squares of
+Hermitian operators, so `D >= 0` and `h >= h_core (x) I_k`. The epsilon
+contraction `sum_{i,j} eps_{ijk} eps_{ijl} = 2 delta_{kl}` and
+`(Q_k^2)[0,0] = 1` reproduce the `qym-y16n` / `qym-y16o` k-vacuum
+compression `wk^2 wa^2 sum_{k,a} q_{k a}^2`. A squeezed canonical pair
+`b = cosh(r) a + sinh(r) a^dag` with `t = exp(-r)` obeys `Q = t Q_b`,
+`P = P_b / t` and `<Q^2> = t^2 -> 0` in the squeezed vacuum, so the
+dispersion expectation `c t^2` goes to zero at fixed field moments (with
+a nonzero `t = 1/2` value and an opposite-squeeze mutation). Because
+`D >= 0`, the full-space infimum and the field-degree tail infimum both
+reduce to the `k = 0` core ones; the k-vacuum compression floor
+`M wk / sqrt(2)` bounds the non-invariant compression `P_k h P_k`, not
+the full space. The new Rust test
+`k_squeeze_dispersion_reduction_and_core_floor` checks the squeezed
+moment, the vanishing expectation, and the `SU(2) g = 1 C = 0 D = 4`
+finite-window floors: core `10.4504` versus k-vacuum full `19.59573`.
+The sharp full-space `C`-dependent tail floor therefore reduces to the
+still-open `k = 0` core tail floor.
+
+The new `qym-y16q-*` block (`16` checks) in
+`docs/qym_magnetic_packet.cdb` (`454` zero-intent checks, SHA-256
+`64c2bedf32419aca74fc1dc5b52118ce0a4a8a1e0a164e0e0944b05252a6c4a8`)
+maps the SU(2) `k = 0` core quartic potential to the cofactor matrix of
+the 3x3 field matrix `A_{j a}`: `B_{i a} = 2 C_{i a}`, so
+`V_4 = (g^2/8) sum B^2 = (g^2/2) sum C^2 >= 0`. All 2x2 minors vanish
+on the rank-1 cone `A_{j a} = s_j n_a`, a 5-parameter valley of zero
+potential. With color 2 as Cartan (`A_{j 2}=a_j`, `A_{j 0}=u_j`,
+`A_{j 1}=v_j`) the transverse pieces are `B_{i 0}=2(v x a)_i`,
+`B_{i 1}=2(a x u)_i`, `B_{i 2}=2(u x v)_i`; the quadratic part of `V_4`
+in `(u,v)` is `(g^2/2)(|u x a|^2+|v x a|^2)` with mass matrix
+`M(a)=|a|^2 I - a a^T` obeying `M a = 0`, `M^2=|a|^2 M`,
+`tr M=2|a|^2`, `det M=0`. Four transverse modes of frequency `g|a|`
+give zero-point energy `2g|a|`, growing linearly along the valley. The
+Rust test `su2_quartic_cofactor_and_rank1_valley` binds these identities
+to `structure_constant`. This is symbolic support only; the sharp
+`C`-dependent `k = 0` core Hermite-tail floor remains open.
+
+The new `qym-y16r-*` block (`17` checks) in
+`docs/qym_magnetic_packet.cdb` (`471` zero-intent checks, SHA-256
+`08a45d3ff63831738a0c0009a8a9b1505d243659694371689dedf06a94cc676a`)
+extends this to SU(3) in the `qym_y6_su3_f` basis (Cartan indices
+6, 7). Since `f_{a 6 7} = 0`, `V_4` vanishes on the 6-parameter
+Cartan slice. With `H_j = h_{j 6} T_6 + h_{j 7} T_7` the three root
+vectors `h_1 = h_{j 6}`, `h_2 = h_{j 6}/2 + sqrt(3) h_{j 7}/2`,
+`h_3 = -h_{j 6}/2 + sqrt(3) h_{j 7}/2` obey `h_2 = h_1 + h_3`.
+Linearizing in the 18 transverse fields gives
+`B_{i,su} = 2(v_r x h_r)_i`, `B_{i,sv} = -2(u_r x h_r)_i` for the
+pairs `(0,3), (1,4), (2,5)`, zero Cartan components, and
+`V_2 = (g^2/2) sum_r (|u_r x h_r|^2 + |v_r x h_r|^2)`. Each root
+mass matrix has eigenvalues `(|h_r|^2, |h_r|^2, 0)`, giving 12
+confined modes and 6 zero modes (`dim SU(3)/T^2`); zero-point energy
+is `2 g |h_r|` per root. The Rust test
+`su3_cartan_valley_root_quadratic_form` binds these identities to
+`structure_constant` in the standard Gell-Mann basis (Cartan indices
+2, 7). Symbolic support only; the sharp `C`-dependent `k = 0` core
+Hermite-tail floor remains open.
+
+The new `qym-y16s-*` block (`8` checks) in `docs/qym_magnetic_packet.cdb`
+(`479` zero-intent checks, SHA-256
+`e1ebf067af19f3cbe217c1d243e7fad752e1e190fae6cc0fe0d11160122a3e38`)
+verifies the transverse valley commutator and scaling. For the reduced
+two-coordinate block `(x, y)` with `A = p_y` and `B = g x y`,
+`[p_y, x y] = -i x`, and `(p_y +- i g x y)^dag (p_y +- i g x y) =
+p_y^2 + g^2 x^2 y^2 +- g x`; thus
+`p_y^2 + g^2 x^2 y^2 >= g |x|`. The 1D operator `p_x^2 + g |x|` obeys
+the scaling identity `p_x^2 + g |x| = g^{2/3} (p_xi^2 + |xi|)` under
+`x = g^{-1/3} xi`, `p_x = g^{1/3} p_xi`. This is symbolic support for
+the transverse zero-point confinement mechanism; it is a reduced
+comparison model and not a proof of the full 9/24-coordinate core tail
+floor, which remains open.
+
+The new Rust test `finite_window_core_tail_floor_d6` in
+`fock_sirk/tests/qym_excitation_gap_cert.rs` extends the SU(2) `k = 0` core
+complement floor to the `D = 6` field window (`3544` states) with Lanczos
+and full reorthogonalization (`300` steps). At `g = 1`, `C = 0` gives
+`lambda_min = 7.724383` (down from `10.450400` at `D = 4`), `C = 2` gives
+`14.50356` (down from `23.125` at `D = 4`), and `C = 4` gives `29.625` on
+the degree-6 shell; the residual is at most `6.5e-16`. These remain
+finite-window upper bounds only; the sharp `C`-dependent infinite-space
+core tail floor remains open.
+
+The new `qym-y16t-*` block (`6` checks) in `docs/qym_magnetic_packet.cdb`
+(`485` zero-intent checks, SHA-256
+`e480f4f57208800917a25c12921308f77932d5365047c83d0f3976d3dec1b34a`)
+verifies an explicit positive lower bound for the reduced 1D operator
+`p^2 + |x|`. For smooth `f`, `(p +- i f)^dag (p +- i f) = p^2 + f^2 +-
+f'` gives `p^2 >= -f^2 + |f'|`. With `f(x) = b |x|^{1/2}`,
+`a = 1 - b^2` and `r = |x|`, this gives `p^2 + |x| >= a r + b/(2
+sqrt(r))`. At `b = 1/2`, `a = 3/4`, the minimum is at
+`r* = (1/6)^{2/3}` and equals `c = 3 * 6^{1/3} / 8 > 0` with
+`c^3 = 81/256`. Scaling gives `p_x^2 + g |x| >= c g^{2/3}`. This is an
+explicit positive lower bound for the reduced 1D comparison operator
+only, not a proof of the full 9/24-coordinate core tail floor, which
+remains open.
+
+**Progress (2026-12-30, optimized constant for the 1D comparison operator):** The new `qym-y16u-*` block (`10` checks) in [`qym_magnetic_packet.cdb`](qym_magnetic_packet.cdb) (`495` zero-intent checks total, SHA-256 `6cd3a46f9f1c5c6aa8a61d5604a4b64739a63c7984dc2e25afa8cfad7ae04dbf`) optimizes the `b` constant in the reduced 1D bound from `qym-y16t-*`. From `p^2 + |x| >= a r + b/(2 sqrt(r))` with `a = 1 - b^2`, the minimum over `r > 0` is `c(b) = 3 a^{1/3} b^{2/3} 2^{-4/3}`. Its derivative is `2^{2/3} (1/2 - b^2) / (b^{1/3} (1 - b^2)^{2/3})`, which vanishes at `b = 1/sqrt(2)` (`b^2 = 1/2`, `a = 1/2`); the second derivative there is `-4 < 0`, so this point is the maximum. At `b = 1/sqrt(2)` the constant is `c = 3/4` with `c^3 = 27/64`, and the minimum at `r* = (b/(4a))^{2/3}` equals `3/4`. The block checks these identities, the improvement `3/4 > 3 * 6^{1/3} / 8` over the `b = 1/2` value, and nonzero mutations. Scaling gives `p_x^2 + g |x| >= (3/4) g^{2/3}`. This is an explicit positive lower bound for the reduced 1D comparison operator only; the sharp `C`-dependent `k=0` core Hermite-tail floor remains open.
+
+**Progress (2026-12-30, `D = 8` finite-window core tail floor):** The new Rust test `finite_window_core_tail_floor_d8` in `fock_sirk/tests/qym_excitation_gap_cert.rs` extends the SU(2) `k = 0` core complement floor to the `16414`-state `D = 8` field window with a sparse Hamiltonian (`533572` stored entries) and sparse Lanczos with full reorthogonalization (`300` steps; residual at most `6.9e-11`). At `g = 1`: `C = 0` gives `lambda_min = 6.477713` (down from `7.724383` at `D = 6`), `C = 2` gives `10.45009` (down from `14.50356` at `D = 6`), and `C = 4` gives `18.18699` (down from `29.625` at `D = 6`). The floors stay nonnegative, increase with `C`, and decrease from `D = 6` to `D = 8`. These are finite-window upper bounds only; the sharp `C`-dependent infinite-space core tail floor remains open.
+
+**Progress (2026-12-30, `D = 10` finite-window core tail floor):** The new Rust test `finite_window_core_tail_floor_d10` in `fock_sirk/tests/qym_excitation_gap_cert.rs` extends the SU(2) `k = 0` core complement floor to the `60172`-state `D = 10` field window with a sparse Hamiltonian (`2592772` stored entries) and sparse Lanczos with full reorthogonalization (`300` steps; residual at most `2.7e-11`). At `g = 1`: `C = 0` gives `lambda_min = 5.975887` (down from `6.477713` at `D = 8`), `C = 2` gives `8.748853` (down from `10.45009` at `D = 8`), and `C = 4` gives `13.27117` (down from `18.18699` at `D = 8`). The floors stay nonnegative, increase with `C`, and decrease from `D = 8` to `D = 10`. These are finite-window upper bounds only; the sharp `C`-dependent infinite-space core tail floor remains open.
+
+**Progress (2026-12-30, reduced valley block normalization):** The new `qym-y16v-*` block (`8` checks) in [`qym_magnetic_packet.cdb`](qym_magnetic_packet.cdb) (`503` zero-intent checks total, SHA-256 `64a7101fb8e68f639fdb8a568307707caf4ac3226caa56088da6167089d4d29b`) fixes the overall kinetic normalization of the reduced two-coordinate valley block: `H_red = (1/2)(p_x^2 + p_y^2 + g^2 x^2 y^2) = (1/2) p_x^2 + (1/2) p_y^2 + (g^2/2) x^2 y^2`. Combined with `qym-y16s-*` (`p_y^2 + g^2 x^2 y^2 >= g |x|`) and `qym-y16u-*` (`p_x^2 + g |x| >= (3/4) g^{2/3}`), this gives the reduced-block floor `H_red >= (3/8) g^{2/3}` with `(3/8)^3 = 27/512`. Under `x = g^{-1/3} xi`, `y = g^{-1/3} eta`, `p_x = g^{1/3} p_xi`, `p_y = g^{1/3} p_eta`, the block scales as `H_red = (g^{2/3}/2)(p_xi^2 + p_eta^2 + xi^2 eta^2)`. Nonzero mutations check a dropped factor `1/2` and a wrong cube. This is still a reduced comparison block only; the sharp `C`-dependent `k=0` core Hermite-tail floor remains open.
+
+**Progress (2026-12-30, SU(3) `D = 4` sparse finite-window core tail floor):** The new Rust test `finite_window_core_tail_floor_su3_d4` in `fock_sirk/tests/qym_excitation_gap_cert.rs` computes the SU(3) `k = 0` core complement floor in the `17851`-state `D = 4` field window with a sparse Hamiltonian (`660463` stored entries) and sparse Lanczos with full reorthogonalization (`300` steps; residual at most `6.1e-17`). The dense path was infeasible at this size; the sparse path resolves it. At `g = 1`: `C = 0` gives `lambda_min = 31.38603` (down from `97/2 = 48.5` at `D = 2`, `Q = 17850`), and `C = 2` gives `58.0` (`Q = 17550`). These are finite-window upper bounds only; the sharp `C`-dependent infinite-space core tail floor remains open.
+
+**Progress (2026-12-30, sharper explicit 1D bound with a two-term trial function):** The new `qym-y16w-*` block (`8` checks) in [`qym_magnetic_packet.cdb`](qym_magnetic_packet.cdb) (`511` zero-intent checks total, SHA-256 `6ed9076f223119d53dcf7ee749773648431052d150d0033227da596a92ac2de4`) improves the reduced 1D bound from `p^2 + |x| >= 3/4` to `p^2 + |x| >= 9/10`. With `r = |x| = s^2`, `s > 0`, it uses the trial function `f(x) = (s/2 + s^3)/(1 + s^2) = |x|^{1/2} (|x| + 1/2)/(1 + |x|)`. The square identity `p^2 >= -f^2 + |f'|` gives `p^2 + |x| >= R(s) = s^2 - f^2 + f'(r)` with `f'(r) = (df/ds)/(2s)`, and the block verifies `R(s) = (4 s^5 + 2 s^4 + 3 s^3 + 5 s^2 + 1)/(4 s (s^2 + 1)^2)`. For the rational bound `9/10`, `R(s) - 9/10 = P(s)/(20 s (s^2 + 1)^2)` with `P(s) = 2 s^5 + 10 s^4 - 21 s^3 + 25 s^2 - 18 s + 5`. Sturm root counting gives no root of `P` in `(0, inf)` and `P(1) = 3 > 0`, so `P(s) > 0` for all `s > 0`; the denominator is positive. Hence `p^2 + |x| >= 9/10`, and scaling gives `p_x^2 + g |x| >= (9/10) g^{2/3}`. Mutations check the failed `19/20` bound (two positive roots) and a dropped derivative term. This is still a reduced 1D comparison-model bound only; the sharp `C`-dependent `k=0` core Hermite-tail floor remains open.
+
+**Progress (2026-12-30, reduced 1D bound improved to `14/15`):** The new `qym-y16x-*` block (`9` checks) in [`qym_magnetic_packet.cdb`](qym_magnetic_packet.cdb) (`520` zero-intent checks total, SHA-256 `1949255ed6c8f2da59b608b0e10345bee4f397546ff89f294d16b8a8c5693a9c`) improves the reduced 1D bound from `p^2 + |x| >= 9/10` to `p^2 + |x| >= 14/15`. With `r = |x| = s^2`, `s > 0`, it uses `f(x) = ((3/10) s + (3/2) s^3)/(1 + (3/2) s^2)`. The square identity `p^2 >= -f^2 + |f'|` gives `p^2 + |x| >= R(s) = s^2 - f^2 + f'(r)`, with `R(s) = (420 s^5 + 225 s^4 + 182 s^3 + 405 s^2 + 30)/(50 s (3 s^2 + 2)^2)`. The block verifies `R(s) - 14/15 = P(s)/(150 s (3 s^2 + 2)^2)` with the quartic `P(s) = 675 s^4 - 1134 s^3 + 1215 s^2 - 560 s + 90`. Sturm root counting gives no root of `P` in `(0, inf)` and `P(1) = 286 > 0`, so `P(s) > 0` for all `s > 0`; the denominator is positive. Hence `p^2 + |x| >= 14/15`, scaling gives `p_x^2 + g |x| >= (14/15) g^{2/3}`, and the reduced two-coordinate block has floor `H_red >= (7/15) g^{2/3}`. Mutations check the failed `19/20` bound (three positive roots) and the old `7/15` floor. This is still a reduced comparison-model bound only; the sharp `C`-dependent `k=0` core Hermite-tail floor remains open.
+
+**Progress (2026-12-30, Rust binding for the reduced 1D/2D valley bounds):** The new unit test `reduced_valley_one_dimensional_bound_constants` in `nested_fock_algebra/src/yang_mills_momentum.rs` binds the `qym-y16x-*` witness to live code. It evaluates the trial function `f(s) = ((3/10) s + (3/2) s^3)/(1 + (3/2) s^2)`, its derivative `f'(r) = (df/ds)/(2s)`, and the remainder `R(s) = s^2 - f^2 + f'(r)` on a log grid in `s`. It checks `R(s) >= 14/15`, the numerator identity with `P(1) = 286`, the asymptotic approach to `14/15`, the ordering `14/15 > 9/10 > 3/4`, and the scaled floors `(14/15) g^{2/3}` and `(7/15) g^{2/3}` for `g in {0.25, 0.5, 1, 4}`. This binds the reduced comparison bounds only; the sharp `C`-dependent `k=0` core Hermite-tail floor remains open.
+
+**Progress (2026-12-30, `D = 12` finite-window core tail floor):** The new Rust test `finite_window_core_tail_floor_d12` in `fock_sirk/tests/qym_excitation_gap_cert.rs` extends the SU(2) `k = 0` core complement floor to the `186142`-state `D = 12` field window with a sparse Hamiltonian (`9889906` stored entries) and sparse Lanczos with full reorthogonalization (`300` steps; residual at most `1.1e-10`). At `g = 1`: `C = 0` gives `lambda_min = 5.778417` (down from `5.975887` at `D = 10`), `C = 2` gives `7.778932` (down from `8.748853` at `D = 10`), and `C = 4` gives `10.66309` (down from `13.27117` at `D = 10`). The floors stay nonnegative, increase with `C`, and decrease from `D = 10` to `D = 12`. These are finite-window upper bounds only; the sharp `C`-dependent infinite-space core tail floor remains open.
+
+**Progress (2026-12-30, reduced 1D bound improved to `1`):** The new `qym-y16y-*` block (`9` checks) in [`qym_magnetic_packet.cdb`](qym_magnetic_packet.cdb) (`529` zero-intent checks total, SHA-256 `24d6d215a76927e7c661eb132ac971f5bb7d739fc9698d9a972c637a086915c3`) improves the reduced 1D bound from `p^2 + |x| >= 14/15` to `p^2 + |x| >= 1`. With `r = |x| = s^2`, `s > 0`, it uses `f(x) = ((3/20) s + (171/50) s^3 + 5 s^5)/(1 + (297/50) s^2 + 5 s^4)`. The square identity `p^2 >= -f^2 + |f'|` gives `p^2 + |x| >= R(s) = s^2 - f^2 + f'(r)`, with `R(s) = (252000 s^9 + 125000 s^8 + 320872 s^7 + 360000 s^6 + 108540 s^5 + 215324 s^4 + 9775 s^3 + 46845 s^2 + 750)/(4 s (250 s^4 + 297 s^2 + 50)^2)`. The block verifies `R(s) - 1 = P(s)/(4 s (250 s^4 + 297 s^2 + 50)^2)` with the degree-9 `P(s) = 2000 s^9 + 125000 s^8 - 273128 s^7 + 360000 s^6 - 344296 s^5 + 215324 s^4 - 109025 s^3 + 46845 s^2 - 10000 s + 750`. Sturm root counting gives no root of `P` in `(0, inf)` and `P(1) = 13470 > 0`, so `P(s) > 0` for all `s > 0`; the denominator is positive. Hence `p^2 + |x| >= 1`, scaling gives `p_x^2 + g |x| >= g^{2/3}`, and the reduced two-coordinate block has floor `H_red >= (1/2) g^{2/3}`. Mutations check the failed `21/20` bound (three positive roots) and the old `7/15` floor. This is still a reduced comparison-model bound only; the sharp `C`-dependent `k=0` core Hermite-tail floor remains open.
+
+**Scope note (2026-12-30):** The qualitative mass gap of QYM in the nested-Fock/Mehler/`book.tex` version is already proved in `../timepiece`: `ChapterYangMillsK0FreeResolvent.lean` and `ChapterYangMillsK0MassGap.lean` (audited in `Work/YangMillsK0MassGapAudit.lean`, 18/18 theorems, zero `sorry`) prove the positive rest-frame `k = 0` excitation mass gap `M_phys(g) = lambda_1(h(0)) - lambda_0(h(0)) > 0`, its global `SU(N)` colour-singlet inheritance, and the PVM spectral gap. The phrase "remains open" in the QYM progress entries above refers only to the quantitative infinite-space SIRK/Hermite-tail lower bound and the sharp `C`-dependent `k = 0` core tail floor, not to the existence of the mass gap. The separate Clay Millennium / Osterwalder-Schrader 4D continuum mass gap also remains open.
