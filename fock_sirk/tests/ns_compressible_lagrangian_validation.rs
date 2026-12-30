@@ -58,6 +58,11 @@
 //! 11. `ns_cmp_fiber_completed_square` — CHECK 18: the linearized fiber
 //!     Hamiltonian equals `(1/(2ρ̄))(π² + (ρ̄ c k s)²)`.
 //!
+//! 13. `ns_cmp_dgamma_hcmp_and_shiftinvert_sirk` — outer `dΓ(h_cmp)`
+//!     enclosure and vacuum annihilation, two-parcel return factorization
+//!     `|A_2| = |A_1|^2`, acoustic `ShiftInvert` SIRK with Duhamel bound,
+//!     and acoustic-to-nonlinear polytropic sound-speed crossover.
+//!
 //! 12. `ns_cmp_fl_completion_square_nonnegative` — CHECK 19: the
 //!     Faris–Lavine completion square `N − h = ½ ρ̄ c² (s − s₀)²` is
 //!     exactly the residual and is non-negative (the algebraic half of
@@ -65,6 +70,18 @@
 //!     honest boundary).
 
 use num_complex::Complex64;
+use nalgebra::DMatrix;
+use fock_sirk::joint_sirk::{
+    JointKrylovMethod, JointSirkOptions, hashimoto_unitary_shifts, joint_inner_product,
+    solve_joint_sirk,
+};
+use fock_sirk::sm_defect::amplitude_interval_terms;
+use nested_fock_algebra::exact_inner::{
+    ActionLimits, InnerExpr, JointInnerBasis, JointOuterBasis, NestedVector,
+};
+use nested_fock_algebra::ns_lagrangian::{
+    acoustic_fiber_expression, d_gamma_enclosure,
+};
 
 // ── discrete Fourier / convolution helpers (the S47 convention) ─────────────
 
@@ -609,4 +626,150 @@ fn ns_cmp_fl_completion_square_nonnegative() {
             assert!(h.abs() <= n + 1e-12, "|h| <= N must hold on the fiber");
         }
     }
+}
+
+// ── 13. dΓ(h_cmp) outer enclosure, two-parcel factorization, ShiftInvert ────
+
+fn inner_level(mode: u32, n: u32) -> JointInnerBasis {
+    JointInnerBasis::new([(mode, n)], []).expect("valid inner level")
+}
+
+fn one_particle_level(mode: u32, n: u32) -> JointOuterBasis {
+    JointOuterBasis::bosonic([(inner_level(mode, n), 1)]).expect("one-particle label")
+}
+
+fn two_particle_level(mode: u32, i: u32, j: u32) -> JointOuterBasis {
+    if i == j {
+        JointOuterBasis::bosonic([(inner_level(mode, i), 2)]).expect("two-particle label")
+    } else {
+        JointOuterBasis::bosonic([
+            (inner_level(mode, i), 1),
+            (inner_level(mode, j), 1),
+        ])
+        .expect("two-particle label")
+    }
+}
+
+fn dgamma_matrix(h: &InnerExpr, labels: &[JointOuterBasis]) -> DMatrix<Complex64> {
+    let limits = ActionLimits::default();
+    let mut out = DMatrix::<Complex64>::zeros(labels.len(), labels.len());
+    for (j, src) in labels.iter().enumerate() {
+        let seed = NestedVector::from([(src.clone(), Complex64::new(1.0, 0.0))]);
+        let image = d_gamma_enclosure(h, &seed, limits).expect("dGamma enclosure");
+        for (i, tgt) in labels.iter().enumerate() {
+            out[(i, j)] = image.get(tgt).copied().unwrap_or_default();
+        }
+    }
+    out
+}
+
+#[test]
+fn ns_cmp_dgamma_hcmp_and_shiftinvert_sirk() {
+    let rho_bar = 1.4f64;
+    let c = 1.1f64;
+    let k = 1.3f64;
+    let h = acoustic_fiber_expression(rho_bar, c, k);
+
+    // Outer vacuum: dΓ(h) Ω_out = 0 from the right outer annihilator.
+    let vacuum_outer = JointOuterBasis::bosonic(std::iter::empty::<(JointInnerBasis, u32)>())
+        .expect("outer vacuum label");
+    let vacuum_state = NestedVector::from([(vacuum_outer, Complex64::new(1.0, 0.0))]);
+    let vacuum_image = d_gamma_enclosure(&h, &vacuum_state, ActionLimits::default())
+        .expect("vacuum dGamma enclosure");
+    assert!(vacuum_image.is_empty(), "dGamma(h) must annihilate outer vacuum");
+
+    // One-particle outer enclosure equals the acoustic fiber matrix.
+    let one_labels: Vec<JointOuterBasis> =
+        (0..4u32).map(|n| one_particle_level(0, n)).collect();
+    let h1 = dgamma_matrix(&h, &one_labels);
+    let mut asym = 0.0_f64;
+    for i in 0..one_labels.len() {
+        for j in 0..one_labels.len() {
+            asym = asym.max((h1[(i, j)] - h1[(j, i)].conj()).norm());
+        }
+    }
+    assert!(asym < 1e-10, "dGamma(h_cmp) must be Hermitian: {asym:e}");
+
+    // Two-parcel return factorization |A_2| = |A_1|^2 for the non-interacting lift.
+    let t = 0.02;
+    let u1 = (&h1 * Complex64::new(0.0, -t)).exp();
+    let amp1 = u1[(0, 0)];
+    let two_labels: Vec<JointOuterBasis> = {
+        let mut labels = Vec::new();
+        for i in 0..3u32 {
+            for j in i..3u32 {
+                labels.push(two_particle_level(0, i, j));
+            }
+        }
+        labels
+    };
+    let h2 = dgamma_matrix(&h, &two_labels);
+    let u2 = (&h2 * Complex64::new(0.0, -t)).exp();
+    let all_zero = two_particle_level(0, 0, 0);
+    let idx = two_labels
+        .iter()
+        .position(|label| *label == all_zero)
+        .expect("all-zero two-particle level");
+    let amp2 = u2[(idx, idx)];
+    assert!(
+        (amp2 - amp1 * amp1).norm() < 1e-9,
+        "two-parcel return amplitude must factor: A2={amp2}, A1^2={}",
+        amp1 * amp1
+    );
+    assert!((amp2.norm() - amp1.norm().powi(2)).abs() < 1e-9);
+
+    // Real Shift-Invert SIRK solve of the acoustic fiber, with amplitude bound.
+    let window = one_labels.iter().cloned().collect();
+    let initial = NestedVector::from([(
+        one_particle_level(0, 0),
+        Complex64::new(1.0, 0.0),
+    )]);
+    let options = JointSirkOptions {
+        method: JointKrylovMethod::ShiftInvert {
+            relative_tolerance: 1e-13,
+            max_iterations: 100,
+        },
+        basis_window: Some(window),
+        ..JointSirkOptions::default()
+    };
+    let shifts = hashimoto_unitary_shifts(t, 60.0 * t, 5.0 * t, 3).expect("valid shifts");
+    let result = solve_joint_sirk(&h, &initial, &shifts, &options)
+        .expect("acoustic Shift-Invert cell solves");
+    let state = result
+        .reconstruct(&result.time_evolve(t).expect("finite time"))
+        .expect("reconstruction");
+    let p_sirk = joint_inner_product(&initial, &state).norm_sqr();
+    let p_exact = amp1.norm_sqr();
+    let live = amplitude_interval_terms(
+        &result.orthonormal_basis,
+        &result.orthonormal_images,
+        &result.function_generator,
+        &initial,
+        t,
+        &result.shift_solve_error_bounds,
+        result.neumann_shift_margin,
+    );
+    assert!(
+        (p_sirk - p_exact).abs() <= live.amplitude_bound.hi,
+        "SIRK return {p_sirk} outside Duhamel bound {} of exact {p_exact}",
+        live.amplitude_bound.hi
+    );
+    assert!(result.neumann_shift_margin > 0.0);
+
+    // Acoustic-to-nonlinear barotropic crossover: linear sound speed is c, while
+    // the finite-density polytropic sound speed depends on rho.
+    let gamma = 1.4f64;
+    let c2 = c * c / gamma;
+    let p_of = |rho: f64| rho * rho * (c2 * rho.powf(gamma - 2.0));
+    let dp_drho = |rho: f64| {
+        let eps = 1e-6;
+        (p_of(rho + eps) - p_of(rho - eps)) / (2.0 * eps)
+    };
+    let c_zero = dp_drho(1.0).sqrt();
+    assert!((c_zero - c).abs() < 1e-6, "small-density sound speed is c");
+    let c_finite = dp_drho(1.5).sqrt();
+    assert!(
+        (c_finite - c).abs() > 1e-3,
+        "finite-density polytropic sound speed must depart from linear c"
+    );
 }

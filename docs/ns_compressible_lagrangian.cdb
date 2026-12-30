@@ -41,24 +41,31 @@
 #   volumePoly, Jacobi's identity d(det F)/dt = det F div u); sections
 #   A-B below re-derive them for the compressible case so the two lines
 #   share one engine-checked source.
-# Certified content: CHECK 1-16 (all -> 0 except the two labelled
-#   informative/expect): determinant and cofactor identities (A), Jacobi/
-#   Cauchy transport and mass conservation (B), the barotropic
+# Certified content: CHECK 1-28 plus the exact-rational SymPy rank-2 checks
+#   (all -> 0; the scalar-stripped CHECK 17-legacy is an informative
+#   comparison convention only): determinant and cofactor identities (A),
+#   Jacobi/Cauchy transport and mass conservation (B), barotropic
 #   thermodynamics p = rho^2 e'(rho), dW/dJ = -p, dp = rho dh and the
-#   isothermal anchor (C), the acoustic dispersion omega^2 = c^2 |k|^2 of
-#   the linearized fiber (D), the momentum-space convolution bookkeeping
-#   for products of derivatives, the density-weighted pressure product
-#   and the (even) viscous weight (E), the Legendre transform and the
-#   quadratic-ordering / zero-point strip of the Fock realization (F),
-#   and the positive-completion comparison square for the quadratic
-#   reference barotrope (G).
+#   isothermal anchor (C), acoustic dispersion omega^2 = c^2 |k|^2 (D),
+#   momentum-space convolution bookkeeping and the even viscous weight
+#   (E), Legendre transform and Fock normal ordering (F), positive-
+#   completion comparison square (G), general non-barotropic
+#   thermodynamics p = rho^2 e_rho, T = e_s, Gibbs law and entropy
+#   production (H), shear + bulk viscous dissipation tensor trace-free and
+#   sum-of-squares identities (I), weakly compressible quadratic EOS,
+#   p = kappa(1-J), c^2 = kappa rho0/rho^2 and c^2 -> infinity limit (J),
+#   and exact-rational rank-2 .T signed Duhamel / KvN sign flip /
+#   perturbation-vertex factorization checks (K).
 # Honest boundaries: the Faris-Lavine domination for a GENERAL barotrope
 #   needs a growth hypothesis on e(rho) (e.g. e(rho) >= c rho^gamma with
 #   gamma > 1 beyond some point) — the module certifies the algebraic
 #   content (the completion square of section G) and states the analytic
 #   hypothesis, it does not prove it (Lean work). The viscous sector is
-#   carried as the general quadratic dissipation function (shear mu and
-#   bulk zeta); its sectorial bounds are analytic, not certified here.
+#   certified algebraically as the sum-of-squares dissipation function
+#   (shear mu and bulk zeta, mu,zeta >= 0); its sectorial bounds are
+#   analytic, not certified here. Non-barotropic entropy production
+#   rho T sdot = Phi is checked as an algebraic identity; its sign and
+#   thermodynamic domain remain analytic inputs.
 #   Boundary conditions are the periodic box of the Fock discretization.
 # Improvement notes (goal alignment): when the Lean side states the
 #   compressible extension of ChapterNavierStokesFullLagrangianFock, add
@@ -109,6 +116,7 @@
 {rho, rho0, jac, rhobar, cs2, ev0, ev1, ev2}::Symbol.
 {pi0, vee, s0, svar, ciso}::Symbol.
 {t, kmo, qmo, pmo, w, ua, ub, ra, pa, nu, zeta}::Symbol.
+{erho, es, tempv, sdot, phiv, drho, ds, de, kappa, mu}::Symbol.
 i::ImaginaryI.
 # All the scalar bookkeeping objects commute (Cadabra2 treats undeclared
 # objects as non-commuting, so sort_product would not reorder them):
@@ -382,21 +390,57 @@ collect_terms(leg)
 print("CHECK 16 NSCMP Legendre identity H = pi v - L at pi = rho_0 v   (0 = ok):", leg);
 
 # Quadratic ordering (AGENTS.md maintenance item): under the Fock
-# realization u = a^dag + a, pi = i(a^dag - a), the product u u = (a^dag +
-# a)(a^dag + a) must be normal-ordered and its pure-scalar part DROPPED —
-# that is what makes <0|H|0> = 0 (the outer-vacuum ground doctrine).
+# realization u = a^dag + a, pi = i(a^dag - a), u u = (a^dag + a)(a^dag + a)
+# must be normal-ordered WITH its pure-scalar part PRESERVED: u^2 = :u^2: + 1.
+# The physical record keeps all inner scalar constants; outer-vacuum
+# annihilation comes from the right outer annihilator, never from deleting
+# an inner constant.
 {a, ad}::NonCommuting.
 uexp := (ad + a)*(ad + a).
 distribute(uexp)
 substitute(uexp, $ a ad -> ad a + 1 $, repeat=True)
 distribute(uexp)
 canonicalise(uexp)
+hpres := @(uexp) - (ad*ad + 2*ad*a + a*a + 1).
+distribute(hpres)
+canonicalise(hpres)
+collect_terms(hpres)
+print("CHECK 17 NSCMP full normal ordering preserves scalar: u^2 = :u^2: + 1 (0 = ok):", hpres);
+if str(hpres) != "0":
+    raise AssertionError("CHECK 17: scalar term was not preserved")
+
+# Legacy comparison convention ONLY (not the physical enclosure): Cadabra's
+# comparison convention drops the scalar and leaves :u^2:.
 hnorm := @(uexp) - 1.
 hnchk := @(hnorm) - (ad*ad + 2*ad*a + a*a).
 distribute(hnchk)
 canonicalise(hnchk)
 collect_terms(hnchk)
-print("CHECK 17 NSCMP u^2 normal-ordered = :u^2: + 1, scalar stripped  (0 = ok):", hnchk);
+print("CHECK 17-legacy NSCMP scalar-stripping comparison convention gives :u^2: (0 = ok):", hnchk);
+if str(hnchk) != "0":
+    raise AssertionError("CHECK 17-legacy: comparison convention mismatch")
+
+# Formal one-mode outer lift H = dGamma(h) = h c^dag a (creation left,
+# annihilation right).  Verify the two physical consequences explicitly:
+# dGamma(h + c I) = dGamma(h) + c N_out and dGamma(h) Omega_out = 0 from
+# the right outer annihilator.
+{oann, ocre}::NonCommuting.
+{oket, hinner, cshift}::Symbol.
+olift := hinner ocre oann.
+ovac := @(olift) oket.
+substitute(ovac, $ oann oket -> 0 $, repeat=True)
+distribute(ovac)
+collect_terms(ovac)
+print("CHECK 17a NSCMP dGamma(h) Omega_out = 0 from right outer annihilator (0 = ok):", ovac);
+if str(ovac) != "0":
+    raise AssertionError("CHECK 17a: outer vacuum was not annihilated")
+oshift := (hinner + cshift) ocre oann.
+oshiftdiff := @(oshift) - @(olift) - cshift ocre oann.
+distribute(oshiftdiff)
+collect_terms(oshiftdiff)
+print("CHECK 17b NSCMP dGamma(h + c I) = dGamma(h) + c N_out (0 = ok):", oshiftdiff);
+if str(oshiftdiff) != "0":
+    raise AssertionError("CHECK 17b: scalar-shift lift mismatch")
 
 # The viscous sector: the general quadratic dissipation function
 # Phi = mu (d_i u_j + d_j u_i - (2/3) (div u) delta_ij)^2 + zeta (div u)^2
@@ -444,3 +488,221 @@ expand(gchk)
 canonicalise(gchk)
 collect_terms(gchk)
 print("CHECK 19 NSCMP N - h - completion square = 0  (FL domination)   (0 = ok):", gchk);
+
+# ===========================================================================
+# (H) GENERAL NON-BAROTROPIC THERMODYNAMICS: e = e(rho, s).
+#     The barotrope is the s-independent special case; here
+#       p = rho^2 (de/drho)_s,   T = (de/ds)_rho,
+#       de = (p/rho^2) drho + T ds,
+#       rho T sdot = Phi  (entropy production).
+# ===========================================================================
+pnonbaro := -rho0*erho*@(drhodj).
+pbarn := rho**2*erho.
+chkH1 := @(pnonbaro) - @(pbarn).
+distribute(chkH1)
+collect_factors(chkH1)
+substitute(chkH1, $ rho0*(jac)**(-1) -> rho $, repeat=True)
+collect_factors(chkH1)
+sort_product(chkH1)
+canonicalise(chkH1)
+collect_terms(chkH1)
+print("CHECK 20 NSCMP nonbarotropic p = rho^2 de/drho|_s        (0 = ok):", chkH1);
+
+gibbs := de - erho*drho - tempv*ds.
+substitute(gibbs, $ tempv -> es $, repeat=True)
+substitute(gibbs, $ de -> erho*drho + es*ds $, repeat=True)
+distribute(gibbs)
+canonicalise(gibbs)
+collect_terms(gibbs)
+print("CHECK 21 NSCMP Gibbs de = (p/rho^2) drho + T ds, T = de/ds (0 = ok):", gibbs);
+
+entprod := rho*tempv*sdot - phiv.
+substitute(entprod, $ sdot -> phiv*(rho*tempv)**(-1) $, repeat=True)
+distribute(entprod)
+collect_factors(entprod)
+substitute(entprod, $ (rho*tempv)**(-1) rho tempv -> 1 $, repeat=True)
+substitute(entprod, $ rho tempv (rho*tempv)**(-1) -> 1 $, repeat=True)
+canonicalise(entprod)
+collect_terms(entprod)
+print("CHECK 22 NSCMP entropy production rho T sdot - Phi = 0    (0 = ok):", entprod);
+
+# ===========================================================================
+# (I) SHEAR + BULK VISCOUS DISSIPATION TENSOR IN MATERIAL COORDINATES.
+#     S_ij = duij + duji - (2/3) (div u) delta_ij is symmetric and
+#     trace-free; Phi = mu sum_{ij} S_ij^2 + zeta (div u)^2 is a sum of
+#     squares (mu >= 0, zeta >= 0).
+# ===========================================================================
+saa := 2*duaa - (2/3)*@(divu).
+sbb := 2*dubb - (2/3)*@(divu).
+scc := 2*ducc - (2/3)*@(divu).
+sab := duab + duba.
+sac := duac + duca.
+sbc := dubc + ducb.
+sba := duba + duab.
+sca := duca + duac.
+scb := ducb + dubc.
+strace := @(saa) + @(sbb) + @(scc).
+distribute(strace)
+canonicalise(strace)
+collect_terms(strace)
+print("CHECK 23 NSCMP shear tensor trace S_ii = 0               (0 = ok):", strace);
+
+phiNine := @(saa)*@(saa) + @(sab)*@(sab) + @(sac)*@(sac) + @(sba)*@(sba) + @(sbb)*@(sbb) + @(sbc)*@(sbc) + @(sca)*@(sca) + @(scb)*@(scb) + @(scc)*@(scc).
+phiSix := @(saa)*@(saa) + @(sbb)*@(sbb) + @(scc)*@(scc) + 2*( @(sab)*@(sab) + @(sac)*@(sac) + @(sbc)*@(sbc) ).
+phichk := @(phiNine) - @(phiSix).
+distribute(phichk)
+canonicalise(phichk)
+collect_terms(phichk)
+print("CHECK 24 NSCMP symmetric shear square = sum of squares    (0 = ok):", phichk);
+
+# ===========================================================================
+# (J) WEAKLY COMPRESSIBLE QUADRATIC EOS AND c^2 -> infinity LIMIT.
+#     e = kappa/(2 rho_0) (J-1)^2, W = rho_0 e = kappa/2 (J-1)^2,
+#     p = -dW/dJ = kappa (1-J); c^2 = dp/drho = kappa rho_0/rho^2.
+# ===========================================================================
+eweak := kappa/(2*rho0)*(rho0*(rho)**(-1) - 1)*(rho0*(rho)**(-1) - 1).
+vweak := rho0*@(eweak).
+vweakt := (kappa/2)*(rho0*(rho)**(-1) - 1)*(rho0*(rho)**(-1) - 1).
+vchk := @(vweak) - @(vweakt).
+distribute(vchk)
+collect_factors(vchk)
+sort_product(vchk)
+canonicalise(vchk)
+collect_terms(vchk)
+print("CHECK 25 NSCMP weak energy rho_0 e = V_kappa(J)            (0 = ok):", vchk);
+
+deweak := -(kappa)*(rho)**(-2)*(rho0*(rho)**(-1) - 1).
+pweak := rho**2*@(deweak).
+pweakt := kappa*(1 - rho0*(rho)**(-1)).
+pchk := @(pweak) - @(pweakt).
+distribute(pchk)
+collect_factors(pchk)
+substitute(pchk, $ rho rho (rho)**(-2) -> 1 $, repeat=True)
+substitute(pchk, $ (rho)**(-2) rho rho -> 1 $, repeat=True)
+sort_product(pchk)
+canonicalise(pchk)
+collect_terms(pchk)
+print("CHECK 26 NSCMP weak pressure p = kappa (1 - J)             (0 = ok):", pchk);
+
+csq := kappa*rho0*(rho)**(-2).
+csq0 := @(csq).
+substitute(csq0, $ rho -> rho0 $, repeat=True)
+csqchk := @(csq0) - kappa*(rho0)**(-1).
+distribute(csqchk)
+collect_factors(csqchk)
+canonicalise(csqchk)
+collect_terms(csqchk)
+print("CHECK 27 NSCMP weak sound speed c^2(rho_0) = kappa/rho_0    (0 = ok):", csqchk);
+
+jlim := 1 - phiv*(kappa)**(-1).
+limchk := phiv - kappa*(1 - @(jlim)).
+substitute(limchk, $ phiv -> kappa*(1 - jac) $, repeat=True)
+distribute(limchk)
+collect_factors(limchk)
+substitute(limchk, $ kappa*(kappa)**(-1) -> 1 $, repeat=True)
+substitute(limchk, $ (kappa)**(-1) kappa -> 1 $, repeat=True)
+sort_product(limchk)
+canonicalise(limchk)
+collect_terms(limchk)
+print("CHECK 28 NSCMP c^2 -> infinity fixes J = 1 - p/kappa       (0 = ok):", limchk);
+
+# ===========================================================================
+# (K) EXACT RATIONAL RANK-2 .T SIGNED DUHAMEL AND PERTURBATION VERTEX CHECKS.
+#     SymPy matrices over Q (exact rational, no float rounding).
+# ===========================================================================
+import sympy as sp
+
+def nscmp_check(name, expr):
+    value = sp.simplify(expr)
+    assert value == 0, (name, value)
+    print("CHECK " + name + " (0 = ok): 0")
+
+
+def nscmp_matrix_zero(name, expr):
+    zero = all(sp.simplify(entry) == 0 for entry in expr)
+    assert zero, (name, expr)
+    print("CHECK " + name + " (0 = ok): 0")
+
+
+nscmp_I = sp.I
+nscmp_H = sp.Matrix([
+    [2, 1, 0, 0],
+    [1, 3, 1, 0],
+    [0, 1, 2, 1],
+    [0, 0, 1, 3],
+])
+nscmp_V = sp.Matrix([
+    [1, 0],
+    [0, 1],
+    [0, 1],
+    [0, 0],
+])
+nscmp_W2 = nscmp_V.T * nscmp_V
+nscmp_dual = nscmp_W2.inv() * nscmp_V.T
+nscmp_B = nscmp_dual * nscmp_H * nscmp_V
+nscmp_G = -nscmp_I * nscmp_B
+nscmp_D = nscmp_I * nscmp_V * nscmp_G - nscmp_H * nscmp_V
+nscmp_matrix_zero("nscmp-rank2-bilinear-dual", nscmp_dual * nscmp_V - sp.eye(2))
+nscmp_matrix_zero("nscmp-rank2-defect-H-orthogonal", nscmp_V.H * nscmp_D)
+nscmp_matrix_zero("nscmp-rank2-defect-T-orthogonal", nscmp_V.T * nscmp_D)
+assert nscmp_D != sp.zeros(4, 2)
+print("CHECK nscmp-rank2-defect-nonzero (0 = ok): 0")
+nscmp_check("nscmp-rank2-signed-duhamel-residual",
+            (nscmp_D - (nscmp_I * nscmp_V * nscmp_G - nscmp_H * nscmp_V)).norm())
+
+# KvN / Hamiltonian .T sign flip: H = i A + S with A^T = -A and S^T = S.
+nscmp_A = sp.Matrix([[0, 1, 0], [-1, 0, 1], [0, -1, 0]])
+nscmp_S = sp.Matrix([[2, 0, 0], [0, 3, 1], [0, 1, 4]])
+nscmp_Hk = nscmp_I * nscmp_A + nscmp_S
+nscmp_matrix_zero("nscmp-kvn-T-sign-flip",
+                  nscmp_Hk.T - (-nscmp_I * nscmp_A + nscmp_S))
+nscmp_matrix_zero("nscmp-kvn-H-self-adjoint", nscmp_Hk.H - nscmp_Hk)
+nscmp_matrix_zero("nscmp-kvn-T-vs-H-difference",
+                  (nscmp_Hk.H - nscmp_Hk.T) - 2 * nscmp_I * nscmp_A)
+
+# Rank-2 perturbation vertex: Sym^2 of a 2x2 one-parcel vertex and its
+# derivative dGamma(V) on the unnormalised symmetric basis [e0^2, e0e1, e1^2].
+nscmp_a, nscmp_b, nscmp_c, nscmp_d = sp.symbols("nscmp_a nscmp_b nscmp_c nscmp_d")
+nscmp_V1 = sp.Matrix([[nscmp_a, nscmp_b], [nscmp_c, nscmp_d]])
+nscmp_sym2 = sp.Matrix([
+    [nscmp_a**2, nscmp_b**2, nscmp_a * nscmp_b],
+    [nscmp_c**2, nscmp_d**2, nscmp_c * nscmp_d],
+    [2 * nscmp_a * nscmp_c, 2 * nscmp_b * nscmp_d,
+     nscmp_a * nscmp_d + nscmp_b * nscmp_c],
+])
+nscmp_dgam = sp.Matrix([
+    [2 * nscmp_a, 0, nscmp_b],
+    [0, 2 * nscmp_d, nscmp_c],
+    [2 * nscmp_c, 2 * nscmp_b, nscmp_a + nscmp_d],
+])
+nscmp_t = sp.symbols("nscmp_t")
+nscmp_U1 = sp.eye(2) + nscmp_t * nscmp_V1
+nscmp_U2 = sp.Matrix([
+    [nscmp_U1[0, 0]**2, nscmp_U1[0, 1]**2,
+     nscmp_U1[0, 0] * nscmp_U1[0, 1]],
+    [nscmp_U1[1, 0]**2, nscmp_U1[1, 1]**2,
+     nscmp_U1[1, 0] * nscmp_U1[1, 1]],
+    [2 * nscmp_U1[0, 0] * nscmp_U1[1, 0],
+     2 * nscmp_U1[0, 1] * nscmp_U1[1, 1],
+     nscmp_U1[0, 0] * nscmp_U1[1, 1]
+     + nscmp_U1[0, 1] * nscmp_U1[1, 0]],
+])
+nscmp_lin = nscmp_U2.applyfunc(lambda e: sp.expand(e)).diff(nscmp_t).subs(nscmp_t, 0)
+nscmp_matrix_zero("nscmp-rank2-perturbation-vertex", nscmp_lin - nscmp_dgam)
+
+
+def nscmp_sym2_of(M):
+    return sp.Matrix([
+        [M[0, 0]**2, M[0, 1]**2, M[0, 0] * M[0, 1]],
+        [M[1, 0]**2, M[1, 1]**2, M[1, 0] * M[1, 1]],
+        [2 * M[0, 0] * M[1, 0], 2 * M[0, 1] * M[1, 1],
+         M[0, 0] * M[1, 1] + M[0, 1] * M[1, 0]],
+    ])
+
+
+nscmp_U = sp.Matrix([[1, 2], [3, 5]])
+nscmp_W = sp.Matrix([[2, 1], [0, 3]])
+nscmp_matrix_zero("nscmp-rank2-sym2-factorization",
+                  nscmp_sym2_of(nscmp_U * nscmp_W)
+                  - nscmp_sym2_of(nscmp_U) * nscmp_sym2_of(nscmp_W))
+

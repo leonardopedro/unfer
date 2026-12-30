@@ -182,6 +182,36 @@ docs/fixtures/phi4_inin_frg.json 67e98960a047b316d5fefeedf560392334cbae54bd8a1db
 docs/fixtures/phi4_inin_frg_live.json 20f65b223573574778ebb22ae8410a8904046df1df05bc53a66de2567d28aa6a
 EOF
 
+# ── 0a-NS. Navier–Stokes analytic SHA-256 digest lock ─────────────────────
+# Locks all eight NS .cdb modules and the live NS dyadic JSON fixture.  The
+# strict Cadabra replay is the normal docs/*.cdb loop below (FAIL 0 required);
+# this section makes an accidental edit to an NS module or fixture visible even
+# when the engine is absent.
+step "0a-NS. NS analytic SHA-256 lock"
+while read -r dpath dexpected; do
+    [ -n "$dpath" ] || continue
+    if [ ! -f "$dpath" ]; then
+        no "$dpath is missing (locked digest $dexpected)"
+        continue
+    fi
+    dactual="$(sha256sum "$dpath" | cut -d' ' -f1)"
+    if [ "$dactual" = "$dexpected" ]; then
+        ok "$dpath — sha256 $dactual"
+    else
+        no "$dpath — sha256 drift: expected $dexpected, got $dactual"
+    fi
+done <<'EOF'
+docs/ns_compressible_lagrangian.cdb 2df840f7e5c137d75c71b307d812e04897d673721b92d9aca434d0894b6bd6af
+docs/ns_lagrangian_hamiltonian.cdb bea1413c3285b082b78cfd687a37d8a95443801e4b43fa19c1dcbaa7e83053b7
+docs/ns_eulerian_to_lagrangian_hamiltonian.cdb 8b4755806643a68f62bf3b363670ebaa8bbcf550e0afe6cff551379173f775ab
+docs/faris_lavine_n_ns_lagrangian.cdb b04d023364159b94e21cec5dda147667be415769d0820a66bfad82e021ea10dd
+docs/ns_kvn_equation.cdb 103e142286d8ba877253ce19d81a6d7f2b73ace7b9e6e7a286bf4876338f9fc7
+docs/ns_pressure_constraint.cdb 9fe720c0a93073131ac630279038d2d45c0c33809521ba16cd02c979134886a6
+docs/ns_pressure_poisson.cdb ced3c886980502c1052cc9702f1a1598a9ad0416923e32e038093cb374fc616e
+docs/ns_qg_fourier_elimination.cdb 6258922b205d723374aeec54294269330b9c9a63190c8302e5a2275a8017c6c8
+fock_sirk/tests/fixtures/ns_live_cert_line.json 0e7825d7b368359403d03b443f60995db7f2c6e2d609195ab829e24f82f75d8e
+EOF
+
 # ── 0. Engine present? ─────────────────────────────────────────────────────
 step "0. cadabra2 engine"
 if ! command -v "$CDB" >/dev/null 2>&1 && [ ! -x "$CDB" ]; then

@@ -23,6 +23,7 @@ pub mod forward_sirk;
 pub mod joint_sirk;
 pub mod linalg;
 pub mod mass_gap_spec;
+pub mod ns_certificate;
 // M5: Kani harnesses for the pure mass-gap core. `cargo kani` sets the
 // `kani` cfg and verifies lib targets only (its CLI has no `--tests`), so
 // the harnesses live here rather than in `tests/`. A plain build compiles an

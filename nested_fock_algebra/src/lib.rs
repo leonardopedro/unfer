@@ -737,6 +737,7 @@ pub mod yang_mills_momentum;
 pub use field_theory::*;
 
 pub mod models;
+pub mod ns_lagrangian;
 pub use models::*;
 
 // --- Operators Builders ---

@@ -466,6 +466,16 @@ longitudinal kinetic energy in a compressed matrix is a labeled comparison unles
 constraint solution and its induced terms/measure/domains are derived. An arbitrary
 positive ambient Hodge norm is not automatically the physical Krein norm.
 
+*(2026-12-30 Lean all-states Weyl-gauge BRST ladder complete in `../timepiece`:
+`ChapterYangMillsLongitudinalBrstDensity` **78/78** → `ChapterQcdWeylBrstDensity` **22/22** →
+`ChapterEwWeylBrstDensity` **31/31** (full 4-component Higgs sector, `(λ/4)(|φ|² - v²)²`,
+`yν/ye` Yukawas) → `ChapterSm1GenWeylBrstDensity` **30/30** (32 1st-gen Weyl fermions, all 4
+exact anomaly cancellations, `[K_a, H_SM] = 0`, `Ω_SM² = 0`, unique cohomology descent, and
+the two-part longitudinal obstruction: non-normal `a_∥` and coherent-state floor
+`∑_a ⟨(π_∥^a)²⟩ ≥ 6` forcing `A_∥`-diagonal densities while transverse `G_⊥, W_⊥, B_⊥`,
+Higgs `φ`, and fermions stay arbitrary). Still open: 3-gen `Fin 3` + CKM/PMNS extension,
+unbounded $L^2$ closure of $\Omega_{\mathrm{SM}}$ and Stone-flow descent onto the closed positive-definite Hilbert quotient $\ker\overline{\Omega}/\overline{\operatorname{im}\Omega}$ plus outer nested-Fock lift (no indefinite Krein-metric problem remains on the positive-definite CAR-ghost Coulomb/longitudinal route), and live Rust `ShiftInvert` dyadic certs.)*
+
 Also probe SM1's high-spatial-frequency Dirac branches before claiming lower boundedness.
 ESA/unitarity and spectral stability are different properties. A growing negative branch
 can refute a proposed bound; finite positive Ritz minima cannot prove the full operator

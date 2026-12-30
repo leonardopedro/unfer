@@ -212,6 +212,15 @@ number is not the full electromagnetic charge. Ghost grading and an admissible p
 Krein metric must be distinguished before a no-ghost conclusion; see N10 and SM1.
 Historical numerical values remain valid within their original finite-window scope.
 
+*(2026-12-30 Lean milestone: the single-mode algebraic all-states Weyl-gauge CAR-ghost BRST
+ladder is now proved and audited in `../timepiece` with zero `sorry`/`admit`/custom axioms:
+`ChapterYangMillsLongitudinalBrstDensity` **78/78** → `ChapterQcdWeylBrstDensity` **22/22** →
+`ChapterEwWeylBrstDensity` **31/31** incl. full 4-component Higgs sector & `yν/ye` Yukawas →
+`ChapterSm1GenWeylBrstDensity` **30/30** incl. all 4 exact chiral anomaly cancellations and the
+two-part longitudinal obstruction forcing `A_∥`-diagonal densities while transverse
+`G_⊥, W_⊥, B_⊥`, Higgs `φ`, and fermions stay arbitrary. Remaining open: 3-gen flavor mixing
+with CKM/PMNS, unbounded $L^2$ closure of $\Omega_{\mathrm{SM}}$ and Stone-flow descent onto the closed positive-definite Hilbert quotient $\ker\overline{\Omega}/\overline{\operatorname{im}\Omega}$ plus outer nested-Fock lift (no indefinite Krein-metric problem remains on the positive-definite CAR-ghost Coulomb/longitudinal route), and live Rust `ShiftInvert` dyadic certs.)*
+
 ## 5. Historical symbolic execution record
 
 Cadabra2 2.5.14 was actually run. The complete module's Legendre, all-entry
